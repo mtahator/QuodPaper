@@ -165,6 +165,16 @@ delete process.env.EP_LLM_DIR;
     await click(s, ".chat-ask .chat-toggle.web");
     const off = await s.until(`document.querySelector(".chat-toggle.web")?.getAttribute("aria-pressed") === "false" ? true : null`, 3000);
     check("web_toggle_allows_the_network_and_turns_off", netBefore === false && on && netAfter === true && off, { netBefore, on, netAfter, off });
+    // Facts | Understanding (design §17.19): apart from Web, kept, and sent with the question.
+    const modeOf = `[...document.querySelectorAll(".chat-mode-option")].map((b) => b.getAttribute("aria-checked"))`;
+    const startMode = await s.js(modeOf);
+    await click(s, '.chat-mode-option:nth-child(2)');
+    const understood = await s.until(`(() => { const m = ${modeOf}; return m[1] === "true" && localStorage.getItem("ep.chat-mode") === "understanding" ? m : null; })()`, 3000);
+    const webStill = await s.js(`document.querySelector(".chat-toggle.web")?.getAttribute("aria-pressed")`);
+    await s.shot("chat-mode.png");
+    await click(s, '.chat-mode-option:nth-child(1)');
+    const facts = await s.until(`localStorage.getItem("ep.chat-mode") === "facts" ? true : null`, 3000);
+    check("answer_mode_switch_apart_from_web_and_kept", startMode?.join() === "true,false" && !!understood && webStill === "false" && facts === true, { startMode, understood, webStill });
   } finally {
     s.app.kill();
   }
@@ -207,6 +217,20 @@ if (llm) {
     const webbed = await s.until(`(() => { if (document.querySelector(".chat-panel .spinner")) return null; const a = [...document.querySelectorAll(".chat-turn .chat-answer")].at(-1); if (!a) return null; const chip = a.querySelector(".web-chip"); const paper = a.querySelector(".loc-chip"); return { status: a.dataset.status, web: [...a.querySelectorAll(".web-chip")].map((c) => c.textContent), paper: !!paper, colours: chip && paper ? [getComputedStyle(chip).color, getComputedStyle(paper).color] : null, raw: /\\*\\*|^\\s*[-*] /m.test(a.querySelector(".rich-text")?.textContent ?? ""), list: !!a.querySelector(".rich-text li") }; })()`, 180000);
     const wiki = (await s.call("knowledge.network_log", { limit: 50 }))?.some((e) => e.url.includes("wikipedia.org") && e.url.includes("physics"));
     await s.shot("chat-web-answer.png");
+    // Understanding answers what the paper never words as asked (founder report: "What was the goal?").
+    await click(s, ".chat-ask .chat-toggle.web");
+    await click(s, '.chat-mode-option:nth-child(2)');
+    await ask(s, "What was the goal?");
+    const goal = await s.until(`(() => { if (document.querySelector(".chat-panel .spinner")) return null; const a = [...document.querySelectorAll(".chat-turn .chat-answer")].at(-1); return a ? { status: a.dataset.status, label: a.querySelector(".chat-mode-label")?.textContent ?? null, text: a.textContent.slice(0, 300), chips: a.querySelectorAll(".loc-chip").length } : null; })()`, 180000);
+    await s.shot("chat-understanding.png");
+    await click(s, '.chat-mode-option:nth-child(1)');
+    // The model button: "Model" with a dot for where it runs; a click lists the models.
+    await click(s, ".chat-ask .chat-model");
+    const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
+    await s.shot("chat-models.png");
+    await click(s, ".chat-ask .chat-model");
+    check("model_button_shows_where_it_runs_and_lists_models", menu?.label === "Model" && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.models[0][1] === "true" && menu.settings, { menu });
+    check("understanding_answers_what_was_the_goal", goal && goal.status !== "cannot_answer" && /understanding/i.test(goal.label ?? "") && goal.chips > 0, { goal });
     check("web_answer_formatted_and_cites_the_web_apart", wiki && ["supported", "partly", "outside"].includes(webbed?.status) && webbed.web.some((w) => /Wikipedia/.test(w)) && !webbed.raw && (!webbed.colours || webbed.colours[0] !== webbed.colours[1]),
       { wiki, webbed },
     );

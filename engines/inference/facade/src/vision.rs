@@ -145,6 +145,8 @@ impl Inference {
             wanted: None,
             fallback: None,
             ready_ms,
+            place: None,
+            need: None,
         };
         *self.status.lock() = status(RunState::Starting, None, None);
         self.publish(events::MODEL_LOADING, json!({ "model": model.id }), cx);

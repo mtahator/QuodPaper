@@ -11,7 +11,10 @@ use ep_bus::{Bus, CommandError, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_inference::{Inference, Prepared, Replay};
 use ep_knowledge::Knowledge;
-use ep_knowledge::contract::{Digest, DigestInfo, DigestStatus, FindResult, Kind, Level, Source};
+use ep_knowledge::contract::{
+    ChatMode, ChatTurn, Digest, DigestInfo, DigestStatus, FindResult, Kind, Level, Source,
+    TurnStatus,
+};
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_workspace::Workspace;
 use serde_json::{Value, json};
@@ -861,4 +864,48 @@ mod std_spawner {
             Ok(Box::new(StdChild(child)))
         }
     }
+}
+
+#[tokio::test]
+async fn understanding_answers_from_the_paper_as_a_whole() {
+    // "What was the goal?" names nothing in the manual: Facts says so without a model;
+    // Understanding gives the model the paper's summary and its sections' summaries.
+    let asked = Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = asked.clone();
+    let replay = Replay::new()
+        .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
+        .on("digest.paper", paper_card())
+        .on("chat.step", r#"{"do":"answer"}"#)
+        .on_with("chat.answer", None, move |p| {
+            *seen.lock().unwrap() = p
+                .messages
+                .iter()
+                .map(|m| m.content.clone())
+                .collect::<Vec<_>>()
+                .join("\n---\n");
+            "The paper suggests its goal is to grind coffee well [1].".to_string()
+        });
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay.clone()))).await else {
+        return;
+    };
+    l.ok("knowledge.digest_paper", json!({ "paper": l.ids[0] }))
+        .await;
+    let ask = |mode: &str| json!({ "question": "zygomorphic xylophones goal?", "scope": { "papers": [l.ids[0]] }, "mode": mode });
+    let facts: ChatTurn =
+        serde_json::from_value(l.ok("knowledge.paper_chat", ask("facts")).await).unwrap();
+    assert_eq!(facts.status, TurnStatus::CannotAnswer);
+    assert!(facts.model.is_none());
+    let t: ChatTurn =
+        serde_json::from_value(l.ok("knowledge.paper_chat", ask("understanding")).await).unwrap();
+    assert_eq!(t.mode, ChatMode::Understanding);
+    assert_ne!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+    assert!(t.answer.contains("grind coffee"), "{}", t.answer);
+    assert_eq!(t.cites.first().map(|c| c.page), Some(1));
+    let shown = asked.lock().unwrap().clone();
+    assert!(
+        shown.contains("[1] (p. 1) (summary of the paper) The burr coffee grinder grinds coffee."),
+        "{shown}"
+    );
+    assert!(shown.contains("(summary of "), "{shown}");
+    assert!(shown.contains("draw conclusions"), "{shown}");
 }

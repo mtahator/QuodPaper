@@ -166,6 +166,16 @@ delete process.env.EP_LLM_DIR;
     await sleep(1200);
     const restored = await doc(s);
     const r0 = rows?.rows ?? [];
+    // Tall formulas (§9): lines grow to hold them; neighbouring lines never touch.
+    await s.js(`${editor}.querySelector(".cm-content").focus()`);
+    await press(s, "End", true);
+    for (const line of ["", "the goal: $\\frac 3 3$", "the goal $\\dfrac 3 3$", "plain $x_i$ text", "after"]) {
+      if (line) await type(s, line);
+      await press(s, "Enter");
+    }
+    const room = await s.until(`(() => { const ls = [...${editor}.querySelectorAll(".cm-line")]; const i = ls.findIndex((l) => l.textContent.startsWith("the goal:") && l.querySelector("mfrac")); if (i < 0 || !ls[i + 1]?.querySelector("mfrac")) return null; const box = (e) => e.getBoundingClientRect(); const ink = (l) => { const rs = [...l.querySelectorAll("mn, mi, mo")].map(box); return rs.length ? [Math.min(...rs.map((r) => r.top)), Math.max(...rs.map((r) => r.bottom))] : null; }; return { a: ink(ls[i]), b: ink(ls[i + 1]), lineA: [box(ls[i]).top, box(ls[i]).bottom], lineB: [box(ls[i + 1]).top, box(ls[i + 1]).bottom], plain: box(ls[i + 2]).height, text: box(ls[i + 3]).height }; })()`, 5000);
+    await s.shot("notes-formulas.png");
+    check("tall_formulas_get_room_and_never_touch", room && room.a[1] <= room.b[0] && room.a[0] >= room.lineA[0] - 0.5 && room.a[1] <= room.lineA[1] + 0.5 && room.b[1] <= room.lineB[1] + 0.5 && room.plain < room.lineB[1] - room.lineB[0] && Math.abs(room.plain - room.text) < 6, { room });
     check("earlier_versions_listed_by_day_opened_and_restored",
       rows?.day === "Today" && /^\d+ versions$/.test(rows?.count ?? "") && r0[0]?.current && !r0[1]?.current && /^\d\d:\d\d$/.test(r0[0]?.time ?? "") && r0[0]?.text === "After code and more" && r0.at(-1)?.text === "Reading notes" && /characters/.test(r0[0]?.meta ?? "") && /\+\d/.test(r0[0]?.meta ?? "") && r0.every((x) => x.height < 70) &&
         opened?.heading === "Reading notes" && opened.restore.some((b) => /Restore this version/.test(b)) && back === true && older.endsWith(" and more") && !restored.endsWith(" and more"),

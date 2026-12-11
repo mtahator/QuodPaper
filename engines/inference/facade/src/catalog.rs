@@ -326,6 +326,9 @@ pub struct Choices {
     /// No model is loaded before it is needed.
     #[serde(default)]
     pub on_demand: bool,
+    /// The graphics card is not used.
+    #[serde(default)]
+    pub no_gpu: bool,
 }
 
 impl Choices {

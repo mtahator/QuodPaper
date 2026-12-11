@@ -2,6 +2,21 @@
   "command": "knowledge.paper_chat",
   "input": {
     "$defs": {
+      "ChatMode": {
+        "description": "What an answer may stand on (Knowledge contract, *Chatting* item 8).",
+        "oneOf": [
+          {
+            "const": "facts",
+            "description": "Only passages that name the question's words; every statement cited.",
+            "type": "string"
+          },
+          {
+            "const": "understanding",
+            "description": "The paper as a whole: passages and its understanding (summaries of the paper and its\nsections); conclusions the paper supports are allowed and said to be such.",
+            "type": "string"
+          }
+        ]
+      },
       "FindStream": {
         "description": "Ask for progress as events.",
         "properties": {
@@ -54,6 +69,11 @@
           "null"
         ]
       },
+      "mode": {
+        "$ref": "#/$defs/ChatMode",
+        "default": "facts",
+        "description": "What the answer may stand on: facts in passages only, or the paper as a whole."
+      },
       "outside": {
         "default": false,
         "description": "The person allows asking trusted outside sources when the papers cannot answer.",
@@ -99,6 +119,21 @@
   },
   "output": {
     "$defs": {
+      "ChatMode": {
+        "description": "What an answer may stand on (Knowledge contract, *Chatting* item 8).",
+        "oneOf": [
+          {
+            "const": "facts",
+            "description": "Only passages that name the question's words; every statement cited.",
+            "type": "string"
+          },
+          {
+            "const": "understanding",
+            "description": "The paper as a whole: passages and its understanding (summaries of the paper and its\nsections); conclusions the paper supports are allowed and said to be such.",
+            "type": "string"
+          }
+        ]
+      },
       "Cite": {
         "description": "A passage an answer stands on.",
         "properties": {
@@ -357,6 +392,11 @@
           "$ref": "#/$defs/Cite"
         },
         "type": "array"
+      },
+      "mode": {
+        "$ref": "#/$defs/ChatMode",
+        "default": "facts",
+        "description": "How it was answered."
       },
       "model": {
         "description": "The model.",

@@ -218,6 +218,9 @@ Rules:
 | Leaves the device (outside sources, network log) | `cloud` | — |
 | Web beside the papers (Assistant's Web toggle, web cites) | `globe` | — |
 | Help on what can be written (Notes tab) | `circle-help` | F1 |
+| Answer from paper facts only (Assistant) | `quote` | — |
+| Answer from the paper and its understanding (Assistant) | `brain` | — |
+| Graphics card (Settings) | `cpu` | — |
 | Send a message | `arrow-up` | Enter or Ctrl+Enter (Settings) |
 | References panel; copy citation | `quote` | — |
 | Papers citing it; related papers | `arrow-up-right`; `network` | — |
@@ -636,6 +639,30 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 - The composer card lifts with `--shadow-card` and the Web pill, when on, with `--shadow-raise` (none in High contrast, which draws borders instead).
 - Only the question's words are sent; nothing from the papers leaves the computer.
 - Turning Web on is the person allowing the network (as *Ask outside sources* is): when the network was off, the click turns it on, and the tip says so. Web stays on for the next questions until turned off; it is remembered per window.
+
+### 17.19 Two ways to answer, and Settings in pages (founder request, 2026-12-11)
+
+**Paper facts or Understanding.** The composer's pill holds two switches that do different things: a segmented choice **Facts | Understanding** (what the answer may stand on) and **Web** (where else to look; §17.18). They never mix: Web can be on in either way.
+
+- **Facts** (`quote` icon; as before): only passages that name the question's words, every statement cited, *Not found in the paper* when none does. For checking numbers and claims.
+- **Understanding** (`brain` icon): the answer stands on the paper as a whole — its passages, and the app's understanding of it (the summary of the paper and of each section, made in the background, §17.12). Questions such as *What was the goal?*, *What is new here?* or *Is the method sound?* are answered even when the paper never uses the question's words; the model may draw a conclusion the paper supports, and says so (*The paper suggests…*). Each statement still has its numbers; a summary is cited with the page of its section. The answer is labelled **From the paper and its understanding**, so it is never taken for a quote. Without an understanding yet, the paper's first passages (title, abstract, introduction) stand in.
+- The choice is kept between questions and windows (it is a way of working, not a one-off); its tip says what each does.
+
+**The model button** (founder report, 2026-12-11: in a narrow panel Web ran into the model's long name). It reads **Model** with a dot before it: green — on the graphics card; amber — on the processor; half green, half amber — partly on each; blinking accent — loading; red — did not start; hollow — not running. Its tip gives the model's name and where it runs. A click opens a list of the models (the one in use ticked; picking another puts it first and starts it) and *Language model settings…*. In a narrow composer (under 440 px) Web is its globe alone, and Facts | Understanding their icons alone.
+
+**Settings in pages.** The Settings sheet was one long scroll mixing looks, keys, downloads and model order. It is now a sheet with a list of pages on the left (on narrow windows a row of tabs on top), each page one subject with one sentence that says what it is for:
+
+1. **Appearance** — app theme, paper colours, text size, compact layout.
+2. **Assistant** — send with, the default way to answer (Facts / Understanding), understanding papers in the background.
+3. **Language model** — the graphics card (below), which model answers (order, keep ready), the model folders and every model found.
+4. **Page models** — figures/tables, scanned pages, equations as LaTeX.
+5. **Sources** — the network and scholarly sources.
+
+**Graphics card.** A card at the top of *Language model* says plainly where the model runs:
+- The card found (*NVIDIA GeForce RTX 3050 Ti · 3.3 GB free of 4.0 GB*), or *No graphics card that the model can use*.
+- Where the running model is: **All on the graphics card** (success colour), **Partly on the graphics card, partly on the processor — slower** (warning; with *needs about 3.5 GB, 3.3 GB free*: close other programs that use the card, or choose a smaller model) or **On the processor — slow** (warning).
+- A switch **Use the graphics card** (on by default). Off: the model runs on the processor only (for a card that is busy or unstable); turning it on or off starts the model again.
+- Only when the whole model fits the free memory is it put entirely on the card; otherwise llama.cpp places as much as fits (never all of it forced into a card that is too small, which makes the driver spill into the computer's memory and slows everything down).
 
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:

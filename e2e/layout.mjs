@@ -98,6 +98,7 @@ const PARTS = {
   },
   page_menu: { open: async () => (await rightClick(), has(".ep-menu")), close: escape },
   settings: { open: async () => (await key(",", "Comma", 188, 2), has(".ep-dialog .settings")), close: escape },
+  settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
   shortcuts: {
     open: async () => {
       await bar("More");
@@ -216,7 +217,7 @@ try {
         check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
         if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
         await part.close?.();
-        if (["settings", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+        if (["settings", "settings_llm", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
         await sleep(120);
       }
     }

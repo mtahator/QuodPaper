@@ -35,7 +35,27 @@ function readWeb(): boolean {
 }
 const [web, setWebSignal] = createSignal(readWeb());
 
-export { asking, chat, chats, failure, scope, web };
+/** What an answer may stand on (design §17.19): a way of working, kept between windows. */
+export type ChatMode = "facts" | "understanding";
+function readMode(): ChatMode {
+  try {
+    return globalThis.localStorage?.getItem("ep.chat-mode") === "understanding" ? "understanding" : "facts";
+  } catch {
+    return "facts";
+  }
+}
+const [mode, setModeSignal] = createSignal<ChatMode>(readMode());
+
+export { asking, chat, chats, failure, mode, scope, web };
+
+export function setMode(m: ChatMode): void {
+  setModeSignal(m);
+  try {
+    globalThis.localStorage?.setItem("ep.chat-mode", m);
+  } catch {
+    // A convenience.
+  }
+}
 
 export function setWeb(on: boolean): void {
   setWebSignal(on);
@@ -97,7 +117,7 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   try {
     const turn = await bus(
       "knowledge.paper_chat",
-      { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), stream: { id } },
+      { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), stream: { id } },
       { id },
     );
     // The turn is kept by the engine; read the chat back (a new one is named by the events).

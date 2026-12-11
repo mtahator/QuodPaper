@@ -20,6 +20,13 @@
           "array",
           "null"
         ]
+      },
+      "use_gpu": {
+        "description": "Use the graphics card (off: the processor only).",
+        "type": [
+          "boolean",
+          "null"
+        ]
       }
     },
     "title": "LlmChoose",
@@ -334,6 +341,11 @@
       "runtime": {
         "$ref": "#/$defs/LlmRuntime",
         "description": "The runtime."
+      },
+      "use_gpu": {
+        "default": true,
+        "description": "The graphics card is used (when there is one the runtime can use).",
+        "type": "boolean"
       },
       "vision": {
         "anyOf": [

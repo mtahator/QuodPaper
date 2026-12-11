@@ -96,3 +96,7 @@ A **?** button (`circle-help`, *Writing help*, also `F1` while writing) in the N
 |---|---|---|
 | `help.ts` (`ui/reader/tests/text.test.mjs`) | every group has rows; every Markdown example is read by the text engine into the block it names; the search finds by name, explanation and typed text | the help says only what the editor does |
 | Dialog | checked in the built app (search, copy, drawn examples) | kit `Dialog`, tokens only; Esc closes |
+
+## 9. Room for tall formulas (added 2026-12-11)
+
+A line holding a tall formula — a fraction, root, sum or limit with bounds, matrix — gets a little room above and below (0.3 em), in the notebook and in answers, so formulas on neighbouring lines never touch (founder report: `$\frac 3 3$` above `$\dfrac 3 3$` ran into each other). Lines with plain text or small formulas ($x_i$) keep their height. Checked in `e2e/notes.mjs` (`tall_formulas_get_room_and_never_touch`).

@@ -325,6 +325,11 @@
         "$ref": "#/$defs/LlmRuntime",
         "description": "The runtime."
       },
+      "use_gpu": {
+        "default": true,
+        "description": "The graphics card is used (when there is one the runtime can use).",
+        "type": "boolean"
+      },
       "vision": {
         "anyOf": [
           {

@@ -21,7 +21,7 @@ use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
     Backend, Choose, Fallback, Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest, Memory,
-    ModelInfo, ModelKind, ModelState, Models, RunState, Runtime, Sensitivity, Status, Usage,
+    ModelInfo, ModelKind, ModelState, Models, Place, RunState, Runtime, Sensitivity, Status, Usage,
     VisionRead, commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
@@ -196,6 +196,8 @@ impl Inference {
                 wanted: None,
                 fallback: None,
                 ready_ms: None,
+                place: None,
+                need: None,
             }),
             starting: tokio::sync::Mutex::new(()),
             bus: RwLock::new(Weak::new()),
@@ -234,6 +236,8 @@ impl Inference {
                 wanted: None,
                 fallback: None,
                 ready_ms: None,
+                place: None,
+                need: None,
             }),
             starting: tokio::sync::Mutex::new(()),
             bus: RwLock::new(Weak::new()),
@@ -316,12 +320,16 @@ impl Inference {
                 .map(|d| d.join(name).join(exe_name()))
                 .find(|p| p.is_file())
         };
-        if has_nvidia()
+        // The person turned the graphics card off: the processor only.
+        let gpu = !self.choices.read().no_gpu;
+        if gpu
+            && has_nvidia()
             && let Some(p) = find("llama-cpp-cuda")
         {
             return (Backend::Cuda, Some(p));
         }
-        if has_vulkan()
+        if gpu
+            && has_vulkan()
             && let Some(p) = find("llama-cpp-vulkan")
         {
             return (Backend::Vulkan, Some(p));
@@ -399,6 +407,7 @@ impl Inference {
             order,
             own_order: !choices.order.is_empty(),
             keep_ready: !choices.on_demand,
+            use_gpu: !choices.no_gpu,
             memory,
             runtime: Runtime {
                 backend,
@@ -436,14 +445,27 @@ impl Inference {
             if let Some(k) = i.keep_ready {
                 choices.on_demand = !k;
             }
+            if let Some(g) = i.use_gpu {
+                choices.no_gpu = !g;
+            }
         })?;
+        // The card turned on or off: a running model starts again where it now belongs.
+        let moved = i.use_gpu.is_some_and(|g| {
+            self.sidecar.read().as_ref().is_some_and(|s| {
+                let on_cpu = s.config().gpu_layers == Some(0);
+                g == on_cpu
+            })
+        });
+        if moved {
+            self.stop_current(cx).await;
+        }
         if reorder {
             self.out.lock().clear();
             *self.looked.lock() = None;
         }
         // The new first choice is made ready when nobody is waiting for an answer.
         let running = self.sidecar.read().is_some();
-        if self.fixed.is_none() && (running || !self.choices.read().on_demand) {
+        if self.fixed.is_none() && (running || moved || !self.choices.read().on_demand) {
             let (me, cx) = (self.clone(), cx.clone());
             tokio::spawn(async move {
                 if let Ok(_turn) = me.take_turn(&cx, true).await {
@@ -639,6 +661,12 @@ impl Inference {
             wanted: second.then(|| first.id.clone()),
             fallback: fallback.filter(|_| second),
             ready_ms,
+            place: Some(match backend {
+                Backend::Cpu | Backend::None => Place::None,
+                _ if pick.whole => Place::All,
+                _ => Place::Part,
+            }),
+            need: Some(select::need(m, pick.context)),
         };
         *self.status.lock() = status(RunState::Starting, None, None);
         self.publish(events::MODEL_LOADING, json!({ "model": m.id }), cx);
@@ -741,6 +769,8 @@ impl Inference {
                 wanted: None,
                 fallback: None,
                 ready_ms: None,
+                place: None,
+                need: None,
             };
         }
         self.status.lock().clone()

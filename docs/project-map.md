@@ -219,6 +219,7 @@ practice: popup data
 - best: earlier versions are listed by day in plain words, opened formatted and restored as a new version — `test:earlier_versions_listed_by_day_opened_and_restored` `test:paper_notes_save_history_restore_and_restart`
 - Writing help: `ui/reader/src/notes/help.ts` (every command, as data) and `ui/reader/src/notes/NotesHelp.tsx` (the dialog, notes-writing §8).
 - best: the help lists every command with what to type and how it looks, drawn by the same engine, and finds them by words — `test:the writing help: every group has rows and every example is read as the block it names` `test:the writing help is found by name, explanation and what is typed` `test:writing_help_opens_with_f1_finds_and_draws_examples`
+- best: tall formulas (fractions, roots, sums with bounds) get room, so neighbouring lines never touch — `test:tall_formulas_get_room_and_never_touch`
 check: `node e2e/notes.mjs <reader.exe> <scratch> <out>`
 
 ## #layout Sizes, dialogs and Settings
@@ -233,6 +234,8 @@ practice: page popup dialog panel setting
 - best: no control is cut off, nothing leaves the window — `test:no_control_is_cut_off` `test:nothing_leaves_the_window`
 - best: controls do not touch — `test:controls_do_not_touch`
 - best: the paper keeps its room — `test:paper_keeps_room`
+- Settings in pages (design §17.19): Appearance, Assistant, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
+- best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
 check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/screens.mjs <reader.exe> <scratch> <out>`
 
@@ -327,6 +330,11 @@ practice: command engine ai page
 - Web (`ChatRequest.web`): Wikipedia, OpenAlex and Semantic Scholar beside the passages, numbered after them, cited as `WebSource` in the web colour (`web_texts` in `engines/knowledge/facade/src/chat.rs`; Wikipedia in `engines/knowledge/adapters/scholar/src/sources.rs` and `parse.rs`; recorded replies `fixtures/replay/scholar/*-pinn.json`).
 - best: the web is asked only with Web on and the network allowed, numbered after the passages and cited apart — `test:web_texts_are_numbered_after_the_passages_and_cited_apart` `test:wikipedia_gives_the_introduction_of_the_pages_found_in_search_order` `test:web_toggle_allows_the_network_and_turns_off` `test:web_answer_formatted_and_cites_the_web_apart`
 - best: a Markdown answer keeps its shape when checked, and what cites nothing is counted and marked — `test:a_markdown_answer_keeps_its_shape_and_counts_what_cites_nothing` `test:a_table_row_with_a_number_from_nowhere_is_taken_out` `test:cites are read in every form, and what states something without one is found`
+- Facts | Understanding (`ChatRequest.mode`, Knowledge contract *Chatting* 8, design §17.19): Understanding gives the model the stored digest — the paper's and its sections' summaries — before the passages, and does not refuse before the model; the segmented choice sits in the composer apart from Web.
+- best: what the paper never words as asked is answered from its understanding, labelled, and Facts still refuses — `test:understanding_answers_from_the_paper_as_a_whole` `test:understanding_answers_what_was_the_goal`
+- best: the choice is apart from Web and kept — `test:answer_mode_switch_apart_from_web_and_kept`
+- Model button (design §17.19): *Model* with a dot — green on the graphics card, amber on the processor, half and half partly, blinking while it loads; a click lists the models (the one picked goes first) and opens Language model settings; Web is its globe alone in a narrow composer.
+- best: the model button says where the model runs and lists the models — `test:model_button_shows_where_it_runs_and_lists_models`
 check: `cargo test -p ep-knowledge --test chat --test golden_chat --test outside --test web` · `EP_LLM_DIR=… cargo test -p ep-knowledge --test golden_chat -- --ignored --nocapture` · `node e2e/chat.mjs <reader.exe> <scratch> <out>`
 
 ## #references References and scholarly sources (M6)
@@ -390,6 +398,8 @@ practice: engine ai file setting
 - best: the suggestion fits the machine; the order is kept, and gone models are left out — `test:the_suggestion_fits_the_machine` `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
 - best: one model for all work, loaded once, ready before it is asked — `test:one_model_answers_every_task_and_stays_loaded` `test:a_model_is_made_ready_before_it_is_asked` `test:the_model_stays_ready`
 - best: memory is measured, other programs count, the next model takes over and says why — `test:a_full_memory_means_the_next_model` `test:memory_that_comes_free_late_is_waited_for` `test:what_other_programs_use_counts` `test:a_model_that_does_not_start_gives_way_to_the_next`
+- Graphics card (design §17.19): `Choices.no_gpu` keeps the model on the processor (`inference.choose { use_gpu }`, a running model starts again); `Status.place` says all, part or none on the card; every layer is forced onto the card only when the whole model fits the free memory measured.
+- best: the card can be turned off, and the status says where the model is — `test:the_graphics_card_can_be_turned_off_and_the_status_says_where_the_model_is`
 - best: an answer with a schema starts at once; a cut answer gets more room — `test:sse_lines_are_read_defensively` `test:schema_is_retried_once_then_fails`
 - best: background answers give way at once — `test:a_background_answer_gives_way_to_a_person_and_is_begun_again`
 - best: tests never reach a real model by accident — `test:replay_answers_recorded_tasks_and_refuses_others`

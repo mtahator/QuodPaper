@@ -6,6 +6,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Scope, Stream};
 
+/// What an answer may stand on (Knowledge contract, *Chatting* item 8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatMode {
+    /// Only passages that name the question's words; every statement cited.
+    #[default]
+    Facts,
+    /// The paper as a whole: passages and its understanding (summaries of the paper and its
+    /// sections); conclusions the paper supports are allowed and said to be such.
+    Understanding,
+}
+
 /// Input of `knowledge.paper_chat`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChatRequest {
@@ -24,6 +36,9 @@ pub struct ChatRequest {
     /// allowed).
     #[serde(default)]
     pub web: bool,
+    /// What the answer may stand on: facts in passages only, or the paper as a whole.
+    #[serde(default)]
+    pub mode: ChatMode,
     /// Send what is there while it is made (`knowledge.chatting`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
@@ -139,6 +154,9 @@ pub struct ChatTurn {
     /// Paragraphs and list items of the answer that cite nothing.
     #[serde(default)]
     pub uncited: u32,
+    /// How it was answered.
+    #[serde(default)]
+    pub mode: ChatMode,
     /// The model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,

@@ -16,9 +16,9 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.search_models` | `null` → `Models` (searches the folders again) | read |
 | `inference.add_folder` | `{ path }` → `Models` (the folder is searched at once, and from now on) | create |
 | `inference.remove_folder` | `{ path }` → `Models` (nothing on disk is touched) | create |
-| `inference.choose` | `{ order?, keep_ready? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready) | create |
+| `inference.choose` | `{ order?, keep_ready?, use_gpu? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
 | `inference.vision_read` | `VisionRead { pictures: [{ image: BlobRef, question, data? }], consent, background, stream? }` → `VisionAnswer { texts: [string], model, total_ms }` | create |
-| `inference.status` | `null` → `Status` | read |
+| `inference.status` | `null` → `Status` (with `place`: where the running model is — `all` on the graphics card, `part` of it, or `none`: the processor; `need` the memory it wanted) | read |
 | `inference.load` | `{ model? }` → `Status` (starts the runtime with that model, or the first of the order that can be used; returns when it answers) | read |
 | `inference.warm` | `null` → `Status` (makes a model ready when the user wants one kept; called when the app starts) | read |
 | `inference.unload` | `null` → `Status` (stops the runtime, frees the GPU) | read |
@@ -100,6 +100,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.
 - 0.5.0 (2026-11-25): `vision_read`; `Models.vision`.
 - 0.4.0 (2026-11-24): one model in the user's order instead of one per task (`choose` replaces `assign`); memory measured before loading, next model when it does not fit, start or keep up; kept ready from the start of the app; background answers give way; schema answers never "think" first.
 - 0.3.0 (2026-11-24): `LlmRequest.background` (people go first); tasks `digest` and `find`.

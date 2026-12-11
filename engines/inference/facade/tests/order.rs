@@ -17,7 +17,7 @@ use std::time::Duration;
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_inference::Inference;
 use ep_inference::contract::{
-    Backend, Fallback, LlmResponse, Models, RunState, Status, VisionAnswer,
+    Backend, Fallback, LlmResponse, Models, Place, RunState, Status, VisionAnswer,
 };
 use ep_os::{ChildProcess, ProcessSpawner, ProcessSpec};
 use serde_json::{Value, json};
@@ -562,4 +562,46 @@ async fn a_person_goes_before_the_pictures_and_digests_after_them() {
     assert!(asked < batch, "the person did not wait for the pictures");
     assert!(batch < digest, "the digest waited for them");
     assert_eq!(a.started(), ["see-vl-q4", "first", "see-vl-q4", "first"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_graphics_card_can_be_turned_off_and_the_status_says_where_the_model_is() {
+    let a = app(&[("first", 500)]);
+    a.order(&["first"]).await;
+    a.servers.free.store(4000, Ordering::SeqCst);
+    a.ask("explain.draft").await;
+    let s = a.status().await;
+    assert!(s.need.is_some_and(|n| n > 500 << 20), "{s:?}");
+    if a.on_gpu() {
+        // The fake card has room: the whole model goes on it.
+        assert_eq!(s.place, Some(Place::All), "{s:?}");
+    }
+    // Off: the processor only, and the running model starts again there.
+    let m: Models = a
+        .call("inference.choose", json!({ "use_gpu": false }))
+        .await
+        .unwrap();
+    assert!(!m.use_gpu);
+    assert_eq!(m.runtime.backend, Backend::Cpu);
+    a.ask("explain.draft").await;
+    let s = a.status().await;
+    assert_eq!(
+        (s.place, s.backend),
+        (Some(Place::None), Some(Backend::Cpu))
+    );
+    // Kept between starts.
+    let again = Inference::new(
+        vec![a.dir.path().join("models")],
+        vec![a.dir.path().join("rt")],
+        a.servers.clone(),
+        None,
+        Some(a.dir.path().join("llm.json")),
+    );
+    assert_eq!(again.runtime().0, Backend::Cpu);
+    // On again.
+    let m: Models = a
+        .call("inference.choose", json!({ "use_gpu": true }))
+        .await
+        .unwrap();
+    assert!(m.use_gpu);
 }

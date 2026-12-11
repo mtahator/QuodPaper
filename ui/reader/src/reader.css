@@ -1440,6 +1440,148 @@ body,
   box-shadow: var(--shadow-raise);
 }
 
+/* Facts | Understanding (design §17.19): a segmented choice, apart from the Web toggle. */
+.chat-mode {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.chat-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chat-mode-option:hover {
+  color: var(--fg);
+}
+
+.chat-mode-option[aria-checked="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-raise);
+}
+
+/* Narrow panel: the icons alone (their tips say the rest). */
+@container (max-width: 440px) {
+  .chat-mode-option > span {
+    display: none;
+  }
+}
+
+/* Where the model runs (design §17.19): green on the graphics card, amber on the processor,
+   blinking while it loads, hollow when it is not running. */
+.run-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 50%;
+}
+
+.run-dot[data-run="gpu"] {
+  border-color: var(--success);
+  background: var(--success);
+}
+
+.run-dot[data-run="cpu"],
+.run-dot[data-run="part"] {
+  border-color: var(--warning);
+  background: var(--warning);
+}
+
+.run-dot[data-run="part"] {
+  background: linear-gradient(90deg, var(--success) 50%, var(--warning) 50%);
+}
+
+.run-dot[data-run="failed"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.run-dot[data-run="loading"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  animation: run-blink 1s ease-in-out infinite;
+}
+
+@keyframes run-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-dot[data-run="loading"] {
+    animation: none;
+    background: none;
+  }
+}
+
+.chat-models {
+  align-self: flex-end;
+  max-width: 100%;
+}
+
+.chat-models > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chat-models > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-models-run {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.chat-toggles {
+  flex: none;
+}
+
+/* A narrow composer: Web is its globe alone (its tip says the rest). */
+@container (max-width: 440px) {
+  .chat-toggle.web > span {
+    display: none;
+  }
+
+  .chat-toggle.web {
+    padding: 0 6px;
+  }
+}
+
+.chat-mode-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
 .chat-model {
   display: inline-flex;
   align-items: center;
@@ -1922,6 +2064,12 @@ body,
 .notes-editor .cm-math-drawn {
   padding: 0 1px;
   cursor: text;
+}
+
+/* Tall formulas get room above and below, so neighbouring lines never touch (notes §9). */
+.notes-editor .cm-math-drawn math:has(mfrac, msqrt, mroot, munderover, munder, mover, mtable),
+.rich-text .rt-math math:has(mfrac, msqrt, mroot, munderover, munder, mover, mtable) {
+  padding-block: 0.3em;
 }
 
 .notes-editor .cm-math-drawn math {
@@ -2981,10 +3129,115 @@ body,
 }
 
 /* Settings ------------------------------------------------------------------------------------ */
+/* Settings in pages (design §17.19): the list of pages on the left, one page beside it; on a
+   narrow sheet the list is a row of tabs on top. */
 .settings {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  container-type: inline-size;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.settings-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.settings-pages {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-page:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
+}
+
+.settings-about {
+  margin: 0;
+}
+
+@container (max-width: 520px) {
+  .settings {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* The graphics card (design §17.19): where the model runs, said plainly. */
+.gpu-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.gpu-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.gpu-place {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.gpu-place > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.gpu-place[data-tone="ok"] {
+  color: var(--success);
+}
+
+.gpu-place[data-tone="warn"] {
+  color: var(--warning);
 }
 
 .settings section > .ep-button {

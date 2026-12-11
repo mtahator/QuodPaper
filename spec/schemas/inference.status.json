@@ -52,6 +52,26 @@
           }
         ]
       },
+      "LlmPlace": {
+        "description": "Where the running model is.",
+        "oneOf": [
+          {
+            "const": "all",
+            "description": "All of it on the graphics card.",
+            "type": "string"
+          },
+          {
+            "const": "part",
+            "description": "Part on the graphics card, the rest on the processor.",
+            "type": "string"
+          },
+          {
+            "const": "none",
+            "description": "On the processor only.",
+            "type": "string"
+          }
+        ]
+      },
       "LlmRunState": {
         "description": "Runtime state.",
         "oneOf": [
@@ -116,6 +136,26 @@
           "string",
           "null"
         ]
+      },
+      "need": {
+        "description": "Bytes of graphics memory the running model wanted.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "place": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LlmPlace"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Where the running model is."
       },
       "ready_ms": {
         "description": "How long the last start took.",

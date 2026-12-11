@@ -244,6 +244,9 @@ export interface ChatInfo {
   updated_ms: number;
 }
 
+/** What an answer may stand on (Knowledge contract, *Chatting* item 8). */
+export type ChatMode = "facts" | "understanding";
+
 /** Input of `knowledge.chat` and `knowledge.remove_chat`. */
 export interface ChatRef {
   /** The chat. */
@@ -254,6 +257,8 @@ export interface ChatRef {
 export type ChatRequest = {
   /** The chat; a new one when missing. */
   chat?: string | null;
+  /** What the answer may stand on: facts in passages only, or the paper as a whole. */
+  mode?: ChatMode;
   /** The person allows asking trusted outside sources when the papers cannot answer. */
   outside?: boolean;
   /** The question. */
@@ -277,6 +282,8 @@ export type ChatTurn = {
   asked_ms: number;
   /** What it stands on. */
   cites: Cite[];
+  /** How it was answered. */
+  mode?: ChatMode;
   /** The model. */
   model?: string | null;
   /** Outside sources, for `outside`. */
@@ -1133,6 +1140,8 @@ export type LlmChoose = {
   keep_ready?: boolean | null;
   /** Model ids, first choice first; empty: automatic again; missing: as it is. */
   order?: string[] | null;
+  /** Use the graphics card (off: the processor only). */
+  use_gpu?: boolean | null;
 };
 
 /** Why another model than the first choice is used. */
@@ -1246,6 +1255,8 @@ export type LlmModels = {
   own_order: boolean;
   /** The runtime. */
   runtime: LlmRuntime;
+  /** The graphics card is used (when there is one the runtime can use). */
+  use_gpu?: boolean;
   /** The model that looks at pictures, when there is one. */
   vision?: LlmVisionModel | null;
 };
@@ -1259,6 +1270,9 @@ export type LlmPicture = {
   /** What is asked. */
   question: string;
 };
+
+/** Where the running model is. */
+export type LlmPlace = "all" | "part" | "none";
 
 /** A request to a language model. */
 export type LlmRequest = {
@@ -1321,6 +1335,10 @@ export type LlmStatus = {
   fallback?: LlmFallback | null;
   /** Model loaded or loading. */
   model?: string | null;
+  /** Bytes of graphics memory the running model wanted. */
+  need?: number | null;
+  /** Where the running model is. */
+  place?: LlmPlace | null;
   /** How long the last start took. */
   ready_ms?: number | null;
   /** State. */

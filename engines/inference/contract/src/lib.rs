@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.5.0";
+pub const VERSION: &str = "0.6.0";
 
 /// Command names.
 pub mod commands {
@@ -358,6 +358,26 @@ pub struct Choose {
     /// Load a model when the app starts and keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_ready: Option<bool>,
+    /// Use the graphics card (off: the processor only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_gpu: Option<bool>,
+}
+
+/// Where the running model is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmPlace")]
+pub enum Place {
+    /// All of it on the graphics card.
+    All,
+    /// Part on the graphics card, the rest on the processor.
+    Part,
+    /// On the processor only.
+    None,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The llama.cpp build in use.
@@ -400,6 +420,9 @@ pub struct Models {
     pub own_order: bool,
     /// A model is loaded when the app starts and stays loaded.
     pub keep_ready: bool,
+    /// The graphics card is used (when there is one the runtime can use).
+    #[serde(default = "yes")]
+    pub use_gpu: bool,
     /// Memory of the graphics card, when it was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<Memory>,
@@ -498,6 +521,12 @@ pub struct Status {
     /// How long the last start took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_ms: Option<u64>,
+    /// Where the running model is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    /// Bytes of graphics memory the running model wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub need: Option<u64>,
 }
 
 /// Input of `inference.load`.

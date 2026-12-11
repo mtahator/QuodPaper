@@ -81,8 +81,10 @@ pub fn order(chosen: &[String], models: &[Found], backend: Backend) -> Vec<Found
 pub fn pick(order: &[Found], free: Option<u64>, skip: &HashSet<String>) -> Option<Pick> {
     let left = || order.iter().filter(|m| !skip.contains(&m.id));
     let Some(free) = free else {
+        // Not measured: llama.cpp fits what it can (forcing every layer onto a card that is
+        // too small makes the driver spill into the computer's memory, which is slow).
         return left().next().map(|m| Pick {
-            whole: m.size <= catalog::FITS_GPU,
+            whole: false,
             context: m.context,
             model: m.clone(),
         });

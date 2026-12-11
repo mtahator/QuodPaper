@@ -91,7 +91,7 @@ export async function removeModelFolder(path: string): Promise<void> {
 }
 
 /** The order in which models are tried (empty: automatic), and whether one is kept ready. */
-export async function chooseModels(i: { order?: string[]; keep_ready?: boolean }): Promise<void> {
+export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean }): Promise<void> {
   setModels(await bus("inference.choose", i));
 }
 
