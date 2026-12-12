@@ -1,0 +1,802 @@
+# Golden labels for arxiv-2510.08338v3.pdf (plan-2026-12-12-m6-m8.md, step A0).
+# Drafted with PyMuPDF independently of the engine, then checked by eye on page pictures.
+# Numbers are 1-based; rectangles are PDF points from the page's top-left [x0, y0, x1, y1].
+
+paper = "arxiv-2510.08338v3.pdf"
+pages = 28
+citation_style = "bracket"
+
+[[reference]]
+n = 1
+page = 8
+start = "Kevin Lane Keller and Philip Kotler. Mar"
+year = "2015"
+
+[[reference]]
+n = 2
+page = 8
+start = "Karl T Ulrich and Steven D Eppinger. Pro"
+year = "2015"
+
+[[reference]]
+n = 3
+page = 8
+start = "ESOMAR. Global market research 2024, 202"
+year = "2024"
+
+[[reference]]
+n = 4
+page = 8
+start = "Kevin J Clancy and Peter C Krieg. Market"
+year = "2001"
+
+[[reference]]
+n = 5
+page = 8
+start = "Alvin J Silk and Glen L Urban. Pre-test "
+year = "1976"
+
+[[reference]]
+n = 6
+page = 8
+start = "Linda F Jamieson and Frank M Bass. Purch"
+year = "1989"
+
+[[reference]]
+n = 7
+page = 8
+start = "Rensis Likert. A technique for the measu"
+year = "1932"
+
+[[reference]]
+n = 8
+page = 8
+start = "Jon A Krosnick. Response strategies for "
+year = "1991"
+
+[[reference]]
+n = 9
+page = 8
+start = "Jon A Krosnick. Survey research. Annual "
+year = "1999"
+
+[[reference]]
+n = 10
+page = 8
+start = "Peiyao Li, Vineet Kumar, Donald Ngwe, an"
+year = "2024"
+
+[[reference]]
+n = 11
+page = 8
+start = "James Brand, Ayelet Israeli, and Donald "
+year = "2024"
+
+[[reference]]
+n = 12
+page = 8
+start = "Lisa P. Argyle, Ethan C. Busby, Nancy Fu"
+year = "2023"
+
+[[reference]]
+n = 13
+page = 8
+start = "James Bisbee, Joshua D. Clinton, Cassy D"
+year = "2024"
+
+[[reference]]
+n = 14
+page = 8
+start = "Christina Kaiser, Johannes Kaiser, Valen"
+year = "2025"
+
+[[reference]]
+n = 15
+page = 8
+start = "Aadesh Salecha, Molly E. Ireland, Shasha"
+year = "2024"
+
+[[reference]]
+n = 16
+page = 8
+start = "Wenpeng Yin, Jennifer Hay, and Dan Roth."
+year = "2019"
+
+[[reference]]
+n = 17
+page = 8
+start = "Gary King, Christopher J.L. Murray, Josh"
+year = "2004"
+
+[[reference]]
+n = 18
+page = 8
+start = "Gati V. Aher, Rosa I. Arriaga, and Adam "
+year = "2023"
+
+[[reference]]
+n = 19
+page = 8
+start = "Suhyun Cho, Jaeyun Kim, and Jang Hyun Ki"
+year = "2024"
+
+[[reference]]
+n = 20
+page = 8
+start = "Bernard J Jansen, Soon-Gyo Jung, and Jon"
+year = "2023"
+
+[[reference]]
+n = 21
+page = 8
+start = "Guolin Ke, Qi Meng, Thomas Finley, Taife"
+year = "2017"
+
+[[marker]]
+page = 1
+text = "[1–3]"
+entries = [1, 2, 3]
+
+[[marker]]
+page = 1
+text = "[3]"
+entries = [3]
+
+[[marker]]
+page = 1
+text = "[4–6]"
+entries = [4, 5, 6]
+
+[[marker]]
+page = 1
+text = "[7]"
+entries = [7]
+
+[[marker]]
+page = 1
+text = "[8, 9]"
+entries = [8, 9]
+
+[[marker]]
+page = 1
+text = "[10–15]"
+entries = [10, 11, 12, 13, 14, 15]
+
+[[marker]]
+page = 1
+text = "[13– 15]"
+entries = [13, 14, 15]
+
+[[marker]]
+page = 1
+text = "[16]"
+entries = [16]
+
+[[marker]]
+page = 1
+text = "[17]"
+entries = [17]
+
+[[marker]]
+page = 2
+text = "[15]"
+entries = [15]
+
+[[marker]]
+page = 2
+text = "[13]"
+entries = [13]
+
+[[marker]]
+page = 2
+text = "[11]"
+entries = [11]
+
+[[marker]]
+page = 2
+text = "[18]"
+entries = [18]
+
+[[marker]]
+page = 2
+text = "[13, 18]"
+entries = [13, 18]
+
+[[marker]]
+page = 2
+text = "[10]"
+entries = [10]
+
+[[marker]]
+page = 2
+text = "[19]"
+entries = [19]
+
+[[marker]]
+page = 2
+text = "[12]"
+entries = [12]
+
+[[marker]]
+page = 2
+text = "[13]"
+entries = [13]
+
+[[marker]]
+page = 2
+text = "[11, 12, 19]"
+entries = [11, 12, 19]
+
+[[marker]]
+page = 2
+text = "[10, 13, 18, 20]"
+entries = [10, 13, 18, 20]
+
+[[marker]]
+page = 8
+text = "[1]"
+entries = [1]
+
+[[marker]]
+page = 8
+text = "[2]"
+entries = [2]
+
+[[marker]]
+page = 8
+text = "[3]"
+entries = [3]
+
+[[marker]]
+page = 8
+text = "[4]"
+entries = [4]
+
+[[marker]]
+page = 8
+text = "[5]"
+entries = [5]
+
+[[marker]]
+page = 8
+text = "[6]"
+entries = [6]
+
+[[marker]]
+page = 8
+text = "[7]"
+entries = [7]
+
+[[marker]]
+page = 8
+text = "[8]"
+entries = [8]
+
+[[marker]]
+page = 8
+text = "[9]"
+entries = [9]
+
+[[marker]]
+page = 8
+text = "[10]"
+entries = [10]
+
+[[marker]]
+page = 8
+text = "[11]"
+entries = [11]
+
+[[marker]]
+page = 8
+text = "[12]"
+entries = [12]
+
+[[marker]]
+page = 8
+text = "[13]"
+entries = [13]
+
+[[marker]]
+page = 8
+text = "[14]"
+entries = [14]
+
+[[marker]]
+page = 8
+text = "[15]"
+entries = [15]
+
+[[marker]]
+page = 8
+text = "[16]"
+entries = [16]
+
+[[marker]]
+page = 8
+text = "[17]"
+entries = [17]
+
+[[marker]]
+page = 8
+text = "[18]"
+entries = [18]
+
+[[marker]]
+page = 8
+text = "[19]"
+entries = [19]
+
+[[marker]]
+page = 8
+text = "[20]"
+entries = [20]
+
+[[marker]]
+page = 8
+text = "[21]"
+entries = [21]
+
+[[marker]]
+page = 11
+text = "[21]"
+entries = [21]
+
+[[mention]]
+page = 2
+text = "Fig. 1A)"
+targets = [
+  { label = "Figure 1", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 1B)"
+targets = [
+  { label = "Figure 1", panel = "B", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 2A"
+targets = [
+  { label = "Figure 2", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 6A"
+targets = [
+  { label = "Figure 6", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs. 2B, 3, 6B, 3"
+targets = [
+  { label = "Figure 2", panel = "B", state = "found" },
+  { label = "Figure 3", state = "found" },
+  { label = "Figure 6", panel = "B", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs 9–12)"
+targets = [
+  { label = "Figure 9", state = "found" },
+  { label = "Figure 10", state = "found" },
+  { label = "Figure 11", state = "found" },
+  { label = "Figure 12", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 2A"
+targets = [
+  { label = "Figure 2", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 6A"
+targets = [
+  { label = "Figure 6", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 2A"
+targets = [
+  { label = "Figure 2", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 6A"
+targets = [
+  { label = "Figure 6", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 3)"
+targets = [
+  { label = "Figure 3", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 7)"
+targets = [
+  { label = "Figure 7", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs. 3 and 7)"
+targets = [
+  { label = "Figure 3", state = "found" },
+  { label = "Figure 7", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs. 17–22"
+targets = [
+  { label = "Figure 17", state = "found" },
+  { label = "Figure 18", state = "found" },
+  { label = "Figure 19", state = "found" },
+  { label = "Figure 20", state = "found" },
+  { label = "Figure 21", state = "found" },
+  { label = "Figure 22", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4"
+targets = [
+  { label = "Figure 4", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4A)"
+targets = [
+  { label = "Figure 4", panel = "A", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4B)"
+targets = [
+  { label = "Figure 4", panel = "B", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4C)"
+targets = [
+  { label = "Figure 4", panel = "C", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4D)"
+targets = [
+  { label = "Figure 4", panel = "D", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 4E)"
+targets = [
+  { label = "Figure 4", panel = "E", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Fig. 8)"
+targets = [
+  { label = "Figure 8", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs. 29–31)"
+targets = [
+  { label = "Figure 29", state = "found" },
+  { label = "Figure 30", state = "found" },
+  { label = "Figure 31", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Figs. 23–28)"
+targets = [
+  { label = "Figure 23", state = "found" },
+  { label = "Figure 24", state = "found" },
+  { label = "Figure 25", state = "found" },
+  { label = "Figure 26", state = "found" },
+  { label = "Figure 27", state = "found" },
+  { label = "Figure 28", state = "found" },
+]
+
+[[mention]]
+page = 5
+text = "Fig. 35)"
+targets = [
+  { label = "Figure 35", state = "found" },
+]
+
+[[mention]]
+page = 5
+text = "Figs. 33-34)"
+targets = [
+  { label = "Figure 33", state = "found" },
+  { label = "Figure 34", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Appendix A"
+targets = [
+  { label = "Appendix A", state = "section" },
+]
+
+[[mention]]
+page = 8
+text = "Section A.4"
+targets = [
+  { label = "Section A.4", state = "section" },
+]
+
+[[mention]]
+page = 8
+text = "Section A.4"
+targets = [
+  { label = "Section A.4", state = "section" },
+]
+
+[[mention]]
+page = 10
+text = "Section A.3"
+targets = [
+  { label = "Section A.3", state = "section" },
+]
+
+[[mention]]
+page = 10
+text = "Fig. 32)"
+targets = [
+  { label = "Figure 32", state = "found" },
+]
+
+[[mention]]
+page = 10
+text = "Appendix C.2"
+targets = [
+  { label = "Appendix C.2", state = "section" },
+]
+
+[[mention]]
+page = 10
+text = "Fig. 5"
+targets = [
+  { label = "Figure 5", state = "found" },
+]
+
+[[object]]
+label = "Figure 1"
+page = 3
+rect = [53.8, 61.3, 519.1, 566.0]
+caption = [53.8, 585.4, 559.8, 715.0]
+
+[[object]]
+label = "Figure 2"
+page = 5
+rect = [43.7, 83.7, 538.0, 376.0]
+caption = [53.8, 386.9, 558.4, 430.7]
+
+[[object]]
+label = "Figure 3"
+page = 6
+rect = [65.8, 83.7, 282.0, 299.9]
+caption = [53.8, 312.8, 295.7, 365.6]
+
+[[object]]
+label = "Figure 4"
+page = 6
+rect = [327.6, 61.3, 558.2, 636.3]
+caption = [318.0, 649.2, 558.2, 690.9]
+
+[[object]]
+label = "Figure 5"
+page = 11
+rect = [54.0, 83.7, 382.0, 411.8]
+caption = [133.2, 424.6, 478.8, 433.6]
+
+[[object]]
+label = "Figure 6"
+page = 13
+rect = [49.6, 83.7, 538.0, 376.0]
+caption = [53.8, 386.9, 558.4, 430.7]
+
+[[object]]
+label = "Figure 7"
+page = 13
+rect = [205.1, 439.8, 406.9, 641.6]
+caption = [53.8, 654.3, 558.2, 685.3]
+
+[[object]]
+label = "Table 1"
+page = 14
+rect = [58.8, 139.9, 557.6, 452.0]
+caption = [53.5, 84.7, 559.3, 126.4]
+
+[[object]]
+label = "Figure 8"
+page = 15
+rect = [192.5, 83.7, 419.5, 310.7]
+caption = [53.8, 323.6, 558.2, 343.4]
+
+[[object]]
+label = "Figure 9"
+page = 15
+rect = [53.8, 352.5, 558.2, 604.7]
+caption = [150.9, 615.6, 461.1, 627.5]
+
+[[object]]
+label = "Figure 10"
+page = 16
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [148.6, 346.8, 463.4, 358.7]
+
+[[object]]
+label = "Figure 11"
+page = 16
+rect = [53.8, 366.8, 558.2, 619.0]
+caption = [148.5, 629.9, 463.5, 641.8]
+
+[[object]]
+label = "Figure 12"
+page = 17
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [148.5, 346.8, 463.5, 358.7]
+
+[[object]]
+label = "Figure 13"
+page = 17
+rect = [179.9, 366.8, 432.1, 619.0]
+caption = [155.0, 629.9, 457.0, 641.8]
+
+[[object]]
+label = "Figure 14"
+page = 18
+rect = [179.9, 83.7, 432.1, 335.9]
+caption = [155.0, 346.8, 457.0, 358.7]
+
+[[object]]
+label = "Figure 15"
+page = 18
+rect = [179.9, 366.8, 432.1, 619.0]
+caption = [154.9, 629.9, 457.1, 641.8]
+
+[[object]]
+label = "Figure 16"
+page = 19
+rect = [179.9, 83.7, 432.1, 335.9]
+caption = [154.9, 346.8, 457.1, 358.7]
+
+[[object]]
+label = "Figure 17"
+page = 19
+rect = [53.8, 366.8, 558.2, 619.0]
+caption = [53.8, 629.9, 558.2, 651.8]
+
+[[object]]
+label = "Figure 18"
+page = 20
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 346.8, 558.2, 368.7]
+
+[[object]]
+label = "Figure 19"
+page = 20
+rect = [53.8, 377.7, 558.2, 629.9]
+caption = [53.8, 640.8, 558.2, 662.7]
+
+[[object]]
+label = "Figure 20"
+page = 21
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 346.8, 558.2, 368.7]
+
+[[object]]
+label = "Figure 21"
+page = 21
+rect = [179.9, 377.7, 432.1, 604.7]
+caption = [53.8, 615.6, 558.4, 637.5]
+
+[[object]]
+label = "Figure 22"
+page = 22
+rect = [179.9, 83.7, 432.1, 310.7]
+caption = [53.8, 321.5, 558.4, 343.4]
+
+[[object]]
+label = "Figure 23"
+page = 22
+rect = [53.8, 352.5, 558.2, 604.7]
+caption = [53.8, 615.6, 559.7, 648.4]
+
+[[object]]
+label = "Figure 24"
+page = 23
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 346.8, 559.7, 379.6]
+
+[[object]]
+label = "Figure 25"
+page = 23
+rect = [53.8, 388.7, 558.2, 640.9]
+caption = [53.8, 651.8, 559.7, 684.6]
+
+[[object]]
+label = "Figure 26"
+page = 24
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 346.8, 559.7, 379.6]
+
+[[object]]
+label = "Figure 27"
+page = 24
+rect = [53.8, 388.7, 558.2, 615.7]
+caption = [53.8, 626.6, 559.7, 648.4]
+
+[[object]]
+label = "Figure 28"
+page = 25
+rect = [53.8, 83.7, 558.2, 310.7]
+caption = [53.8, 321.5, 559.7, 343.4]
+
+[[object]]
+label = "Figure 29"
+page = 25
+rect = [179.9, 352.5, 432.1, 579.5]
+caption = [53.8, 590.4, 559.7, 612.3]
+
+[[object]]
+label = "Figure 30"
+page = 26
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 346.8, 558.2, 379.6]
+
+[[object]]
+label = "Figure 31"
+page = 26
+rect = [53.8, 388.7, 558.2, 640.9]
+caption = [53.8, 651.8, 558.2, 684.6]
+
+[[object]]
+label = "Figure 32"
+page = 27
+rect = [53.8, 83.7, 558.2, 299.9]
+caption = [53.8, 310.7, 558.4, 354.6]
+
+[[object]]
+label = "Figure 33"
+page = 27
+rect = [53.8, 363.6, 558.2, 615.8]
+caption = [53.8, 628.7, 558.2, 659.6]
+
+[[object]]
+label = "Figure 34"
+page = 28
+rect = [53.8, 83.7, 558.2, 335.9]
+caption = [53.8, 348.7, 558.2, 379.6]
+
+[[object]]
+label = "Figure 35"
+page = 28
+rect = [179.9, 388.7, 432.1, 615.7]
+caption = [53.8, 628.6, 558.2, 659.4]

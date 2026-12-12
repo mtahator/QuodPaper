@@ -1,0 +1,1163 @@
+# Golden labels for jclepro-S0959652623026458.pdf (plan-2026-12-12-m6-m8.md, step A0).
+# Drafted with PyMuPDF independently of the engine, then checked by eye on page pictures.
+# Numbers are 1-based; rectangles are PDF points from the page's top-left [x0, y0, x1, y1].
+
+paper = "jclepro-S0959652623026458.pdf"
+pages = 11
+citation_style = "author_year"
+
+[[reference]]
+n = 1
+page = 9
+start = "Ågren, G.I., Hyvonen, R., 2003. Changes "
+year = "2003"
+
+[[reference]]
+n = 2
+page = 9
+start = "Andersen, J.H., Rasmussen, N.L., Ryberg,"
+year = "2022"
+
+[[reference]]
+n = 3
+page = 9
+start = "Aukland, L., Moura Costa, P., Brown, S.,"
+year = "2003"
+
+[[reference]]
+n = 4
+page = 9
+start = "Bauhaus Earth, 2022. Bauhaus Earth. Bauh"
+year = "2022"
+
+[[reference]]
+n = 5
+page = 9
+start = "Bengtson, A., 2003. Framing Technologica"
+year = "2003"
+
+[[reference]]
+n = 6
+page = 9
+start = "Boverket, 2021. Oppna data – regionala b"
+year = "2021"
+
+[[reference]]
+n = 7
+page = 9
+start = "Built by Nature, 2022. Built by nature -"
+year = "2022"
+
+[[reference]]
+n = 8
+page = 9
+start = "Chaudhary, A., Burivalova, Z., Koh, L.P."
+year = "2016"
+
+[[reference]]
+n = 9
+page = 9
+start = "Chen, Z., Gu, H., Bergman, R., Liang, S."
+year = "2020"
+
+[[reference]]
+n = 10
+page = 9
+start = "Churkina, G., Organschi, A., Reyer, C.P."
+year = "2020"
+
+[[reference]]
+n = 11
+page = 9
+start = "Claesson, S., Sahlen, K., Lundmark, T., "
+year = "2001"
+
+[[reference]]
+n = 12
+page = 9
+start = "Cordier, S., Robichaud, F., Blanchet, P."
+year = "2021"
+
+[[reference]]
+n = 13
+page = 9
+start = "Dodoo, A., Gustavsson, L., Sathre, R., 2"
+year = "2009"
+
+[[reference]]
+n = 14
+page = 9
+start = "Ec, 2021a. New EU Forest Strategy for 20"
+year = "2021"
+suffix = "a"
+
+[[reference]]
+n = 15
+page = 9
+start = "Ec, 2021b. The New European Bauhaus Poli"
+year = "2021"
+suffix = "b"
+
+[[reference]]
+n = 16
+page = 9
+start = "Ellsworth-Krebs, K., 2020. Implications "
+year = "2020"
+
+[[reference]]
+n = 17
+page = 9
+start = "Eriksson, A., Bergqvist, J., Nilsson, C."
+year = "2022"
+
+[[reference]]
+n = 18
+page = 9
+start = "FAO, 2020. Forest Product Conversion Fac"
+year = "2020"
+
+[[reference]]
+n = 19
+page = 9
+start = "Fuglestvedt, J.S., Berntsen, T.K., Godal"
+year = "2003"
+
+[[reference]]
+n = 20
+page = 9
+start = "Gustavsson, L., Haus, S., Lundblad, M., "
+year = "2017"
+
+[[reference]]
+n = 21
+page = 9
+start = "Gustavsson, L., Nguyen, T., Sathre, R., "
+year = "2021"
+
+[[reference]]
+n = 22
+page = 9
+start = "Hafner, A., Rüter, S., 2018. Method for "
+year = "2018"
+
+[[reference]]
+n = 23
+page = 9
+start = "Harmon, M.E., 2019. Have product substit"
+year = "2019"
+
+[[reference]]
+n = 24
+page = 9
+start = "Harmon, M.E., Krankina, O., Sexton, J., "
+year = "2000"
+
+[[reference]]
+n = 25
+page = 9
+start = "Havlík, P., Valin, H., Mosnier, A., Fran"
+year = "2018"
+
+[[reference]]
+n = 26
+page = 9
+start = "Head, M., Levasseur, A., Beauregard, R.,"
+year = "2020"
+
+[[reference]]
+n = 27
+page = 9
+start = "Herajarvi, H., 2019. Wooden buildings as"
+year = "2019"
+
+[[reference]]
+n = 28
+page = 9
+start = "Hildebrandt, J., Hagemann, N., Thran, D."
+year = "2017"
+
+[[reference]]
+n = 29
+page = 9
+start = "Himes, A., Busby, G., 2020. Wood buildin"
+year = "2020"
+
+[[reference]]
+n = 30
+page = 9
+start = "Huebner, G.M., Shipworth, D., 2017. All "
+year = "2017"
+
+[[reference]]
+n = 31
+page = 10
+start = "Hurmekoski, E., Jonsson, R., Nord, T., 2"
+year = "2015"
+
+[[reference]]
+n = 32
+page = 10
+start = "Hurmekoski, E., Smyth, C.E., Stern, T., "
+year = "2021"
+
+[[reference]]
+n = 33
+page = 10
+start = "Hurmekoski, E., Suuronen, J., Ahlvik, L."
+year = "2022"
+
+[[reference]]
+n = 34
+page = 10
+start = "Ivanova, D., Büchs, M., 2022. Implicatio"
+year = "2022"
+
+[[reference]]
+n = 35
+page = 10
+start = "Jonsson, M., Bengtsson, J., Moen, J., Ga"
+year = "2020"
+
+[[reference]]
+n = 36
+page = 10
+start = "Jonsson, R., Rinaldi, F., Pilli, R., Fio"
+year = "2021"
+
+[[reference]]
+n = 37
+page = 10
+start = "Joos, F., Colin Prentice, I., Sitch, S.,"
+year = "2001"
+
+[[reference]]
+n = 38
+page = 10
+start = "Joos, F., Roth, R., Fuglestvedt, J.S., P"
+year = "2013"
+
+[[reference]]
+n = 39
+page = 10
+start = "Kinnunen, A., Talvitie, I., Ottelin, J.,"
+year = "2022"
+
+[[reference]]
+n = 40
+page = 10
+start = "Kruys, N., Jonsson, B.G., Ståhl, G., 200"
+year = "2002"
+
+[[reference]]
+n = 41
+page = 10
+start = "Lauri, P., Forsell, N., Di Fulvio, F., S"
+year = "2021"
+
+[[reference]]
+n = 42
+page = 10
+start = "Leskinen, P., Cardellini, G., Gonzalez-G"
+year = "2018"
+
+[[reference]]
+n = 43
+page = 10
+start = "Leturcq, P., 2020. GHG displacement fact"
+year = "2020"
+
+[[reference]]
+n = 44
+page = 10
+start = "Malmqvist, T., Borgstrom, S., Brismark, "
+year = "2021"
+
+[[reference]]
+n = 45
+page = 10
+start = "Mantau, U., 2010. Input and output coeff"
+year = "2010"
+
+[[reference]]
+n = 46
+page = 10
+start = "Marklund, L.G., 1988. Biomass Functions "
+year = "1988"
+
+[[reference]]
+n = 47
+page = 10
+start = "Mas-Colell, A., Whinston, M.D., Green, J"
+year = "1995"
+
+[[reference]]
+n = 48
+page = 10
+start = "Mazziotta, A., Lundstrom, J., Forsell, N"
+year = "2022"
+
+[[reference]]
+n = 49
+page = 10
+start = "Mishra, A., Humpenoder, F., Churkina, G."
+year = "2022"
+
+[[reference]]
+n = 50
+page = 10
+start = "Myhre, G., 2013. Anthropogenic and Natur"
+year = "2013"
+
+[[reference]]
+n = 51
+page = 10
+start = "Myllyviita, T., Soimakallio, S., Judl, J"
+year = "2021"
+
+[[reference]]
+n = 52
+page = 10
+start = "Myllyviita, T., Hurmekoski, E., Kunttu, "
+year = "2022"
+
+[[reference]]
+n = 53
+page = 10
+start = "Pan, W., Kim, M.-K., Ning, Z., Yang, H.,"
+year = "2020"
+
+[[reference]]
+n = 54
+page = 10
+start = "Peichl, M., Martínez-García, E., Fransso"
+year = "2022"
+
+[[reference]]
+n = 55
+page = 10
+start = "Penaloza, D., Erlandsson, M., Falk, A., "
+year = "2016"
+
+[[reference]]
+n = 56
+page = 10
+start = "Penaloza, D., Røyne, F., Sandin, G., Sva"
+year = "2019"
+
+[[reference]]
+n = 57
+page = 10
+start = "Petersson, H., Ståhl, G., 2006. Function"
+year = "2006"
+
+[[reference]]
+n = 58
+page = 10
+start = "Piccardo, C., Gustavsson, L., 2021. Impl"
+year = "2021"
+
+[[reference]]
+n = 59
+page = 10
+start = "Roos, A., Hoen, H.-F., Aguilar, F.X., Ha"
+year = "2022"
+
+[[reference]]
+n = 60
+page = 10
+start = "Rudenstam, S., 2021. Flervåningshusbygga"
+year = "2021"
+
+[[reference]]
+n = 61
+page = 10
+start = "Rüter, S., Matthews, R.W., Lundblad, M.,"
+year = "2019"
+
+[[reference]]
+n = 62
+page = 10
+start = "Ruuska, A., Hakkinen, T., 2012. Potentia"
+year = "2012"
+
+[[reference]]
+n = 63
+page = 10
+start = "Sandstrom, F., Petersson, H., Kruys, N.,"
+year = "2007"
+
+[[reference]]
+n = 64
+page = 10
+start = "Sathre, R., O’Connor, J., 2010. Meta-ana"
+year = "2010"
+
+[[reference]]
+n = 65
+page = 10
+start = "SCB, 2016. Statistik Bostadsbeståand. Va"
+year = "2016"
+
+[[reference]]
+n = 66
+page = 10
+start = "SCB, 2022a. Completed dwellings in newly"
+year = "2022"
+suffix = "a"
+
+[[reference]]
+n = 67
+page = 10
+start = "SCB, 2022b. Dwellings in newly construct"
+year = "2022"
+suffix = "b"
+
+[[reference]]
+n = 68
+page = 10
+start = "SCB, 2022c. Population by sex and countr"
+year = "2022"
+suffix = "c"
+
+[[reference]]
+n = 69
+page = 10
+start = "SCB, 2023. Total emissions and removals "
+year = "2023"
+
+[[reference]]
+n = 70
+page = 10
+start = "Schweinle, J., Kothke, M., Englert, H., "
+year = "2018"
+
+[[reference]]
+n = 71
+page = 10
+start = "Seppala, J., Heinonen, T., Pukkala, T., "
+year = "2019"
+
+[[reference]]
+n = 72
+page = 10
+start = "SFA, 2022. Gross and net felled volume ("
+year = "2022"
+
+[[reference]]
+n = 73
+page = 10
+start = "Skogsstyrelsen, 2022a. Bruttoavverkning."
+year = "2022"
+suffix = "a"
+
+[[reference]]
+n = 74
+page = 10
+start = "Skogsstyrelsen, 2022b. Skogsdata 2022. A"
+year = "2022"
+suffix = "b"
+
+[[reference]]
+n = 75
+page = 10
+start = "Soimakallio, S., Kalliokoski, T., Lehton"
+year = "2021"
+
+[[reference]]
+n = 76
+page = 10
+start = "Soimakallio, S., Bottcher, H., Niemi, J."
+year = "2022"
+
+[[reference]]
+n = 77
+page = 10
+start = "Sveriges Miljomål, 2023. Forandring av a"
+year = "2023"
+
+[[reference]]
+n = 78
+page = 10
+start = "Swedish University of Agricultural Scien"
+year = "2023"
+
+[[reference]]
+n = 79
+page = 10
+start = "Swedish Wood, 2023. Low-rise and Multi-S"
+year = "2023"
+
+[[reference]]
+n = 80
+page = 10
+start = "Trinomics, VITO, Wageningen University &"
+year = "2021"
+
+[[reference]]
+n = 81
+page = 11
+start = "UNEP, 2022. 2021 Global Status Report fo"
+year = "2022"
+
+[[reference]]
+n = 82
+page = 11
+start = "UNFCCC, 2022. Introduction to mitigation"
+year = "2022"
+
+[[reference]]
+n = 83
+page = 11
+start = "Werner, F., 2022a. Ecoinvent 3.8 Dataset"
+year = "2022"
+suffix = "a"
+
+[[reference]]
+n = 84
+page = 11
+start = "Werner, F., 2022b. Ecoinvent 3.8 Dataset"
+year = "2022"
+suffix = "b"
+
+[[reference]]
+n = 85
+page = 11
+start = "Wernet, G., Bauer, C., Steubing, B., Rei"
+year = "2016"
+
+[[reference]]
+n = 86
+page = 11
+start = "Wikstrom, P., Edenius, L., Elfving, B., "
+year = "2011"
+
+[[marker]]
+page = 1
+text = "(UNEP, 2022)"
+entries = [81]
+
+[[marker]]
+page = 1
+text = "(Sathre and O’Connor, 2010; Leskinen et al., 2018; Myllyviita et al., 2021)"
+entries = [42, 51, 64]
+
+[[marker]]
+page = 1
+text = "(Gustavsson et al. 2017, 2021; Head et al., 2020; Andersen et al., 2022; Penaloza et al., 2016; Chen et al., 2020; Cordier et al., 2021; Piccardo and Gustavsson, 2021; Himes and Busby, 2020; Mishra et al., 2022)"
+entries = [2, 9, 12, 20, 21, 26, 29, 49, 55, 58]
+
+[[marker]]
+page = 1
+text = "(EC, 2021a)"
+entries = [14]
+
+[[marker]]
+page = 1
+text = "(EC, 2021b)"
+entries = [15]
+
+[[marker]]
+page = 1
+text = "(Built by Nature, 2022)"
+entries = [7]
+
+[[marker]]
+page = 1
+text = "(Bauhaus Earth, 2022)"
+entries = [4]
+
+[[marker]]
+page = 1
+text = "(Ivanova and Büchs, 2022)"
+entries = [34]
+
+[[marker]]
+page = 1
+text = "(Ellsworth-Krebs, 2020)"
+entries = [16]
+
+[[marker]]
+page = 1
+text = "(Huebner and Shipworth, 2017; Ivanova and Büchs, 2022)"
+entries = [30, 34]
+
+[[marker]]
+page = 1
+text = "(Trinomics et al., 2021)"
+entries = [80]
+
+[[marker]]
+page = 2
+text = "(Swedish Wood, 2023)"
+entries = [79]
+
+[[marker]]
+page = 2
+text = "(SCB, 2022a; SCB, 2022b)"
+entries = [66, 67]
+
+[[marker]]
+page = 2
+text = "(Malmqvist et al., 2021; SCB, 2022a)"
+entries = [44, 66]
+
+[[marker]]
+page = 2
+text = "(Bengtson, 2003)"
+entries = [5]
+
+[[marker]]
+page = 2
+text = "(Gustavsson et al., 2021; Andersen et al., 2022)"
+entries = [2, 21]
+
+[[marker]]
+page = 2
+text = "(Roos et al., 2022)"
+entries = [59]
+
+[[marker]]
+page = 2
+text = "(Boverket, 2021; SCB, 2022a)"
+entries = [6, 66]
+
+[[marker]]
+page = 2
+text = "(SCB, 2022a)"
+entries = [66]
+
+[[marker]]
+page = 2
+text = "(EC, 2021a)"
+entries = [14]
+
+[[marker]]
+page = 2
+text = "(Sathre and O’Connor, 2010)"
+entries = [64]
+
+[[marker]]
+page = 2
+text = "(Hurmekoski et al., 2021)"
+entries = [32]
+
+[[marker]]
+page = 2
+text = "(Mas-Colell et al., 1995)"
+entries = [47]
+
+[[marker]]
+page = 2
+text = "(Aukland et al., 2003)"
+entries = [3]
+
+[[marker]]
+page = 2
+text = "(Schweinle et al., 2018; Harmon, 2019; Jonsson et al., 2021; Hurmekoski et al., 2022)"
+entries = [23, 33, 36, 70]
+
+[[marker]]
+page = 2
+text = "(Leturcq, 2020)"
+entries = [43]
+
+[[marker]]
+page = 2
+text = "(Hurmekoski et al., 2022)"
+entries = [33]
+
+[[marker]]
+page = 2
+text = "(UNFCCC, 2022)"
+entries = [82]
+
+[[marker]]
+page = 2
+text = "(Hurmekoski et al., 2021)"
+entries = [32]
+
+[[marker]]
+page = 2
+text = "(Sveriges Miljomål, 2023; Swedish University of Agricultural, 2023)"
+entries = [77, 78]
+
+[[marker]]
+page = 2
+text = "Hafner and Rüter (2018)"
+entries = [22]
+
+[[marker]]
+page = 3
+text = "(Swedish Wood, 2023)"
+entries = [79]
+
+[[marker]]
+page = 3
+text = "(SCB, 2022a, 2022b; Boverket, 2021)"
+entries = [6, 66, 67]
+
+[[marker]]
+page = 3
+text = "(SCB, 2022c)"
+entries = [68]
+
+[[marker]]
+page = 3
+text = "(SCB, 2022a, 2022b)"
+entries = [66, 67]
+
+[[marker]]
+page = 4
+text = "(Rudenstam 2021)"
+entries = [60]
+
+[[marker]]
+page = 4
+text = "(Wernet et al., 2016)"
+entries = [85]
+
+[[marker]]
+page = 4
+text = "(SCB, 2016)"
+entries = [65]
+
+[[marker]]
+page = 4
+text = "Gustavsson et al. (2017)"
+entries = [20]
+
+[[marker]]
+page = 4
+text = "Dodoo et al. (2009)"
+entries = [13]
+
+[[marker]]
+page = 4
+text = "Gustavsson et al. (2017)"
+entries = [20]
+
+[[marker]]
+page = 5
+text = "(FAO, 2020)"
+entries = [18]
+
+[[marker]]
+page = 5
+text = "(Mantau, 2010)"
+entries = [45]
+
+[[marker]]
+page = 5
+text = "(Werner, 2022a, 2022b)"
+entries = [83, 84]
+
+[[marker]]
+page = 5
+text = "(Rüter et al., 2019)"
+entries = [61]
+
+[[marker]]
+page = 5
+text = "(Wikstrom et al., 2011)"
+entries = [86]
+
+[[marker]]
+page = 5
+text = "(Eriksson et al., 2022)"
+entries = [17]
+
+[[marker]]
+page = 5
+text = "(Skogsstyrelsen, 2022a)"
+entries = [73]
+
+[[marker]]
+page = 5
+text = "(Skogsstyrelsen, 2022b)"
+entries = [74]
+
+[[marker]]
+page = 5
+text = "(Ågren and Hyvonen, 2003)"
+entries = [1]
+
+[[marker]]
+page = 5
+text = "(Harmon et al., 2000)"
+entries = [24]
+
+[[marker]]
+page = 5
+text = "(Havlík et al., 2018; Lauri et al., 2021)"
+entries = [25, 41]
+
+[[marker]]
+page = 5
+text = "(Fuglestvedt et al., 2003, Myhre, 2013)"
+entries = [19, 50]
+
+[[marker]]
+page = 5
+text = "(Joos et al., 2001, 2013)"
+entries = [37, 38]
+
+[[marker]]
+page = 5
+text = "Marklund (1988)"
+entries = [46]
+
+[[marker]]
+page = 5
+text = "Petersson and Ståhl (2006)"
+entries = [57]
+
+[[marker]]
+page = 5
+text = "Claesson et al. (2001)"
+entries = [11]
+
+[[marker]]
+page = 5
+text = "Kruys et al. (2002)"
+entries = [40]
+
+[[marker]]
+page = 5
+text = "Sandstrom et al. (2007)"
+entries = [63]
+
+[[marker]]
+page = 6
+text = "(SFA, 2022)"
+entries = [72]
+
+[[marker]]
+page = 6
+text = "(Lauri et al., 2021)"
+entries = [41]
+
+[[marker]]
+page = 6
+text = "(Pan et al., 2020)"
+entries = [53]
+
+[[marker]]
+page = 6
+text = "(SFA, 2022)"
+entries = [72]
+
+[[marker]]
+page = 6
+text = "(Churkina et al., 2020)"
+entries = [10]
+
+[[marker]]
+page = 6
+text = "(Mazziotta et al., 2022; Chaudhary et al., 2016)"
+entries = [8, 48]
+
+[[marker]]
+page = 6
+text = "(Jonsson et al., 2020)"
+entries = [35]
+
+[[marker]]
+page = 6
+text = "(Peichl et al., 2022)"
+entries = [54]
+
+[[marker]]
+page = 6
+text = "(Mazziotta et al., 2022)"
+entries = [48]
+
+[[marker]]
+page = 6
+text = "Andersen et al. (2022)"
+entries = [2]
+
+[[marker]]
+page = 6
+text = "Andersen et al. (2022)"
+entries = [2]
+
+[[marker]]
+page = 7
+text = "(Hurmekoski et al., 2022)"
+entries = [33]
+
+[[marker]]
+page = 7
+text = "(SCB, 2023)"
+entries = [69]
+
+[[marker]]
+page = 7
+text = "(Gustavsson et al. 2017, 2021; Piccardo and Gustavsson, 2021; Andersen et al., 2022; Churkina et al., 2020; Hildebrandt et al., 2017; Myllyviita et al., 2022)"
+entries = [2, 10, 20, 21, 28, 52, 58]
+
+[[marker]]
+page = 7
+text = "(Seppala et al., 2019; Soimakallio et al., 2021; Mazziotta et al., 2022)"
+entries = [48, 71, 75]
+
+[[marker]]
+page = 7
+text = "(Soimakallio et al., 2022)"
+entries = [76]
+
+[[marker]]
+page = 7
+text = "(Myllyviita et al., 2022)"
+entries = [52]
+
+[[marker]]
+page = 7
+text = "(Penaloza et al., 2019; Piccardo and Gustavsson, 2021)"
+entries = [56, 58]
+
+[[marker]]
+page = 7
+text = "(Penaloza et al., 2019)"
+entries = [56]
+
+[[marker]]
+page = 7
+text = "(Piccardo and Gustavsson, 2021)"
+entries = [58]
+
+[[marker]]
+page = 7
+text = "Myllyviita et al. (2022)"
+entries = [52]
+
+[[marker]]
+page = 7
+text = "Gustavsson et al. (2017)"
+entries = [20]
+
+[[marker]]
+page = 7
+text = "Ruuska and Hakkinen (2012)"
+entries = [62]
+
+[[marker]]
+page = 8
+text = "(Ivanova and Büchs, 2022)"
+entries = [34]
+
+[[marker]]
+page = 8
+text = "(Kinnunen et al., 2022)"
+entries = [39]
+
+[[marker]]
+page = 8
+text = "(Herajarvi, 2019; Kinnunen et al., 2022)"
+entries = [27, 39]
+
+[[marker]]
+page = 8
+text = "(Kinnunen et al., 2022)"
+entries = [39]
+
+[[mention]]
+page = 2
+text = "Fig. 1"
+targets = [
+  { label = "Figure 1", state = "found" },
+]
+
+[[mention]]
+page = 2
+text = "Section 2.2)"
+targets = [
+  { label = "Section 2.2", state = "section" },
+]
+
+[[mention]]
+page = 2
+text = "Section 2.3)"
+targets = [
+  { label = "Section 2.3", state = "section" },
+]
+
+[[mention]]
+page = 2
+text = "Section 2.4)"
+targets = [
+  { label = "Section 2.4", state = "section" },
+]
+
+[[mention]]
+page = 3
+text = "Fig. 2"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Table 1"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Table 2"
+targets = [
+  { label = "Table 2", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Table 3"
+targets = [
+  { label = "Table 3", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Section 2.2"
+targets = [
+  { label = "Section 2.2", state = "section" },
+]
+
+[[mention]]
+page = 5
+text = "Section 2.3"
+targets = [
+  { label = "Section 2.3", state = "section" },
+]
+
+[[mention]]
+page = 5
+text = "Section 2.1"
+targets = [
+  { label = "Section 2.1", state = "section" },
+]
+
+[[mention]]
+page = 5
+text = "Fig. 3"
+targets = [
+  { label = "Figure 3", state = "found" },
+]
+
+[[mention]]
+page = 6
+text = "Fig. 4"
+targets = [
+  { label = "Figure 4", state = "found" },
+]
+
+[[mention]]
+page = 6
+text = "Fig. 5"
+targets = [
+  { label = "Figure 5", state = "found" },
+]
+
+[[mention]]
+page = 6
+text = "Fig. 2"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 6
+text = "Fig. 2"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 7
+text = "Fig. 2"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Fig. 6"
+targets = [
+  { label = "Figure 6", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Fig. 5"
+targets = [
+  { label = "Figure 5", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Fig. 2"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 9
+text = "Appendix A"
+targets = [
+  { label = "Appendix A", state = "section" },
+]
+
+[[object]]
+label = "Figure 1"
+page = 3
+rect = [39.6, 55.4, 556.7, 265.9]
+caption = [37.6, 272.6, 559.8, 313.0]
+
+[[object]]
+label = "Figure 2"
+page = 3
+rect = [125.6, 558.0, 469.7, 716.7]
+caption = [37.6, 723.3, 559.8, 744.5]
+
+[[object]]
+label = "Table 1"
+page = 4
+rect = [43.6, 638.9, 282.1, 739.6]
+caption = [37.6, 586.6, 290.8, 636.6]
+
+[[object]]
+label = "Table 2"
+page = 4
+rect = [312.6, 114.5, 541.6, 348.2]
+caption = [306.6, 52.5, 559.8, 112.1]
+
+[[object]]
+label = "Table 3"
+page = 4
+rect = [312.6, 413.2, 544.0, 471.3]
+caption = [306.6, 370.4, 559.8, 411.1]
+
+[[object]]
+label = "Figure 3"
+page = 6
+rect = [39.6, 55.4, 287.5, 280.1]
+caption = [37.6, 286.6, 290.8, 336.6]
+
+[[object]]
+label = "Figure 4"
+page = 6
+rect = [332.3, 433.3, 531.9, 697.5]
+caption = [306.6, 704.1, 559.8, 744.5]
+
+[[object]]
+label = "Figure 5"
+page = 7
+rect = [125.6, 55.4, 469.6, 269.5]
+caption = [37.6, 276.1, 559.8, 316.5]
+
+[[object]]
+label = "Figure 6"
+page = 8
+rect = [63.3, 414.2, 262.9, 688.0]
+caption = [37.6, 694.6, 290.8, 744.5]

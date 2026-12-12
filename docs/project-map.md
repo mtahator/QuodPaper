@@ -122,6 +122,16 @@ practice: fact
 - best: a label keeps its printed number; a sentence is not a caption — `test:labels_keep_the_printed_number_and_sentences_are_not_captions`
 check: `cargo test -p ep-document-core intel`
 
+## #golden Measuring references, citations, mentions and boxes
+tags: golden, labels, intel-score, precision, recall, citation styles, fixtures
+connects: #text #labels #references #objects
+practice: fact test data
+- Hand-checked labels for four papers of four citation styles (numeric brackets, superscripts, author–year with year suffixes and corporate authors, the PDF's own links): `fixtures/golden/intel/*.toml`, papers listed in `fixtures/papers.toml`; two publishers refuse scripted downloads, so those two are copied by hand (`manual = true`).
+- `cargo xtask intel-score [--paper <name>]` runs `engines/document/facade/tests/intel_score.rs` and writes `target/intel-score.json`; set `EP_MODELS_DIR` for the layout model. Baseline and how the labels were made: `docs/design/review-2026-12-12-intel.md`.
+- Rule: a change to references, citation markers, mentions or figure/table boxes reports the score before and after (plan-2026-12-12-m6-m8.md §4.3).
+- best: the scorer counts hits, misses and extras the same way for every measure — `test:the_scorer_counts_hits_misses_and_extras`
+check: `cargo test -p ep-document --test intel_score` · `cargo xtask intel-score`
+
 ## #equations Equations and LaTeX
 tags: equation, latex, formula, pix2tex, katex, refinement
 connects: #text #labels #models

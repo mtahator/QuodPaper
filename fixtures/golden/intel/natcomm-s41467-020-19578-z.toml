@@ -1,0 +1,685 @@
+# Golden labels for natcomm-s41467-020-19578-z.pdf (plan-2026-12-12-m6-m8.md, step A0).
+# Drafted with PyMuPDF independently of the engine, then checked by eye on page pictures.
+# Numbers are 1-based; rectangles are PDF points from the page's top-left [x0, y0, x1, y1].
+
+paper = "natcomm-s41467-020-19578-z.pdf"
+pages = 9
+citation_style = "superscript"
+
+[[reference]]
+n = 1
+page = 8
+start = "Sedjo, R. A. Forests. Environment 31, 14"
+year = "1989"
+
+[[reference]]
+n = 2
+page = 8
+start = "Adams, D. M., Alig, R. J., McCarl, B. A."
+year = "1999"
+
+[[reference]]
+n = 3
+page = 8
+start = "Smith, P. et al. Agriculture, Forestry a"
+year = "2014"
+
+[[reference]]
+n = 4
+page = 8
+start = "IPCC. Global Warming of 1.5 C An IPCC Sp"
+year = "2019"
+
+[[reference]]
+n = 5
+page = 8
+start = "IPCC. Climate Change and Land: An IPCC S"
+year = "2019"
+
+[[reference]]
+n = 6
+page = 8
+start = "Grassi, G. et al. The key role of forest"
+year = "2017"
+
+[[reference]]
+n = 7
+page = 8
+start = "Forsell, N. et al. Assessing the INDCs’ "
+year = "2016"
+
+[[reference]]
+n = 8
+page = 8
+start = "United Nations. New York Declaration on "
+year = "2014"
+
+[[reference]]
+n = 9
+page = 8
+start = "Plantinga, A. J., Mauldin, T. & Miller, "
+year = "1999"
+
+[[reference]]
+n = 10
+page = 8
+start = "Adams, D. M., Alig, R. J., McCarl, B. A."
+year = "1999"
+
+[[reference]]
+n = 11
+page = 8
+start = "Sohngen, B. & Mendelsohn, R. An optimal "
+year = "2003"
+
+[[reference]]
+n = 12
+page = 8
+start = "Richards, K. R. & Stokes, C. A review of"
+year = "2004"
+
+[[reference]]
+n = 13
+page = 8
+start = "Murray, B. et al. Greenhouse Gas Mitigat"
+year = "2005"
+
+[[reference]]
+n = 14
+page = 8
+start = "Lal, R. Global potential of soil carbon "
+year = "2003"
+
+[[reference]]
+n = 15
+page = 8
+start = "McCarl, B. A. & Schneider, U. A. (Americ"
+year = "2001"
+
+[[reference]]
+n = 16
+page = 8
+start = "Kindermann, G. et al. Global cost estima"
+year = "2008"
+
+[[reference]]
+n = 17
+page = 8
+start = "Busch, J. et al. Potential for low-cost "
+year = "2019"
+
+[[reference]]
+n = 18
+page = 8
+start = "Busch, J. & Engelmann, J. Cost-effective"
+year = "2016"
+
+[[reference]]
+n = 19
+page = 8
+start = "Tian, X., Sohngen, B., Baker, J., Ohrel,"
+year = "2018"
+
+[[reference]]
+n = 20
+page = 8
+start = "Kim, S. J., Baker, J. S., Sohngen, B. L."
+year = "2018"
+
+[[reference]]
+n = 21
+page = 8
+start = "Baker, J., Wade, C., Sohngen, B., Ohrel,"
+year = "2019"
+
+[[reference]]
+n = 22
+page = 8
+start = "Griscom, B. W. et al. Natural climate so"
+year = "2017"
+
+[[reference]]
+n = 23
+page = 8
+start = "Tian, X. et al. Forests continue to be a"
+year = "2018"
+
+[[reference]]
+n = 24
+page = 8
+start = "Busch, J. et al. Potential for low-cost "
+year = "2019"
+
+[[reference]]
+n = 25
+page = 8
+start = "Riahi, K. et al. The shared socioeconomi"
+year = "2017"
+
+[[reference]]
+n = 26
+page = 8
+start = "U.S. Energy Information Administration. "
+year = "2018"
+
+[[reference]]
+n = 27
+page = 8
+start = "IPCC. Global Warming of 1.5 C An IPCC Sp"
+year = "2019"
+
+[[reference]]
+n = 28
+page = 8
+start = "van Vuuren, D. P. et al. The costs of ac"
+year = "2020"
+
+[[reference]]
+n = 29
+page = 8
+start = "Roe, S. et al. Contribution of the land "
+year = "2019"
+
+[[reference]]
+n = 30
+page = 8
+start = "Ohrel, S. B. Policy perspective on the r"
+year = "2019"
+
+[[reference]]
+n = 31
+page = 8
+start = "Global Partnership on Forest Landscape R"
+year = "2020"
+
+[[reference]]
+n = 32
+page = 9
+start = "Seddon, N., Turner, B., Berry, P., Chaus"
+year = "2019"
+
+[[reference]]
+n = 33
+page = 9
+start = "Riahi, K. et al. Locked into Copenhagen "
+year = "2015"
+
+[[reference]]
+n = 34
+page = 9
+start = "Favero, A. & Mendelsohn, R. Using market"
+year = "2014"
+
+[[reference]]
+n = 35
+page = 9
+start = "Huppmann, D. et al. IAMC 1.5 °C Scenario"
+year = "2018"
+
+[[reference]]
+n = 36
+page = 9
+start = "Sohngen, B., Mendelsohn, R. & Sedjo, R. "
+year = "1999"
+
+[[reference]]
+n = 37
+page = 9
+start = "Sohngen, B., Mendelsohn, R. & Sedjo, R. "
+year = "2001"
+
+[[reference]]
+n = 38
+page = 9
+start = "Gonzalez, P., Neilson, R. P., Lenihan, J"
+year = "2010"
+
+[[reference]]
+n = 39
+page = 9
+start = "Kim, J. B. et al. Assessing climate chan"
+year = "2017"
+
+[[reference]]
+n = 40
+page = 9
+start = "Baker, J. S. et al. Logging residue supp"
+year = "2018"
+
+[[reference]]
+n = 41
+page = 9
+start = "Sohngen, B., Salem, M. E., Baker, J. S.,"
+year = "2019"
+
+[[reference]]
+n = 42
+page = 9
+start = "White House. Appendix D: Model documenta"
+year = "2016"
+
+[[reference]]
+n = 43
+page = 9
+start = "Buchner, B. et al. Global landscape of c"
+year = "2015"
+
+[[reference]]
+n = 44
+page = 9
+start = "Tian, X., Sohngen, B., Kim, J. B., Ohrel"
+year = "2016"
+
+[[reference]]
+n = 45
+page = 9
+start = "Baker, J. S., Sohngen, B. L., Ohrel, S. "
+year = "2017"
+
+[[reference]]
+n = 46
+page = 9
+start = "Daigneault, A., Sohngen, B. & Sedjo, R. "
+year = "2012"
+
+[[reference]]
+n = 47
+page = 9
+start = "Favero, A., Daigneault, A. & Sohngen, B."
+year = "2020"
+
+[[reference]]
+n = 48
+page = 9
+start = "Mendelsohn, R. & Sohngen, B. The net car"
+year = "2019"
+
+[[reference]]
+n = 49
+page = 9
+start = "FAOSTAT. UN Food and Agricultural Organi"
+year = "2019"
+
+[[reference]]
+n = 50
+page = 9
+start = "U. S. Energy Information Administration."
+year = "2018"
+
+[[reference]]
+n = 51
+page = 9
+start = "Daigneault, A. et al. Developing detaile"
+year = "2019"
+
+[[reference]]
+n = 52
+page = 9
+start = "Vivid Economics. State and Trends of Car"
+year = "2017"
+
+[[reference]]
+n = 53
+page = 9
+start = "Barron, A. R., Fawcett, A. A., Hafstead,"
+year = "2018"
+
+[[reference]]
+n = 54
+page = 9
+start = "Curtis, P. G., Slay, C. M., Harris, N. L"
+year = "2018"
+
+[[marker]]
+page = 2
+text = "1,2"
+entries = [1, 2]
+
+[[marker]]
+page = 2
+text = "3"
+entries = [3]
+
+[[marker]]
+page = 2
+text = "27"
+entries = [27]
+
+[[marker]]
+page = 2
+text = "4,5"
+entries = [4, 5]
+
+[[marker]]
+page = 2
+text = "6–8"
+entries = [6, 7, 8]
+
+[[marker]]
+page = 2
+text = "9–18"
+entries = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+
+[[marker]]
+page = 2
+text = "19–21"
+entries = [19, 20, 21]
+
+[[marker]]
+page = 2
+text = "28"
+entries = [28]
+
+[[marker]]
+page = 2
+text = "22"
+entries = [22]
+
+[[marker]]
+page = 2
+text = "23"
+entries = [23]
+
+[[marker]]
+page = 2
+text = "24"
+entries = [24]
+
+[[marker]]
+page = 2
+text = "29"
+entries = [29]
+
+[[marker]]
+page = 2
+text = "25"
+entries = [25]
+
+[[marker]]
+page = 2
+text = "26"
+entries = [26]
+
+[[marker]]
+page = 2
+text = "22"
+entries = [22]
+
+[[marker]]
+page = 2
+text = "17"
+entries = [17]
+
+[[marker]]
+page = 2
+text = "30"
+entries = [30]
+
+[[marker]]
+page = 4
+text = "31"
+entries = [31]
+
+[[marker]]
+page = 5
+text = "32"
+entries = [32]
+
+[[marker]]
+page = 6
+text = "35"
+entries = [35]
+
+[[marker]]
+page = 6
+text = "11,21,36,37"
+entries = [11, 21, 36, 37]
+
+[[marker]]
+page = 6
+text = "27"
+entries = [27]
+
+[[marker]]
+page = 6
+text = "38,39"
+entries = [38, 39]
+
+[[marker]]
+page = 6
+text = "33,34"
+entries = [33, 34]
+
+[[marker]]
+page = 6
+text = "29"
+entries = [29]
+
+[[marker]]
+page = 6
+text = "20,40"
+entries = [20, 40]
+
+[[marker]]
+page = 6
+text = "20,41,42"
+entries = [20, 41, 42]
+
+[[marker]]
+page = 6
+text = "29"
+entries = [29]
+
+[[marker]]
+page = 6
+text = "19,43,44"
+entries = [19, 43, 44]
+
+[[marker]]
+page = 6
+text = "11,16,45"
+entries = [11, 16, 45]
+
+[[marker]]
+page = 6
+text = "21,34,46"
+entries = [21, 34, 46]
+
+[[marker]]
+page = 7
+text = "25"
+entries = [25]
+
+[[marker]]
+page = 7
+text = "50"
+entries = [50]
+
+[[marker]]
+page = 7
+text = "42"
+entries = [42]
+
+[[marker]]
+page = 7
+text = "19"
+entries = [19]
+
+[[marker]]
+page = 7
+text = "19,40"
+entries = [19, 40]
+
+[[marker]]
+page = 7
+text = "51"
+entries = [51]
+
+[[marker]]
+page = 7
+text = "52"
+entries = [52]
+
+[[marker]]
+page = 7
+text = "40,45,53"
+entries = [40, 45, 53]
+
+[[marker]]
+page = 7
+text = "11,47"
+entries = [11, 47]
+
+[[marker]]
+page = 7
+text = "48"
+entries = [48]
+
+[[marker]]
+page = 7
+text = "41"
+entries = [41]
+
+[[marker]]
+page = 7
+text = "49"
+entries = [49]
+
+[[marker]]
+page = 7
+text = "54"
+entries = [54]
+
+[[marker]]
+page = 8
+text = "19,20"
+entries = [19, 20]
+
+[[mention]]
+page = 2
+text = "Table 1"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 2
+text = "Supplementary Fig. 1"
+targets = [
+  { label = "Supplementary Figure 1", state = "supplementary" },
+]
+
+[[mention]]
+page = 2
+text = "Supplementary Data 1)"
+targets = [
+  { label = "Supplementary Data 1", state = "supplementary" },
+]
+
+[[mention]]
+page = 2
+text = "Fig. 1)"
+targets = [
+  { label = "Figure 1", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Fig. 2)"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Supplementary Data 2)"
+targets = [
+  { label = "Supplementary Data 2", state = "supplementary" },
+]
+
+[[mention]]
+page = 3
+text = "Table 1"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Fig. 2)"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Table 1)"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Fig. 3)"
+targets = [
+  { label = "Figure 3", state = "found" },
+]
+
+[[mention]]
+page = 3
+text = "Supplementary Data 3)"
+targets = [
+  { label = "Supplementary Data 3", state = "supplementary" },
+]
+
+[[mention]]
+page = 4
+text = "Supplementary Data 3)"
+targets = [
+  { label = "Supplementary Data 3", state = "supplementary" },
+]
+
+[[mention]]
+page = 5
+text = "Table 1)"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 7
+text = "Supplementary Data 4)"
+targets = [
+  { label = "Supplementary Data 4", state = "supplementary" },
+]
+
+[[mention]]
+page = 8
+text = "Supplementary Figure 2"
+targets = [
+  { label = "Supplementary Figure 2", state = "supplementary" },
+]
+
+[[object]]
+label = "Figure 1"
+page = 3
+rect = [135.6, 50.8, 459.6, 411.5]
+caption = [44, 420, 533.8, 438.0]
+
+[[object]]
+label = "Figure 2"
+page = 4
+rect = [70.0, 51.5, 525.9, 631.8]
+caption = [44, 640, 551.7, 668.8]
+
+[[object]]
+label = "Table 1"
+page = 5
+rect = [47.7, 198.0, 292.0, 417.0]
+caption = [48, 167, 533, 186.6]
+
+[[object]]
+label = "Figure 3"
+page = 5
+rect = [57.6, 455.5, 537.6, 712.3]
+caption = [44, 718, 551.7, 738.8]

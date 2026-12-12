@@ -161,3 +161,39 @@ sha256    = "7e383ea9ac98195630cb7baed490c15a1cadec10ef737f0424b29498a29bd609"
 licence   = "CC BY-SA 4.0 (text); images under their own free licences"
 source    = "Persian Wikipedia, article شبکه عصبی مصنوعی (artificial neural network), PDF export of 2026-11-12"
 covers    = "right-to-left Persian text; mixed Persian/English; zero-width non-joiner"
+
+# Golden set for document intelligence (plan-2026-12-12-m6-m8.md, step A0): four citation styles.
+
+[[paper]]
+file    = "arxiv-2510.08338v3.pdf"
+url     = "https://arxiv.org/pdf/2510.08338v3"
+sha256  = "32064e7233e3fca373dd205980bdccc4adb56e08dc25110f4bb42ef7c31e71c4"
+licence = "CC BY 4.0"
+source  = "arXiv:2510.08338v3 — LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings"
+covers  = "numeric [n] citations with ranges; 35 figures with lettered panels; appendix figures"
+
+[[paper]]
+file    = "natcomm-s41467-020-19578-z.pdf"
+url     = "https://www.nature.com/articles/s41467-020-19578-z.pdf"
+sha256  = "6056dab00fbc7157cb0df239ba151ca85fba9bbfe9034bc0608b29f66ae12dd8"
+licence = "CC BY 4.0"
+source  = "Nature Communications 11, 5946 (2020) — The economic costs of planting, preserving, and managing the world's forests to mitigate climate change"
+covers  = "superscript numeric citations; Nature layout; publisher logos on page 1"
+
+[[paper]]
+file    = "gcbb-13013.pdf"
+manual  = true
+get     = "https://doi.org/10.1111/gcbb.13013 (PDF from Wiley Online Library)"
+sha256  = "122216a284feb8290ee3eb4766cd6c21e0cd94b562b06dbdd30b10a8546e1519"
+licence = "CC BY 4.0"
+source  = "GCB Bioenergy 15, 154–165 (2023) — Favero et al., A system-wide assessment of forest biomass production, markets, and carbon"
+covers  = "author–year citations; the PDF's own links into the references; vertical download strip on every page; table without ruling lines; supplementary mentions (Figure S7)"
+
+[[paper]]
+file    = "jclepro-S0959652623026458.pdf"
+manual  = true
+get     = "https://doi.org/10.1016/j.jclepro.2023.138487 (PDF from ScienceDirect)"
+sha256  = "4f0ddca58d13a3a88d02641b0f52fb30ddb0972c7a4e19aa3c27d4466e678db7"
+licence = "CC BY 4.0"
+source  = "Journal of Cleaner Production 421, 138487 (2023) — Schulte et al., Demand-driven climate change mitigation and trade-offs from wood product substitution"
+covers  = "author–year with year suffixes (2021a, 2021b) and corporate authors (EC, UNEP); running headers"

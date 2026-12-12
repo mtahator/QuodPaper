@@ -1,0 +1,575 @@
+# Golden labels for gcbb-13013.pdf (plan-2026-12-12-m6-m8.md, step A0).
+# Drafted with PyMuPDF independently of the engine, then checked by eye on page pictures.
+# Numbers are 1-based; rectangles are PDF points from the page's top-left [x0, y0, x1, y1].
+
+paper = "gcbb-13013.pdf"
+pages = 12
+citation_style = "author_year"
+
+[[reference]]
+n = 1
+page = 11
+start = "Achat, D. L., Deleuze, C., Landmann, G.,"
+year = "2015"
+
+[[reference]]
+n = 2
+page = 11
+start = "Aguilar, F. X., Mirzaee, A., McGarvey, R"
+year = "2020"
+
+[[reference]]
+n = 3
+page = 11
+start = "Bahar, N. H. A., Lo, M., Sanjaya, M., va"
+year = "2020"
+
+[[reference]]
+n = 4
+page = 11
+start = "Baker, J. S., Sohngen, B. L., Wade, C. H"
+year = "2019"
+
+[[reference]]
+n = 5
+page = 11
+start = "Bastin, J.-F., Finegold, Y., Garcia, C.,"
+year = "2019"
+
+[[reference]]
+n = 6
+page = 11
+start = "Buchholz, T., Hurteau, M. D., Gunn, J., "
+year = "2016"
+
+[[reference]]
+n = 7
+page = 11
+start = "Cowie, A. L., Berndes, G., Bentsen, N. S"
+year = "2021"
+
+[[reference]]
+n = 8
+page = 11
+start = "Curtis, P. G., Slay, C. M., Harris, N. L"
+year = "2018"
+
+[[reference]]
+n = 9
+page = 11
+start = "Daigneault, A., Baker, J. S., Guo, J., L"
+year = "2022"
+
+[[reference]]
+n = 10
+page = 11
+start = "Daigneault, A., & Favero, A. (2021). Glo"
+year = "2021"
+
+[[reference]]
+n = 11
+page = 11
+start = "Daigneault, A. B., & Sohngen, R. (2012)."
+year = "2012"
+
+[[reference]]
+n = 12
+page = 11
+start = "Dale, V. H., Parish, E., Kline, K. L., &"
+year = "2017"
+
+[[reference]]
+n = 13
+page = 11
+start = "Favero, A., & Mendelsohn, R. (2014). Usi"
+year = "2014"
+
+[[reference]]
+n = 14
+page = 11
+start = "Favero, A., Mendelsohn, R., & Sohngen, B"
+year = "2017"
+
+[[reference]]
+n = 15
+page = 11
+start = "Favero, A. E., & Massetti, E. (2014). tr"
+year = "2014"
+
+[[reference]]
+n = 16
+page = 11
+start = "Favero, A., Daigneault, A., & Sohngen, B"
+year = "2020"
+
+[[reference]]
+n = 17
+page = 11
+start = "Funk, J. M., Forsell, N., Gunn, J. S., &"
+year = "2022"
+
+[[reference]]
+n = 18
+page = 11
+start = "Huppmann, D., Kriegler, E., Krey, V., Ri"
+year = "2019"
+
+[[reference]]
+n = 19
+page = 11
+start = "IPCC. (2011). Special report: Renewable "
+year = "2011"
+
+[[reference]]
+n = 20
+page = 11
+start = "Karvonen, J., Halder, P., Kangas, J., & "
+year = "2017"
+
+[[reference]]
+n = 21
+page = 11
+start = "Kauppi, P. E., Ausubel, J. H., Fang, J.,"
+year = "2006"
+
+[[reference]]
+n = 22
+page = 11
+start = "Kim, S. J., Baker, J. S., Sohngen, B. L."
+year = "2018"
+
+[[reference]]
+n = 23
+page = 11
+start = "Latta, G. S., Baker, J. S., Beach, R. H."
+year = "2013"
+
+[[reference]]
+n = 24
+page = 11
+start = "Latta, G. S., Baker, J. S., & Ohrel, S. "
+year = "2018"
+
+[[reference]]
+n = 25
+page = 11
+start = "Lauri, P., Forsell, N., Korosuo, A., Hav"
+year = "2017"
+
+[[reference]]
+n = 26
+page = 12
+start = "Nepal, P., Ince, P. J., Skog, K. E., & C"
+year = "2012"
+
+[[reference]]
+n = 27
+page = 12
+start = "Norton, M., Baldi, A., Buda, V., Carli, "
+year = "2019"
+
+[[reference]]
+n = 28
+page = 12
+start = "Parish, E. S., Dale, V. H., Kline, K. L."
+year = "2017"
+
+[[reference]]
+n = 29
+page = 12
+start = "Pendrill, F., Persson, U. M., Godar, J.,"
+year = "2019"
+
+[[reference]]
+n = 30
+page = 12
+start = "Picciano, P., Aguilar, F. X., Burtraw, D"
+year = "2022"
+
+[[reference]]
+n = 31
+page = 12
+start = "Riahi, K., van Vuuren, D. P., Kriegler, "
+year = "2017"
+
+[[reference]]
+n = 32
+page = 12
+start = "Roe, S., Streck, C., Beach, R., Busch, J"
+year = "2021"
+
+[[reference]]
+n = 33
+page = 12
+start = "Rogelj, J. D. S., Jiang, K., Fifita, S.,"
+year = "2018"
+
+[[reference]]
+n = 34
+page = 12
+start = "Tian, X., Sohngen, B., Baker, J., Ohrel,"
+year = "2018"
+
+[[reference]]
+n = 35
+page = 12
+start = "Titus, B. D., Brown, K., Helmisaari, H. "
+year = "2021"
+
+[[reference]]
+n = 36
+page = 12
+start = "Veldman, J. W., Overbeck, G. E., Negreir"
+year = "2015"
+
+[[reference]]
+n = 37
+page = 12
+start = "Wade, C. M., Baker, J. S., Van Houtven, "
+year = "2022"
+
+[[reference]]
+n = 38
+page = 12
+start = "Walker, T., Cardellichio, P., Colnes, A."
+year = "2010"
+
+[[reference]]
+n = 39
+page = 12
+start = "Wear, D. N., & Coulston, J. W. (2015). F"
+year = "2015"
+
+[[marker]]
+page = 1
+text = "(Aguilar et al., 2020)"
+entries = [2]
+
+[[marker]]
+page = 1
+text = "(Kim et al., 2018; Parish et al., 2017)"
+entries = [22, 28]
+
+[[marker]]
+page = 1
+text = "(Riahi et al., 2017; Rogelj et al., 2018)"
+entries = [31, 33]
+
+[[marker]]
+page = 1
+text = "(Huppmann et al., 2019)"
+entries = [18]
+
+[[marker]]
+page = 2
+text = "(Lauri et al., 2017)"
+entries = [25]
+
+[[marker]]
+page = 2
+text = "(Funk et al., 2022; Norton et al., 2019; Picciano et al., 2022)"
+entries = [17, 27, 30]
+
+[[marker]]
+page = 2
+text = "(e.g., Buchholz et al., 2016)"
+entries = [6]
+
+[[marker]]
+page = 2
+text = "(Walker et al., 2010)"
+entries = [38]
+
+[[marker]]
+page = 2
+text = "(Latta et al., 2018; Nepal et al., 2012; Wear & Coulston, 2015)"
+entries = [24, 26, 39]
+
+[[marker]]
+page = 2
+text = "(Cowie et al., 2021)"
+entries = [7]
+
+[[marker]]
+page = 2
+text = "(Karvonen et al., 2017)"
+entries = [20]
+
+[[marker]]
+page = 2
+text = "(Baker et al., 2019; Favero et al., 2020; Latta et al., 2013)"
+entries = [4, 16, 23]
+
+[[marker]]
+page = 2
+text = "(Titus et al., 2021)"
+entries = [35]
+
+[[marker]]
+page = 2
+text = "(e.g., IPCC, 2011)"
+entries = [19]
+
+[[marker]]
+page = 3
+text = "(Veldman et al., 2015)"
+entries = [36]
+
+[[marker]]
+page = 3
+text = "(Bahar et al., 2020)"
+entries = [3]
+
+[[marker]]
+page = 3
+text = "(Bahar et al., 2020; Bastin et al., 2019)"
+entries = [3, 5]
+
+[[marker]]
+page = 3
+text = "(Achat et al., 2015)"
+entries = [1]
+
+[[marker]]
+page = 3
+text = "(Baker et al., 2019; Daigneault & Favero, 2021; Daigneault & Sohngen, 2012; Favero & Mendelsohn, 2014; Favero et al., 2017; Tian et al., 2018)"
+entries = [4, 10, 11, 13, 14, 34]
+note = "runs on to page 4 after the Figure 1 caption"
+
+[[marker]]
+page = 4
+text = "(Riahi et al., 2017)"
+entries = [31]
+
+[[marker]]
+page = 4
+text = "Huppmann et al. (2019)"
+entries = [18]
+
+[[marker]]
+page = 4
+text = "Latta et al. (2013)"
+entries = [23]
+
+[[marker]]
+page = 5
+text = "(Baker et al., 2019)"
+entries = [4]
+
+[[marker]]
+page = 5
+text = "(Latta et al., 2018)"
+entries = [24]
+
+[[marker]]
+page = 5
+text = "(e.g., Curtis et al., 2018; Pendrill et al., 2019)"
+entries = [8, 29]
+
+[[marker]]
+page = 6
+text = "(Roe et al., 2021)"
+entries = [32]
+
+[[marker]]
+page = 6
+text = "(Cowie et al., 2021; Favero & Massetti, 2014)"
+entries = [7, 15]
+
+[[marker]]
+page = 6
+text = "(Dale et al., 2017; Parish et al., 2017)"
+entries = [12, 28]
+
+[[marker]]
+page = 8
+text = "(Kauppi et al., 2006)"
+entries = [21]
+
+[[marker]]
+page = 8
+text = "(Cowie et al., 2021)"
+entries = [7]
+
+[[marker]]
+page = 10
+text = "(Favero et al., 2020)"
+entries = [16]
+
+[[marker]]
+page = 10
+text = "(Parish et al., 2017)"
+entries = [28]
+
+[[marker]]
+page = 10
+text = "Wade et al. (2022)"
+entries = [37]
+
+[[marker]]
+page = 10
+text = "Daigneault et al. (2022)"
+entries = [9]
+
+[[mention]]
+page = 2
+text = "Figure 1)"
+targets = [
+  { label = "Figure 1", state = "found" },
+]
+
+[[mention]]
+page = 4
+text = "Table S1)"
+targets = [
+  { label = "Table S1", state = "supplementary" },
+]
+
+[[mention]]
+page = 4
+text = "Figure S1)"
+targets = [
+  { label = "Figure S1", state = "supplementary" },
+]
+
+[[mention]]
+page = 4
+text = "Table 1)"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 5
+text = "Figure S2)"
+targets = [
+  { label = "Figure S2", state = "supplementary" },
+]
+
+[[mention]]
+page = 5
+text = "Figure S3)"
+targets = [
+  { label = "Figure S3", state = "supplementary" },
+]
+
+[[mention]]
+page = 5
+text = "Figure S4)"
+targets = [
+  { label = "Figure S4", state = "supplementary" },
+]
+
+[[mention]]
+page = 5
+text = "Figure S5)"
+targets = [
+  { label = "Figure S5", state = "supplementary" },
+]
+
+[[mention]]
+page = 6
+text = "Figure S6)"
+targets = [
+  { label = "Figure S6", state = "supplementary" },
+]
+
+[[mention]]
+page = 6
+text = "Figure S7)"
+targets = [
+  { label = "Figure S7", state = "supplementary" },
+]
+
+[[mention]]
+page = 6
+text = "Figure S8)"
+targets = [
+  { label = "Figure S8", state = "supplementary" },
+]
+
+[[mention]]
+page = 7
+text = "Figure 2)"
+targets = [
+  { label = "Figure 2", state = "found" },
+]
+
+[[mention]]
+page = 7
+text = "Table 1"
+targets = [
+  { label = "Table 1", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Figure 3"
+targets = [
+  { label = "Figure 3", state = "found" },
+]
+
+[[mention]]
+page = 8
+text = "Figure 4)"
+targets = [
+  { label = "Figure 4", state = "found" },
+]
+
+[[mention]]
+page = 9
+text = "Table S2)"
+targets = [
+  { label = "Table S2", state = "supplementary" },
+]
+
+[[mention]]
+page = 9
+text = "Table S2)"
+targets = [
+  { label = "Table S2", state = "supplementary" },
+]
+
+[[mention]]
+page = 10
+text = "Table S2)"
+targets = [
+  { label = "Table S2", state = "supplementary" },
+]
+
+[[mention]]
+page = 10
+text = "Figure S3)"
+targets = [
+  { label = "Figure S3", state = "supplementary" },
+]
+
+[[object]]
+label = "Figure 1"
+page = 3
+rect = [45.6, 23.2, 549.7, 284.3]
+caption = [45.6, 296.9, 290.2, 320.9]
+
+[[object]]
+label = "Table 1"
+page = 4
+rect = [312.9, 61.8, 536.8, 234.8]
+caption = [306.9, 44.3, 415.2, 56.9]
+
+[[object]]
+label = "Figure 2"
+page = 7
+rect = [48.9, 385.2, 546.4, 702.2]
+caption = [45.6, 714.8, 532.3, 738.9]
+
+[[object]]
+label = "Figure 3"
+page = 8
+rect = [49.6, 573.5, 545.7, 714.2]
+caption = [45.6, 726.8, 547.9, 739.4]
+
+[[object]]
+label = "Figure 4"
+page = 9
+rect = [45.6, 23.2, 549.7, 455.1]
+caption = [45.6, 467.4, 548.8, 515.4]

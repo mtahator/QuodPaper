@@ -2,6 +2,8 @@
 //!
 //! Entries with a `url` are downloaded into `.fixtures/papers/` (not in Git: about 100 MB).
 //! Entries with `committed = true` are already in `fixtures/papers/`; only their hash is checked.
+//! Entries with `manual = true` come from publishers that refuse automated downloads: they are
+//! copied into `.fixtures/papers/` by hand (from the address in `get`) and only checked here.
 //! Every entry must carry a licence; downloads pause between requests to stay polite.
 
 use std::fs;
@@ -28,6 +30,10 @@ struct Paper {
     licence: String,
     #[serde(default)]
     committed: bool,
+    #[serde(default)]
+    manual: bool,
+    #[serde(default)]
+    get: Option<String>,
 }
 
 pub fn fetch(root: &Path) -> anyhow::Result<()> {
@@ -37,7 +43,7 @@ pub fn fetch(root: &Path) -> anyhow::Result<()> {
     )
     .context("parsing fixtures/papers.toml")?;
     let cache = root.join(".fixtures").join("papers");
-    let (mut cached, mut downloaded) = (0, 0);
+    let (mut cached, mut downloaded, mut missing) = (0, 0, 0);
     for p in &manifest.paper {
         anyhow::ensure!(
             !p.licence.trim().is_empty(),
@@ -61,6 +67,27 @@ pub fn fetch(root: &Path) -> anyhow::Result<()> {
             cached += 1;
             continue;
         }
+        if p.manual {
+            let path = cache.join(&p.file);
+            if !path.exists() {
+                missing += 1;
+                println!(
+                    "missing {}: copy it by hand from {} (publishers refuse automated downloads)",
+                    p.file,
+                    p.get.as_deref().unwrap_or("its source")
+                );
+                continue;
+            }
+            let got = download::sha256_of(&path)?;
+            anyhow::ensure!(
+                got == p.sha256.to_lowercase(),
+                "{}: not the expected file (expected {}, got {got})",
+                p.file,
+                p.sha256
+            );
+            cached += 1;
+            continue;
+        }
         let url = p
             .url
             .as_deref()
@@ -75,8 +102,8 @@ pub fn fetch(root: &Path) -> anyhow::Result<()> {
         }
     }
     println!(
-        "fetch-fixtures: {} papers ok ({downloaded} downloaded, {cached} already present)",
-        manifest.paper.len()
+        "fetch-fixtures: {} papers ok ({downloaded} downloaded, {cached} already present, {missing} to copy by hand)",
+        manifest.paper.len() - missing
     );
     Ok(())
 }
