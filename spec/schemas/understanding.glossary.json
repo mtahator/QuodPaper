@@ -1,0 +1,145 @@
+{
+  "command": "understanding.glossary",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `understanding.glossary`.",
+    "properties": {
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The paper's file."
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "title": "GlossaryRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "GlossaryEntry": {
+        "description": "One entry of the glossary.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/GlossaryKind",
+            "description": "Which."
+          },
+          "latex": {
+            "description": "A symbol's LaTeX, to draw it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "meaning": {
+            "description": "What it stands for, as the paper says it.",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page where it is defined.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "term": {
+            "description": "The abbreviation, term or symbol as printed.",
+            "type": "string"
+          },
+          "y": {
+            "description": "Top of that place on the page (page space).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "term",
+          "meaning",
+          "kind",
+          "page",
+          "y"
+        ],
+        "type": "object"
+      },
+      "GlossaryKind": {
+        "description": "What a glossary entry is.",
+        "oneOf": [
+          {
+            "const": "abbreviation",
+            "description": "An abbreviation and the words the paper gives for it.",
+            "type": "string"
+          },
+          {
+            "const": "term",
+            "description": "A term the paper defines.",
+            "type": "string"
+          },
+          {
+            "const": "symbol",
+            "description": "A symbol and what the paper says it is.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `understanding.glossary`: entries sorted by term.",
+    "properties": {
+      "entries": {
+        "description": "The entries.",
+        "items": {
+          "$ref": "#/$defs/GlossaryEntry"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "entries"
+    ],
+    "title": "Glossary",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The glossary of a paper: abbreviations, defined terms and symbols, each where it is defined; no model"
+}

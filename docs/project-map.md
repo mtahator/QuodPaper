@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #glossary Glossary of a paper (C12, P1.M7.UND.2)
+tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions
+connects: #methods-card, #hover
+practice: engine
+- Code only: `engines/understanding/core/src/glossary.rs` (abbreviations by `abbreviations::defined`, "X is defined as", "we define X as"), `engines/understanding/facade/src/glossary.rs` (`understanding.glossary`, with the paper's symbols from `math_words`; understanding contract 0.8.0).
+- UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/SummarySheet.tsx`), each entry with its page.
+- best: abbreviations stand for the paper's own words — `test:abbreviations_stand_for_the_paper_s_own_words`
+- best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
+check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`)
+
 ## #linux Linux (C11)
 tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
 connects: #library-files

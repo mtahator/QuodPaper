@@ -155,6 +155,20 @@ if (models) {
       return { lines: card.lines.length, missing: card.lines.filter((l) => !text.includes(squash(l.quote)) || !l.quote.includes(l.value)).map((l) => l.value), fields: [...new Set(card.lines.map((l) => l.field))] };
     })()`);
     check("methods_quotes_stand", methods && methods.missing.length === 0, methods);
+    // The glossary (P1.M7.UND.2): each abbreviation's words stand in the paper right before or after it.
+    const gloss = await s.js(`(async () => {
+      const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
+      const [paper] = await bus("workspace.list_papers", {});
+      const g = await bus("understanding.glossary", { file: paper.file });
+      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
+      const bad = [];
+      for (const e of g.entries.filter((e) => e.kind === "abbreviation")) {
+        const text = squash((await bus("document.text", { file: paper.file, page: e.page })).text);
+        if (!text.includes(squash(e.meaning)) || !text.includes(e.term)) bad.push(e.term);
+      }
+      return { entries: g.entries.length, kinds: [...new Set(g.entries.map((e) => e.kind))], bad };
+    })()`);
+    check("glossary_is_the_paper_s_words", gloss && gloss.entries > 0 && gloss.bad.length === 0, gloss);
 
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);

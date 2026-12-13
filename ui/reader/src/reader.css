@@ -4855,3 +4855,17 @@ body,
   max-width: 220px;
   text-align: start;
 }
+
+/* Glossary of a paper (P1.M7.UND.2). */
+.glossary-list {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+.glossary-list dt {
+  font-weight: 600;
+}
+.glossary-list dd {
+  margin: 0;
+}

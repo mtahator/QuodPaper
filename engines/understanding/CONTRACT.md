@@ -76,6 +76,10 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 - **The model only for the rest** (`ask_model: true`; task `methods.card`, enforced schema): it is asked about the fields code left empty, from the paper's text, and must give a quote; a line is kept only when its quote stands in the paper word for word (spaces aside) and holds its value — else it is dropped. `by_model` marks those lines; `asked` says the model was asked.
 - A field with nothing found is left out. At most 60 pages are read.
 
+`understanding.glossary`: `GlossaryRequest { file }` → `Glossary { entries: [GlossaryEntry { term, meaning, kind, page, y, latex? }] }` (P1.M7.UND.2, plan C12)
+- `kind`: `abbreviation` (the words the paper gives for it where it defines it, "precessing vortex core (PVC)" or "PVC (precessing vortex core)"; the letters must fit the words), `term` ("X is defined as …", "we define X as …"), `symbol` (from `math_words`: "where X is …", nomenclature tables).
+- Code only, no model: nothing is made up. Each entry is the first place it is defined; entries are sorted by term, case aside. At most 60 pages are read.
+
 Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty_question`, `consent_needed`, `no_vision_model`.
 
 ## How it works (spike S3, ADR-005)
@@ -118,6 +122,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.8.0 (2026-12-13): `glossary` — abbreviations, defined terms and symbols, each where the paper defines it (P1.M7.UND.2, plan 2026-12-12 C12).
 - 0.7.0 (2026-12-13): `methods` — the methods and statistics card, code first, every line with its located quote (plan 2026-12-12 C8).
 - 0.6.0 (2026-12-13): `review_links` (with `repaired` entries) — the language model reviews citation links; corrections are Document link overrides (plan 2026-12-12 A6).
 - 0.5.1 (2026-12-08): the event `understanding.explained` after every explanation, for provenance (M6 PRV.1).

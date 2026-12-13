@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.8.0";
 
 /// Command names.
 pub mod commands {
@@ -18,6 +18,8 @@ pub mod commands {
     pub const EXPLAIN_SPAN: &str = "understanding.explain_span";
     /// The methods and statistics card of a paper, every line with its quote (plan C8).
     pub const METHODS: &str = "understanding.methods";
+    /// The glossary of a paper: abbreviations, defined terms and symbols, each where it is defined.
+    pub const GLOSSARY: &str = "understanding.glossary";
     /// Explain what is at a place on a page: a paragraph, an equation, a figure or a table.
     pub const EXPLAIN_REGION: &str = "understanding.explain_region";
     /// Explain an equation.
@@ -738,4 +740,48 @@ pub struct Continuation {
     pub model: String,
     /// Time taken.
     pub total_ms: u64,
+}
+
+/// What a glossary entry is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GlossaryKind {
+    /// An abbreviation and the words the paper gives for it.
+    Abbreviation,
+    /// A term the paper defines.
+    Term,
+    /// A symbol and what the paper says it is.
+    Symbol,
+}
+
+/// Input of `understanding.glossary`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GlossaryRequest {
+    /// The paper's file.
+    pub file: BlobRef,
+}
+
+/// One entry of the glossary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GlossaryEntry {
+    /// The abbreviation, term or symbol as printed.
+    pub term: String,
+    /// What it stands for, as the paper says it.
+    pub meaning: String,
+    /// Which.
+    pub kind: GlossaryKind,
+    /// 1-based page where it is defined.
+    pub page: u32,
+    /// Top of that place on the page (page space).
+    pub y: f32,
+    /// A symbol's LaTeX, to draw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latex: Option<String>,
+}
+
+/// Output of `understanding.glossary`: entries sorted by term.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Glossary {
+    /// The entries.
+    pub entries: Vec<GlossaryEntry>,
 }

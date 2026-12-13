@@ -1202,6 +1202,37 @@ export type GetProvenance = {
   paper?: unknown & (PaperId | null);
 };
 
+/** Output of `understanding.glossary`: entries sorted by term. */
+export interface Glossary {
+  /** The entries. */
+  entries: GlossaryEntry[];
+}
+
+/** One entry of the glossary. */
+export type GlossaryEntry = {
+  /** Which. */
+  kind: GlossaryKind;
+  /** A symbol's LaTeX, to draw it. */
+  latex?: string | null;
+  /** What it stands for, as the paper says it. */
+  meaning: string;
+  /** 1-based page where it is defined. */
+  page: number;
+  /** The abbreviation, term or symbol as printed. */
+  term: string;
+  /** Top of that place on the page (page space). */
+  y: number;
+};
+
+/** What a glossary entry is. */
+export type GlossaryKind = "abbreviation" | "term" | "symbol";
+
+/** Input of `understanding.glossary`. */
+export interface GlossaryRequest {
+  /** The paper's file. */
+  file: BlobRef;
+}
+
 /** BLAKE3 content hash (hex) */
 export type Hash = string;
 

@@ -1,7 +1,7 @@
 // The summary of a paper (design language §17.11): what it is, its subjects, and every section with its
 // own summary and tags. It can be read while it is being made.
 
-import type { Digest, MethodsCard, Paper, SectionDigest } from "@electropaper/bindings";
+import type { Digest, Glossary, MethodsCard, Paper, SectionDigest } from "@electropaper/bindings";
 import { Button, Dialog, type MessageKey, Skeleton, t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
@@ -56,6 +56,40 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
     }
   };
   onMount(() => safe(() => loadMethods(false)));
+  // The glossary (P1.M7.UND.2): what the paper's abbreviations, terms and symbols stand for.
+  const [glossary, setGlossary] = createSignal<Glossary | null>(null);
+  onMount(() => safe(async () => {
+    const g = await bus("understanding.glossary", { file: props.paper.file });
+    if (open) setGlossary(g);
+  }));
+
+  function GlossaryPart(): JSX.Element {
+    return (
+      <Show when={(glossary()?.entries.length ?? 0) > 0}>
+        <section class="glossary" aria-label={t("glossary.title")}>
+          <h4>{t("glossary.title", { n: glossary()?.entries.length ?? 0 })}</h4>
+          <dl class="glossary-list">
+            <For each={glossary()?.entries}>
+              {(e) => (
+                <>
+                  <dt>
+                    {e.term}
+                    <span class="muted small"> · {t(`glossary.kind.${e.kind}` as MessageKey)}</span>
+                  </dt>
+                  <dd>
+                    {e.meaning}
+                    <button type="button" class="loc-chip" onClick={() => at(e.page, e.y)}>
+                      {t("explain.page_chip", { n: e.page })}
+                    </button>
+                  </dd>
+                </>
+              )}
+            </For>
+          </dl>
+        </section>
+      </Show>
+    );
+  }
 
   function MethodsPart(): JSX.Element {
     return (
@@ -145,6 +179,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
               <>
                 <p class="muted">{digests().get(props.paper.id)?.problem === "no_text" ? t("summary.no_text") : t("summary.none")}</p>
                 <MethodsPart />
+                <GlossaryPart />
               </>
             }
           >
@@ -173,6 +208,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                   </For>
                 </Show>
                 <MethodsPart />
+                <GlossaryPart />
                 <h4>{t("summary.sections", { n: d().sections.length })}</h4>
                 <For each={d().sections}>
                   {(s) => (

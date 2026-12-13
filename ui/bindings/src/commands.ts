@@ -183,6 +183,8 @@ export interface Commands {
   "understanding.explain_span": { input: T.ExplainRequest; output: T.Explanation };
   /** What was seen in a paper's pictures */
   "understanding.figures_seen": { input: T.FiguresSeenRequest; output: T.FiguresSeen };
+  /** The glossary of a paper: abbreviations, defined terms and symbols, each where it is defined; no model */
+  "understanding.glossary": { input: T.GlossaryRequest; output: T.Glossary };
   /** Look at the pictures of a paper, when the user agrees, and keep what was seen */
   "understanding.look_at_figures": { input: T.LookAtFigures; output: T.FiguresSeen };
   /** Formulas of notes as MathML; no model */

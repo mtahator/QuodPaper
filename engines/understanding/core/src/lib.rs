@@ -14,6 +14,7 @@
 
 pub mod abbreviations;
 pub mod formula;
+pub mod glossary;
 mod latex;
 pub mod mathml;
 pub mod methods;

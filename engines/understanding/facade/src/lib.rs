@@ -8,6 +8,7 @@
 mod draft;
 mod equations;
 mod figures;
+mod glossary;
 mod links;
 mod methods;
 mod notes;
@@ -731,6 +732,19 @@ impl Understanding {
                     let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await;
                     me.methods(&cx, i).await
                 }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::GLOSSARY,
+                summary: "The glossary of a paper: abbreviations, defined terms and symbols, each where it is defined; no model",
+                stability: Stability::Experimental,
+                permission: Permission::read(),
+            },
+            move |cx, i: contract::GlossaryRequest| {
+                let me = me.clone();
+                async move { me.glossary(&cx, i).await }
             },
         )?;
         let me = self.clone();
