@@ -3,12 +3,14 @@
 
 import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@electropaper/bindings";
 import { BusError } from "@electropaper/bindings";
-import { Button, Icon, IconButton, t } from "@electropaper/kit";
+import { Button, Icon, IconButton, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
 import { bus, onBusEvent, renderUrl } from "../host";
+import { AiOutlineView, QuickReadSheet } from "../intel/AiOutline";
 import { ObjectPicture } from "../intel/ObjectPicture";
+import { asksSomething } from "../intel/reading";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { ReferencesPanel } from "../references/ReferencesPanel";
 import { type FindOptions, find, pickHit, setFind, showFindMarks, stepFind } from "../viewer/find";
@@ -39,13 +41,13 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
           <p class="muted">{t("viewer.empty")}</p>
         </Match>
         <Match when={props.kind === "outline"}>
-          <Outline paper={props.paper as Paper} onGoTo={props.onGoTo} />
+          <Outlines paper={props.paper as Paper} onGoTo={props.onGoTo} />
         </Match>
         <Match when={props.kind === "thumbnails"}>
           <Thumbnails paper={props.paper as Paper} pages={props.pages} current={props.current} onGoTo={props.onGoTo} />
         </Match>
         <Match when={props.kind === "find"}>
-          <Find openPapers={props.openPapers} focus={props.findFocus} />
+          <Find openPapers={props.openPapers} focus={props.findFocus} paper={props.paper} />
         </Match>
         <Match when={props.kind === "annotations"}>
           <AnnotationsPanel paper={props.paper as Paper} current={props.current} onGoTo={props.onGoTo} />
@@ -61,6 +63,26 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
         </Match>
       </Switch>
     </div>
+  );
+}
+
+/** The section outline, or the AI outline (P1.M7.UI.3). */
+function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+  const [ai, setAi] = createSignal(false);
+  return (
+    <>
+      <div class="outline-switch" role="group" aria-label={t("panel.outline")}>
+        <button type="button" class="chip" aria-pressed={!ai()} onClick={() => setAi(false)}>
+          {t("ai_outline.sections")}
+        </button>
+        <button type="button" class="chip" aria-pressed={ai()} onClick={() => setAi(true)}>
+          {t("ai_outline.title")}
+        </button>
+      </div>
+      <Show when={ai()} fallback={<Outline paper={props.paper} onGoTo={props.onGoTo} />}>
+        <AiOutlineView paper={props.paper} onError={(e) => showToast(e instanceof BusError ? e.message : String(e))} />
+      </Show>
+    </>
   );
 }
 
@@ -218,8 +240,9 @@ function Thumbnails(props: { paper: Paper; pages: number; current: number; onGoT
   );
 }
 
-function Find(props: { openPapers: Paper[]; focus: number }): JSX.Element {
+function Find(props: { openPapers: Paper[]; focus: number; paper: Paper | null }): JSX.Element {
   let input!: HTMLInputElement;
+  const [quick, setQuick] = createSignal<string | null>(null);
   createEffect(on(() => props.focus, () => queueMicrotask(() => input?.select())));
   onMount(showFindMarks);
   const paperName = (hash: string): string => {
@@ -242,6 +265,14 @@ function Find(props: { openPapers: Paper[]; focus: number }): JSX.Element {
           }
         }}
       />
+      <Show when={props.paper && asksSomething(find.query)}>
+        <Button icon="sparkles" class="quick-offer" onClick={() => setQuick(find.query.trim())}>
+          {t("quick.offer")}
+        </Button>
+      </Show>
+      <Show when={props.paper && quick()} keyed>
+        {(q) => <QuickReadSheet paper={props.paper as Paper} question={q} onClose={() => setQuick(null)} onError={(e) => showToast(e instanceof BusError ? e.message : String(e))} />}
+      </Show>
       <div class="find-options">
         <label class="field">
           {t("find.mode")}

@@ -141,10 +141,14 @@ export interface Commands {
   "knowledge.network_log": { input: T.NetworkLogRequest; output: T.NetworkEntry[] };
   /** Whether scholarly sources may be asked */
   "knowledge.network_setting": { input: null; output: T.NetworkSetting };
+  /** The AI outline of a paper: bullets per key section, each with a located quote */
+  "knowledge.outline": { input: T.OutlineRequest; output: T.AiOutline };
   /** Ask a chat with papers; the answer cites the passages it stands on */
   "knowledge.paper_chat": { input: T.ChatRequest; output: T.ChatTurn };
   /** The passages of a paper, with their place on the page */
   "knowledge.passages": { input: T.PaperRequest; output: T.Passage[] };
+  /** Quick Read: for a question, what the paper answers, how, and its caveats, with quotes */
+  "knowledge.quick_read": { input: T.QuickReadRequest; output: T.QuickRead };
   /** A paper's reference list, with what is known of each entry */
   "knowledge.references": { input: T.PaperRequest; output: T.ReferenceEntry[] };
   /** Papers related to a work */

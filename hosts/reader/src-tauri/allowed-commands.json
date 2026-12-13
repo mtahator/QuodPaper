@@ -51,6 +51,8 @@
     "knowledge.fetch_fulltext",
     "knowledge.find",
     "knowledge.matrix_cell",
+    "knowledge.outline",
+    "knowledge.quick_read",
     "knowledge.get_digest",
     "knowledge.index_paper",
     "knowledge.index_status",

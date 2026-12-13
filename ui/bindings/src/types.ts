@@ -47,6 +47,18 @@ export interface AddedToProject {
   project: string;
 }
 
+/** Output of `knowledge.outline`. */
+export interface AiOutline {
+  /** Kept from before (not made now). */
+  kept?: boolean;
+  /** The model that wrote it. */
+  model: string;
+  /** The paper. */
+  paper: PaperId;
+  /** Key sections, in reading order; empty when nothing could be quoted. */
+  sections: OutlineSection[];
+}
+
 /** Output of `workspace.air_gap`. */
 export interface AirGap {
   /** At least one of them is kept offline. */
@@ -2288,6 +2300,24 @@ export type OutlineItem = {
   title: string;
 };
 
+/** Input of `knowledge.outline`. */
+export interface OutlineRequest {
+  /** Make it again, even when one is kept. */
+  fresh?: boolean;
+  /** The paper. */
+  paper: PaperId;
+}
+
+/** A key section of the AI outline. */
+export interface OutlineSection {
+  /** 2–4 bullets (fewer when the others' quotes did not stand). */
+  bullets: QuotedPoint[];
+  /** 1-based first page. */
+  page: number;
+  /** The section's heading. */
+  title: string;
+}
+
 /** A line of an outside answer and where it comes from. */
 export type OutsideSource = {
   /** The scholarly source. */
@@ -2744,11 +2774,53 @@ export type Provenance = {
 /** What an entry is. */
 export type ProvenanceKind = "question" | "answer" | "explanation" | "summary" | "annotation";
 
+/** Output of `knowledge.quick_read`. */
+export interface QuickRead {
+  /** Whether the paper speaks to it; when false, the lists are empty. */
+  addressed: boolean;
+  /** What the paper says in answer, each with details. */
+  answers?: QuotedPoint[];
+  /** How the paper gets there. */
+  approach?: QuotedPoint[];
+  /** Limits and caveats the paper names. */
+  considerations?: QuotedPoint[];
+  /** The model (empty when no passage was found). */
+  model?: string;
+  /** One or two sentences (written by the model; the points below carry the quotes). */
+  overview?: string;
+  /** The paper. */
+  paper: PaperId;
+  /** The question. */
+  question: string;
+}
+
+/** Input of `knowledge.quick_read`. */
+export interface QuickReadRequest {
+  /** The paper. */
+  paper: PaperId;
+  /** The question. */
+  question: string;
+}
+
 /** A sentence of the paper. */
 export interface Quote {
   /** 1-based page. */
   page: number;
   /** Word for word. */
+  text: string;
+}
+
+/** A point with the paper's words it rests on. */
+export interface QuotedPoint {
+  /** More about it (Quick Read answers); empty when there is none. */
+  details?: string;
+  /** 1-based page of the passage. */
+  page: number;
+  /** Where the passage is. */
+  quads?: PageQuad[];
+  /** The paper's words, exactly as printed. */
+  quote: string;
+  /** The point, short. */
   text: string;
 }
 

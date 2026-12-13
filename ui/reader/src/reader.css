@@ -4925,3 +4925,61 @@ body,
 .highlight-text {
   flex: 1;
 }
+
+/* AI outline and Quick Read (P1.M7.UND.4–5). */
+.outline-switch {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.outline-switch .chip[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.quick-ask {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.quick-ask .ep-input {
+  flex: 1;
+  min-width: 0;
+}
+.ai-outline-section h4,
+.quick-read h4 {
+  margin: var(--space-2) 0 var(--space-1);
+}
+.ai-outline ul,
+.quick-read ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quoted-point {
+  margin-bottom: var(--space-2);
+}
+.quoted-go {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.quoted-go:hover {
+  background: var(--bg-hover);
+}
+.quoted-go > span:first-child {
+  flex: 1;
+}
+.quoted-point q {
+  display: block;
+  padding-inline-start: var(--space-1);
+}
+.quick-offer {
+  margin: var(--space-1) 0;
+}

@@ -170,6 +170,30 @@ if (models) {
     })()`);
     check("glossary_is_the_paper_s_words", gloss && gloss.entries > 0 && gloss.bad.length === 0, gloss);
 
+    // The AI outline and Quick Read (P1.M7.UND.4–5): every bullet and point quotes the paper.
+    const reading = await s.js(`(async () => {
+      const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
+      const paper = (await bus("workspace.list_papers", {}))[0];
+      const info = await bus("document.info", { file: paper.file });
+      let all = "";
+      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\n";
+      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+      const text = squash(all);
+      const outline = await bus("knowledge.outline", { paper: paper.id, fresh: true });
+      const bullets = outline.sections.flatMap((x) => x.bullets);
+      const quick = await bus("knowledge.quick_read", { paper: paper.id, question: "What method does the paper use?" });
+      const points = [...(quick.answers ?? []), ...(quick.approach ?? []), ...(quick.considerations ?? [])];
+      return { sections: outline.sections.length, bullets: bullets.length, addressed: quick.addressed, points: points.length,
+        missing: [...bullets, ...points].filter((b) => !text.includes(squash(b.quote))).map((b) => b.quote.slice(0, 60)) };
+    })()`);
+    check("outline_and_quick_read_quote_the_paper", reading && reading.bullets > 0 && reading.missing.length === 0, reading);
+    await s.js(`document.querySelector('.side.left .ep-panel-tabs [aria-label="Contents"]')?.click()`);
+    await s.js(`[...document.querySelectorAll(".outline-switch .chip")].find((b) => b.textContent.includes("AI outline"))?.click()`);
+    await s.js(`[...document.querySelectorAll(".ai-outline button")].find((b) => b.textContent.includes("Make AI outline"))?.click()`);
+    const shown = await s.until(`document.querySelectorAll(".ai-outline .quoted-point q").length || null`, 20000).catch(() => null);
+    check("ai_outline_panel", !!shown, { shown });
+    await s.js(`[...document.querySelectorAll(".outline-switch .chip")].find((b) => b.textContent.includes("Section outline"))?.click()`);
+
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);
     // The citation card (M6 UI.4): the work, a list of works, or the entry as printed.

@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.10.0      Stability: experimental      Tier: T1
+Version: 0.11.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -168,6 +168,11 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.11.0 (2026-12-13): `outline` (AI outline: bullets per key section, each with a quote that stands in its passage; kept by paper file) and `quick_read` (Answers, Approach, Considerations with quotes, or not addressed) — P1.M7.UND.4–5, plan C12.
+
+`knowledge.outline`: `OutlineRequest { paper, fresh? }` → `AiOutline { paper, sections: [{ title, page, bullets: [QuotedPoint] }], model, kept }` (read). `QuotedPoint { text, details?, quote, page, quads }`; a point is returned only when its quote stands in the passage it names.
+
+`knowledge.quick_read`: `QuickReadRequest { paper, question }` → `QuickRead { paper, question, addressed, overview, answers, approach, considerations, model }` (read); `nothing_to_find` for an empty question.
 - 0.10.0 (2026-12-13): `matrix_cell` — the cross-paper matrix, one cell from one paper with a located quote (plan 2026-12-12 C9).
 - 0.9.0 (2026-12-13): `NetworkSetting.air_gapped`, `knowledge.sensitivity`; requests to models are `local_only` for papers kept offline and `any` otherwise (C3).
 - 0.8.0 (2026-12-13): the question planner and sections read by role (items 1–2), the step "until enough" `{ enough, missing, queries, exact, sections }` in place of `{ do, words, query }`, `Tool::read_section`, `ChatTurn.plan`, steps `planning` and `reading`, `Chatting.detail`; web never for questions about the paper itself; refusal only when the answer is one (item 4).

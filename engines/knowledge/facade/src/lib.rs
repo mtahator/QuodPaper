@@ -9,6 +9,7 @@ mod judges;
 mod matrix;
 mod passages;
 mod provenance;
+mod reading;
 mod references;
 mod sensitivity;
 mod terms;
@@ -20,11 +21,12 @@ use std::sync::{Arc, Weak};
 use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
-    ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary, DigestRequest,
-    DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest, Level, LocateRequest,
-    MatrixCellRequest, NetworkLogRequest, NetworkSetting, PaperId, PaperRequest, Papers,
-    PassageSearch, RenameChat, ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest,
-    TermRequest, Waiting, WorkRequest, commands as cmd, events,
+    AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
+    DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest, Level,
+    LocateRequest, MatrixCellRequest, NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId,
+    PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat, ResolveReference,
+    ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting, WorkRequest,
+    commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -69,6 +71,8 @@ pub struct Knowledge {
     embedder: RwLock<Option<Arc<dyn ep_knowledge_core::index::Embedder>>>,
     /// When Inference was last asked which embedding model it has, and its answer.
     embed_seen: Mutex<Option<(i64, Option<String>)>>,
+    /// AI outlines made since the app started, by paper file.
+    outlines: Mutex<HashMap<String, AiOutline>>,
     /// Scholarly sources: the client, the person's choice, the log.
     net: Mutex<references::Net>,
     /// Itself, for callbacks that must not keep it alive.
@@ -177,7 +181,7 @@ impl Knowledge {
             .collect())
     }
 
-    async fn item(&self, cx: &Cx, id: PaperId) -> Result<Item, CommandError> {
+    pub(crate) async fn item(&self, cx: &Cx, id: PaperId) -> Result<Item, CommandError> {
         let p: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": id }))
             .await?;
@@ -603,6 +607,24 @@ impl Knowledge {
             |me, cx, i: MatrixCellRequest| {
                 let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
                 me.matrix_cell(&cx, i).await
+            }
+        );
+        reg!(
+            cmd::OUTLINE,
+            "The AI outline of a paper: bullets per key section, each with a located quote",
+            Permission::read(),
+            |me, cx, i: OutlineRequest| {
+                let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
+                me.outline(&cx, i).await
+            }
+        );
+        reg!(
+            cmd::QUICK_READ,
+            "Quick Read: for a question, what the paper answers, how, and its caveats, with quotes",
+            Permission::read(),
+            |me, cx, i: QuickReadRequest| {
+                let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
+                me.quick_read(&cx, i).await
             }
         );
         reg!(

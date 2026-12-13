@@ -2,6 +2,8 @@
 //! quote that stands in the passage it names; an answer whose quote is not the paper's words is
 //! *Not stated*.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 mod common;
 
 use std::sync::Arc;
