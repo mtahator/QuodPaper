@@ -11,7 +11,7 @@ use ep_document_contract::{Cell, DocObject, PageText, Table};
 use ep_types::PageRect;
 use regex::Regex;
 
-use super::median;
+use super::{median, regression};
 
 /// A word with its box.
 #[derive(Clone, Debug)]
@@ -42,9 +42,17 @@ fn words_in(pt: &PageText, r: &PageRect) -> Vec<Word> {
         .collect()
 }
 
-/// The number in a cell: "1.2e-3", "45 %", "−0.7 ± 0.1" → −0.7, "1,234.5" → 1234.5.
+/// The number in a cell: "1.2e-3", "45 %", "−0.7 ± 0.1" → −0.7, "1,234.5" → 1234.5, and a
+/// coefficient with its error in brackets, "0.21*** (0.03)" → 0.21.
 #[must_use]
 pub fn value(text: &str) -> Option<f64> {
+    if let Some(first) = regression::without_error(text) {
+        return number(first);
+    }
+    number(text)
+}
+
+fn number(text: &str) -> Option<f64> {
     static NUM: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[(\[]?([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*%?[)\]]?$")
             .unwrap_or_else(|_| unreachable!())
@@ -85,7 +93,9 @@ fn phrases(row: &[Word], h: f32) -> Vec<(usize, usize)> {
     for (i, w) in row.iter().enumerate() {
         if let Some(p) = out.last_mut() {
             let last = &row[p.1];
-            let both = value(&last.text).is_some() && value(&w.text).is_some();
+            // A number and its error in brackets after it ("0.21*** (0.03)") are one entry.
+            let error = regression::bracketed(&w.text) && !regression::bracketed(&last.text);
+            let both = value(&last.text).is_some() && value(&w.text).is_some() && !error;
             // Between two numbers even a narrow gap is one between columns.
             let near = if both { h * 0.18 } else { h * 0.72 };
             if w.rect.x0 - last.rect.x1 < near {
@@ -288,6 +298,8 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         })
         .collect();
     let mut grid: Vec<Vec<Cell>> = Vec::new();
+    // Left and right edge of the words of each cell.
+    let mut extents: Vec<Vec<Option<(f32, f32)>>> = Vec::new();
     for r in rows {
         let mut cells: Vec<Cell> = cols
             .iter()
@@ -301,8 +313,12 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
                     y0: f32::MAX,
                     y1: f32::MIN,
                 },
+                span: 1,
+                stars: 0,
+                found: true,
             })
             .collect();
+        let mut edges: Vec<Option<(f32, f32)>> = vec![None; cols.len()];
         for (at, w) in &r {
             let cell = &mut cells[*at];
             if !cell.text.is_empty() {
@@ -311,6 +327,9 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             cell.text.push_str(w.text.trim());
             cell.rect.y0 = cell.rect.y0.min(w.rect.y0);
             cell.rect.y1 = cell.rect.y1.max(w.rect.y1);
+            edges[*at] = Some(edges[*at].map_or((w.rect.x0, w.rect.x1), |(a, b)| {
+                (a.min(w.rect.x0), b.max(w.rect.x1))
+            }));
         }
         let (y0, y1) = r.iter().fold((f32::MAX, f32::MIN), |(a, b), (_, w)| {
             (a.min(w.rect.y0), b.max(w.rect.y1))
@@ -321,13 +340,38 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
                 c.rect.y1 = y1;
             }
             c.value = value(&c.text);
+            c.stars = regression::stars(&c.text);
         }
         grid.push(cells);
+        extents.push(edges);
     }
+    // Notes at the foot of the box ("Note: …", "* p < 0.05") are not rows.
+    let joined = |row: &Vec<Cell>| {
+        row.iter()
+            .map(|c| c.text.as_str())
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(i) = grid
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, r)| regression::is_note(&joined(r)))
+        .map(|(i, _)| i)
+    {
+        notes = grid[i..].iter().map(joined).collect();
+        grid.truncate(i);
+        extents.truncate(i);
+    }
+    notes.extend(notes_below(pt, &object.rect, h));
     // Header rows: leading rows where most filled cells are not numbers, before numeric rows.
+    // Model numbers "(1) (2)" are a header.
     let numeric = |row: &Vec<Cell>| {
         let filled: Vec<&Cell> = row.iter().filter(|c| !c.text.is_empty()).collect();
-        !filled.is_empty()
+        !regression::model_numbers(row)
+            && !filled.is_empty()
             && filled.iter().filter(|c| c.value.is_some()).count() * 2 >= filled.len()
     };
     // A heading without gaps needs no second row, unless that row has no name of its own
@@ -337,6 +381,7 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         .is_some_and(|r| r.iter().all(|c| !c.text.is_empty()));
     let data = |row: &Vec<Cell>| {
         whole
+            && !regression::model_numbers(row)
             && row
                 .first()
                 .is_some_and(|c| !c.text.is_empty() && !c.text.starts_with(['(', '[']))
@@ -351,6 +396,8 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
     } else {
         u32::from(!grid.is_empty())
     };
+    merge_header_cells(&mut grid, &extents, &cols, header_rows as usize);
+    check_cells(&mut grid, pt);
     let units = (0..cols.len())
         .map(|ci| {
             grid.iter()
@@ -368,6 +415,7 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         })
         .collect::<Vec<_>>()
         .join("\r\n");
+    let (kinds, regression) = regression::kinds(&grid, header_rows as usize);
     Table {
         object: object.clone(),
         page: object.rect.page,
@@ -375,7 +423,135 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         header_rows,
         units,
         csv,
+        kinds,
+        notes,
+        regression,
     }
+}
+
+/// A header cell whose words lie over several columns' entries covers them (`span`) when their
+/// header cells are empty; the covered cells get `span` 0, and the text moves to the first column
+/// it covers. Columns are measured on the rows below the header.
+fn merge_header_cells(
+    grid: &mut [Vec<Cell>],
+    extents: &[Vec<Option<(f32, f32)>>],
+    cols: &[(f32, f32)],
+    header_rows: usize,
+) {
+    let n = cols.len();
+    let body: Vec<(f32, f32)> = (0..n)
+        .map(|c| {
+            extents
+                .iter()
+                .skip(header_rows)
+                .filter_map(|r| r[c])
+                .fold(None, |acc: Option<(f32, f32)>, (a, b)| {
+                    Some(acc.map_or((a, b), |(x, y)| (x.min(a), y.max(b))))
+                })
+                .unwrap_or(cols[c])
+        })
+        .collect();
+    for r in 0..header_rows.min(grid.len()) {
+        for c in 0..n {
+            let Some((left, right)) = extents[r][c] else {
+                continue;
+            };
+            let over = |k: usize| body[k].0 < right && body[k].1 > left;
+            let free = |grid: &[Vec<Cell>], k: usize| {
+                k == c
+                    || (grid[r][k].text.is_empty()
+                        && grid[r][k].span == 1
+                        && extents[r][k].is_none())
+            };
+            let covered: Vec<usize> = (0..n).filter(|&k| over(k)).collect();
+            let (Some(&start), Some(&last)) = (covered.first(), covered.last()) else {
+                continue;
+            };
+            if last == start || !(start..=last).all(|k| free(grid, k)) {
+                continue;
+            }
+            if start != c {
+                let text = std::mem::take(&mut grid[r][c].text);
+                let (y0, y1) = (grid[r][c].rect.y0, grid[r][c].rect.y1);
+                let first = &mut grid[r][start];
+                first.text = text;
+                first.rect.y0 = y0;
+                first.rect.y1 = y1;
+                first.value = None;
+                grid[r][c].value = None;
+            }
+            let x1 = grid[r][last].rect.x1;
+            grid[r][start].span = u32::try_from(last - start + 1).unwrap_or(1);
+            grid[r][start].rect.x1 = x1;
+            for covered in &mut grid[r][start + 1..=last] {
+                covered.span = 0;
+            }
+        }
+    }
+}
+
+/// Text without spaces, for comparing what a cell says with the page.
+fn tight(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_whitespace() && *c != '\u{ad}')
+        .collect()
+}
+
+/// A cell is found when its text stands in the page's text in that order (spaces aside).
+fn check_cells(grid: &mut [Vec<Cell>], pt: &PageText) {
+    let page = tight(&pt.text);
+    for c in grid.iter_mut().flatten() {
+        let t = tight(&c.text);
+        c.found = t.is_empty() || page.contains(&t);
+    }
+}
+
+/// Notes printed just under a table box: lines from one that begins like a note, while they stand
+/// close together and within the table's width.
+fn notes_below(pt: &PageText, rect: &PageRect, h: f32) -> Vec<String> {
+    let chars: Vec<char> = pt.text.chars().collect();
+    let mut lines: Vec<(&ep_document_contract::TextSpan, String)> = pt
+        .lines
+        .iter()
+        .filter(|l| {
+            l.rect.y0 >= rect.y1 - h * 0.3
+                && l.rect.y0 <= rect.y1 + h * 6.0
+                && l.rect.x0 < rect.x1
+                && l.rect.x1 > rect.x0
+        })
+        .map(|l| {
+            let text: String = chars[l.start as usize..(l.end as usize).min(chars.len())]
+                .iter()
+                .collect();
+            (l, text.trim().to_string())
+        })
+        .filter(|(_, t)| !t.is_empty())
+        .collect();
+    lines.sort_by(|a, b| a.0.rect.y0.total_cmp(&b.0.rect.y0));
+    let Some(first) = lines.iter().position(|(_, t)| regression::is_note(t)) else {
+        return vec![];
+    };
+    // The first note must be the first line under the box (nothing else in between).
+    if first > 0 || lines[0].0.rect.y0 > rect.y1 + h * 2.5 {
+        return vec![];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut last = lines[0].0.rect.y1;
+    for (l, t) in &lines {
+        if l.rect.y0 - last > h * 1.2 {
+            break;
+        }
+        last = l.rect.y1;
+        // A new note starts a new entry; other lines go on the one before.
+        match out.last_mut() {
+            Some(prev) if !regression::is_note(t) => {
+                prev.push(' ');
+                prev.push_str(t);
+            }
+            _ => out.push(t.clone()),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -516,5 +692,153 @@ mod tests {
         assert_eq!(t.rows[1][1].value, Some(0.42));
         assert_eq!(t.units, vec![None, Some("K".into()), Some("s".into())]);
         assert!(t.csv.contains("\"LSTM, v2\",0.87,9.5"));
+    }
+
+    /// A whole table from lines at `y`, in a box from 95 to `bottom`.
+    fn whole(lines: &[(&str, f32)], bottom: f32) -> Table {
+        let lines: Vec<(&str, f32, f32, f32)> =
+            lines.iter().map(|(t, y)| (*t, 100.0, *y, 10.0)).collect();
+        let p = page(1, &lines);
+        let mut obj = object(1);
+        obj.rect.x1 = 600.0;
+        obj.rect.y1 = bottom;
+        table(&p, &obj)
+    }
+
+    fn texts(t: &Table) -> Vec<Vec<&str>> {
+        t.rows
+            .iter()
+            .map(|r| r.iter().map(|c| c.text.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_regression_table_with_errors_below_and_a_note() {
+        use ep_document_contract::RowKind::{Data, Error, Header, Statistic};
+        let t = whole(
+            &[
+                ("                  Wage, log (OLS)", 100.0),
+                ("Variable        (1)        (2)", 114.0),
+                ("Education       0.081***   0.064***", 128.0),
+                ("                (0.004)    (0.005)", 142.0),
+                ("Experience      0.012**    0.010*", 156.0),
+                ("                (0.006)    (0.005)", 170.0),
+                ("Observations    1,200      1,180", 184.0),
+                ("Year FE         No         Yes", 198.0),
+                ("Note: Standard errors in parentheses.", 212.0),
+            ],
+            225.0,
+        );
+        assert_eq!(
+            texts(&t),
+            [
+                vec!["", "Wage, log (OLS)", ""],
+                vec!["Variable", "(1)", "(2)"],
+                vec!["Education", "0.081***", "0.064***"],
+                vec!["", "(0.004)", "(0.005)"],
+                vec!["Experience", "0.012**", "0.010*"],
+                vec!["", "(0.006)", "(0.005)"],
+                vec!["Observations", "1,200", "1,180"],
+                vec!["Year FE", "No", "Yes"],
+            ],
+            "{t:?}"
+        );
+        assert_eq!(t.header_rows, 2);
+        assert_eq!([t.rows[0][1].span, t.rows[0][2].span], [2, 0]);
+        assert_eq!(
+            t.kinds,
+            [
+                Header, Header, Data, Error, Data, Error, Statistic, Statistic
+            ]
+        );
+        assert!(t.regression);
+        assert_eq!(t.rows[2][1].stars, 3);
+        assert_eq!(t.rows[2][1].value, Some(0.081));
+        assert_eq!(t.notes, ["Note: Standard errors in parentheses."]);
+        assert!(t.rows.iter().flatten().all(|c| c.found));
+        assert!(!t.csv.contains("Note"));
+    }
+
+    #[test]
+    fn a_regression_table_with_errors_in_the_same_cell_and_notes_under_it() {
+        let t = whole(
+            &[
+                ("                 Model 1           Model 2", 100.0),
+                ("Treatment        0.21*** (0.03)    0.18** (0.07)", 114.0),
+                ("Age              -0.01 (0.02)      -0.02 (0.02)", 128.0),
+                ("R2               0.31              0.35", 142.0),
+                ("Controls         No                Yes", 156.0),
+                ("* p<0.1, ** p<0.05, *** p<0.01", 176.0),
+                ("Robust standard errors in parentheses,", 190.0),
+                ("clustered by school.", 204.0),
+            ],
+            168.0,
+        );
+        assert_eq!(
+            texts(&t),
+            [
+                vec!["", "Model 1", "Model 2"],
+                vec!["Treatment", "0.21*** (0.03)", "0.18** (0.07)"],
+                vec!["Age", "-0.01 (0.02)", "-0.02 (0.02)"],
+                vec!["R2", "0.31", "0.35"],
+                vec!["Controls", "No", "Yes"],
+            ],
+            "{t:?}"
+        );
+        assert_eq!(t.header_rows, 1);
+        assert_eq!(t.rows[1][1].value, Some(0.21));
+        assert_eq!(t.rows[1][1].stars, 3);
+        assert!(t.regression);
+        assert_eq!(
+            t.notes,
+            [
+                "* p<0.1, ** p<0.05, *** p<0.01",
+                "Robust standard errors in parentheses, clustered by school."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_header_over_column_groups_is_one_merged_cell_each() {
+        let t = whole(
+            &[
+                ("               Train set             Test set", 100.0),
+                ("Method        Acc      F1          Acc      F1", 114.0),
+                ("Baseline      81.2     79.0        78.4     75.1", 128.0),
+                ("Ours          88.9     87.5        85.0     83.2", 142.0),
+            ],
+            155.0,
+        );
+        assert_eq!(
+            texts(&t),
+            [
+                vec!["", "Train set", "", "Test set", ""],
+                vec!["Method", "Acc", "F1", "Acc", "F1"],
+                vec!["Baseline", "81.2", "79.0", "78.4", "75.1"],
+                vec!["Ours", "88.9", "87.5", "85.0", "83.2"],
+            ],
+            "{t:?}"
+        );
+        assert_eq!(t.header_rows, 2);
+        let spans: Vec<u32> = t.rows[0].iter().map(|c| c.span).collect();
+        assert_eq!(spans, [1, 2, 0, 2, 0]);
+        assert!(!t.regression);
+        assert_eq!(t.notes, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cell_not_in_the_page_text_in_that_order_is_marked() {
+        let mut t = whole(&[("Name   Value", 100.0), ("alpha  0.5", 114.0)], 125.0);
+        assert!(t.rows.iter().flatten().all(|c| c.found));
+        t.rows[1][1].text = "0.5 alpha".into();
+        let p = page(
+            1,
+            &[
+                ("Name   Value", 100.0, 100.0, 10.0),
+                ("alpha  0.5", 100.0, 114.0, 10.0),
+            ],
+        );
+        check_cells(&mut t.rows, &p);
+        assert!(!t.rows[1][1].found);
     }
 }

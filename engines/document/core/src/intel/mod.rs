@@ -9,6 +9,7 @@ pub mod layout;
 pub mod mentions;
 pub mod ocr;
 pub mod references;
+pub mod regression;
 pub mod tables;
 
 use ep_document_contract::PageText;

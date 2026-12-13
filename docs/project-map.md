@@ -293,6 +293,19 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #tables-exact Tables exactly, and their exports (C6)
+tags: table, regression table, standard error, significance stars, merged header, multi-row header, notes under table, export, csv, tsv, markdown, latex, booktabs, pandas
+connects: #hover
+practice: engine
+- Engine: `engines/document/core/src/intel/tables.rs` (merged header cells by the columns their words lie over, notes in the box and just under it, every cell checked against the page's text) and `intel/regression.rs` (stars, a coefficient with its error in one cell, model numbers as a header, kinds of rows); contract `Cell.span/stars/found`, `Table.kinds/notes/regression` (document contract 0.6.0, *Tables*).
+- Table answers: `engines/understanding/facade/src/tables.rs` `grid` — error rows are not entries; a merged heading names its columns.
+- UI: `ui/reader/src/intel/TableView.tsx` (merged headings, errors stay under their coefficient when sorting, notes, marked cells; *Copy as* / *Save as*), `intel/table-export.ts` (CSV, TSV, Markdown, LaTeX booktabs, pandas).
+- best: a regression table with errors below and a note — `test:a_regression_table_with_errors_below_and_a_note`
+- best: a regression table with errors in the same cell and notes under it — `test:a_regression_table_with_errors_in_the_same_cell_and_notes_under_it`
+- best: a header over column groups is one merged cell each — `test:a_header_over_column_groups_is_one_merged_cell_each`
+- best: LaTeX uses booktabs, a multicolumn header and escapes — `test:LaTeX uses booktabs, a multicolumn header and escapes`
+check: `cargo test -p ep-document-core tables` · `cargo test -p ep-understanding tables` · `node --test ui/reader/tests/table-export.test.mjs` · `node e2e/intel.mjs …` (step `table_exports`)
+
 ## #hover Hover previews, symbols included (C5)
 tags: hover, preview, symbol, nomenclature, where x is, glossary of symbols, popover delay
 connects: #pins

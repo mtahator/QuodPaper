@@ -1,20 +1,25 @@
 // A table as cells (P1.M4.TAB.2): sortable by any column, numbers right-aligned; copy or save as
-// CSV. Asking it (P1.M5.UND.6; design language §17.13): the answer is worked out by code from the
+// CSV, TSV, Markdown, LaTeX or pandas code (plan C6). Merged headings span their columns; a
+// standard error stays under its coefficient when sorting; notes are shown under the table; a
+// cell whose text is not found on the page is marked. Asking it (P1.M5.UND.6; design language §17.13): the answer is worked out by code from the
 // cells, which are marked; a click on the answer goes to its cell.
 
 import { type BlobRef, BusError, type Cell, type DocObject, type Table, type TableAnswer } from "@electropaper/bindings";
-import { Button, Icon, IconButton, Skeleton, showToast, t } from "@electropaper/kit";
+import { Button, Icon, IconButton, Skeleton, openMenu, showToast, t } from "@electropaper/kit";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { canExplain } from "../assistant/explain";
 import { bus, cancelCall } from "../host";
+import { EXTENSION, TABLE_FORMATS, type TableFormat, exportTable } from "./table-export";
 
 /** A row with its place in the table, kept through sorting. */
 interface Row {
   row: Cell[];
   r: number;
+  /** A standard-error row under a coefficient. */
+  error?: boolean;
 }
 
 export function TableView(props: { file: BlobRef; object: DocObject; ask?: boolean; onClose: () => void }): JSX.Element {
@@ -32,15 +37,24 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
   const body = createMemo<Row[]>(() => {
     const tb = t0();
     if (!tb) return [];
-    const rows = tb.rows.map((row, r) => ({ row, r })).slice(heads(tb));
+    const rows: Row[] = tb.rows.map((row, r) => ({ row, r, error: tb.kinds?.[r] === "error" })).slice(heads(tb));
     const s = sort();
     if (!s) return rows;
-    return [...rows].sort((a, b) => {
-      const x = a.row[s.col];
-      const y = b.row[s.col];
-      const c = x?.value != null && y?.value != null ? x.value - y.value : (x?.text ?? "").localeCompare(y?.text ?? "");
-      return c * s.dir;
-    });
+    // Sort groups: a row with the error rows under it.
+    const groups: Row[][] = [];
+    for (const x of rows) {
+      const last = groups.at(-1);
+      if (x.error && last) last.push(x);
+      else groups.push([x]);
+    }
+    return groups
+      .sort((ga, gb) => {
+        const x = ga[0]?.row[s.col];
+        const y = gb[0]?.row[s.col];
+        const c = x?.value != null && y?.value != null ? x.value - y.value : (x?.text ?? "").localeCompare(y?.text ?? "");
+        return c * s.dir;
+      })
+      .flat();
   });
 
   // ---- asking ----
@@ -90,14 +104,34 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
     onCleanup(stop);
   });
 
-  const saveCsv = async (): Promise<void> => {
+  const as = (format: TableFormat): string => {
+    const tb = t0();
+    return tb ? exportTable({ rows: tb.rows.map((r) => r.map((c) => ({ text: c.text, value: c.value ?? null, span: c.span ?? 1 }))), header_rows: tb.header_rows, notes: tb.notes ?? [] }, format) : "";
+  };
+  const [format, setFormat] = createSignal<TableFormat>("csv");
+  const copyAs = (f: TableFormat): void => {
+    setFormat(f);
+    void navigator.clipboard.writeText(as(f)).then(() => showToast(t("table.copied_as", { format: t(`table.format.${f}`) })));
+  };
+  const saveAs = async (f: TableFormat): Promise<void> => {
     const tb = t0();
     if (!tb) return;
-    const path = await save({ title: t("intel.save_csv"), defaultPath: `${(props.object.label ?? "table").replace(/\s+/g, "-")}.csv`, filters: [{ name: "CSV", extensions: ["csv"] }] });
+    setFormat(f);
+    const ext = EXTENSION[f];
+    const path = await save({ title: t("table.save_as", { format: t(`table.format.${f}`) }), defaultPath: `${(props.object.label ?? "table").replace(/\s+/g, "-")}.${ext}`, filters: [{ name: t(`table.format.${f}`), extensions: [ext] }] });
     if (!path) return;
-    await invoke("save_text_file", { path, contents: tb.csv });
+    await invoke("save_text_file", { path, contents: as(f) });
     showToast(t("intel.saved_csv"));
   };
+  const formats = (at: DOMRect, saving: boolean): void =>
+    openMenu(
+      saving ? t("table.save") : t("table.formats"),
+      TABLE_FORMATS.map((f) => ({
+        label: saving ? t("table.save_as", { format: t(`table.format.${f}`) }) : t("table.copy_as", { format: t(`table.format.${f}`) }),
+        run: () => (saving ? void saveAs(f).catch((e: unknown) => showToast(String(e))) : copyAs(f)),
+      })),
+      at,
+    );
   const cell = (c: Cell, r: number, ci: number): { "data-cell": string; "data-role"?: string; "aria-label"?: string } => {
     const role = roles().get(`${r}:${ci}`);
     return { "data-cell": `${r}:${ci}`, ...(role ? { "data-role": role, "aria-label": `${c.text} (${t(`table.role.${role}`)})` } : {}) };
@@ -109,11 +143,21 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
           <Icon name="table" size={16} />
           <strong>{props.object.label ?? t("intel.table")}</strong>
           <span class="ep-spacer" />
-          <Button icon="copy" disabled={!t0()} onClick={() => void navigator.clipboard.writeText(t0()?.csv ?? "").then(() => showToast(t("intel.copied_csv")))}>
-            {t("intel.copy_csv")}
+          <Button icon="copy" disabled={!t0()} onClick={() => copyAs(format())}>
+            {t("table.copy_as", { format: t(`table.format.${format()}`) })}
           </Button>
-          <Button icon="file-down" disabled={!t0()} onClick={() => void saveCsv().catch((e: unknown) => showToast(String(e)))}>
-            {t("intel.save_csv")}
+          <IconButton
+            icon="chevron-down"
+            label={t("table.formats")}
+            disabled={!t0()}
+            onClick={(e) => formats(e.currentTarget.getBoundingClientRect(), false)}
+          />
+          <Button
+            icon="file-down"
+            disabled={!t0()}
+            onClick={(e) => formats(e.currentTarget.getBoundingClientRect(), true)}
+          >
+            {t("table.save")}
           </Button>
           <IconButton icon="x" label={t("common.close")} shortcut="Esc" onClick={props.onClose} />
         </header>
@@ -163,7 +207,8 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
                         <tr>
                           <For each={row}>
                             {(c, ci) => (
-                              <th {...cell(c, ri(), ci())}>
+                              <Show when={(c.span ?? 1) > 0}>
+                              <th colSpan={c.span ?? 1} classList={{ merged: (c.span ?? 1) > 1, unchecked: c.found === false }} title={c.found === false ? t("table.unchecked") : undefined} {...cell(c, ri(), ci())}>
                                 <Show when={ri() === heads(tb()) - 1} fallback={c.text}>
                                   <button
                                     type="button"
@@ -178,6 +223,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
                                   </button>
                                 </Show>
                               </th>
+                              </Show>
                             )}
                           </For>
                         </tr>
@@ -187,10 +233,10 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
                   <tbody>
                     <For each={body()}>
                       {(x) => (
-                        <tr>
+                        <tr classList={{ "error-row": !!x.error, "statistic-row": tb().kinds?.[x.r] === "statistic" }}>
                           <For each={x.row}>
                             {(c, ci) => (
-                              <td classList={{ num: c.value != null }} {...cell(c, x.r, ci())}>
+                              <td classList={{ num: c.value != null || !!x.error, unchecked: c.found === false }} title={c.found === false ? t("table.unchecked") : undefined} {...cell(c, x.r, ci())}>
                                 {c.text}
                               </td>
                             )}
@@ -200,6 +246,16 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
                     </For>
                   </tbody>
                 </table>
+                <Show when={(tb().notes ?? []).length > 0}>
+                  <div class="table-notes">
+                    <For each={tb().notes ?? []}>{(n) => <p>{n}</p>}</For>
+                  </div>
+                </Show>
+                <Show when={tb().rows.some((r) => r.some((c) => c.found === false))}>
+                  <p class="muted table-unchecked-note">
+                    <Icon name="circle-alert" size={12} /> {t("table.unchecked_note")}
+                  </p>
+                </Show>
               </div>
             )}
           </Show>

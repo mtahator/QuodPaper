@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{ObjectRef, Table};
+use ep_document_contract::{ObjectRef, RowKind, Table};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     CellRef, CellRole, TableAnswer, TableQuestion, TableReason, TableStatus, errors,
@@ -30,13 +30,31 @@ fn keyed(prefix: char, names: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The cells to compute on. A merged heading names every column it covers; the standard errors
+/// under coefficients are not entries (their rows stay, empty, so rows keep their places).
 pub(crate) fn grid(t: &Table) -> Grid {
+    let cells = t
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            if t.kinds.get(i) == Some(&RowKind::Error) {
+                return vec![String::new(); r.len()];
+            }
+            let mut out: Vec<String> = Vec::with_capacity(r.len());
+            for c in r {
+                let text = if c.span == 0 {
+                    out.last().cloned().unwrap_or_default()
+                } else {
+                    squash(&c.text)
+                };
+                out.push(text);
+            }
+            out
+        })
+        .collect();
     Grid {
-        cells: t
-            .rows
-            .iter()
-            .map(|r| r.iter().map(|c| squash(&c.text)).collect())
-            .collect(),
+        cells,
         header_rows: (t.header_rows as usize).min(t.rows.len().saturating_sub(1)),
         units: t.units.clone(),
     }
@@ -268,5 +286,35 @@ mod tests {
             &rows,
         );
         assert_eq!((p.op, p.columns.len(), p.rows.len()), (Op::None, 0, 0));
+    }
+
+    #[test]
+    fn standard_errors_are_not_entries_and_merged_headings_name_their_columns() {
+        let cell = |text: &str, span: u32| {
+            serde_json::from_value::<ep_document_contract::Cell>(json!({
+                "text": text, "span": span,
+                "rect": { "page": 1, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 }
+            }))
+            .unwrap_or_else(|_| unreachable!())
+        };
+        let t: Table = serde_json::from_value(json!({
+            "object": { "id": "t", "kind": "table", "rect": { "page": 1, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 }, "score": 1.0, "order": 0 },
+            "page": 1,
+            "rows": [
+                [cell("", 1), cell("Wage", 2), cell("", 0)],
+                [cell("Variable", 1), cell("(1)", 1), cell("(2)", 1)],
+                [cell("Education", 1), cell("0.08", 1), cell("0.06", 1)],
+                [cell("", 1), cell("(0.004)", 1), cell("(0.005)", 1)],
+            ],
+            "header_rows": 2,
+            "units": [null, null, null],
+            "csv": "",
+            "kinds": ["header", "header", "data", "error"],
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        let g = grid(&t);
+        assert_eq!(g.column_names(), ["Variable", "Wage (1)", "Wage (2)"]);
+        assert_eq!(g.cells[3], ["", "", ""]);
+        assert_eq!(g.cells[2], ["Education", "0.08", "0.06"]);
     }
 }

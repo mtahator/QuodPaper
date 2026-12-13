@@ -81,9 +81,29 @@
       "Cell": {
         "description": "One table cell.",
         "properties": {
+          "found": {
+            "default": true,
+            "description": "Whether its text stands in the page's text in that order (spaces aside); a cell that does\nnot is shown marked, to be checked by eye.",
+            "type": "boolean"
+          },
           "rect": {
             "$ref": "#/$defs/PageRect",
             "description": "Box on the page."
+          },
+          "span": {
+            "default": 1,
+            "description": "Columns it covers: more than 1 for a heading over several columns, 0 for a column covered\nby the cell before it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stars": {
+            "default": 0,
+            "description": "Significance stars after its number (\"0.081***\" → 3).",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
           },
           "text": {
             "description": "Text.",
@@ -312,13 +332,38 @@
           "rect"
         ],
         "type": "object"
+      },
+      "RowKind": {
+        "description": "What a row of a table is.",
+        "oneOf": [
+          {
+            "const": "header",
+            "description": "A header row.",
+            "type": "string"
+          },
+          {
+            "const": "data",
+            "description": "Entries.",
+            "type": "string"
+          },
+          {
+            "const": "error",
+            "description": "Bracketed numbers under a coefficient row: standard errors, t- or z-values.",
+            "type": "string"
+          },
+          {
+            "const": "statistic",
+            "description": "Observations, R², Log likelihood, fixed effects, controls …",
+            "type": "string"
+          }
+        ]
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Output of `document.table`: cells in rows and columns, from the words inside the table box.",
     "properties": {
       "csv": {
-        "description": "The table as CSV (RFC 4180).",
+        "description": "The table as CSV (RFC 4180), without the notes.",
         "type": "string"
       },
       "header_rows": {
@@ -326,6 +371,22 @@
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
+      },
+      "kinds": {
+        "default": [],
+        "description": "What each row is.",
+        "items": {
+          "$ref": "#/$defs/RowKind"
+        },
+        "type": "array"
+      },
+      "notes": {
+        "default": [],
+        "description": "Notes at the foot of the table or just under it, as printed.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       },
       "object": {
         "$ref": "#/$defs/DocObject",
@@ -336,6 +397,11 @@
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
+      },
+      "regression": {
+        "default": false,
+        "description": "Whether it is a regression table (error rows or significance stars).",
+        "type": "boolean"
       },
       "rows": {
         "description": "Rows of cells (every row has the same number of columns).",

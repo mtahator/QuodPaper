@@ -476,6 +476,39 @@ pub struct Cell {
     pub value: Option<f64>,
     /// Box on the page.
     pub rect: PageRect,
+    /// Columns it covers: more than 1 for a heading over several columns, 0 for a column covered
+    /// by the cell before it.
+    #[serde(default = "one_column")]
+    pub span: u32,
+    /// Significance stars after its number ("0.081***" → 3).
+    #[serde(default)]
+    pub stars: u8,
+    /// Whether its text stands in the page's text in that order (spaces aside); a cell that does
+    /// not is shown marked, to be checked by eye.
+    #[serde(default = "yes")]
+    pub found: bool,
+}
+
+fn one_column() -> u32 {
+    1
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What a row of a table is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RowKind {
+    /// A header row.
+    Header,
+    /// Entries.
+    Data,
+    /// Bracketed numbers under a coefficient row: standard errors, t- or z-values.
+    Error,
+    /// Observations, R², Log likelihood, fixed effects, controls …
+    Statistic,
 }
 
 /// Output of `document.table`: cells in rows and columns, from the words inside the table box.
@@ -491,8 +524,17 @@ pub struct Table {
     pub header_rows: u32,
     /// Units found in header cells, per column ("K", "W/m²", "%"), when printed.
     pub units: Vec<Option<String>>,
-    /// The table as CSV (RFC 4180).
+    /// The table as CSV (RFC 4180), without the notes.
     pub csv: String,
+    /// What each row is.
+    #[serde(default)]
+    pub kinds: Vec<RowKind>,
+    /// Notes at the foot of the table or just under it, as printed.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// Whether it is a regression table (error rows or significance stars).
+    #[serde(default)]
+    pub regression: bool,
 }
 
 /// Output of `document.ocr`.

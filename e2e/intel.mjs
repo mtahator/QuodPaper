@@ -206,7 +206,12 @@ if (models) {
       const rows = await s.until(`document.querySelectorAll(".table-view tbody tr").length || null`, 10000);
       await s.shot("m4-table.png");
       check("table_view", rows >= 2, rows);
-      await s.js(`document.querySelector('.table-view [aria-label="Close"]').click()`);
+      // Exports (plan C6): CSV, TSV, Markdown, LaTeX and pandas, to copy or save.
+      await s.js(`document.querySelector('.table-view [aria-label="Other formats"]').click()`);
+      const formats = await s.until(`[...document.querySelectorAll(".ep-menu [role=menuitem]")].map((b) => b.textContent.trim()).join("|") || null`, 5000).catch(() => null);
+      await s.key("Escape");
+      check("table_exports", formats === "Copy as CSV|Copy as TSV|Copy as Markdown|Copy as LaTeX (booktabs)|Copy as pandas DataFrame", formats);
+      await s.js(`document.querySelector('.table-view [aria-label="Close"]')?.click()`);
     }
   });
 } else {

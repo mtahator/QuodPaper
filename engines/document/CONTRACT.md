@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.4.3      Stability: experimental      Tier: T1
+Version: 0.6.0      Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -86,7 +86,7 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.reference_fixes` | `FileOnly` → `Vec<ReferenceFix>`: authors, year and title of entries read by the language model where the rules left them empty | read |
 | `document.set_reference_fixes` | `SetReferenceFixes { file, fixes }` → the fixes kept; `document.references` and `document.citation_markers` use them from then on (an empty list removes them) | create |
 | `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
-| `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv }` (numbers parsed) | read |
+| `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv, kinds, notes, regression }` (numbers parsed; see *Tables* below) | read |
 | `document.ocr` | `{ file }` → `Ocred { file, pages, words }`: a **new** PDF = the original bytes + an incremental update with an invisible text layer on every scanned page (ADR-013); the original is never changed | create |
 | `document.models` | `{}` → `[ModelInfo { id, purpose, size, present, licence, bundled, group }]`; a model can have several files (`group`; the file whose id equals the group stands for the model) | read |
 
@@ -139,7 +139,25 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 ## Assets
 - none yet (the Greek-name table and stemming rules are code; they move to assets if they become language-specific lists).
 
+## Tables
+`document.table` reads the words inside the table box; nothing is guessed by a model.
+- **Merged header cells:** a heading whose words reach over the next empty columns covers them:
+  its `span` is the number of columns, and each covered cell has `span` 0 and no text. Every row
+  still has one cell per column.
+- **Model numbers** "(1) (2) (3)" in a row are a header, not numbers.
+- **Kinds of rows** (`kinds`, one per row): `header`, `data`, `error` (only bracketed numbers under
+  a coefficient row: standard errors, t- or z-values) and `statistic` (Observations, R², Log
+  likelihood, fixed effects, controls …).
+- **Notes** ("Note:", "Notes.", "Source:", "Standard errors in …", "* p < 0.05" …) inside the box
+  at its foot, or in the lines just under it, are taken out of the rows into `notes`.
+- `regression` is true when the table has error rows or significance stars; `Cell.stars` counts
+  the stars after a number ("0.081***" → 3).
+- **Checked:** `Cell.found` is false when the cell's text does not stand in the page's text in
+  that order (spaces aside); the app marks such cells to be checked by eye.
+- `csv` holds the rows without the notes; merged cells give their text to their first column.
+
 ## Changelog
+- 0.6.0 (2026-12-13): tables exactly (plan 2026-12-12 C6): `Cell.span`, `Cell.stars`, `Cell.found`; `Table.kinds`, `Table.notes`, `Table.regression`; model numbers are a header.
 - 0.5.1 (2026-12-13): `reference_fixes` / `set_reference_fixes` — fields of entries read by the language model (plan 2026-12-12 A6 c).
 - 0.5.0 (2026-12-13): `document.furniture`; mentions name every number (`targets`, panels, supplementary and not-in-paper); markers have a `style` (superscript, author–year, narrative, PDF links) and a `confidence`; references end at end matter and know `year_suffix` and `aliases`; objects have `parts` and `panels`, and kind `statement`; corrections of links (`link_overrides`, `set_link_overrides`, `clear_link_override`) (plan 2026-12-12 A1–A6).
 - 0.4.3 (2026-12-08): `document.annotations_changed` lists what a person's edit changed (`changes`), for provenance (M6 PRV.1).

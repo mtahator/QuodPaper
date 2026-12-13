@@ -199,8 +199,20 @@ export type Category = "definition" | "method" | "result" | "question" | "to_che
 
 /** One table cell. */
 export type Cell = {
+  /**
+   * Whether its text stands in the page's text in that order (spaces aside); a cell that does
+   * not is shown marked, to be checked by eye.
+   */
+  found?: boolean;
   /** Box on the page. */
   rect: PageRect;
+  /**
+   * Columns it covers: more than 1 for a heading over several columns, 0 for a column covered
+   * by the cell before it.
+   */
+  span?: number;
+  /** Significance stars after its number ("0.081***" → 3). */
+  stars?: number;
   /** Text. */
   text: string;
   /** The number in it, when the cell is numeric ("1.2e-3", "45 %", "−0.7 ± 0.1" → −0.7). */
@@ -2759,6 +2771,9 @@ export type ReviewLinks = {
   pages?: number[] | null;
 };
 
+/** What a row of a table is. */
+export type RowKind = "header" | "data" | "error" | "statistic";
+
 /** Input of `workspace.save_notes`. */
 export type SaveNotes = {
   /**
@@ -3099,14 +3114,20 @@ export type Symbol = {
 
 /** Output of `document.table`: cells in rows and columns, from the words inside the table box. */
 export type Table = {
-  /** The table as CSV (RFC 4180). */
+  /** The table as CSV (RFC 4180), without the notes. */
   csv: string;
   /** How many leading rows are headers. */
   header_rows: number;
+  /** What each row is. */
+  kinds?: RowKind[];
+  /** Notes at the foot of the table or just under it, as printed. */
+  notes?: string[];
   /** The table object. */
   object: DocObject;
   /** 1-based page. */
   page: number;
+  /** Whether it is a regression table (error rows or significance stars). */
+  regression?: boolean;
   /** Rows of cells (every row has the same number of columns). */
   rows: Cell[][];
   /** Units found in header cells, per column ("K", "W/m²", "%"), when printed. */
