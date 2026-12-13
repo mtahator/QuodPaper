@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.7.0";
 
 /// Command names.
 pub mod commands {
@@ -26,6 +26,10 @@ pub mod commands {
     pub const CHOOSE: &str = "inference.choose";
     /// Read pictures with a model on this computer.
     pub const VISION_READ: &str = "inference.vision_read";
+    /// Vectors of texts from an embedding model on this computer.
+    pub const EMBED: &str = "inference.embed";
+    /// The embedding model that `embed` would use, if any (nothing is started).
+    pub const EMBEDDER: &str = "inference.embedder";
     /// State of the runtime.
     pub const STATUS: &str = "inference.status";
     /// Start the runtime with a model.
@@ -76,6 +80,10 @@ pub mod errors {
     pub const CONSENT_NEEDED: &str = "consent_needed";
     /// No model that looks at pictures was found.
     pub const NO_VISION_MODEL: &str = "no_vision_model";
+    /// No embedding model was found.
+    pub const NO_EMBEDDING_MODEL: &str = "no_embedding_model";
+    /// More texts than one call takes.
+    pub const TOO_MANY_TEXTS: &str = "too_many_texts";
     /// Local-only data and no local backend.
     pub const REMOTE_NOT_ALLOWED: &str = "remote_not_allowed";
 }
@@ -454,6 +462,45 @@ pub struct Picture {
     /// Words of the paper about it (its caption), sent as data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
+}
+
+/// What a text to embed is: a search, or a passage to be found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmbedKind {
+    /// A search (e5: `query: `).
+    Query,
+    /// A passage to be found (e5: `passage: `).
+    #[default]
+    Passage,
+}
+
+/// Input of `inference.embed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EmbedRequest {
+    /// The texts (at most 64; long ones are cut to what the model reads).
+    pub texts: Vec<String>,
+    /// What they are.
+    #[serde(default)]
+    pub kind: EmbedKind,
+}
+
+/// Output of `inference.embed`: one unit vector per text, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Embedded {
+    /// The model (vectors of different models are never mixed).
+    pub model: String,
+    /// Length of each vector.
+    pub dims: u32,
+    /// The vectors.
+    pub vectors: Vec<Vec<f32>>,
+}
+
+/// Output of `inference.embedder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Embedder {
+    /// The model's id.
+    pub model: String,
 }
 
 /// Input of `inference.vision_read`.

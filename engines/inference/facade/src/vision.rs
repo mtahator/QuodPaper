@@ -179,6 +179,7 @@ impl Inference {
                     compact: true,
                     backend: format!("{backend:?}").to_lowercase(),
                     log_file: self.log_file.clone(),
+                    embedding: false,
                 },
                 spawner.clone(),
             ));

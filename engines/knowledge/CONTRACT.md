@@ -55,11 +55,11 @@ Error kinds: `nothing_to_find`, `no_text` (a paper without any text), `not_index
 
 ## Indexes (KNO.3, ADR-008)
 - **`TextIndex` port**, adapter tantivy (BM25, English stemming; symbols kept as written and also with notation folded the way `document.search` folds it, `C_p` = `Cp`). **`VectorIndex` port**, adapter exact (f16 vectors in one array, brute-force dot products, recall 1.0). An approximate adapter only above ~1M vectors.
-- **`Embedder` port**: vectors come from an embedding model through Inference (`inference.embed`, when an embedding model is in the user's folders); cached by `(text hash, model id)`. Without one, search is by words only and says so (`used_vectors: false`); nothing is downloaded by itself.
+- **`Embedder` port**: vectors come from an embedding model through Inference (`inference.embed`, passages as `passage`, a search as `query`; asked `inference.embedder` once a minute), or from an embedder given to the engine (tests). A paper indexed with another model or none is indexed again. Without a model, or when Inference fails (kept for a minute), search is by words only and says so (`used_vectors: false`); a paper is then kept without vectors and never fails to index. Nothing is downloaded by itself.
 - **Hybrid search:** both lists (up to 100 each) are fused by reciprocal rank (k = 60), then the first 30 are **re-ranked** by code: how many of the query's things a passage names (the same counting as `knowledge.find`), the kind asked for, and the fused rank. Scores in `[0, 1]`.
 - **Derived data:** under `index/` of the library folder (`index/text/`, `index/vectors/<model>.f16`, `index/passages/<paper>.json`), versioned by chunker and embedding model, rebuilt from the papers when missing or old; never sent anywhere.
 - **Budget:** search < 50 ms over 100 000 passages (release build). Measured 2026-12-08 (`adapters/tantivy/tests/budget.rs`, 384-dimension vectors, words and meaning fused): mean 11 ms, worst 14 ms.
-- **Recall@10** on the golden chat set (44 answerable questions, words only, each question within its paper): **0.98**; every golden passage located (1.00).
+- **Recall@10** on the golden chat set (53 answerable questions, each within its paper, 2026-12-13): words only **0.96**, words and meaning (e5-small-v2) **0.96** — the set's questions mostly use the papers' own words; every golden passage located (1.00). Indexing the 5 papers with vectors: 16 s instead of 5 s.
 
 `PassageHit { passage: Passage, score, text_rank?, vector_rank?, terms }`
 

@@ -5,6 +5,7 @@
 //! against their schema with one retry. Tests replace the backend with `Replay`.
 
 mod catalog;
+mod embed;
 mod select;
 mod vision;
 
@@ -20,9 +21,9 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
-    Backend, Choose, Fallback, Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest, Memory,
-    ModelInfo, ModelKind, ModelState, Models, Place, RunState, Runtime, Sensitivity, Status, Usage,
-    VisionRead, commands as cmd, errors, events,
+    Backend, Choose, EmbedRequest, Fallback, Folder, FolderPath, LlmRequest, LlmResponse,
+    LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place, RunState, Runtime,
+    Sensitivity, Status, Usage, VisionRead, commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -74,6 +75,12 @@ pub struct Inference {
     /// One start at a time.
     starting: tokio::sync::Mutex<()>,
     bus: RwLock<Weak<Bus>>,
+    /// The embedding model's own server, when started; when it was last used.
+    embed_server: RwLock<Option<Arc<LlamaCppSidecar>>>,
+    embed_used: Mutex<Instant>,
+    embed_starting: tokio::sync::Mutex<()>,
+    /// Vectors made in place of a model (tests).
+    embed_fake: RwLock<Option<(String, embed::EmbedFn)>>,
 }
 
 fn failed(kind: &str, message: impl Into<String>) -> CommandError {
@@ -201,6 +208,10 @@ impl Inference {
             }),
             starting: tokio::sync::Mutex::new(()),
             bus: RwLock::new(Weak::new()),
+            embed_server: RwLock::new(None),
+            embed_used: Mutex::new(Instant::now()),
+            embed_starting: tokio::sync::Mutex::new(()),
+            embed_fake: RwLock::new(None),
         })
     }
 
@@ -241,6 +252,10 @@ impl Inference {
             }),
             starting: tokio::sync::Mutex::new(()),
             bus: RwLock::new(Weak::new()),
+            embed_server: RwLock::new(None),
+            embed_used: Mutex::new(Instant::now()),
+            embed_starting: tokio::sync::Mutex::new(()),
+            embed_fake: RwLock::new(None),
         })
     }
 
@@ -694,6 +709,7 @@ impl Inference {
                     compact,
                     backend: format!("{backend:?}").to_lowercase(),
                     log_file: self.log_file.clone(),
+                    embedding: false,
                 },
                 spawner.clone(),
             ));
@@ -1116,6 +1132,28 @@ impl Inference {
             move |cx, i: VisionRead| {
                 let me = me.clone();
                 async move { me.vision_read(&cx, i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            spec(
+                cmd::EMBED,
+                "Vectors of texts from an embedding model on this computer",
+            ),
+            move |cx, i: EmbedRequest| {
+                let me = me.clone();
+                async move { me.embed(&cx, i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            spec(
+                cmd::EMBEDDER,
+                "The embedding model that would be used, if any",
+            ),
+            move |_cx, (): ()| {
+                let me = me.clone();
+                async move { Ok(me.embedder().await) }
             },
         )?;
         let me = self.clone();

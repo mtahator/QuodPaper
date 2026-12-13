@@ -63,6 +63,8 @@ pub struct Knowledge {
     store: Mutex<Option<Arc<passages::Store>>>,
     /// Where vectors come from, when anywhere.
     embedder: RwLock<Option<Arc<dyn ep_knowledge_core::index::Embedder>>>,
+    /// When Inference was last asked which embedding model it has, and its answer.
+    embed_seen: Mutex<Option<(i64, Option<String>)>>,
     /// Scholarly sources: the client, the person's choice, the log.
     net: Mutex<references::Net>,
     /// Itself, for callbacks that must not keep it alive.

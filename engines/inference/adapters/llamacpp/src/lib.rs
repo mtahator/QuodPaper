@@ -55,6 +55,9 @@ pub struct Config {
     pub backend: String,
     /// The server's own log (otherwise discarded).
     pub log_file: Option<PathBuf>,
+    /// An embedding model: started with `--embeddings --pooling mean`, asked through
+    /// [`LlamaCppSidecar::embed`] only.
+    pub embedding: bool,
 }
 
 struct Running {
@@ -189,10 +192,29 @@ impl LlamaCppSidecar {
                 "-np".into(),
                 "1".into(),
                 "--no-webui".into(),
-                "-cram".into(),
-                PROMPT_CACHE_MIB.into(),
             ]
             .into_iter()
+            .chain(
+                ["-cram", PROMPT_CACHE_MIB]
+                    .into_iter()
+                    .filter(|_| !c.embedding)
+                    .map(Into::into),
+            )
+            .chain(
+                // Every text of a batch whole in one pass (`-ub` ≥ the longest text).
+                [
+                    "--embeddings".to_string(),
+                    "--pooling".into(),
+                    "mean".into(),
+                    "-b".into(),
+                    c.context.to_string(),
+                    "-ub".into(),
+                    c.context.to_string(),
+                ]
+                .into_iter()
+                .filter(|_| c.embedding)
+                .map(Into::into),
+            )
             .chain(
                 c.gpu_layers
                     .into_iter()
@@ -225,6 +247,38 @@ impl LlamaCppSidecar {
             env: vec![],
             log_file: c.log_file.clone(),
         }
+    }
+
+    /// Unit vectors of `texts` from an embedding model (started on first use).
+    ///
+    /// # Errors
+    /// The server could not be started or did not answer.
+    pub async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, BackendError> {
+        let (port, key) = {
+            let mut g = self.running.lock().await;
+            self.ensure(&mut g).await?;
+            let r = g
+                .as_ref()
+                .ok_or_else(|| BackendError::Failed("not running".into()))?;
+            (r.port, r.key.clone())
+        };
+        let body = serde_json::to_vec(&json!({ "model": self.config.model_id, "input": texts }))
+            .map_err(|e| BackendError::Failed(e.to_string()))?;
+        let resp = http::request(port, "POST", "/v1/embeddings", &key, Some(&body))
+            .await
+            .map_err(|e| BackendError::Failed(e.to_string()))?;
+        let status = resp.status;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| BackendError::Failed(e.to_string()))?;
+        if status != 200 {
+            return Err(BackendError::Failed(format!(
+                "HTTP {status}: {}",
+                text.chars().take(300).collect::<String>()
+            )));
+        }
+        vectors_of(&text, texts.len()).map_err(BackendError::Failed)
     }
 
     fn body(&self, req: &Prepared) -> Value {
@@ -439,8 +493,58 @@ impl InferenceBackend for LlamaCppSidecar {
     }
 }
 
+/// The vectors of an OpenAI-style `/v1/embeddings` answer, in the order of the texts, each made a
+/// unit vector.
+///
+/// # Errors
+/// The answer is not one vector per text, or the vectors differ in length.
+pub fn vectors_of(answer: &str, n: usize) -> Result<Vec<Vec<f32>>, String> {
+    let v: Value = serde_json::from_str(answer).map_err(|e| e.to_string())?;
+    let data = v["data"].as_array().ok_or("no data")?;
+    let mut out: Vec<(usize, Vec<f32>)> = data
+        .iter()
+        .enumerate()
+        .map(|(k, d)| {
+            let at = d["index"]
+                .as_u64()
+                .map_or(k, |i| usize::try_from(i).unwrap_or(k));
+            #[allow(clippy::cast_possible_truncation)] // f64 from JSON back to the model's f32
+            let mut e: Vec<f32> = d["embedding"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_f64().map(|x| x as f32))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let norm = e.iter().map(|x| x * x).sum::<f32>().sqrt();
+            if norm > 0.0 {
+                for x in &mut e {
+                    *x /= norm;
+                }
+            }
+            (at, e)
+        })
+        .collect();
+    out.sort_by_key(|(at, _)| *at);
+    let dims = out.first().map_or(0, |(_, e)| e.len());
+    if out.len() != n || dims == 0 || out.iter().any(|(_, e)| e.len() != dims) {
+        return Err(format!("{} vectors of {dims} for {n} texts", out.len()));
+    }
+    Ok(out.into_iter().map(|(_, e)| e).collect())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn embedding_answers_are_unit_vectors_in_the_order_of_the_texts() {
+        let a = r#"{"data":[{"index":1,"embedding":[0,3,4]},{"index":0,"embedding":[2,0,0]}]}"#;
+        let v = vectors_of(a, 2).unwrap();
+        assert_eq!(v[0], vec![1.0, 0.0, 0.0]);
+        assert!((v[1][1] - 0.6).abs() < 1e-6 && (v[1][2] - 0.8).abs() < 1e-6);
+        assert!(vectors_of(a, 3).is_err(), "one vector per text");
+    }
+
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -588,6 +692,7 @@ mod tests {
             compact: true,
             backend: "cpu".into(),
             log_file: None,
+            embedding: false,
         };
         (LlamaCppSidecar::new(config, server.clone()), server)
     }

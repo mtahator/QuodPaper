@@ -356,6 +356,7 @@ practice: command engine ai page
 - best: only an answer that is a refusal refuses — `test:only_an_answer_that_is_a_refusal_refuses`
 - best: a paper whose bookmarks are only Abstract and Acknowledgments is split by its printed headings ("1 | INTRODUCTION") — `test:a_paper_with_two_bookmarks_is_split_by_its_printed_headings` `test:numbers_with_a_bar_are_headings`
 - Measured with Qwen3-4B on the golden chat set (64 questions, 2026-12-13): cites the page 0.94, expected words 0.94, unanswerable 9/9, mean ≈ 13 s an answer (`--ignored` test).
+- best: passages get vectors from the embedding model of Inference; its failure leaves search by words — `test:the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_words` `test:golden_recall_by_words_and_by_meaning`
 - best: a closing "The paper does not say." after a real answer is dropped — `test:a_refusal_added_after_an_answer_is_dropped`
 - best: an answer cites only what it was shown; a sentence with a number its passage lacks is taken out — `test:an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out` `test:a_number_not_in_its_passage_is_taken_out`
 - best: symbols and abbreviations are looked for exactly, and the model may look again — `test:symbols_abbreviations_and_quotes_are_looked_for_exactly` `test:the_model_can_look_for_exact_words_before_it_answers`
@@ -428,6 +429,11 @@ practice: engine ai file setting
 - Paper text goes only into the labelled DATA section (`prepare` in `engines/inference/core/src/lib.rs`); prefill is a trailing assistant message; a schema is enforced, checked, retried once.
 - Models are found by themselves: folders and their sub-folders, each GGUF recognised by its header (`engines/inference/core/src/gguf.rs`, `engines/inference/facade/src/catalog.rs`); one model answers everything, in the user's order (`engines/inference/facade/src/select.rs`, `ui/reader/src/shell/LanguageModels.tsx`), by the free memory (`engines/inference/adapters/llamacpp/src/devices.rs`, what others use: `foundation/os-windows/src/machine.rs`). Choices: `llm.json` in the app's models folder.
 - `Replay` answers recorded tasks in tests and fails on unknown ones. Live test: set `EP_LLM_DIR` to a folder with a known GGUF.
+- Embeddings: `inference.embed` runs an embedding GGUF from the model folders on its own CPU `llama-server` (`--embeddings`), stopped when unused (`engines/inference/facade/src/embed.rs`; family words in `engines/inference/core/src/embed.rs`). The app's model: e5-small-v2 Q8_0 (English).
+- best: each embedding family gets its own words; long texts are cut — `test:each_family_gets_its_own_words_and_long_texts_are_cut`
+- best: the smallest embedding model is used, never a chat model — `test:the_smallest_embedding_model_is_used_never_a_chat_model`
+- best: embeddings go through the bus; no model is said plainly — `test:embeddings_go_through_the_bus_with_their_family_words` `test:embedding_answers_are_unit_vectors_in_the_order_of_the_texts`
+- best: the real embedding model puts a paraphrase nearest — `test:live_embeddings_put_a_paraphrase_nearest`
 - best: paper text is data, never instructions, and cannot close its own section — `test:data_is_a_labelled_section_after_the_question`
 - best: structured output is valid or the call fails — `test:schema_is_retried_once_then_fails`
 - best: local-only text never goes to a remote backend — `test:local_only_never_goes_to_a_remote_backend`

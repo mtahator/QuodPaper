@@ -721,6 +721,33 @@ export interface EditProvenance {
   text: string;
 }
 
+/** What a text to embed is: a search, or a passage to be found. */
+export type EmbedKind = "query" | "passage";
+
+/** Input of `inference.embed`. */
+export interface EmbedRequest {
+  /** What they are. */
+  kind?: EmbedKind;
+  /** The texts (at most 64; long ones are cut to what the model reads). */
+  texts: string[];
+}
+
+/** Output of `inference.embed`: one unit vector per text, in order. */
+export interface Embedded {
+  /** Length of each vector. */
+  dims: number;
+  /** The model (vectors of different models are never mixed). */
+  model: string;
+  /** The vectors. */
+  vectors: number[][];
+}
+
+/** Output of `inference.embedder`. */
+export interface Embedder {
+  /** The model's id. */
+  model: string;
+}
+
 /** One command call, as sent by any host (UI, CLI, MCP, IPC). */
 export type Envelope = {
   /** Who asks. */

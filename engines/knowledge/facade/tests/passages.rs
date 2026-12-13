@@ -272,3 +272,71 @@ async fn a_paper_with_two_bookmarks_is_split_by_its_printed_headings() {
     );
     assert!(seen.len() >= 6, "{seen:#?}");
 }
+
+/// With an embedding model in Inference, passages get vectors through `inference.embed` (as
+/// passages, a search as a query) and search is by words and meaning; when it fails, search goes
+/// on by words alone (plan 2026-12-12 B1).
+#[tokio::test]
+async fn the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_words() {
+    use ep_knowledge_core::index::Embedder;
+    let inference = ep_inference::Inference::with_backend(Arc::new(ep_inference::Replay::new()));
+    let hash = HashEmbedder { dim: 64 };
+    let kinds = Arc::new(std::sync::Mutex::new(vec![]));
+    let (k, fail) = (
+        kinds.clone(),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    let f = fail.clone();
+    inference.use_embeddings(
+        "e5-small-v2-q8_0",
+        Arc::new(move |t: &[String]| {
+            if f.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("the model stopped".into());
+            }
+            k.lock().unwrap().extend(
+                t.iter()
+                    .map(|s| s.split(':').next().unwrap_or("").to_string()),
+            );
+            // Without the family words, so a search finds its passage's vector.
+            let bare: Vec<String> = t
+                .iter()
+                .map(|s| s.split_once(": ").map_or(s.as_str(), |x| x.1).to_string())
+                .collect();
+            hash.embed(&bare)
+        }),
+    );
+    let Some(l) = lib(&[MANUAL], inference.clone()).await else {
+        return;
+    };
+    let i: IndexInfo = serde_json::from_value(
+        l.ok("knowledge.index_paper", json!({ "paper": l.ids[0] }))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(i.vectors, i.passages);
+    assert_eq!(i.embedder.as_deref(), Some("e5-small-v2-q8_0"));
+    let ps = passages(
+        l.ok("knowledge.passages", json!({ "paper": l.ids[0] }))
+            .await,
+    );
+    let query: String = ps[2]
+        .text
+        .split_whitespace()
+        .take(12)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let r: PassageResults =
+        serde_json::from_value(l.ok("knowledge.search", json!({ "query": query })).await).unwrap();
+    assert!(r.used_vectors);
+    assert!(r.hits.iter().take(3).any(|h| h.passage.n == 2), "{query}");
+    let seen = kinds.lock().unwrap().clone();
+    assert!(
+        seen.iter().any(|k| k == "passage") && seen.last().map(String::as_str) == Some("query")
+    );
+    // The model fails: words alone, no error.
+    fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let r: PassageResults =
+        serde_json::from_value(l.ok("knowledge.search", json!({ "query": query })).await).unwrap();
+    assert!(!r.used_vectors);
+    assert!(r.hits.iter().take(3).any(|h| h.passage.n == 2));
+}

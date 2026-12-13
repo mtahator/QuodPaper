@@ -71,6 +71,10 @@ export interface Commands {
   "inference.choose": { input: T.LlmChoose; output: T.LlmModels };
   /** Generate an answer with a language model (streamed as inference.token) */
   "inference.complete": { input: T.LlmRequest; output: T.LlmResponse };
+  /** Vectors of texts from an embedding model on this computer */
+  "inference.embed": { input: T.EmbedRequest; output: T.Embedded };
+  /** The embedding model that would be used, if any */
+  "inference.embedder": { input: null; output: T.Embedder | null };
   /** Start the language model runtime with a model */
   "inference.load": { input: T.LlmLoad | null; output: T.LlmStatus };
   /** Language models and the runtime that runs them */

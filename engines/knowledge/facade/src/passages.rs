@@ -44,6 +44,8 @@ struct Kept {
 /// The index of one library.
 pub(crate) struct Store {
     pub(crate) dir: PathBuf,
+    /// The embedding model whose vectors are loaded.
+    model: Option<String>,
     text: Tantivy,
     vectors: RwLock<ExactVectors>,
     kept: RwLock<HashMap<String, Kept>>,
@@ -94,6 +96,7 @@ impl Store {
         }
         Ok(Self {
             dir: dir.to_path_buf(),
+            model: model.map(str::to_string),
             text,
             vectors: RwLock::new(vectors),
             kept: RwLock::new(kept),
@@ -143,15 +146,100 @@ pub(crate) fn chars(texts: &[PageText]) -> Vec<PageChars<'_>> {
         .collect()
 }
 
+/// Where vectors come from: an embedder given to the engine (tests), or the embedding model of
+/// Inference (`inference.embed`, plan 2026-12-12 B1).
+#[derive(Clone)]
+enum Vectors {
+    Given(Arc<dyn Embedder>),
+    Inference(String),
+}
+
+impl Vectors {
+    fn model(&self) -> String {
+        match self {
+            Self::Given(e) => e.model(),
+            Self::Inference(m) => m.clone(),
+        }
+    }
+}
+
+/// How long the answer "which embedding model" (or a failure) is kept before asking again.
+const ASK_AGAIN_MS: i64 = 60_000;
+/// Texts in one `inference.embed` call.
+const EMBED_BATCH: usize = 32;
+
 impl Knowledge {
-    /// Use `e` for vectors (tests; an embedding model through Inference later).
+    /// Use `e` for vectors (tests; otherwise the embedding model of Inference, when one is found).
     pub fn use_embedder(&self, e: Arc<dyn Embedder>) {
         *self.embedder.write() = Some(e);
         *self.store.lock() = None;
     }
 
-    fn model(&self) -> Option<String> {
-        self.embedder.read().as_ref().map(|e| e.model())
+    /// Where vectors come from now, if anywhere.
+    async fn vectors_from(&self, cx: &Cx) -> Option<Vectors> {
+        if let Some(e) = self.embedder.read().clone() {
+            return Some(Vectors::Given(e));
+        }
+        let now = cx.clock.now_ms();
+        if let Some((at, m)) = self.embed_seen.lock().clone()
+            && now - at < ASK_AGAIN_MS
+        {
+            return m.map(Vectors::Inference);
+        }
+        let m: Option<String> = self
+            .call::<Option<ep_inference_contract::Embedder>>(cx, "inference.embedder", json!(null))
+            .await
+            .ok()
+            .flatten()
+            .map(|e| e.model);
+        *self.embed_seen.lock() = Some((now, m.clone()));
+        m.map(Vectors::Inference)
+    }
+
+    /// Vectors of `texts` (`query`: a search, else passages). A failure of Inference is kept for a
+    /// minute, so that search goes on by words alone and papers are not indexed again and again.
+    async fn embed(
+        &self,
+        cx: &Cx,
+        from: &Vectors,
+        texts: &[String],
+        query: bool,
+    ) -> Result<Vec<Vec<f32>>, CommandError> {
+        match from {
+            Vectors::Given(e) => {
+                let mut all = vec![];
+                for chunk in texts.chunks(EMBED_BATCH) {
+                    if cx.is_cancelled() {
+                        return Err(CommandError::Cancelled);
+                    }
+                    all.extend(e.embed(chunk).map_err(|m| failed("embedding", m))?);
+                }
+                Ok(all)
+            }
+            Vectors::Inference(_) => {
+                let mut all = vec![];
+                for chunk in texts.chunks(EMBED_BATCH) {
+                    let out: Result<ep_inference_contract::Embedded, _> = self
+                        .call(
+                            cx,
+                            "inference.embed",
+                            json!({ "texts": chunk, "kind": if query { "query" } else { "passage" } }),
+                        )
+                        .await;
+                    match out {
+                        Ok(o) if o.vectors.len() == chunk.len() => all.extend(o.vectors),
+                        Ok(_) => return Err(failed("embedding", "wrong number of vectors")),
+                        Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                        Err(e) => {
+                            tracing::warn!(%e, "no vectors; search by words alone for a minute");
+                            *self.embed_seen.lock() = Some((cx.clock.now_ms(), None));
+                            return Err(e);
+                        }
+                    }
+                }
+                Ok(all)
+            }
+        }
     }
 
     /// The index of the library that is open.
@@ -159,13 +247,15 @@ impl Knowledge {
         let p: Option<ProjectInfo> = self.call(cx, "workspace.current", json!(null)).await?;
         let p = p.ok_or_else(|| failed("no_project", "open a library first"))?;
         let dir = PathBuf::from(&p.folder).join("index");
+        let model = self.vectors_from(cx).await.map(|v| v.model());
         let mut s = self.store.lock();
         if let Some(st) = s.as_ref()
             && st.dir == dir
+            && st.model == model
         {
             return Ok(st.clone());
         }
-        let st = Arc::new(Store::open(&dir, self.model().as_deref())?);
+        let st = Arc::new(Store::open(&dir, model.as_deref())?);
         *s = Some(st.clone());
         Ok(st)
     }
@@ -177,7 +267,8 @@ impl Knowledge {
     pub async fn index_paper(&self, cx: &Cx, i: IndexRequest) -> Result<IndexInfo, CommandError> {
         let st = self.store(cx).await?;
         let item = self.item(cx, i.paper).await?;
-        let model = self.model();
+        let from = self.vectors_from(cx).await;
+        let mut model = from.as_ref().map(Vectors::model);
         if !i.force
             && let Some(k) = st.kept.read().get(&item.id)
             && k.chunker == CHUNKER
@@ -222,19 +313,20 @@ impl Knowledge {
             .collect();
         st.text.put(&item.id, &docs).map_err(io)?;
         let mut vectors = 0;
-        if let Some(e) = self.embedder.read().clone() {
+        if let Some(from) = &from {
             let texts: Vec<String> = passages.iter().map(|p| p.text.clone()).collect();
-            let mut all = vec![];
-            for chunk in texts.chunks(32) {
-                if cx.is_cancelled() {
-                    return Err(CommandError::Cancelled);
+            match self.embed(cx, from, &texts, false).await {
+                Ok(all) => {
+                    let ids: Vec<String> = passages.iter().map(|p| p.id.clone()).collect();
+                    let mut v = st.vectors.write();
+                    v.put(&item.id, &ids, &all);
+                    vectors = v.count(&item.id);
                 }
-                all.extend(e.embed(chunk).map_err(|m| failed("embedding", m))?);
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                // Given vectors failing is a fault; Inference failing leaves words alone.
+                Err(e) if matches!(from, Vectors::Given(_)) => return Err(e),
+                Err(_) => model = None,
             }
-            let ids: Vec<String> = passages.iter().map(|p| p.id.clone()).collect();
-            let mut v = st.vectors.write();
-            v.put(&item.id, &ids, &all);
-            vectors = v.count(&item.id);
         }
         let info = IndexInfo {
             paper,
@@ -357,17 +449,26 @@ impl Knowledge {
         let text = st.text.search(&i.query, allow.as_ref(), EACH).map_err(io)?;
         let text_us = elapsed(t0);
         let t1 = std::time::Instant::now();
-        let embedder = self.embedder.read().clone();
+        let from = self.vectors_from(cx).await;
         let mut used_vectors = false;
-        let vectors = match embedder {
-            Some(e) if !st.vectors.read().is_empty() => {
-                used_vectors = true;
-                let q = e
-                    .embed(std::slice::from_ref(&i.query))
-                    .map_err(|m| failed("embedding", m))?;
-                q.first()
-                    .map(|q| st.vectors.read().search(q, allow.as_ref(), EACH))
-                    .unwrap_or_default()
+        let vectors = match from {
+            Some(from)
+                if !st.vectors.read().is_empty() && st.model.as_deref() == Some(&from.model()) =>
+            {
+                match self
+                    .embed(cx, &from, std::slice::from_ref(&i.query), true)
+                    .await
+                {
+                    Ok(q) => {
+                        used_vectors = true;
+                        q.first()
+                            .map(|q| st.vectors.read().search(q, allow.as_ref(), EACH))
+                            .unwrap_or_default()
+                    }
+                    Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                    Err(e) if matches!(from, Vectors::Given(_)) => return Err(e),
+                    Err(_) => vec![],
+                }
             }
             _ => vec![],
         };

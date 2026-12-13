@@ -235,3 +235,70 @@ async fn golden_answers_with_the_real_model() {
     );
     assert!(cannot >= g.least.cannot_answer, "cannot answer {cannot:.2}");
 }
+
+/// Recall@10 of the golden questions by words alone and by words and meaning (the embedding model
+/// of `EP_LLM_DIR`), printed side by side (plan 2026-12-12 B1).
+/// `EP_LLM_DIR=… cargo test -p ep-knowledge --release --test golden_chat golden_recall -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real embedding model (EP_LLM_DIR)"]
+async fn golden_recall_by_words_and_by_meaning() {
+    let g = golden();
+    let Some(model) = common::real_model() else {
+        return;
+    };
+    let mut files: Vec<String> = g.case.iter().map(|c| c.paper.clone()).collect();
+    files.sort();
+    files.dedup();
+    let paths: Vec<String> = files
+        .iter()
+        .map(|f| format!(".fixtures/papers/{f}"))
+        .collect();
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut recalls = vec![];
+    for inference in [no_model(), model] {
+        let Some(l) = lib(&refs, inference).await else {
+            return;
+        };
+        let id: BTreeMap<&str, &str> = files
+            .iter()
+            .map(String::as_str)
+            .zip(l.ids.iter().map(String::as_str))
+            .collect();
+        let t0 = std::time::Instant::now();
+        let (mut found, mut n, mut vectors) = (0usize, 0usize, false);
+        for c in g.case.iter().filter(|c| c.answerable) {
+            n += 1;
+            let r: PassageResults = serde_json::from_value(
+                l.ok(
+                    "knowledge.search",
+                    json!({ "query": c.q, "scope": { "papers": [id[c.paper.as_str()]] }, "limit": 10 }),
+                )
+                .await,
+            )
+            .unwrap();
+            vectors |= r.used_vectors;
+            if r.hits
+                .iter()
+                .any(|h| (h.passage.pages[0]..=h.passage.pages[1]).any(|p| c.answered_on(p)))
+            {
+                found += 1;
+            }
+        }
+        let recall = found as f32 / n as f32;
+        eprintln!(
+            "golden recall@10 {}: {recall:.2} ({n} questions, {:?} with indexing)",
+            if vectors {
+                "words and meaning"
+            } else {
+                "words"
+            },
+            t0.elapsed()
+        );
+        recalls.push((vectors, recall));
+    }
+    assert!(recalls[1].0, "the embedding model was used");
+    assert!(
+        recalls[1].1 >= recalls[0].1 - 0.02,
+        "meaning did not lower recall: {recalls:?}"
+    );
+}

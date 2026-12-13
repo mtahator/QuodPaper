@@ -455,3 +455,100 @@ async fn live_a_full_card_uses_the_second_choice() {
         let _: Status = call(bus, "inference.unload", Value::Null).await.unwrap();
     }
 }
+
+/// `inference.embed` with a fake in place of a model: prefixes by family, one vector per text, and
+/// no embedding model is said plainly (plan 2026-12-12 B1).
+#[tokio::test]
+async fn embeddings_go_through_the_bus_with_their_family_words() {
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    let bus = Arc::new(Bus::default());
+    engine.register(&bus).unwrap();
+    let none: Option<ep_inference::contract::Embedder> =
+        call(&bus, "inference.embedder", Value::Null).await.unwrap();
+    assert!(none.is_none());
+    let err = call::<Value>(&bus, "inference.embed", json!({ "texts": ["x"] }))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:?}").contains("no_embedding_model"), "{err:?}");
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let s = seen.clone();
+    engine.use_embeddings(
+        "e5-small-v2-q8_0",
+        Arc::new(move |t: &[String]| {
+            s.lock().unwrap().extend(t.iter().cloned());
+            Ok(t.iter().map(|_| vec![0.6, 0.8]).collect())
+        }),
+    );
+    let out: ep_inference::contract::Embedded = call(
+        &bus,
+        "inference.embed",
+        json!({ "texts": ["carbon stock", "forest"], "kind": "query" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (out.model.as_str(), out.dims, out.vectors.len()),
+        ("e5-small-v2-q8_0", 2, 2)
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec!["query: carbon stock", "query: forest"]
+    );
+}
+
+/// The real embedding model of `EP_LLM_DIR` on its own server: a question lands nearer the passage
+/// that answers it in other words than a passage about something else.
+#[tokio::test]
+async fn live_embeddings_put_a_paraphrase_nearest() {
+    let Some(dir) = std::env::var_os("EP_LLM_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: EP_LLM_DIR not set");
+        return;
+    };
+    let engine = Inference::new(
+        vec![dir],
+        vec![root().join(".natives")],
+        Arc::new(StdSpawner),
+        None,
+        None,
+    );
+    let bus = Arc::new(Bus::default());
+    engine.register(&bus).unwrap();
+    let who: Option<ep_inference::contract::Embedder> =
+        call(&bus, "inference.embedder", Value::Null).await.unwrap();
+    let Some(who) = who else {
+        eprintln!("skipped: no embedding model in EP_LLM_DIR");
+        return;
+    };
+    let t0 = std::time::Instant::now();
+    let q: ep_inference::contract::Embedded = call(
+        &bus,
+        "inference.embed",
+        json!({ "texts": ["What is the aim of the study?"], "kind": "query" }),
+    )
+    .await
+    .unwrap();
+    let p: ep_inference::contract::Embedded = call(
+        &bus,
+        "inference.embed",
+        json!({ "texts": [
+            "This study examines the effects of supplying forest biomass on forest ecosystem services.",
+            "The grinder must be cleaned every two weeks with a soft brush."
+        ], "kind": "passage" }),
+    )
+    .await
+    .unwrap();
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    let (near, far) = (
+        dot(&q.vectors[0], &p.vectors[0]),
+        dot(&q.vectors[0], &p.vectors[1]),
+    );
+    eprintln!(
+        "{} dims {} in {:?}: {near:.3} vs {far:.3}",
+        who.model,
+        q.dims,
+        t0.elapsed()
+    );
+    assert_eq!(q.model, who.model);
+    assert!(q.dims >= 256);
+    assert!(near > far + 0.02, "{near} vs {far}");
+}
