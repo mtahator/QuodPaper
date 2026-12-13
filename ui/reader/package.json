@@ -4,6 +4,9 @@
   "private": true,
   "description": "The Reader UI (library, viewer); hosted by hosts/reader (and later hosts/desktop)",
   "type": "module",
+  "exports": {
+    "./embed": "./src/embed/index.ts"
+  },
   "scripts": {
     "assets": "node scripts/copy-pdfjs.mjs",
     "predev": "node scripts/copy-pdfjs.mjs",

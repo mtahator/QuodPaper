@@ -82,6 +82,15 @@ async fn bus_call(
     state.bus.call(env).await
 }
 
+/// Which bridges to the Lab are on (P1.M7.BRG.2): a command shows only when its engine is on the
+/// bus. The Reader registers no Realization engine, so the Lab's menu items stay hidden.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes managed state by value
+fn host_bridges(state: State<'_, AppState>) -> serde_json::Value {
+    let has = |name: &str| state.bus.commands().iter().any(|c| c.name == name);
+    serde_json::json!({ "lab": has("realization.from_selection") })
+}
+
 /// Cancel a running call.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes managed state by value
@@ -307,7 +316,8 @@ fn main() -> anyhow::Result<()> {
             models::remove_model,
             models::take_install_choice,
             shell::save_text_file,
-            shell::save_paper_copy
+            shell::save_paper_copy,
+            host_bridges
         ])
         .setup(move |app| {
             // Explanations and annotation edits are kept as provenance (M6 PRV.1), from the runtime.

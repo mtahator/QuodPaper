@@ -43,6 +43,8 @@ members = [
     "engines/publishing/contract",
     "engines/publishing/core",
     "engines/publishing/facade",
+    "engines/realization/contract",
+    "engines/realization/facade",
 ]
 
 [workspace.package]

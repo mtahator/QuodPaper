@@ -1378,6 +1378,7 @@ dependencies = [
  "ep-os-unix",
  "ep-os-windows",
  "ep-publishing",
+ "ep-realization",
  "ep-telemetry",
  "ep-types",
  "ep-understanding",
@@ -1771,6 +1772,25 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "ep-realization"
+version = "0.1.0"
+dependencies = [
+ "ep-bus",
+ "ep-realization-contract",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ep-realization-contract"
+version = "0.1.0"
+dependencies = [
+ "ep-types",
+ "schemars 1.2.3",
+ "serde",
 ]
 
 [[package]]

@@ -5003,3 +5003,20 @@ body,
 .translate-warn {
   color: var(--warning);
 }
+
+/* The paper view other hosts embed, with its method panel slot (P1.M7.BRG.3). */
+.paper-view {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.paper-view > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.method-panel {
+  width: 320px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border);
+  padding: var(--space-2);
+}

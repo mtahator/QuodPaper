@@ -1180,6 +1180,18 @@ export interface ForgetProvenance {
 /** A reference file format. */
 export type Format = "bibtex" | "ris" | "csl_json" | "endnote_xml";
 
+/** Input of `realization.from_selection`. */
+export type FromSelection = {
+  /** What to make; the engine chooses when absent. */
+  kind?: RealizationKind | null;
+  /** The paper. */
+  paper: PaperId;
+  /** Where the selection is. */
+  rects?: PageRect[];
+  /** The selected text, as printed. */
+  text: string;
+};
+
 /** Output of `document.furniture`. */
 export interface Furniture {
   /**
@@ -2700,6 +2712,18 @@ export interface Placement {
   paper: PaperId;
 }
 
+/** A step of a plan, with where in the paper it comes from. */
+export type PlanStep = {
+  /** Not said in the paper: inferred or missing (to be filled by the person). */
+  inferred?: boolean;
+  /** 1-based page of the quote. */
+  page?: number | null;
+  /** The paper's words it rests on (empty when it is inferred). */
+  quote?: string;
+  /** What to do. */
+  text: string;
+};
+
 /**
  * Output of `document.prepare` (and `document.preparation`): every stage's state. The call
  * streams a `StageState` each time a stage moves.
@@ -2849,6 +2873,23 @@ export type ReadingStats = {
   /** Total seconds of active reading. */
   seconds: number;
 };
+
+/** What a plan is for. */
+export type RealizationKind = "protocol" | "notebook" | "simulation_plan" | "derivation";
+
+/** Output of `realization.from_selection`. */
+export interface RealizationPlan {
+  /** Id of the plan in the Lab project. */
+  id: string;
+  /** What it is. */
+  kind: RealizationKind;
+  /** What the paper does not say and the plan needs. */
+  missing?: string[];
+  /** The steps. */
+  steps: PlanStep[];
+  /** A name for it. */
+  title: string;
+}
 
 /**
  * Input of `workspace.record_reading`: the UI reports time on a visible page while the window

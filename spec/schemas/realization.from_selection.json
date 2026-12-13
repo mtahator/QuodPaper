@@ -1,0 +1,221 @@
+{
+  "command": "realization.from_selection",
+  "input": {
+    "$defs": {
+      "PageRect": {
+        "description": "A rectangle on one page.",
+        "properties": {
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "x0": {
+            "description": "Left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "x1": {
+            "description": "Right edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y0": {
+            "description": "Top edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y1": {
+            "description": "Bottom edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "page",
+          "x0",
+          "y0",
+          "x1",
+          "y1"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "RealizationKind": {
+        "description": "What a plan is for.",
+        "oneOf": [
+          {
+            "const": "protocol",
+            "description": "Steps of an experiment or procedure.",
+            "type": "string"
+          },
+          {
+            "const": "notebook",
+            "description": "Code to write and run (a notebook).",
+            "type": "string"
+          },
+          {
+            "const": "simulation_plan",
+            "description": "A simulation and its settings.",
+            "type": "string"
+          },
+          {
+            "const": "derivation",
+            "description": "A derivation to follow or check.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `realization.from_selection`.",
+    "properties": {
+      "kind": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/RealizationKind"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What to make; the engine chooses when absent."
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      },
+      "rects": {
+        "default": [],
+        "description": "Where the selection is.",
+        "items": {
+          "$ref": "#/$defs/PageRect"
+        },
+        "type": "array"
+      },
+      "text": {
+        "description": "The selected text, as printed.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "paper",
+      "text"
+    ],
+    "title": "FromSelection",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "PlanStep": {
+        "description": "A step of a plan, with where in the paper it comes from.",
+        "properties": {
+          "inferred": {
+            "default": false,
+            "description": "Not said in the paper: inferred or missing (to be filled by the person).",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "1-based page of the quote.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quote": {
+            "default": "",
+            "description": "The paper's words it rests on (empty when it is inferred).",
+            "type": "string"
+          },
+          "text": {
+            "description": "What to do.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "RealizationKind": {
+        "description": "What a plan is for.",
+        "oneOf": [
+          {
+            "const": "protocol",
+            "description": "Steps of an experiment or procedure.",
+            "type": "string"
+          },
+          {
+            "const": "notebook",
+            "description": "Code to write and run (a notebook).",
+            "type": "string"
+          },
+          {
+            "const": "simulation_plan",
+            "description": "A simulation and its settings.",
+            "type": "string"
+          },
+          {
+            "const": "derivation",
+            "description": "A derivation to follow or check.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `realization.from_selection`.",
+    "properties": {
+      "id": {
+        "description": "Id of the plan in the Lab project.",
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/$defs/RealizationKind",
+        "description": "What it is."
+      },
+      "missing": {
+        "default": [],
+        "description": "What the paper does not say and the plan needs.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "steps": {
+        "description": "The steps.",
+        "items": {
+          "$ref": "#/$defs/PlanStep"
+        },
+        "type": "array"
+      },
+      "title": {
+        "description": "A name for it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "title",
+      "steps"
+    ],
+    "title": "RealizationPlan",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Make a realization plan (protocol, notebook, simulation, derivation) from a selected method; Phase 1 stub"
+}

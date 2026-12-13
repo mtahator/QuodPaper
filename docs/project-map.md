@@ -293,6 +293,18 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #lab-bridges Bridges to the Lab (C12, P1.M7.BRG.2–3)
+tags: lab, realization, from selection, experiment from method, paper view, embed, method panel
+connects: #add-to-project
+practice: engine
+- `realization.from_selection` (`engines/realization/contract`, contract 0.1.0, experimental; `engines/realization/CONTRACT.md`): the Phase 1 stub `ep-realization` answers `not_available`; the CLI registers it (schema in `spec/schemas`), the Reader does not.
+- The Reader asks its host which bridges are on (`host_bridges` in `hosts/reader/src-tauri/src/main.rs`, `ui/reader/src/shell/bridges.ts`); *Make an experiment from this method* shows only when the Lab's engine is on the bus.
+- `<PaperView>` (`ui/reader/src/embed/PaperView.tsx`, package export `@electropaper/reader-ui/embed`) with a method panel slot, hidden unless the host shows it; a test host embeds it (`ui/reader/src/embed/TestHost.tsx`).
+- best: from selection is on the bus and waits for the lab — `test:from_selection_is_on_the_bus_and_waits_for_the_lab`
+- best: other hosts embed the paper view through the package's export — `test:other hosts embed the paper view through the package's export`
+- best: the Reader keeps the method panel hidden — `test:the Reader keeps the method panel hidden`
+check: `cargo test -p ep-realization` · `node --test ui/reader/tests/embed.test.mjs` · `pnpm -C ui/reader typecheck` (the test host)
+
 ## #translate Translate selection (C12, P1.M7.UI.2)
 tags: translate, english, foreign language paper, selection, numbers check
 connects: #ai-outline

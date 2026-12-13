@@ -14,6 +14,7 @@ import { ExplainHost } from "../assistant/ExplainCard";
 import { canExplain, canLook, explain, type ExplainSelection, type ExplainThing, lookAt } from "../assistant/explain";
 import { SelectionBar } from "../annotations/SelectionBar";
 import { TranslateCard } from "../intel/TranslateCard";
+import { labPresent } from "../shell/bridges";
 import { type CharRange, marksFor, selectionBox, selectionRanges } from "../annotations/selection";
 import { transformed } from "../annotations/AnnotationLayer";
 import { add, change, find, isMarkup, load as loadAnnotations, pending, picked, remove, setPending, setPicked, setTool, tool, typing } from "../annotations/state";
@@ -436,7 +437,18 @@ export function Viewer(props: ViewerProps): JSX.Element {
     { label: t("annot.comment"), icon: "message-circle-plus", run: commentSelection },
     { label: t("notes.add_to_notes"), icon: "notebook-pen", run: noteSelection },
     { label: t("translate.action"), icon: "languages", run: translateSelection },
+    ...(labPresent() ? [{ separator: true as const }, { label: t("lab.from_method"), icon: "flask-conical" as const, run: fromMethod }] : []),
   ];
+  /** Send the selected method to the Lab (P1.M7.BRG.2; only when the Lab is there). */
+  const fromMethod = (): void => {
+    const text = (selectedText((p) => texts[p]) ?? "").trim();
+    const rects = marksFor("highlight", selectionRanges((p) => texts[p]), (p) => texts[p]).map((m) => m.rect);
+    setSelBar(null);
+    if (!text) return;
+    void bus("realization.from_selection", { paper: props.paper.id, text, rects })
+      .then((plan) => showToast(t("lab.made", { title: plan.title })))
+      .catch((e) => showToast(e instanceof Error ? e.message : String(e)));
+  };
   const copied = (what: Promise<unknown>, said: string): void => void what.then(() => said && showToast(said)).catch(() => showToast(t("intel.copy_failed")));
   const copyText = (text: string): void => copied(navigator.clipboard.writeText(text), t("intel.copied_text"));
   /** Text of an object: its own, or what is printed inside it. */

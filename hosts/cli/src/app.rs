@@ -85,6 +85,8 @@ impl App {
         let publishing = ep_publishing::Publishing::new();
         publishing.use_files(Arc::new(move |h: &Hash| workspace.blob_path(h)));
         publishing.register(&bus)?;
+        // The Phase 1 stub, so that its contract is in the schemas and the CLI can be asked.
+        ep_realization::RealizationStub::new().register(&bus)?;
         Ok(Self { bus })
     }
 
