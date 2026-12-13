@@ -4983,3 +4983,23 @@ body,
 .quick-offer {
   margin: var(--space-1) 0;
 }
+
+/* A selection in English (P1.M7.UI.2). */
+.translate-card {
+  position: fixed;
+  z-index: 40;
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.translate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.translate-text {
+  white-space: pre-wrap;
+}
+.translate-warn {
+  color: var(--warning);
+}

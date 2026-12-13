@@ -194,6 +194,10 @@ if (models) {
     check("ai_outline_panel", !!shown, { shown });
     await s.js(`[...document.querySelectorAll(".outline-switch .chip")].find((b) => b.textContent.includes("Section outline"))?.click()`);
 
+    // Translate selection (P1.M7.UI.2): the model answers with English and names lost numbers.
+    const tr = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "understanding.translate", input: { text: "Le rendement atteint 3,5 % en 2019 pour 120 turbines." }, deadlineMs: null, approved: [] })`);
+    check("translate_selection", tr && !tr.english && /yield|efficiency|output|return/i.test(tr.text) && /2019/.test(tr.text), tr);
+
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);
     // The citation card (M6 UI.4): the work, a list of works, or the entry as printed.

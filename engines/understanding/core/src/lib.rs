@@ -21,6 +21,7 @@ pub mod methods;
 pub mod numbers;
 pub mod symbols;
 pub mod table;
+pub mod translate;
 pub mod units;
 pub mod written;
 

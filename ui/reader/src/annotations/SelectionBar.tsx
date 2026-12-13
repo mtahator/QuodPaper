@@ -18,6 +18,7 @@ export interface SelectionBarProps {
   onExplain: () => void;
   /** Where the selected term is defined and used (P1.M6.KNO.9). */
   onUsage: () => void;
+  onTranslate: () => void;
 }
 
 export function SelectionBar(props: SelectionBarProps): JSX.Element {
@@ -51,6 +52,7 @@ export function SelectionBar(props: SelectionBarProps): JSX.Element {
       <IconButton icon="message-circle-plus" size="sm" label={t("annot.comment")} onClick={props.onComment} />
       <IconButton icon="notebook-pen" size="sm" label={t("notes.add_to_notes")} onClick={props.onAddToNotes} />
       <IconButton icon="search" size="sm" label={t("terms.action")} onClick={props.onUsage} />
+      <IconButton icon="languages" size="sm" label={t("translate.action")} onClick={props.onTranslate} />
       <IconButton icon="copy" size="sm" label={t("annot.copy")} shortcut="Ctrl+C" onClick={props.onCopy} />
       <IconButton icon="quote" size="sm" label={t("annot.cite_hint")} shortcut="Ctrl+Shift+C" onClick={props.onCite} />
     </div>

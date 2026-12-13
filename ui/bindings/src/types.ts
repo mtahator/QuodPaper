@@ -3548,6 +3548,28 @@ export interface ThumbnailsRequest {
 /** A tool the model used. */
 export type Tool = "find_in_paper" | "search" | "read_section";
 
+/** Input of `understanding.translate`. */
+export type TranslateRequest = {
+  /** The paper it is from (for where its text may go). */
+  paper?: string | null;
+  /** The selected text. */
+  text: string;
+};
+
+/** Output of `understanding.translate`. */
+export interface Translation {
+  /** It was English already; nothing was translated. */
+  english: boolean;
+  /** The language it was in, in English (`French`). */
+  from: string;
+  /** Numbers of the selection that are not in the translation (it should be read with care). */
+  lost_numbers?: string[];
+  /** The model that translated. */
+  model: string;
+  /** The text in English (the text itself when it is English already). */
+  text: string;
+}
+
 /** How well an answer stands on the papers. */
 export type TurnStatus = "supported" | "partly" | "unsupported" | "cannot_answer" | "outside" | "stopped";
 

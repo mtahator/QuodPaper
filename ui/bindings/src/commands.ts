@@ -205,6 +205,8 @@ export interface Commands {
   "understanding.suggest_folders": { input: T.SuggestFolders; output: T.FolderSuggestion };
   /** Answer a question from a table's cells; the number is computed */
   "understanding.table_answer": { input: T.TableQuestion; output: T.TableAnswer };
+  /** Translate a selection into English with the model; numbers lost in it are named */
+  "understanding.translate": { input: T.TranslateRequest; output: T.Translation };
   /** Add a named place in a paper */
   "workspace.add_bookmark": { input: T.AddBookmark; output: T.Bookmark };
   /** Add a PDF as a managed copy (the original is never changed) */

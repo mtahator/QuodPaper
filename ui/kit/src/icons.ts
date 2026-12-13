@@ -9,6 +9,7 @@ import BookmarkPlus from "lucide-solid/icons/bookmark-plus";
 import Check from "lucide-solid/icons/check";
 import CloudOff from "lucide-solid/icons/cloud-off";
 import FileText from "lucide-solid/icons/file-text";
+import Languages from "lucide-solid/icons/languages";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
@@ -110,6 +111,7 @@ export const ICONS = {
   folder: Folder,
   cpu: Cpu,
   highlighter: Highlighter,
+  languages: Languages,
   image: ImageIcon,
   history: History,
   keyboard: Keyboard,

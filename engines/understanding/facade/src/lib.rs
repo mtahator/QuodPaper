@@ -17,6 +17,7 @@ mod prompts;
 mod sensitivity;
 mod sorting;
 mod tables;
+mod translate;
 
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Weak};
@@ -745,6 +746,22 @@ impl Understanding {
             move |cx, i: contract::GlossaryRequest| {
                 let me = me.clone();
                 async move { me.glossary(&cx, i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::TRANSLATE,
+                summary: "Translate a selection into English with the model; numbers lost in it are named",
+                stability: Stability::Experimental,
+                permission: Permission::read(),
+            },
+            move |cx, i: contract::TranslateRequest| {
+                let me = me.clone();
+                async move {
+                    let _mark = me.mark(&cx, i.paper.iter().cloned().collect(), vec![]).await;
+                    me.translate(&cx, i).await
+                }
             },
         )?;
         let me = self.clone();

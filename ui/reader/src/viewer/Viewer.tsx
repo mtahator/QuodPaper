@@ -13,6 +13,7 @@ import { MARGIN_W, MarginNotes } from "../annotations/MarginNotes";
 import { ExplainHost } from "../assistant/ExplainCard";
 import { canExplain, canLook, explain, type ExplainSelection, type ExplainThing, lookAt } from "../assistant/explain";
 import { SelectionBar } from "../annotations/SelectionBar";
+import { TranslateCard } from "../intel/TranslateCard";
 import { type CharRange, marksFor, selectionBox, selectionRanges } from "../annotations/selection";
 import { transformed } from "../annotations/AnnotationLayer";
 import { add, change, find, isMarkup, load as loadAnnotations, pending, picked, remove, setPending, setPicked, setTool, tool, typing } from "../annotations/state";
@@ -398,6 +399,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
     setSelBar(null);
     if (term && at && term.length <= 80) setPeek({ kind: "term", at, file: props.paper.file, paper: props.paper.id, term });
   };
+  /** The selection in English (P1.M7.UI.2), in a card by it. */
+  const [translating, setTranslating] = createSignal<{ text: string; at: DOMRect } | null>(null);
+  const translateSelection = (): void => {
+    const text = (selectedText((p) => texts[p]) ?? "").trim();
+    const sel = window.getSelection();
+    const at = selBar() ?? (sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null);
+    setSelBar(null);
+    if (text && at) setTranslating({ text, at });
+  };
   const copySelection = (): void => {
     const text = selectedText((p) => texts[p]);
     if (text) void navigator.clipboard.writeText(text).catch(() => {});
@@ -425,6 +435,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     { label: t("annot.kind.highlight"), icon: "highlighter", run: () => markSelection("highlight") },
     { label: t("annot.comment"), icon: "message-circle-plus", run: commentSelection },
     { label: t("notes.add_to_notes"), icon: "notebook-pen", run: noteSelection },
+    { label: t("translate.action"), icon: "languages", run: translateSelection },
   ];
   const copied = (what: Promise<unknown>, said: string): void => void what.then(() => said && showToast(said)).catch(() => showToast(t("intel.copy_failed")));
   const copyText = (text: string): void => copied(navigator.clipboard.writeText(text), t("intel.copied_text"));
@@ -981,11 +992,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
             onComment={commentSelection}
             onExplain={explainSelection}
             onUsage={usageSelection}
+            onTranslate={translateSelection}
             onCopy={copySelection}
             onCite={citeSelection}
             onAddToNotes={noteSelection}
           />
         )}
+      </Show>
+      <Show when={translating()} keyed>
+        {(tr) => <TranslateCard paper={props.paper.id} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
       </Show>
       <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
       <Show when={props.active}>

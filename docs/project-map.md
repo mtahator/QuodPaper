@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #translate Translate selection (C12, P1.M7.UI.2)
+tags: translate, english, foreign language paper, selection, numbers check
+connects: #ai-outline
+practice: command panel
+- `understanding.translate` (`engines/understanding/facade/src/translate.rs`; understanding contract 0.9.0): the selection into English with the local model; English already comes back as it is; numbers of the selection missing from the translation are named (`engines/understanding/core/src/translate.rs`).
+- UI: *Translate to English* in the selection bar and the right-click menu; a card by the selection (`ui/reader/src/intel/TranslateCard.tsx`).
+- best: numbers of the passage come back in its translation — `test:numbers_of_the_passage_come_back_in_its_translation`
+- best: a selection comes back in english with its numbers — `test:a_selection_comes_back_in_english_with_its_numbers`
+check: `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
+
 ## #ai-outline AI outline and Quick Read (C12, P1.M7.UND.4–5, UI.3)
 tags: ai outline, extended contents, bullets per section, quick read, question, answers, approach, considerations, quotes
 connects: #matrix, #methods-card

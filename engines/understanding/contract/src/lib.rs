@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.9.0";
 
 /// Command names.
 pub mod commands {
@@ -20,6 +20,8 @@ pub mod commands {
     pub const METHODS: &str = "understanding.methods";
     /// The glossary of a paper: abbreviations, defined terms and symbols, each where it is defined.
     pub const GLOSSARY: &str = "understanding.glossary";
+    /// Translate a selection into English (model); numbers lost in it are named.
+    pub const TRANSLATE: &str = "understanding.translate";
     /// Explain what is at a place on a page: a paragraph, an equation, a figure or a table.
     pub const EXPLAIN_REGION: &str = "understanding.explain_region";
     /// Explain an equation.
@@ -752,6 +754,32 @@ pub enum GlossaryKind {
     Term,
     /// A symbol and what the paper says it is.
     Symbol,
+}
+
+/// Input of `understanding.translate`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TranslateRequest {
+    /// The selected text.
+    pub text: String,
+    /// The paper it is from (for where its text may go).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
+}
+
+/// Output of `understanding.translate`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Translation {
+    /// The text in English (the text itself when it is English already).
+    pub text: String,
+    /// The language it was in, in English (`French`).
+    pub from: String,
+    /// It was English already; nothing was translated.
+    pub english: bool,
+    /// Numbers of the selection that are not in the translation (it should be read with care).
+    #[serde(default)]
+    pub lost_numbers: Vec<String>,
+    /// The model that translated.
+    pub model: String,
 }
 
 /// Input of `understanding.glossary`.
