@@ -18,10 +18,7 @@ const UNANSWERABLE: &str = "Which quantum computer was used to train the network
 #[tokio::test]
 async fn the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowed() {
     let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
+        .on("chat.step", common::ENOUGH)
         .on("chat.answer", "The paper does not say.")
         .on(
             "chat.outside",

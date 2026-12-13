@@ -20,15 +20,10 @@ fn entries(v: serde_json::Value) -> Vec<Provenance> {
 
 #[tokio::test]
 async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted() {
-    let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
-        .on(
-            "chat.answer",
-            "The authors start from physics-informed neural networks [1].",
-        );
+    let replay = Replay::new().on("chat.step", common::ENOUGH).on(
+        "chat.answer",
+        "The authors start from physics-informed neural networks [1].",
+    );
     let Some(l) = lib(&[PAPER], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };

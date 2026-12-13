@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 pub const MANUAL: &str = "fixtures/documents/product-manual.pdf";
 pub const REPORT: &str = "fixtures/documents/report-business.pdf";
+/// The chat step saying the passages found are enough (task `chat.step`).
+pub const ENOUGH: &str = r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#;
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")

@@ -32,10 +32,7 @@ fn turn(v: Value) -> ChatTurn {
 #[tokio::test]
 async fn an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out() {
     let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
+        .on("chat.step", common::ENOUGH)
         .on_with("chat.answer", None, |p| {
             let n = shown(p)[0].0;
             format!("The manual explains this [{n}]. It costs 987654 euros [{n}]. Also [99].")
@@ -86,7 +83,7 @@ async fn the_model_can_look_for_exact_words_before_it_answers() {
             if s.fetch_add(1, Ordering::SeqCst) == 0 {
                 json!({ "enough": false, "missing": "the exact words", "queries": [], "exact": [w], "sections": [] }).to_string()
             } else {
-                r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#.into()
+                common::ENOUGH.into()
             }
         })
         .on_with("chat.answer", None, |p| {
@@ -120,10 +117,7 @@ async fn the_model_can_look_for_exact_words_before_it_answers() {
 async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
     // The passages are enough to tell; the answer model, reading the passages again, says so too.
     let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
+        .on("chat.step", common::ENOUGH)
         .on("chat.answer", "The paper does not say.");
     let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
@@ -153,10 +147,7 @@ async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
 #[tokio::test]
 async fn chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed() {
     let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
+        .on("chat.step", common::ENOUGH)
         .on_with("chat.answer", None, |p| format!("Yes [{}].", shown(p)[0].0));
     let r = replay.clone();
     let Some(l) = lib(&[MANUAL, REPORT], Inference::with_backend(Arc::new(replay))).await else {
@@ -251,10 +242,7 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
 #[tokio::test]
 async fn an_answer_is_seen_while_it_is_made() {
     let replay = Replay::new()
-        .on(
-            "chat.step",
-            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
-        )
+        .on("chat.step", common::ENOUGH)
         .on_with("chat.answer", None, |p| {
             format!("It grinds coffee beans evenly [{}].", shown(p)[0].0)
         });
