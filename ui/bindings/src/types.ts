@@ -1313,6 +1313,28 @@ export interface KeptChat {
 /** What kind of work an item is. */
 export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "report" | "web";
 
+/** Input of `publishing.export_library`. */
+export type LibraryExport = {
+  /** The folder to write into (made when missing). */
+  folder: string;
+  /** Only these papers; all papers of the open library when absent. */
+  papers?: PaperId[] | null;
+};
+
+/** Output of `publishing.export_library`. */
+export interface LibraryExported {
+  /** Of them, PDFs written with their annotations. */
+  annotated: number;
+  /** Every file written, relative to the folder, with `/`. */
+  files: string[];
+  /** The folder written. */
+  folder: string;
+  /** Notes files written. */
+  notes: number;
+  /** Papers written. */
+  papers: number;
+}
+
 /** Caps on the size of a result. Counts always include every occurrence. */
 export interface Limits {
   /** Most characters of context returned in total (keeps a model's context small). */

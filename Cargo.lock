@@ -1695,6 +1695,7 @@ name = "ep-publishing"
 version = "0.1.0"
 dependencies = [
  "ep-bus",
+ "ep-document",
  "ep-document-contract",
  "ep-os",
  "ep-publishing-contract",

@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #library-files The library as files (C10)
+tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
+connects: #supplementary, #matrix
+practice: engine
+- Engine: `engines/publishing/facade/src/library.rs` (`publishing.export_library`: unsaved annotations saved into the paper's PDF first, as Save into PDF does; then the PDFs, notes, marks and `.bib` written under names from BibTeX keys), the text files in `engines/publishing/core/src/library.rs` (publishing contract 0.2.0). The host gives the engine the stored files' paths (`Publishing::use_files`).
+- UI: *Export the library as files…* in the library tools, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
+- best: the library as files comes back whole — `test:the_library_as_files_comes_back_whole`
+- best: place links in notes open the exported PDF — `test:place_links_in_notes_open_the_exported_pdf`
+check: `cargo test -p ep-publishing --test library` · `cargo test -p ep-publishing-core library` · `node e2e/library.mjs …` (step `library_as_files`)
+
 ## #matrix Cross-paper matrix (C9)
 tags: matrix, compare papers, datasets, metrics, baselines, hyperparameters, PICO, population, intervention, outcome, not stated
 connects: #methods-card, #tables-exact

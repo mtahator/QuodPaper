@@ -69,7 +69,7 @@ impl App {
         let workspace = Workspace::new(dirs);
         workspace.register(&bus)?;
         Document::new(
-            Arc::new(WorkspaceBlobs(workspace)),
+            Arc::new(WorkspaceBlobs(workspace.clone())),
             ep_document::find_pdfium().and_then(|d| ep_document::start_pdfium(&d).ok()),
             Some(&renders),
         )?
@@ -86,7 +86,9 @@ impl App {
         .register(&bus)?;
         ep_knowledge::Knowledge::new().register(&bus)?;
         ep_understanding::Understanding::new().register(&bus)?;
-        ep_publishing::Publishing::new().register(&bus)?;
+        let publishing = ep_publishing::Publishing::new();
+        publishing.use_files(Arc::new(move |h: &Hash| workspace.blob_path(h)));
+        publishing.register(&bus)?;
         Ok(Self { bus })
     }
 

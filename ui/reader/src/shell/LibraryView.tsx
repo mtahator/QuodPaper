@@ -6,7 +6,7 @@ import type { Paper, PaperSort } from "@electropaper/bindings";
 import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
-import { bus, renderUrl } from "../host";
+import { bus, pickFolder, renderUrl } from "../host";
 
 import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
@@ -134,6 +134,15 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
   const [matrixOf, setMatrixOf] = createSignal<Paper[] | null>(null);
   const [zoteroOpen, setZoteroOpen] = createSignal(false);
+  /** The library, or the papers chosen, written to a folder as files (plan C10). */
+  const exportFiles = (ids?: string[]): void =>
+    safe(async () => {
+      const folder = await pickFolder(t("export_files.choose"));
+      if (!folder) return;
+      showToast(t("export_files.writing"));
+      const r = await bus("publishing.export_library", ids ? { folder, papers: ids } : { folder });
+      showToast(t("export_files.done", { n: r.papers, folder: r.folder }));
+    });
   /** Summaries of the selected papers, in the background. */
   const summarise = (): void =>
     safe(async () => {
@@ -304,6 +313,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             <Button icon="table" onClick={() => setMatrixOf(chosen())}>
               {t("matrix.action")}
             </Button>
+            <Button icon="file-down" onClick={() => exportFiles([...selected()])}>
+              {t("export_files.short")}
+            </Button>
             <Button icon="list-tree" onClick={summarise}>
               {t("summary.make_short")}
             </Button>
@@ -338,6 +350,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             onChange={setView}
           />
           <IconButton icon="library" label={t("zotero.import")} onClick={() => setZoteroOpen(true)} />
+          <IconButton icon="file-down" label={t("export_files.action")} onClick={() => exportFiles()} />
           <Button variant="primary" icon="file-plus" onClick={props.onAdd}>
             {t("library.add")}
           </Button>

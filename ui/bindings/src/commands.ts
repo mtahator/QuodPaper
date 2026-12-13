@@ -169,6 +169,8 @@ export interface Commands {
   "publishing.cite": { input: T.CiteRequest; output: T.Cited };
   /** Papers or references as a reference file (BibTeX, RIS, CSL-JSON, EndNote XML) */
   "publishing.export": { input: T.ExportRequest; output: T.Exported };
+  /** The library as a folder of files: PDFs with their annotations, notes as Markdown, a .bib */
+  "publishing.export_library": { input: T.LibraryExport; output: T.LibraryExported };
   /** Suggest how notes go on at the cursor; nothing is written */
   "understanding.continue_notes": { input: T.ContinueNotes; output: T.Continuation };
   /** Explain an equation: meaning, symbols, units */

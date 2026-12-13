@@ -20,6 +20,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 ep-workspace = { path = "../../workspace/facade" }
+ep-document = { path = "../../document/facade" }
 ep-os = { path = "../../../foundation/os" }
 tempfile.workspace = true
 

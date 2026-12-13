@@ -1,7 +1,12 @@
 //! Supplementary files (plan C7): an SI PDF becomes a paper of the library and is listed under the
 //! paper it belongs to; CSV and TSV sheets are kept as they are; other files are refused; taking a
 //! file off a paper leaves the file in the store.
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, clippy::too_many_lines)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::too_many_lines
+)]
 
 use std::sync::Arc;
 

@@ -180,6 +180,16 @@ try {
   const firstScore = await s.until(`document.querySelectorAll(".sheet-view .sheet-body .sheet-cell")[2]?.textContent ?? null`, 5000).catch(() => null);
   await s.js(`document.querySelector('.sheet-view [aria-label="Close"]').click()`);
   check("supplementary_sheet", attached?.kind === "csv" && listedFile?.includes("Supplementary Data 1.csv") && counted > 0 && counted < 5000 * 3 && !!lung && firstScore === "1", { listedFile, drawn: counted, lung: !!lung, firstScore });
+
+  // The library as files (plan C10): a folder that works without the app. (The folder dialog is
+  // the system's, so the step asks through the bus, as the dialog's choice does.)
+  const filesDir = join(scratch, "library-files");
+  rmSync(filesDir, { recursive: true, force: true });
+  const written = await call("publishing.export_library", { folder: filesDir });
+  const bib = readFileSync(join(filesDir, "library.bib"), "utf8");
+  const pdfs = written.files.filter((f) => f.startsWith("papers/"));
+  const pdfHeads = pdfs.map((f) => readFileSync(join(filesDir, f)).subarray(0, 5).toString());
+  check("library_as_files", written.papers > 0 && pdfs.length === written.papers && pdfHeads.every((h) => h === "%PDF-") && pdfs.every((f) => bib.includes(`file = {${f}}`)) && written.files.includes("README.md"), { written: written.files.slice(0, 12), papers: written.papers });
 } catch (e) {
   report.error = String(e?.stack ?? e);
   failures.push("exception");

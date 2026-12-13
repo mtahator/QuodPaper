@@ -235,7 +235,10 @@ fn main() -> anyhow::Result<()> {
     );
     knowledge.register(&bus)?;
     ep_understanding::Understanding::new().register(&bus)?;
-    ep_publishing::Publishing::new().register(&bus)?;
+    let publishing = ep_publishing::Publishing::new();
+    let files_ws = workspace.clone();
+    publishing.use_files(Arc::new(move |h: &Hash| files_ws.blob_path(h)));
+    publishing.register(&bus)?;
 
     #[cfg(windows)]
     let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_windows::WinShell);

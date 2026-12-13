@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub use ep_types::PaperId;
 
 /// Contract version; experimental until a second host uses it.
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 /// Command names.
 pub mod commands {
@@ -17,6 +17,8 @@ pub mod commands {
     pub const CITE: &str = "publishing.cite";
     /// Papers or references as a reference file (BibTeX, RIS, CSL-JSON, `EndNote` XML).
     pub const EXPORT: &str = "publishing.export";
+    /// The library as a folder of files: PDFs with their annotations, notes, a `.bib` (plan C10).
+    pub const EXPORT_LIBRARY: &str = "publishing.export_library";
 }
 
 /// Error kinds reported in `CommandError::Failed { kind }`.
@@ -25,6 +27,8 @@ pub mod errors {
     pub const NOT_FOUND: &str = "not_found";
     /// Nothing to cite.
     pub const EMPTY: &str = "empty";
+    /// The folder or a file in it cannot be written.
+    pub const IO: &str = "io";
 }
 
 /// A citation style.
@@ -188,4 +192,29 @@ pub struct Exported {
     pub extension: String,
     /// The key of each item, in order (BibTeX keys; ids in the other formats).
     pub keys: Vec<String>,
+}
+
+/// Input of `publishing.export_library`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryExport {
+    /// The folder to write into (made when missing).
+    pub folder: String,
+    /// Only these papers; all papers of the open library when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub papers: Option<Vec<PaperId>>,
+}
+
+/// Output of `publishing.export_library`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryExported {
+    /// The folder written.
+    pub folder: String,
+    /// Papers written.
+    pub papers: u32,
+    /// Of them, PDFs written with their annotations.
+    pub annotated: u32,
+    /// Notes files written.
+    pub notes: u32,
+    /// Every file written, relative to the folder, with `/`.
+    pub files: Vec<String>,
 }

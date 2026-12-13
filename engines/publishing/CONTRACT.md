@@ -1,6 +1,6 @@
 # Publishing engine — contract
 
-Version: 0.1.0      Stability: experimental      Tier: T1
+Version: 0.2.0      Stability: experimental      Tier: T1
 Crates: `ep-publishing-contract` (types), `ep-publishing-core` (pure: names, styles, export formats), `ep-publishing` (facade)
 
 ## Purpose
@@ -14,6 +14,7 @@ files and no network.
 |---|---|---|
 | `publishing.cite` | `CiteRequest { sources, style }` → `Cited { entries: [{ text, html }] }` | read |
 | `publishing.export` | `ExportRequest { sources, format }` → `Exported { text, extension, keys }` | read |
+| `publishing.export_library` | `LibraryExport { folder, papers? }` → `LibraryExported { folder, papers, annotated, notes, files }` | create |
 
 A source is a paper of the library (`{ paper }`: its record, and the journal and year read from
 the PDF's subject line), an entry of a paper's reference list (`{ paper, index }`: the fields the
@@ -38,8 +39,33 @@ Formats: `bibtex` (`.bib`), `ris` (`.ris`), `csl_json` (`.json`), `endnote_xml` 
   `ref` when the surname has no Latin letters; a second item with the same key gets `a`, `b`, ….
 - `html` differs from `text` only by `<i>` and `<b>`; everything else is escaped.
 
+## The library as files (`publishing.export_library`, plan C10)
+Your files stay yours: the library (or the papers given) is written to a folder that works
+without the app.
+
+```
+<folder>/
+  README.md            what is here
+  library.bib          BibTeX, each entry with file = {papers/<key>.pdf}
+  papers/<key>.pdf     the PDF, with its annotations written in (an incremental update)
+  notes/<key>.md       the paper's notes, as Markdown
+  highlights/<key>.md  each mark: page, kind, the marked text, the comment
+```
+- `<key>` is the paper's BibTeX key (plain lower-case letters and digits, `a`, `b`, … for a
+  second one), so names are stable: exporting again into the same folder (a Git repository, say)
+  rewrites the same files, and only what changed shows in a diff. Nothing is ever deleted there.
+- Each PDF is the paper's own file. Annotations not yet saved into it are saved first, exactly as
+  *Save into PDF* does (`document.annotate`, then `workspace.set_paper_file`; the previous version
+  stays in the library), so any PDF reader shows them and the app reads them back when the file is
+  added again.
+- In notes, a place link `loc:<page>/<y>` becomes `../papers/<key>.pdf#page=<page>`.
+- Text files are UTF-8 with `\n` line ends, ordered by page then place, so a second export of
+  the same library writes the same bytes.
+
 ## Errors
-`not_found` (no such paper, or no such entry in its reference list), `empty` (no sources).
+`not_found` (no such paper, or no such entry in its reference list), `empty` (no sources, or no
+papers to export), `io` (the folder cannot be written).
 
 ## Changelog
+- 0.2.0 — `export_library`: the library as a folder of files (C10).
 - 0.1.0 — `cite` and `export` (C1).

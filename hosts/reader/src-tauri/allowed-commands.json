@@ -73,6 +73,7 @@
     "knowledge.forget",
     "publishing.cite",
     "publishing.export",
+    "publishing.export_library",
     "understanding.continue_notes",
     "understanding.explain_region",
     "understanding.explain_span",

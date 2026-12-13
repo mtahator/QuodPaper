@@ -9,17 +9,24 @@ use std::sync::{Arc, Weak};
 use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{MetadataRequest, PdfMetadata, Reference};
 use ep_publishing_contract::{
-    CiteRequest, Cited, ExportRequest, Exported, Item, Source, commands as cmd, errors,
+    CiteRequest, Cited, ExportRequest, Exported, Item, LibraryExport, Source, commands as cmd,
+    errors,
 };
 use ep_workspace_contract::Paper;
 use parking_lot::RwLock;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+mod library;
+
+/// Where a stored file is on disk (given by the host; the Workspace engine keeps the files).
+pub type FilePath = Arc<dyn Fn(&ep_types::Hash) -> Option<std::path::PathBuf> + Send + Sync>;
+
 /// The engine.
 #[derive(Default)]
 pub struct Publishing {
     bus: RwLock<Weak<Bus>>,
+    files: RwLock<Option<FilePath>>,
 }
 
 fn failed(kind: &str, message: impl Into<String>) -> CommandError {
@@ -34,6 +41,11 @@ impl Publishing {
     #[must_use]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// Where stored files are, for `export_library` (without it, PDFs cannot be written).
+    pub fn use_files(&self, files: FilePath) {
+        *self.files.write() = Some(files);
     }
 
     async fn call<T: DeserializeOwned>(
@@ -181,6 +193,19 @@ impl Publishing {
             move |cx, i: ExportRequest| {
                 let me = me.clone();
                 async move { me.export(&cx, i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::EXPORT_LIBRARY,
+                summary: "The library as a folder of files: PDFs with their annotations, notes as Markdown, a .bib",
+                stability: Stability::Experimental,
+                permission: Permission::create(),
+            },
+            move |cx, i: LibraryExport| {
+                let me = me.clone();
+                async move { me.export_library(&cx, i).await }
             },
         )?;
         Ok(())
