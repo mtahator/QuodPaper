@@ -58,7 +58,7 @@
         "ext": [
           "pdf"
         ],
-        "name": "PDF document",
+        "name": "ElectroPaper.PDF",
         "description": "PDF document",
         "role": "Viewer",
         "mimeType": "application/pdf"

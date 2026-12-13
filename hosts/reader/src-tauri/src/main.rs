@@ -226,6 +226,17 @@ fn main() -> anyhow::Result<()> {
     let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os::fake::Recorder::default());
     shell::clean_downloads();
     let startup_files = shell::pdf_args(&std::env::args().collect::<Vec<_>>());
+    // Which program started the app and with what: a file that opens at launch can be traced
+    // to whatever passed it (a shortcut, Explorer, another app).
+    #[cfg(windows)]
+    let started_by = ep_os_windows::parent_program();
+    #[cfg(not(windows))]
+    let started_by: Option<String> = None;
+    tracing::info!(
+        started_by = started_by.as_deref().unwrap_or("?"),
+        files = ?startup_files,
+        "launch"
+    );
 
     let protocol_ws = workspace.clone();
     let protocol_doc = document.clone();

@@ -37,6 +37,8 @@ practice: test release
 - UI: `npm run build`/`lint` in `ui/`; design tokens only (a raw colour fails the lint).
 - End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; one `.mjs` per suite in `e2e/` (`lib.mjs` is shared).
 - Test runs of the app set `EP_DATA_DIR` (own data, no single-instance).
+- PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF`, a file type of its own (`tauri.conf.json`), not a shared "PDF document".
+- best: what started the app is in its log — `test:the_program_that_started_the_tests_is_found`
 - best: recipes are complete, proven and followed — `test:practices_are_complete_and_proven`
 - best: the map stays true: paths, connections and tests it names exist — `test:project_map_is_current`
 - best: run the checks of changed topics only (`cargo xtask topics --changed`); all of them before a push — `test:only_the_topics_of_changed_files_are_checked`
