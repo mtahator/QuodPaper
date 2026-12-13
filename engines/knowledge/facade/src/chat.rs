@@ -928,6 +928,14 @@ impl Knowledge {
                 let _ = self.finish(cx, sid, chat, turn, papers).await;
                 return Err(CommandError::Cancelled);
             }
+            // No model was reached (the sections were read, so nothing asked one before): the
+            // passages found, unsupported, as when the step finds no model.
+            Err(e) if model.is_none() && !found.is_empty() => {
+                tracing::info!(%e, "chat without a model");
+                turn.status = TurnStatus::Unsupported;
+                turn.cites = found.iter().take(3).map(|f| cite(f, true)).collect();
+                return self.finish(cx, sid, chat, turn, papers).await;
+            }
             Err(e) => return Err(e),
         };
         turn.model = Some(out.model);

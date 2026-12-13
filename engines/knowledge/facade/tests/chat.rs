@@ -237,6 +237,20 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
     assert_eq!(t.status, TurnStatus::Unsupported);
     assert!(!t.cites.is_empty() && t.cites.len() <= 3);
     assert!(t.model.is_none());
+    // A question naming a section reads it and goes straight to the answer: still no failure.
+    let t = turn(
+        l.ok(
+            "knowledge.paper_chat",
+            json!({ "question": "Which methods are described in the introduction?", "scope": { "papers": [l.ids[0]] } }),
+        )
+        .await,
+    );
+    assert!(
+        t.plan.as_ref().is_some_and(|p| !p.roles.is_empty()),
+        "{t:?}"
+    );
+    assert_eq!(t.status, TurnStatus::Unsupported, "{t:?}");
+    assert!(!t.cites.is_empty(), "the passages read are given");
 }
 
 #[tokio::test]
