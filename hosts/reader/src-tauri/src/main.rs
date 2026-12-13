@@ -306,7 +306,8 @@ fn main() -> anyhow::Result<()> {
             models::fetch_model,
             models::remove_model,
             models::take_install_choice,
-            shell::save_text_file
+            shell::save_text_file,
+            shell::save_paper_copy
         ])
         .setup(move |app| {
             // Explanations and annotation edits are kept as provenance (M6 PRV.1), from the runtime.

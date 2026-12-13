@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub use ep_types::PaperId;
 
 /// Contract version; experimental until a second host uses it.
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 /// Command names.
 pub mod commands {
@@ -19,6 +19,8 @@ pub mod commands {
     pub const EXPORT: &str = "publishing.export";
     /// The library as a folder of files: PDFs with their annotations, notes, a `.bib` (plan C10).
     pub const EXPORT_LIBRARY: &str = "publishing.export_library";
+    /// A paper's highlights and notes as Markdown or Typst, with citations and pages.
+    pub const EXPORT_NOTES: &str = "publishing.export_notes";
 }
 
 /// Error kinds reported in `CommandError::Failed { kind }`.
@@ -217,4 +219,36 @@ pub struct LibraryExported {
     pub notes: u32,
     /// Every file written, relative to the folder, with `/`.
     pub files: Vec<String>,
+}
+
+/// The format of `publishing.export_notes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NotesFormat {
+    /// Markdown with Pandoc citations (`.md`).
+    Markdown,
+    /// Typst (`.typ`).
+    Typst,
+}
+
+/// Input of `publishing.export_notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotesExport {
+    /// The paper.
+    pub paper: PaperId,
+    /// Markdown or Typst.
+    pub format: NotesFormat,
+}
+
+/// Output of `publishing.export_notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotesExported {
+    /// The document.
+    pub text: String,
+    /// File extension, without the dot.
+    pub extension: String,
+    /// The paper's BibTeX entry, for `<key>.bib` beside the document.
+    pub bib: String,
+    /// Its BibTeX key, which the citations use.
+    pub key: String,
 }

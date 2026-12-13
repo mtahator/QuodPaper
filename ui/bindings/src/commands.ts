@@ -171,6 +171,8 @@ export interface Commands {
   "publishing.export": { input: T.ExportRequest; output: T.Exported };
   /** The library as a folder of files: PDFs with their annotations, notes as Markdown, a .bib */
   "publishing.export_library": { input: T.LibraryExport; output: T.LibraryExported };
+  /** A paper's highlights and notes as Markdown or Typst, with citations and pages, and its BibTeX */
+  "publishing.export_notes": { input: T.NotesExport; output: T.NotesExported };
   /** Suggest how notes go on at the cursor; nothing is written */
   "understanding.continue_notes": { input: T.ContinueNotes; output: T.Continuation };
   /** Explain an equation: meaning, symbols, units */

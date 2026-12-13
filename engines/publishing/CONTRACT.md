@@ -1,6 +1,6 @@
 # Publishing engine — contract
 
-Version: 0.2.0      Stability: experimental      Tier: T1
+Version: 0.3.0      Stability: experimental      Tier: T1
 Crates: `ep-publishing-contract` (types), `ep-publishing-core` (pure: names, styles, export formats), `ep-publishing` (facade)
 
 ## Purpose
@@ -14,6 +14,7 @@ files and no network.
 |---|---|---|
 | `publishing.cite` | `CiteRequest { sources, style }` → `Cited { entries: [{ text, html }] }` | read |
 | `publishing.export` | `ExportRequest { sources, format }` → `Exported { text, extension, keys }` | read |
+| `publishing.export_notes` | `NotesExport { paper, format }` → `NotesExported { text, extension, bib, key }` | read |
 | `publishing.export_library` | `LibraryExport { folder, papers? }` → `LibraryExported { folder, papers, annotated, notes, files }` | create |
 
 A source is a paper of the library (`{ paper }`: its record, and the journal and year read from
@@ -62,10 +63,18 @@ without the app.
 - Text files are UTF-8 with `\n` line ends, ordered by page then place, so a second export of
   the same library writes the same bytes.
 
+## Notes to write with (`publishing.export_notes`, P1.M7.PUB.1)
+A paper's highlights (by page, then place) and its notes, under its title and APA reference:
+`markdown` cites with Pandoc's `[@key, p. 4]`; `typst` with `@key[p. 4]` and ends with
+`#bibliography("<key>.bib")`. `bib` is the paper's BibTeX entry under that key. In the notes, place
+links (`[p. 4](loc:4/…)`) become citations of that page; Typst gets headings, bold and italic, and
+everything else is escaped. Nothing is changed in the library.
+
 ## Errors
 `not_found` (no such paper, or no such entry in its reference list), `empty` (no sources, or no
 papers to export), `io` (the folder cannot be written).
 
 ## Changelog
+- 0.3.0 — `export_notes`: highlights and notes as Markdown or Typst, with citations and pages (C12, PUB.1).
 - 0.2.0 — `export_library`: the library as a folder of files (C10).
 - 0.1.0 — `cite` and `export` (C1).

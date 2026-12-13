@@ -293,6 +293,17 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #notes-export Notes to write with, and a PDF copy (C12, P1.M7.PUB.1–2)
+tags: export notes, markdown, typst, pandoc, citations, page numbers, bib, save a copy, annotated pdf
+connects: #library-files
+practice: engine
+- `publishing.export_notes` (`engines/publishing/facade/src/notes.rs`, text in `engines/publishing/core/src/notes.rs`; publishing contract 0.3.0): highlights by page and notes, Markdown with `[@key, p. N]` or Typst with `@key[p. N]` and `#bibliography`, and the paper's BibTeX.
+- A copy of the PDF with its annotations: host command `save_paper_copy` (`.pdf` only); unsaved annotations are saved into the paper first, as Save into PDF does.
+- UI: the paper's menu (*Save a copy with annotations…*, *Export notes as Markdown…*, *Export notes as Typst…*), `ui/reader/src/shell/paper-files.ts`.
+- best: markdown notes cite their pages — `test:markdown_notes_cite_their_pages`
+- best: typst notes cite their pages and escape text — `test:typst_notes_cite_their_pages_and_escape_text`
+check: `cargo test -p ep-publishing-core notes` · `cargo test -p ep-publishing --test library` (export_notes on a real PDF) · `node --test ui/reader/tests/file-names.test.mjs`
+
 ## #glossary Glossary of a paper (C12, P1.M7.UND.2)
 tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions
 connects: #methods-card, #hover

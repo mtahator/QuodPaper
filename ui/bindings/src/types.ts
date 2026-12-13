@@ -2131,6 +2131,29 @@ export type NewFolder = {
   parent?: unknown & (CollectionId | null);
 };
 
+/** Input of `publishing.export_notes`. */
+export interface NotesExport {
+  /** Markdown or Typst. */
+  format: NotesFormat;
+  /** The paper. */
+  paper: PaperId;
+}
+
+/** Output of `publishing.export_notes`. */
+export interface NotesExported {
+  /** The paper's BibTeX entry, for `<key>.bib` beside the document. */
+  bib: string;
+  /** File extension, without the dot. */
+  extension: string;
+  /** Its BibTeX key, which the citations use. */
+  key: string;
+  /** The document. */
+  text: string;
+}
+
+/** The format of `publishing.export_notes`. */
+export type NotesFormat = "markdown" | "typst";
+
 /** One point in a notebook's history. */
 export interface NotesVersion {
   /**

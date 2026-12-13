@@ -152,24 +152,7 @@ impl Publishing {
         let bytes = std::fs::read(&from).map_err(|e| io(&e))?;
         write(folder, &library::pdf_path(key), &bytes, files)?;
         if !set.annotations.is_empty() {
-            let marks: Vec<Mark> = set
-                .annotations
-                .iter()
-                .map(|a| Mark {
-                    page: a.page,
-                    y: a.rect.y0.min(a.rect.y1),
-                    kind: if a.parent.is_some() {
-                        "reply".into()
-                    } else {
-                        serde_json::to_value(a.kind)
-                            .ok()
-                            .and_then(|v| v.as_str().map(|s| s.replace('_', " ")))
-                            .unwrap_or_default()
-                    },
-                    text: a.text.clone(),
-                    body: a.body.clone(),
-                })
-                .collect();
+            let marks = marks_of(&set);
             let title = p.title.clone().unwrap_or_else(|| p.original_name.clone());
             let text = library::highlights_file(&title, key, &marks);
             write(
@@ -188,4 +171,25 @@ impl Publishing {
         }
         Ok((marked, !n.text.trim().is_empty()))
     }
+}
+
+/// The marks of a paper, for the text files.
+pub(crate) fn marks_of(set: &AnnotationSet) -> Vec<Mark> {
+    set.annotations
+        .iter()
+        .map(|a| Mark {
+            page: a.page,
+            y: a.rect.y0.min(a.rect.y1),
+            kind: if a.parent.is_some() {
+                "reply".into()
+            } else {
+                serde_json::to_value(a.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.replace('_', " ")))
+                    .unwrap_or_default()
+            },
+            text: a.text.clone(),
+            body: a.body.clone(),
+        })
+        .collect()
 }

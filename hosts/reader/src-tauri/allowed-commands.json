@@ -74,6 +74,7 @@
     "publishing.cite",
     "publishing.export",
     "publishing.export_library",
+    "publishing.export_notes",
     "understanding.continue_notes",
     "understanding.explain_region",
     "understanding.explain_span",

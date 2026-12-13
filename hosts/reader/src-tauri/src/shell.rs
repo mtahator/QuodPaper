@@ -183,3 +183,25 @@ pub fn save_text_file(path: String, contents: String) -> Result<(), String> {
     }
     std::fs::write(p, contents).map_err(|e| e.to_string())
 }
+
+/// Save a copy of a stored PDF (a paper with its annotations written in, P1.M7.PUB.2) to the path
+/// the user picked in the save dialog. Only `.pdf` files are written; the paper is not changed.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value
+pub fn save_paper_copy(
+    state: State<'_, AppState>,
+    hash: String,
+    path: String,
+) -> Result<(), String> {
+    let to = Path::new(&path);
+    if !to
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("only .pdf files can be saved here".into());
+    }
+    let from = paper_path(&state, &hash)?;
+    std::fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}

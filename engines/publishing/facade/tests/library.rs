@@ -2,7 +2,12 @@
 //! app, read back. The annotations written into an exported PDF come back when it is added to
 //! another library; notes and marks are Markdown linking to the PDF's pages; the `.bib` names each
 //! PDF; a second export into the same folder writes the same bytes.
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)] // a scenario test
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::too_many_lines
+)] // a scenario test reads top to bottom
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -152,6 +157,38 @@ async fn the_library_as_files_comes_back_whole() {
     for f in &pdfs {
         assert!(bib.contains(&format!("file = {{{f}}}")), "{bib}");
     }
+
+    // The notes to write with (PUB.1): highlights and notes cite their pages, under the paper's key.
+    let md = ok(
+        &bus,
+        "publishing.export_notes",
+        json!({ "paper": a["id"], "format": "markdown" }),
+    )
+    .await;
+    let text = md["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!(
+            "“the burrs” — Clean these every week [@{key}, p. 2]"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Cleaning is on [@{key}, p. 2].")),
+        "{text}"
+    );
+    assert!(md["bib"].as_str().unwrap().contains(&format!("{{{key},")));
+    let typ = ok(
+        &bus,
+        "publishing.export_notes",
+        json!({ "paper": a["id"], "format": "typst" }),
+    )
+    .await;
+    assert!(
+        typ["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("#bibliography(\"{key}.bib\")\n"))
+    );
 
     // The PDF with its annotation, added to another library: the highlight comes back.
     let other = library(&tmp.path().join("two")).await;

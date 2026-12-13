@@ -6,6 +6,7 @@ pub mod details;
 pub mod export;
 pub mod library;
 pub mod names;
+pub mod notes;
 pub mod styles;
 
 pub use details::{complete, of_paper};

@@ -18,6 +18,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 mod library;
+mod notes;
 
 /// Where a stored file is on disk (given by the host; the Workspace engine keeps the files).
 pub type FilePath = Arc<dyn Fn(&ep_types::Hash) -> Option<std::path::PathBuf> + Send + Sync>;
@@ -206,6 +207,19 @@ impl Publishing {
             move |cx, i: LibraryExport| {
                 let me = me.clone();
                 async move { me.export_library(&cx, i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::EXPORT_NOTES,
+                summary: "A paper's highlights and notes as Markdown or Typst, with citations and pages, and its BibTeX",
+                stability: Stability::Experimental,
+                permission: Permission::read(),
+            },
+            move |cx, i: ep_publishing_contract::NotesExport| {
+                let me = me.clone();
+                async move { me.export_notes(&cx, i).await }
             },
         )?;
         Ok(())
