@@ -51,7 +51,7 @@ const selectWords = () =>
     if (!w) return false; const r = document.createRange(); r.selectNodeContents(w); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
     document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
-// covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
+// covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
 // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
 // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
 /** Parts of the interface: open it (true when it is there), close it. */
@@ -105,7 +105,7 @@ const PARTS = {
   },
   page_menu: { open: async () => (await rightClick(), has(".ep-menu")), close: escape },
   settings: { open: async () => (await key(",", "Comma", 188, 2), has(".ep-dialog .settings")), close: escape },
-  settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
+  settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .runs-card"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
   shortcuts: {
     open: async () => {
       await bar("More");

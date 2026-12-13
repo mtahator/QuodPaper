@@ -329,6 +329,15 @@ pub struct Choices {
     /// The graphics card is not used.
     #[serde(default)]
     pub no_gpu: bool,
+    /// Where models run.
+    #[serde(default)]
+    pub runs: ep_inference_contract::Runs,
+    /// For each kind of work, `local` or `<server id>/<model>`.
+    #[serde(default)]
+    pub routes: std::collections::BTreeMap<String, String>,
+    /// Servers added by the person (their keys are in the key store, never here).
+    #[serde(default)]
+    pub servers: Vec<ep_inference_contract::Server>,
 }
 
 impl Choices {

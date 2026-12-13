@@ -202,4 +202,25 @@ pub struct NetworkSetting {
     /// The person allows asking scholarly sources (off until they turn it on).
     #[serde(default)]
     pub allowed: bool,
+    /// The whole app is air-gapped: no web, no scholarly sources, no models off this computer.
+    #[serde(default)]
+    pub air_gapped: bool,
+}
+
+/// Input of `knowledge.sensitivity`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SensitivityRequest {
+    /// Papers by id; missing: the whole library.
+    #[serde(default)]
+    pub papers: Option<Vec<PaperId>>,
+    /// Papers by the hash of their file (hex).
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// Output of `knowledge.sensitivity`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SensitivityAnswer {
+    /// Their text must stay on this computer.
+    pub local_only: bool,
 }

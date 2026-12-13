@@ -12,6 +12,7 @@ mod links;
 mod notes;
 mod objects;
 mod prompts;
+mod sensitivity;
 mod sorting;
 mod tables;
 
@@ -44,6 +45,8 @@ const PASSAGE_CHARS: usize = 400;
 #[derive(Default)]
 pub struct Understanding {
     bus: RwLock<Weak<Bus>>,
+    /// Where each call's text may go.
+    marks: sensitivity::Marks,
     /// What was seen in figures is kept by one at a time.
     keeping: tokio::sync::Mutex<()>,
     /// The symbols each paper defines, by file hash, once they are read.
@@ -153,6 +156,25 @@ impl Understanding {
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
+    /// Mark this call with the papers whose text it sends to a model (Knowledge decides).
+    async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> sensitivity::Marked {
+        let s = self
+            .call::<Value>(
+                cx,
+                "knowledge.sensitivity",
+                json!({ "papers": papers, "files": files }),
+            )
+            .await
+            .ok()
+            .and_then(|v| v.get("local_only").and_then(Value::as_bool));
+        let s = if s == Some(false) {
+            ep_inference_contract::Sensitivity::Any
+        } else {
+            ep_inference_contract::Sensitivity::LocalOnly
+        };
+        self.marks.set(cx, s)
+    }
+
     async fn call<T: DeserializeOwned>(
         &self,
         cx: &Cx,
@@ -493,6 +515,7 @@ impl Understanding {
             move |cx, i: ExplainRequest| {
                 let me = me.clone();
                 async move {
+                    let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await;
                     let (file, page) = (i.file.clone(), i.page);
                     let r = me.explain_span(&cx, i).await;
                     if let Ok(e) = &r {
@@ -512,7 +535,8 @@ impl Understanding {
             },
             move |cx, i: ReviewLinks| {
                 let me = me.clone();
-                async move { me.review_links(&cx, i).await }
+                async move {
+                    let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await; me.review_links(&cx, i).await }
             },
         )?;
         let me = self.clone();
@@ -525,7 +549,16 @@ impl Understanding {
             },
             move |cx, i: SuggestFolders| {
                 let me = me.clone();
-                async move { me.suggest_folders(&cx, i).await }
+                async move {
+                    let _mark = me
+                        .mark(
+                            &cx,
+                            i.papers.iter().map(|p| p.id.clone()).collect(),
+                            i.papers.iter().map(|p| p.file.hash.to_hex()).collect(),
+                        )
+                        .await;
+                    me.suggest_folders(&cx, i).await
+                }
             },
         )?;
         let me = self.clone();
@@ -538,7 +571,10 @@ impl Understanding {
             },
             move |cx, i: TableQuestion| {
                 let me = me.clone();
-                async move { me.table_answer(&cx, i).await }
+                async move {
+                    let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await;
+                    me.table_answer(&cx, i).await
+                }
             },
         )?;
         let me = self.clone();
@@ -552,6 +588,7 @@ impl Understanding {
             move |cx, i: ExplainRegion| {
                 let me = me.clone();
                 async move {
+                    let _mark = me.mark(&cx, i.paper.iter().cloned().collect(), vec![i.file.hash.to_hex()]).await;
                     let (file, paper, page) = (i.file.clone(), i.paper.clone(), i.page);
                     let r = me.explain_region(&cx, i, None).await;
                     if let Ok(e) = &r {
@@ -573,6 +610,13 @@ impl Understanding {
             move |cx, i: ExplainRegion| {
                 let me = me.clone();
                 async move {
+                    let _mark = me
+                        .mark(
+                            &cx,
+                            i.paper.iter().cloned().collect(),
+                            vec![i.file.hash.to_hex()],
+                        )
+                        .await;
                     let (file, paper, page) = (i.file.clone(), i.paper.clone(), i.page);
                     let r = me
                         .explain_region(&cx, i, Some(ExplainedKind::Equation))
@@ -606,6 +650,13 @@ impl Understanding {
             move |cx, i: ExplainRegion| {
                 let me = me.clone();
                 async move {
+                    let _mark = me
+                        .mark(
+                            &cx,
+                            i.paper.iter().cloned().collect(),
+                            vec![i.file.hash.to_hex()],
+                        )
+                        .await;
                     let (file, paper, page) = (i.file.clone(), i.paper.clone(), i.page);
                     let r = me.explain_region(&cx, i, Some(ExplainedKind::Figure)).await;
                     if let Ok(e) = &r {
@@ -675,7 +726,16 @@ impl Understanding {
             },
             move |cx, i: contract::MathWordsRequest| {
                 let me = me.clone();
-                async move { me.math_words(&cx, i).await }
+                async move {
+                    let _mark = me
+                        .mark(
+                            &cx,
+                            vec![],
+                            i.file.iter().map(|f| f.hash.to_hex()).collect(),
+                        )
+                        .await;
+                    me.math_words(&cx, i).await
+                }
             },
         )?;
         let me = self.clone();
@@ -688,7 +748,10 @@ impl Understanding {
             },
             move |cx, i: contract::ContinueNotes| {
                 let me = me.clone();
-                async move { me.continue_notes(&cx, i).await }
+                async move {
+                    let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await;
+                    me.continue_notes(&cx, i).await
+                }
             },
         )?;
         Ok(())

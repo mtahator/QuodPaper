@@ -210,6 +210,12 @@ pub const MIGRATIONS: &[(u32, &str, &str)] = &[
         "ids of papers in other programs (Zotero)",
         "ALTER TABLE paper ADD COLUMN external TEXT NOT NULL DEFAULT '[]';",
     ),
+    (
+        9,
+        "papers and folders kept offline",
+        "ALTER TABLE paper ADD COLUMN air_gapped INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE collection ADD COLUMN air_gapped INTEGER NOT NULL DEFAULT 0;",
+    ),
 ];
 
 /// Seconds counted from one `record_reading` report at most (the UI reports every few seconds;

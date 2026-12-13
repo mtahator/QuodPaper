@@ -156,7 +156,10 @@ async fn a_zotero_collection_is_imported_then_brought_up_to_date() {
     assert_eq!(ada.tags, ["computing", "history"]);
 
     // Reading and importing left Zotero's database as it was.
-    assert_eq!(std::fs::read(data.join("zotero.sqlite")).unwrap(), first_copy);
+    assert_eq!(
+        std::fs::read(data.join("zotero.sqlite")).unwrap(),
+        first_copy
+    );
 
     // A title the person set stays; a new tag in Zotero comes in on the next import.
     let _: Paper = call(

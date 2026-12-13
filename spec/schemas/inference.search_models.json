@@ -229,6 +229,26 @@
           }
         ]
       },
+      "LlmRuns": {
+        "description": "Where models run (plan 2026-12-12 C3).",
+        "oneOf": [
+          {
+            "const": "local",
+            "description": "Only on this computer.",
+            "type": "string"
+          },
+          {
+            "const": "api",
+            "description": "Every task on a server; the local model is not loaded.",
+            "type": "string"
+          },
+          {
+            "const": "hybrid",
+            "description": "Each kind of work where its route says.",
+            "type": "string"
+          }
+        ]
+      },
       "LlmRuntime": {
         "description": "The runtime that will run the models.",
         "properties": {
@@ -248,6 +268,72 @@
           "backend"
         ],
         "type": "object"
+      },
+      "LlmServer": {
+        "description": "A server that runs models.",
+        "properties": {
+          "address": {
+            "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+            "type": "string"
+          },
+          "has_key": {
+            "default": false,
+            "description": "A key is kept for it in the key store (the key itself is never shown).",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Id.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/$defs/LlmServerKind",
+            "description": "What it speaks."
+          },
+          "models": {
+            "default": [],
+            "description": "Models offered beside the local ones.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Name shown.",
+            "type": "string"
+          },
+          "on_this_computer": {
+            "default": false,
+            "description": "It runs on this computer (`localhost`).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "address"
+        ],
+        "type": "object"
+      },
+      "LlmServerKind": {
+        "description": "What a server speaks.",
+        "oneOf": [
+          {
+            "const": "openai",
+            "description": "chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).",
+            "type": "string"
+          },
+          {
+            "const": "anthropic",
+            "description": "Anthropic's Messages API.",
+            "type": "string"
+          },
+          {
+            "const": "ollama",
+            "description": "Ollama (its OpenAI-compatible API; models from `/api/tags`).",
+            "type": "string"
+          }
+        ]
       },
       "LlmVisionModel": {
         "description": "The model that looks at pictures.",
@@ -311,9 +397,30 @@
         "description": "The user chose that order (otherwise it is automatic).",
         "type": "boolean"
       },
+      "routes": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "default": {},
+        "description": "For each kind of work, `local` or `<server id>/<model>`.",
+        "type": "object"
+      },
+      "runs": {
+        "$ref": "#/$defs/LlmRuns",
+        "default": "local",
+        "description": "Where models run."
+      },
       "runtime": {
         "$ref": "#/$defs/LlmRuntime",
         "description": "The runtime."
+      },
+      "servers": {
+        "default": [],
+        "description": "Servers added by the person.",
+        "items": {
+          "$ref": "#/$defs/LlmServer"
+        },
+        "type": "array"
       },
       "use_gpu": {
         "default": true,

@@ -119,6 +119,13 @@
     "workspace.undo_folders",
     "workspace.zotero_import",
     "workspace.zotero_library",
-    "workspace.zotero_status"
+    "workspace.zotero_status",
+    "inference.add_server",
+    "inference.remove_server",
+    "inference.server_models",
+    "inference.set_server_models",
+    "workspace.set_air_gap",
+    "workspace.air_gap",
+    "knowledge.sensitivity"
   ]
 }

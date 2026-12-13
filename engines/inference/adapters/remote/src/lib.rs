@@ -1,0 +1,511 @@
+//! Models on a server (plan 2026-12-12 C3): one adapter for chat completions in the `OpenAI` way
+//! (`OpenAI`, `vLLM`, LM Studio, university servers, `Ollama`'s `/v1`) and Anthropic's Messages API, both
+//! streamed. A trailing assistant message (prefill) is continued by Anthropic; an OpenAI-style
+//! server is asked to begin with it. Pictures are never sent: only a model on this computer
+//! reads them.
+
+pub mod http;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ep_inference_contract::{Role, ServerKind};
+use ep_inference_core::{
+    BackendError, Completion, InferenceBackend, IsCancelled, OnToken, Prepared,
+};
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
+
+use crate::http::Client;
+
+/// A server that stops sending for this long has stopped answering.
+const STALL: Duration = Duration::from_secs(120);
+/// Anthropic's API version this adapter speaks.
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+
+/// Where a server is and how to speak to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// What it speaks.
+    pub kind: ServerKind,
+    /// Its address, checked (`https://…` or `http://…`, no trailing `/`).
+    pub address: String,
+    /// Its key.
+    pub key: Option<String>,
+}
+
+/// The address as kept: `http(s)://host[:port][/path]` without a trailing `/`.
+///
+/// # Errors
+/// Not an HTTP address.
+pub fn check_address(address: &str) -> Result<String, String> {
+    let a = address.trim().trim_end_matches('/');
+    let rest = a
+        .strip_prefix("https://")
+        .or_else(|| a.strip_prefix("http://"))
+        .ok_or_else(|| "the address starts with https:// or http://".to_string())?;
+    let host = rest.split('/').next().unwrap_or_default();
+    if host.is_empty() || host.contains(char::is_whitespace) || a.contains('?') {
+        return Err("this is not a server address".into());
+    }
+    Ok(a.to_string())
+}
+
+/// The server runs on this computer.
+#[must_use]
+pub fn on_this_computer(address: &str) -> bool {
+    let rest = address
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| address.trim().strip_prefix("http://"))
+        .unwrap_or_default();
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = if let Some(v6) = authority.strip_prefix('[') {
+        v6.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let host = host.to_ascii_lowercase();
+    host == "localhost" || host == "::1" || host.starts_with("127.")
+}
+
+/// Plain HTTP is only for a server on this computer: a key or a paper never crosses a network
+/// unencrypted.
+///
+/// # Errors
+/// Plain HTTP to another computer.
+pub fn check_secure(address: &str) -> Result<(), String> {
+    if address.starts_with("http://") && !on_this_computer(address) {
+        return Err("a server on another computer is reached with https://".into());
+    }
+    Ok(())
+}
+
+fn openai_base(address: &str) -> String {
+    if address.ends_with("/v1") {
+        address.to_string()
+    } else {
+        format!("{address}/v1")
+    }
+}
+
+fn anthropic_base(address: &str) -> String {
+    address.trim_end_matches("/v1").to_string()
+}
+
+fn headers(t: &Target) -> Vec<(&'static str, String)> {
+    let Some(k) = t.key.as_deref().filter(|k| !k.is_empty()) else {
+        return match t.kind {
+            ServerKind::Anthropic => vec![("anthropic-version", ANTHROPIC_VERSION.into())],
+            _ => vec![],
+        };
+    };
+    match t.kind {
+        ServerKind::Anthropic => vec![
+            ("x-api-key", k.to_string()),
+            ("anthropic-version", ANTHROPIC_VERSION.into()),
+        ],
+        _ => vec![("authorization", format!("Bearer {k}"))],
+    }
+}
+
+fn said(status: u16, text: &str) -> String {
+    let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let message = v
+        .pointer("/error/message")
+        .or_else(|| v.get("error"))
+        .or_else(|| v.get("message"))
+        .and_then(Value::as_str)
+        .map_or_else(|| text.chars().take(200).collect(), str::to_string);
+    format!("HTTP {status}: {message}")
+}
+
+/// The models a server has.
+///
+/// # Errors
+/// The server cannot be reached or refused.
+pub async fn list_models(client: &Client, t: &Target) -> Result<Vec<String>, String> {
+    check_secure(&t.address)?;
+    let (url, list, field) = match t.kind {
+        ServerKind::Ollama => (format!("{}/api/tags", t.address), "models", "name"),
+        ServerKind::Openai => (format!("{}/models", openai_base(&t.address)), "data", "id"),
+        ServerKind::Anthropic => (
+            format!("{}/v1/models?limit=100", anthropic_base(&t.address)),
+            "data",
+            "id",
+        ),
+    };
+    let res = client.send("GET", &url, &headers(t), None).await?;
+    let status = res.status;
+    let text = res.text().await;
+    if status != 200 {
+        return Err(said(status, &text));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("not a list of models: {e}"))?;
+    let mut models: Vec<String> = v
+        .get(list)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m.get(field).and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    models.sort();
+    models.dedup();
+    Ok(models)
+}
+
+/// A model on a server.
+pub struct Remote {
+    /// Name of the server, for route reasons.
+    pub server: String,
+    /// Where it is.
+    pub target: Target,
+    /// The model.
+    pub model: String,
+    /// Shared client.
+    pub client: Arc<Client>,
+}
+
+impl InferenceBackend for Remote {
+    fn name(&self) -> String {
+        let kind = match self.target.kind {
+            ServerKind::Openai => "openai",
+            ServerKind::Anthropic => "anthropic",
+            ServerKind::Ollama => "ollama",
+        };
+        format!("{kind}/{}", self.server)
+    }
+
+    fn is_local(&self) -> bool {
+        on_this_computer(&self.target.address)
+    }
+
+    fn model(&self) -> Option<String> {
+        Some(self.model.clone())
+    }
+
+    fn complete<'a>(
+        &'a self,
+        req: &'a Prepared,
+        on_token: OnToken<'a>,
+        cancelled: IsCancelled<'a>,
+    ) -> BoxFuture<'a, Result<Completion, BackendError>> {
+        Box::pin(self.generate(req, on_token, cancelled))
+    }
+}
+
+/// What the answer must look like, said in words (every server understands this).
+fn schema_note(schema: &Value) -> String {
+    format!(
+        "Reply with one JSON value only, no other text and no code fence, matching this JSON Schema: {schema}"
+    )
+}
+
+/// The request body for an OpenAI-style server, and a beginning the answer was asked to have.
+#[must_use]
+pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
+    let mut messages: Vec<Value> = vec![];
+    let mut begin = None;
+    let last = req.messages.len().saturating_sub(1);
+    for (i, m) in req.messages.iter().enumerate() {
+        let role = match m.role {
+            Role::System => "system",
+            Role::User => "user",
+            Role::Assistant if i == last => {
+                begin = Some(m.content.clone());
+                continue;
+            }
+            Role::Assistant => "assistant",
+        };
+        messages.push(json!({ "role": role, "content": m.content }));
+    }
+    if let Some(b) = begin.as_deref().filter(|b| !b.trim().is_empty())
+        && let Some(user) = messages.iter_mut().rev().find(|m| m["role"] == "user")
+    {
+        let text = user["content"].as_str().unwrap_or_default().to_string();
+        user["content"] = json!(format!("{text}\n\nBegin your answer with exactly: {b}"));
+    }
+    if let Some(s) = &req.schema {
+        messages.insert(0, json!({ "role": "system", "content": schema_note(s) }));
+    }
+    let mut body = json!({
+        "model": model,
+        "messages": messages,
+        "max_tokens": req.max_tokens,
+        "temperature": req.temperature,
+        "stream": true,
+        "stream_options": { "include_usage": true },
+    });
+    if let Some(s) = &req.schema {
+        body["response_format"] = json!({
+            "type": "json_schema",
+            "json_schema": { "name": "answer", "schema": s, "strict": false }
+        });
+    }
+    (body, begin)
+}
+
+/// The request body for Anthropic's Messages API (a trailing assistant message is continued).
+#[must_use]
+pub fn anthropic_body(model: &str, req: &Prepared) -> Value {
+    let mut system: Vec<String> = req
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::System)
+        .map(|m| m.content.clone())
+        .collect();
+    if let Some(s) = &req.schema {
+        system.push(schema_note(s));
+    }
+    let messages: Vec<Value> = req
+        .messages
+        .iter()
+        .filter(|m| m.role != Role::System)
+        .map(|m| {
+            let role = if m.role == Role::User {
+                "user"
+            } else {
+                "assistant"
+            };
+            // The API refuses a final assistant message that ends with white space.
+            json!({ "role": role, "content": m.content.trim_end() })
+        })
+        .collect();
+    let mut body = json!({
+        "model": model,
+        "messages": messages,
+        "max_tokens": req.max_tokens,
+        "temperature": req.temperature.clamp(0.0, 1.0),
+        "stream": true,
+    });
+    if !system.is_empty() {
+        body["system"] = json!(system.join("\n\n"));
+    }
+    body
+}
+
+/// What was read of an answer.
+#[derive(Debug, Default)]
+pub struct Answer {
+    /// So far.
+    pub done: Completion,
+    /// The server said what went wrong after it had begun to answer.
+    pub error: Option<String>,
+}
+
+fn count(v: Option<&Value>) -> u32 {
+    v.and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or(0)
+}
+
+/// One event of an OpenAI-style stream; true at its end.
+pub fn openai_event(data: &str, out: &mut Answer, on_token: OnToken<'_>) -> bool {
+    if data == "[DONE]" {
+        return true;
+    }
+    let Ok(ev) = serde_json::from_str::<Value>(data) else {
+        return false;
+    };
+    if let Some(e) = ev.get("error").filter(|e| !e.is_null()) {
+        let m = e.get("message").and_then(Value::as_str).unwrap_or("error");
+        out.error = Some(m.chars().take(300).collect());
+        return true;
+    }
+    let d = &mut out.done;
+    if ev
+        .pointer("/choices/0/finish_reason")
+        .and_then(Value::as_str)
+        == Some("length")
+    {
+        d.cut = true;
+    }
+    if let Some(piece) = ev
+        .pointer("/choices/0/delta/content")
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty())
+    {
+        on_token(piece);
+        d.text.push_str(piece);
+    }
+    if let Some(u) = ev.get("usage").filter(|u| u.is_object()) {
+        d.prompt_tokens = count(u.get("prompt_tokens"));
+        d.completion_tokens = count(u.get("completion_tokens"));
+    }
+    false
+}
+
+/// One event of an Anthropic stream; true at its end.
+pub fn anthropic_event(data: &str, out: &mut Answer, on_token: OnToken<'_>) -> bool {
+    let Ok(ev) = serde_json::from_str::<Value>(data) else {
+        return false;
+    };
+    let d = &mut out.done;
+    match ev.get("type").and_then(Value::as_str) {
+        Some("message_start") => {
+            d.prompt_tokens = count(ev.pointer("/message/usage/input_tokens"));
+        }
+        Some("content_block_delta") => {
+            if let Some(piece) = ev
+                .pointer("/delta/text")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+            {
+                on_token(piece);
+                d.text.push_str(piece);
+            }
+        }
+        Some("message_delta") => {
+            if ev.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens") {
+                d.cut = true;
+            }
+            d.completion_tokens = count(ev.pointer("/usage/output_tokens"));
+        }
+        Some("message_stop") => return true,
+        Some("error") => {
+            let m = ev
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("error");
+            out.error = Some(m.chars().take(300).collect());
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+/// A JSON answer without a code fence around it.
+#[must_use]
+pub fn unfenced(text: &str) -> String {
+    let t = text.trim();
+    let Some(rest) = t.strip_prefix("```") else {
+        return text.to_string();
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    rest.trim_end().trim_end_matches("```").trim().to_string()
+}
+
+impl Remote {
+    async fn generate(
+        &self,
+        req: &Prepared,
+        on_token: OnToken<'_>,
+        cancelled: IsCancelled<'_>,
+    ) -> Result<Completion, BackendError> {
+        if !req.images.is_empty() {
+            return Err(BackendError::Failed(
+                "pictures are only read by a model on this computer".into(),
+            ));
+        }
+        check_secure(&self.target.address).map_err(BackendError::Failed)?;
+        let anthropic = self.target.kind == ServerKind::Anthropic;
+        let (body, begin, url) = if anthropic {
+            let url = format!("{}/v1/messages", anthropic_base(&self.target.address));
+            (anthropic_body(&self.model, req), None, url)
+        } else {
+            let (b, begin) = openai_body(&self.model, req);
+            let url = format!("{}/chat/completions", openai_base(&self.target.address));
+            (b, begin, url)
+        };
+        let bytes = serde_json::to_vec(&body).map_err(|e| BackendError::Failed(e.to_string()))?;
+        let mut res = self
+            .client
+            .send("POST", &url, &headers(&self.target), Some(bytes))
+            .await
+            .map_err(BackendError::Failed)?;
+        if res.status != 200 {
+            let status = res.status;
+            return Err(BackendError::Failed(said(status, &res.text().await)));
+        }
+        let mut out = Answer::default();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut heard = Instant::now();
+        let event = |line: &str, out: &mut Answer| {
+            let Some(data) = line.trim().strip_prefix("data:") else {
+                return false;
+            };
+            if anthropic {
+                anthropic_event(data.trim(), out, on_token)
+            } else {
+                openai_event(data.trim(), out, on_token)
+            }
+        };
+        'read: loop {
+            if cancelled() {
+                return Err(BackendError::Cancelled);
+            }
+            let next = tokio::time::timeout(Duration::from_millis(100), res.next()).await;
+            let piece = match next {
+                Err(_) if heard.elapsed() > STALL => {
+                    return Err(BackendError::Failed("the server stopped answering".into()));
+                }
+                Err(_) => continue,
+                Ok(Err(e)) => return Err(BackendError::Failed(e)),
+                Ok(Ok(None)) => break,
+                Ok(Ok(Some(b))) => b,
+            };
+            heard = Instant::now();
+            pending.extend_from_slice(&piece);
+            while let Some(i) = pending.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = pending.drain(..=i).collect();
+                if event(&String::from_utf8_lossy(&line), &mut out) {
+                    break 'read;
+                }
+            }
+        }
+        event(&String::from_utf8_lossy(&pending), &mut out);
+        if let Some(e) = out.error.take() {
+            return Err(BackendError::Failed(e));
+        }
+        let mut done = out.done;
+        if let Some(b) = begin.as_deref().map(str::trim).filter(|b| !b.is_empty())
+            && let Some(rest) = done.text.trim_start().strip_prefix(b)
+        {
+            done.text = rest.to_string();
+        }
+        if req.schema.is_some() {
+            done.text = unfenced(&done.text);
+        }
+        Ok(done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses() {
+        assert_eq!(
+            check_address(" https://api.example.org/ ").unwrap(),
+            "https://api.example.org"
+        );
+        assert!(check_address("api.example.org").is_err());
+        assert!(check_address("https://").is_err());
+        assert!(on_this_computer("http://localhost:11434"));
+        assert!(on_this_computer("http://127.0.0.1:8080/v1"));
+        assert!(on_this_computer("http://[::1]:1234"));
+        assert!(!on_this_computer("https://localhost.example.org"));
+        assert!(!on_this_computer("https://api.anthropic.com"));
+        assert!(check_secure("http://gpu.university.example").is_err());
+        assert!(check_secure("http://localhost:1234").is_ok());
+        assert_eq!(
+            openai_base("http://localhost:1234/v1"),
+            "http://localhost:1234/v1"
+        );
+        assert_eq!(
+            openai_base("https://api.openai.com"),
+            "https://api.openai.com/v1"
+        );
+    }
+
+    #[test]
+    fn a_fenced_json_answer_is_unfenced() {
+        assert_eq!(unfenced("```json\n{\"a\": 1}\n```"), "{\"a\": 1}");
+        assert_eq!(unfenced("{\"a\": 1}"), "{\"a\": 1}");
+    }
+}

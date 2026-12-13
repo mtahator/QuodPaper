@@ -7,6 +7,7 @@ import Brain from "lucide-solid/icons/brain";
 import Bookmark from "lucide-solid/icons/bookmark";
 import BookmarkPlus from "lucide-solid/icons/bookmark-plus";
 import Check from "lucide-solid/icons/check";
+import CloudOff from "lucide-solid/icons/cloud-off";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import ChevronUp from "lucide-solid/icons/chevron-up";
@@ -140,6 +141,7 @@ export const ICONS = {
   send: Send,
   pencil: Pencil,
   cloud: Cloud,
+  "cloud-off": CloudOff,
   globe: Globe,
   "circle-help": CircleHelp,
   "arrow-up": ArrowUp,

@@ -26,6 +26,7 @@ use ep_workspace_core::{
 };
 use parking_lot::RwLock;
 
+mod airgap;
 mod digests;
 mod folders;
 mod library;
@@ -182,6 +183,7 @@ fn row_to_paper(r: &rusqlite::Row<'_>) -> rusqlite::Result<Paper> {
             .get::<_, Option<String>>("external")?
             .and_then(|e| serde_json::from_str(&e).ok())
             .unwrap_or_default(),
+        air_gapped: r.get::<_, Option<bool>>("air_gapped")?.unwrap_or(false),
         added_ms: r.get("added_ms")?,
         opened_ms: r.get("opened_ms")?,
     })
@@ -465,6 +467,18 @@ impl Workspace {
             add_file
         );
         reg!(cmd::GET_PAPER, "One paper", Permission::read(), get_paper);
+        reg!(
+            cmd::SET_AIR_GAP,
+            "Keep a paper or a folder offline (its text stays on this computer), or stop",
+            Permission::create(),
+            set_air_gap
+        );
+        reg!(
+            cmd::AIR_GAP,
+            "Whether any of some papers is kept offline, itself or by a folder",
+            Permission::read(),
+            air_gap
+        );
         reg!(
             cmd::ZOTERO_STATUS,
             "Whether Zotero can be read: its local API, Better BibTeX, its data folder",
@@ -1047,6 +1061,7 @@ fn store_file(
         metadata_source: None,
         tags: vec![],
         external: vec![],
+        air_gapped: false,
         added_ms: now,
         opened_ms: None,
     };

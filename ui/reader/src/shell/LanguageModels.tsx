@@ -8,6 +8,7 @@ import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js"
 import { addModelFolder, chooseModels, languageModels, removeModelFolder, searchModels } from "../assistant/explain";
 import { bus, pickFolder } from "../host";
 import { Choice } from "./Settings";
+import { WhereModelsRun } from "./WhereModelsRun";
 
 const size = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
@@ -76,6 +77,8 @@ export function LanguageModels(): JSX.Element {
         await chooseModels({ use_gpu: on });
         look();
       })} />
+
+      <WhereModelsRun all={all()} run={run} busy={searching()} />
 
       <Show when={chat().length > 0} fallback={<Show when={!searching()}><p class="muted">{t("llm.none")}</p></Show>}>
         <h4>{t("llm.order")}</h4>

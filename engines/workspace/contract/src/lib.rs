@@ -23,7 +23,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.10.0";
+pub const VERSION: &str = "0.11.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -56,6 +56,10 @@ pub mod commands {
     pub const ZOTERO_LIBRARY: &str = "workspace.zotero_library";
     /// Bring Zotero items with PDFs into the library (Zotero is never written).
     pub const ZOTERO_IMPORT: &str = "workspace.zotero_import";
+    /// Keep a paper or a folder offline, or stop.
+    pub const SET_AIR_GAP: &str = "workspace.set_air_gap";
+    /// Whether any of some papers (by id or file) is kept offline, itself or by a folder.
+    pub const AIR_GAP: &str = "workspace.air_gap";
     /// Command: take a paper out of the library (undoable until the library is next opened).
     pub const REMOVE_PAPER: &str = "workspace.remove_paper";
     /// Command: bring a removed paper back.
@@ -250,11 +254,48 @@ pub struct Paper {
     /// Its ids in other programs (Zotero).
     #[serde(default)]
     pub external: Vec<ExternalId>,
+    /// Kept offline: its text stays on this computer.
+    #[serde(default)]
+    pub air_gapped: bool,
     /// Added, ms since the Unix epoch.
     pub added_ms: i64,
     /// Last opened, ms since the Unix epoch.
     #[serde(default)]
     pub opened_ms: Option<i64>,
+}
+
+/// Input of `workspace.set_air_gap`: one paper or one folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SetAirGap {
+    /// A paper.
+    #[serde(default)]
+    pub paper: Option<PaperId>,
+    /// A folder (and everything in it).
+    #[serde(default)]
+    pub collection: Option<CollectionId>,
+    /// Kept offline or not.
+    pub on: bool,
+}
+
+/// Input of `workspace.air_gap`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AirGapQuery {
+    /// Papers by id.
+    #[serde(default)]
+    pub papers: Vec<PaperId>,
+    /// Papers by the hash of their file.
+    #[serde(default)]
+    pub files: Vec<Hash>,
+    /// The whole library: any paper or folder in it.
+    #[serde(default)]
+    pub library: bool,
+}
+
+/// Output of `workspace.air_gap`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AirGap {
+    /// At least one of them is kept offline.
+    pub air_gapped: bool,
 }
 
 /// Output of `workspace.add_file`.

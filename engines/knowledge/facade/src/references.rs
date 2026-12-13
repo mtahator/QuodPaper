@@ -8,15 +8,16 @@ use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::Reference;
+use ep_inference_contract::Sensitivity;
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, parse};
 use ep_knowledge_contract::{
     FetchFulltext, Fetched, NetworkEntry, NetworkSetting, PaperId, ReferenceEntry,
-    ResolveReference, ScholarName, ScholarSearch, Work, WorkIds, WorkLinks, WorkRequest, errors,
-    events,
+    ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer, SensitivityRequest, Work,
+    WorkIds, WorkLinks, WorkRequest, errors, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{Knowledge, failed};
 
@@ -191,7 +192,59 @@ impl Knowledge {
     }
 
     pub(crate) fn network_setting(&self) -> NetworkSetting {
-        self.net.lock().setting.clone()
+        let mut s = self.net.lock().setting.clone();
+        // Air-gapped: nothing is asked, whatever was allowed before.
+        s.allowed &= !s.air_gapped;
+        s
+    }
+
+    /// Mark this call with the papers whose text it sends to a model.
+    pub(crate) async fn mark(
+        &self,
+        cx: &Cx,
+        papers: Option<Vec<PaperId>>,
+        files: Vec<String>,
+    ) -> crate::sensitivity::Marked {
+        let local_only = self
+            .sensitivity_answer(cx, SensitivityRequest { papers, files })
+            .await
+            .map_or(true, |a| a.local_only);
+        let s = if local_only {
+            Sensitivity::LocalOnly
+        } else {
+            Sensitivity::Any
+        };
+        self.marks.set(cx, s)
+    }
+
+    /// The text of these papers must stay here: the app is air-gapped, or one of them is kept
+    /// offline (itself or by a folder). Unknown counts as offline.
+    pub(crate) async fn sensitivity_answer(
+        &self,
+        cx: &Cx,
+        i: SensitivityRequest,
+    ) -> Result<SensitivityAnswer, CommandError> {
+        if self.net.lock().setting.air_gapped {
+            return Ok(SensitivityAnswer { local_only: true });
+        }
+        let library = i.papers.is_none();
+        let gap: Result<Value, CommandError> = self
+            .call(
+                cx,
+                "workspace.air_gap",
+                json!({ "papers": i.papers.unwrap_or_default(), "files": i.files, "library": library }),
+            )
+            .await;
+        let local_only = gap
+            .ok()
+            .and_then(|v| v.get("air_gapped").and_then(Value::as_bool))
+            .unwrap_or(true);
+        Ok(SensitivityAnswer { local_only })
+    }
+
+    /// This call may send text off this computer (web, scholarly sources).
+    pub(crate) fn may_go_out(&self, cx: &Cx) -> bool {
+        self.network_setting().allowed && self.marks.of(cx) == Sensitivity::Any
     }
 
     pub(crate) fn set_network(&self, s: NetworkSetting) -> Result<NetworkSetting, CommandError> {
@@ -203,8 +256,9 @@ impl Knowledge {
             let text = serde_json::to_string_pretty(&s).unwrap_or_default();
             std::fs::write(f, text).map_err(|e| failed("io", e.to_string()))?;
         }
-        n.setting = s.clone();
-        Ok(s)
+        n.setting = s;
+        drop(n);
+        Ok(self.network_setting())
     }
 
     pub(crate) fn network_log(&self, limit: usize) -> Vec<NetworkEntry> {
@@ -223,7 +277,7 @@ impl Knowledge {
         let st = self.store(cx).await?;
         let cache = st.dir.join("scholar");
         let mut n = self.net.lock();
-        if !n.setting.allowed {
+        if !n.setting.allowed || n.setting.air_gapped {
             return Err(failed(
                 errors::NETWORK_OFF,
                 "looking up references needs the network; allow it in Settings",
@@ -343,6 +397,13 @@ impl Knowledge {
         let offline = entry_work(r);
         if !i.network {
             return Ok(offline);
+        }
+        let _mark = self.mark(cx, Some(vec![i.paper]), vec![]).await;
+        if self.marks.of(cx) != Sensitivity::Any {
+            return Err(failed(
+                errors::NETWORK_OFF,
+                "this paper is kept offline: its references are not looked up",
+            ));
         }
         let scholar = self.scholar(cx).await?;
         let found = scholar

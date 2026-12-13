@@ -9,6 +9,11 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Whether scholarly sources may be asked (`knowledge.network_setting`, `knowledge.set_network`).",
     "properties": {
+      "air_gapped": {
+        "default": false,
+        "description": "The whole app is air-gapped: no web, no scholarly sources, no models off this computer.",
+        "type": "boolean"
+      },
       "allowed": {
         "default": false,
         "description": "The person allows asking scholarly sources (off until they turn it on).",

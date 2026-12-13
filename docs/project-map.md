@@ -293,6 +293,21 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #servers Where models run, servers and the air-gap (C3)
+tags: api, server, openai, anthropic, ollama, vllm, lm studio, key, credential manager, hybrid, api only, local only, routes, air-gap, air-gapped, offline, keep offline, sensitivity
+connects: #library #folders #cite
+practice: command engine dialog
+- Adapter `engines/inference/adapters/remote` (`ep-inference-remote`): OpenAI-style chat completions and Anthropic's Messages API, streamed; model lists (`/v1/models`, Ollama `/api/tags`); plain HTTP only to this computer. Facade `engines/inference/facade/src/servers.rs`: `add_server`, `remove_server`, `server_models`, `set_server_models`, the router (`served`): `choose { runs, routes }`; keys in the key store as `server:<id>` (host: Windows Credential Manager; `EP_KEYSTORE=memory` in tests).
+- Air-gap: Workspace `set_air_gap`/`air_gap` (papers and folders, migration 9); Knowledge `NetworkSetting.air_gapped` and `knowledge.sensitivity`; each Knowledge and Understanding command that sends paper text marks its call (`sensitivity.rs`), unmarked calls stay `local_only`.
+- Reader: Settings → Language model → `ui/reader/src/shell/WhereModelsRun.tsx` (switch, air-gap, servers, routing table; `where-models.ts`); *Keep offline* in paper and folder menus; status line *Answered by …*, *Offline: this paper*, *Air-gapped*.
+- Not yet: the *Get a model* catalog and downloads (needs a checked catalog of files and hashes), Ollama *Pull*, *Search Hugging Face*.
+- best: local-only text never reaches a server, whatever the switch says — `test:the_switch_and_routes_decide_where_work_runs`
+- best: a chat about a paper or folder kept offline, or with the app air-gapped, is answered here and nothing goes to the web — `test:papers_and_folders_kept_offline_are_answered_here`
+- best: the adapter speaks both formats against recorded answers, keys sent the right way — `test:an_openai_style_server_answers_in_pieces` · `test:anthropic_answers_in_pieces_and_continues_a_prefill` · `test:model_lists_and_a_wrong_key`
+- best: a folder keeps the papers in it and in its folders offline — `test:folders_and_papers_kept_offline`
+- best: routes follow the switch; a route equal to the default is not kept — `test:each kind of work goes where the switch and its route say`
+check: `cargo test -p ep-inference-remote -p ep-inference --test servers -p ep-knowledge --test airgap -p ep-workspace --test airgap` · `node e2e/library.mjs <reader.exe> <scratch> <out>` (steps `where_models_run`, `keep_offline`)
+
 ## #zotero Import from Zotero, read only (C2)
 tags: zotero, import, better bibtex, citekey, citation key, collections, sync, local api
 connects: #library #folders #cite

@@ -52,6 +52,8 @@ const closedPort = await new Promise((done) => {
 });
 process.env.EP_ZOTERO_DIR = zotero;
 process.env.EP_ZOTERO_PORT = String(closedPort);
+// Servers' keys stay in memory, never in the person's Credential Manager.
+process.env.EP_KEYSTORE = "memory";
 const s = await launchApp({ exe, args: papers, data, webview, port: 9340, out, consoleLog: [] });
 const key = (k, code, vk, modifiers = 0) =>
   s.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers }).then(() => s.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers }));
@@ -127,6 +129,41 @@ try {
     title: turing?.title,
     folders: folders.map((f) => f.name),
   });
+
+  // Where models run (plan C3): Settings → Language model. A server is added (its key kept out of
+  // every answer), Hybrid is chosen and kept by the engine, then back to Local only; a paper is
+  // kept offline from its menu and the status line says so when it is read.
+  await key(",", "Comma", 188, 2);
+  await s.until(`document.querySelector(".ep-dialog .settings")`, 5000);
+  await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
+  await s.until(`document.querySelector(".settings-page:not([hidden]) .runs-card")`, 10000);
+  await s.js(`document.querySelector(".server-add summary").click()`);
+  const typeInto = (label, text) =>
+    s.js(`(() => { const r = [...document.querySelectorAll(".server-add label")].find((l) => l.textContent.startsWith(${JSON.stringify(label)})); const i = r.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+  await typeInto("Name", "University");
+  await typeInto("Address", "https://gpu.example.org");
+  await typeInto("Key", "e2e-secret-key");
+  await s.js(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).click()`);
+  const added = await s.until(`document.querySelector(".server-row")?.textContent ?? null`, 5000).catch(() => null);
+  await s.js(`document.querySelector('.runs-option input[value="hybrid"]').click()`);
+  const hybrid = await s.until(`document.querySelector('.runs-option.chosen input[value="hybrid"]') ? true : null`, 5000).catch(() => null);
+  const models = await call("inference.models", null);
+  await s.js(`document.querySelector('.runs-option input[value="local"]').click()`);
+  const local = await s.until(`document.querySelector('.runs-option.chosen input[value="local"]') ? true : null`, 5000).catch(() => null);
+  const after = await call("inference.models", null);
+  await key("Escape", "Escape", 27);
+  check("where_models_run", !!added && added.includes("key kept") && !!hybrid && models.runs === "hybrid" && models.servers?.[0]?.name === "University" && !JSON.stringify(models).includes("e2e-secret-key") && !!local && after.runs === "local", {
+    added,
+    runs: [models.runs, after.runs],
+  });
+
+  await s.js(`[...document.querySelectorAll(".paper-item")].find((c) => c.textContent.includes("Grinder manual")).querySelector('[aria-label="More for this paper"]').click()`);
+  await s.js(`[...document.querySelectorAll(".ep-menu-item")].find((b) => b.textContent.includes("Keep offline")).click()`);
+  const marked = await s.until(`[...document.querySelectorAll(".paper-item")].find((c) => c.textContent.includes("Grinder manual"))?.querySelector(".offline-mark") ? true : null`, 5000).catch(() => null);
+  const grinder = (await call("workspace.list_papers", {})).find((p) => p.title === "Grinder manual");
+  const gap = await call("workspace.air_gap", { papers: [grinder?.id] });
+  const sensitivity = await call("knowledge.sensitivity", { papers: [grinder?.id], files: [] });
+  check("keep_offline", !!marked && grinder?.air_gapped === true && gap.air_gapped === true && sensitivity.local_only === true, { marked: !!marked, gap, sensitivity });
 } catch (e) {
   report.error = String(e?.stack ?? e);
   failures.push("exception");

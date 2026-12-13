@@ -1,0 +1,104 @@
+{
+  "command": "inference.set_server_models",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.set_server_models`.",
+    "properties": {
+      "id": {
+        "description": "Server.",
+        "type": "string"
+      },
+      "models": {
+        "description": "Models offered.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "id",
+      "models"
+    ],
+    "title": "LlmSetServerModels",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "LlmServerKind": {
+        "description": "What a server speaks.",
+        "oneOf": [
+          {
+            "const": "openai",
+            "description": "chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).",
+            "type": "string"
+          },
+          {
+            "const": "anthropic",
+            "description": "Anthropic's Messages API.",
+            "type": "string"
+          },
+          {
+            "const": "ollama",
+            "description": "Ollama (its OpenAI-compatible API; models from `/api/tags`).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A server that runs models.",
+    "properties": {
+      "address": {
+        "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+        "type": "string"
+      },
+      "has_key": {
+        "default": false,
+        "description": "A key is kept for it in the key store (the key itself is never shown).",
+        "type": "boolean"
+      },
+      "id": {
+        "description": "Id.",
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/$defs/LlmServerKind",
+        "description": "What it speaks."
+      },
+      "models": {
+        "default": [],
+        "description": "Models offered beside the local ones.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "description": "Name shown.",
+        "type": "string"
+      },
+      "on_this_computer": {
+        "default": false,
+        "description": "It runs on this computer (`localhost`).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "name",
+      "address"
+    ],
+    "title": "LlmServer",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Choose the models of a server that are offered beside the local ones"
+}

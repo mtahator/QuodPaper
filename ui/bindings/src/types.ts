@@ -27,6 +27,22 @@ export interface Added {
   paper: Paper;
 }
 
+/** Output of `workspace.air_gap`. */
+export interface AirGap {
+  /** At least one of them is kept offline. */
+  air_gapped: boolean;
+}
+
+/** Input of `workspace.air_gap`. */
+export interface AirGapQuery {
+  /** Papers by the hash of their file. */
+  files?: Hash[];
+  /** The whole library: any paper or folder in it. */
+  library?: boolean;
+  /** Papers by id. */
+  papers?: PaperId[];
+}
+
 /** Output of `document.annotate`: the new version of the file, with every annotation written. */
 export interface Annotated {
   /** The new managed copy (the previous bytes followed by an incremental update). */
@@ -370,6 +386,8 @@ export type ClearLinkOverride = {
 
 /** A named group of papers. */
 export type Collection = {
+  /** Kept offline: its papers' text stays on this computer. */
+  air_gapped?: boolean;
   /** Created, ms since the Unix epoch. */
   created_ms: number;
   /** Id. */
@@ -1365,6 +1383,18 @@ export type ListPapers = {
   unfiled?: boolean;
 };
 
+/** Input of `inference.add_server`. */
+export type LlmAddServer = {
+  /** Address. */
+  address: string;
+  /** Key, kept in the key store. */
+  key?: string | null;
+  /** What it speaks. */
+  kind: LlmServerKind;
+  /** Name shown. */
+  name: string;
+};
+
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "cpu" | "none";
 
@@ -1374,6 +1404,10 @@ export type LlmChoose = {
   keep_ready?: boolean | null;
   /** Model ids, first choice first; empty: automatic again; missing: as it is. */
   order?: string[] | null;
+  /** For each kind of work, `local` or `<server id>/<model>` (replaces all routes). */
+  routes?: Record<string, string> | null;
+  /** Where models run. */
+  runs?: LlmRuns | null;
   /** Use the graphics card (off: the processor only). */
   use_gpu?: boolean | null;
 };
@@ -1487,8 +1521,14 @@ export type LlmModels = {
   order: string[];
   /** The user chose that order (otherwise it is automatic). */
   own_order: boolean;
+  /** For each kind of work, `local` or `<server id>/<model>`. */
+  routes?: Record<string, string>;
+  /** Where models run. */
+  runs?: LlmRuns;
   /** The runtime. */
   runtime: LlmRuntime;
+  /** Servers added by the person. */
+  servers?: LlmServer[];
   /** The graphics card is used (when there is one the runtime can use). */
   use_gpu?: boolean;
   /** The model that looks at pictures, when there is one. */
@@ -1548,6 +1588,9 @@ export type LlmRole = "system" | "user" | "assistant";
 /** Runtime state. */
 export type LlmRunState = "stopped" | "starting" | "ready" | "failed";
 
+/** Where models run (plan 2026-12-12 C3). */
+export type LlmRuns = "local" | "api" | "hybrid";
+
 /** The runtime that will run the models. */
 export type LlmRuntime = {
   /** Which build. */
@@ -1558,6 +1601,47 @@ export type LlmRuntime = {
 
 /** Where the data of a request may go. */
 export type LlmSensitivity = "local_only" | "any";
+
+/** A server that runs models. */
+export interface LlmServer {
+  /** Address (`https://api.example.org`, `http://localhost:11434`). */
+  address: string;
+  /** A key is kept for it in the key store (the key itself is never shown). */
+  has_key?: boolean;
+  /** Id. */
+  id: string;
+  /** What it speaks. */
+  kind: LlmServerKind;
+  /** Models offered beside the local ones. */
+  models?: string[];
+  /** Name shown. */
+  name: string;
+  /** It runs on this computer (`localhost`). */
+  on_this_computer?: boolean;
+}
+
+/** What a server speaks. */
+export type LlmServerKind = "openai" | "anthropic" | "ollama";
+
+/** The models a server has. */
+export interface LlmServerModels {
+  /** Their names. */
+  models: string[];
+}
+
+/** One server. */
+export interface LlmServerRef {
+  /** Id. */
+  id: string;
+}
+
+/** Input of `inference.set_server_models`. */
+export interface LlmSetServerModels {
+  /** Server. */
+  id: string;
+  /** Models offered. */
+  models: string[];
+}
 
 /** State of the runtime. */
 export type LlmStatus = {
@@ -1848,6 +1932,8 @@ export type NetworkLogRequest = {
 
 /** Whether scholarly sources may be asked (`knowledge.network_setting`, `knowledge.set_network`). */
 export interface NetworkSetting {
+  /** The whole app is air-gapped: no web, no scholarly sources, no models off this computer. */
+  air_gapped?: boolean;
   /** The person allows asking scholarly sources (off until they turn it on). */
   allowed?: boolean;
 }
@@ -2106,6 +2192,8 @@ export interface Panel {
 export type Paper = {
   /** Added, ms since the Unix epoch. */
   added_ms: number;
+  /** Kept offline: its text stays on this computer. */
+  air_gapped?: boolean;
   /** Authors in order. */
   authors?: string[];
   /** DOI (lowercase, without `https://doi.org/`). */
@@ -2809,6 +2897,30 @@ export interface SectionDigest {
 
 /** What a section does. */
 export type SectionRole = "introduction" | "background" | "method" | "data" | "results" | "discussion" | "conclusion" | "instructions" | "legal" | "administrative" | "appendix" | "references" | "other";
+
+/** Output of `knowledge.sensitivity`. */
+export interface SensitivityAnswer {
+  /** Their text must stay on this computer. */
+  local_only: boolean;
+}
+
+/** Input of `knowledge.sensitivity`. */
+export type SensitivityRequest = {
+  /** Papers by the hash of their file (hex). */
+  files?: string[];
+  /** Papers by id; missing: the whole library. */
+  papers?: PaperId[] | null;
+};
+
+/** Input of `workspace.set_air_gap`: one paper or one folder. */
+export type SetAirGap = {
+  /** A folder (and everything in it). */
+  collection?: unknown & (CollectionId | null);
+  /** Kept offline or not. */
+  on: boolean;
+  /** A paper. */
+  paper?: unknown & (PaperId | null);
+};
 
 /** Input of `document.set_link_overrides`. */
 export interface SetLinkOverrides {

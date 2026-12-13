@@ -9,6 +9,7 @@ mod judges;
 mod passages;
 mod provenance;
 mod references;
+mod sensitivity;
 mod terms;
 
 use std::collections::{HashMap, HashSet};
@@ -21,8 +22,8 @@ use ep_knowledge_contract::{
     ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary, DigestRequest,
     DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest, Level, LocateRequest,
     NetworkLogRequest, NetworkSetting, PaperId, PaperRequest, Papers, PassageSearch, RenameChat,
-    ResolveReference, ScholarSearch, ScopeRequest, TermRequest, Waiting, WorkRequest,
-    commands as cmd, events,
+    ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting,
+    WorkRequest, commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -48,6 +49,8 @@ impl Drop for Forward {
 #[derive(Default)]
 pub struct Knowledge {
     bus: RwLock<Weak<Bus>>,
+    /// Where each call's text may go.
+    marks: sensitivity::Marks,
     status: Mutex<DigestStatus>,
     stop: Mutex<Option<CancellationToken>>,
     /// Papers whose digest is made anew when their turn comes.
@@ -539,7 +542,10 @@ impl Knowledge {
             cmd::DIGEST_PAPER,
             "Make the digest of a paper: summaries, tags and terms of every section",
             Permission::create(),
-            |me, cx, i: DigestRequest| me.digest_paper(&cx, i).await
+            |me, cx, i: DigestRequest| {
+                let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
+                me.digest_paper(&cx, i).await
+            }
         );
         reg!(
             cmd::DIGESTS,
@@ -584,7 +590,10 @@ impl Knowledge {
             cmd::FIND,
             "Ask the library: papers it can be in, and the nearest places",
             Permission::read(),
-            |me, cx, i: FindRequest| me.find(&cx, i).await
+            |me, cx, i: FindRequest| {
+                let _mark = me.mark(&cx, i.papers.clone(), vec![]).await;
+                me.find(&cx, i).await
+            }
         );
         reg!(
             cmd::INDEX_PAPER,
@@ -650,13 +659,20 @@ impl Knowledge {
             cmd::TERM_USAGE,
             "Where a term is defined and used in a paper",
             Permission::read(),
-            |me, cx, i: TermRequest| me.term_usage(&cx, i).await
+            |me, cx, i: TermRequest| {
+                let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
+                me.term_usage(&cx, i).await
+            }
         );
         reg!(
             cmd::JUDGE,
             "Ask a narrow yes/no judge (answers the question, supports the claim, defines the term)",
             Permission::read(),
-            |me, cx, i: JudgeRequest| me.judge(&cx, i).await
+            |me, cx, i: JudgeRequest| {
+                // The text judged may come from any paper: the library decides.
+                let _mark = me.mark(&cx, None, vec![]).await;
+                me.judge(&cx, i).await
+            }
         );
         reg!(
             cmd::REFERENCES,
@@ -705,6 +721,12 @@ impl Knowledge {
             "Whether scholarly sources may be asked",
             Permission::read(),
             |me, _cx, _i: ()| Ok(me.network_setting())
+        );
+        reg!(
+            cmd::SENSITIVITY,
+            "Whether the text of some papers must stay on this computer (air-gapped)",
+            Permission::read(),
+            |me, cx, i: SensitivityRequest| me.sensitivity_answer(&cx, i).await
         );
         reg!(
             cmd::SET_NETWORK,

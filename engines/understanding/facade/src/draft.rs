@@ -101,6 +101,7 @@ impl Understanding {
             d.task,
             vec![Message::system(d.system), Message::user(d.question)],
         );
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(d.data);
         req.prefill = d.prefill;
         req.limits.max_tokens = d.tokens;
@@ -129,6 +130,7 @@ impl Understanding {
         tokens: u32,
     ) -> Result<(ExplainStatus, Option<String>), CommandError> {
         let mut req = LlmRequest::new(task, vec![Message::system(system), Message::user(question)]);
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(data);
         req.limits.max_tokens = tokens;
         let said: LlmResponse = self

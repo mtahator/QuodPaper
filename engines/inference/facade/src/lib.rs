@@ -7,8 +7,10 @@
 mod catalog;
 mod embed;
 mod select;
+mod servers;
 mod vision;
 
+pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 
 use std::collections::{HashMap, HashSet};
@@ -21,9 +23,10 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
-    Backend, Choose, EmbedRequest, Fallback, Folder, FolderPath, LlmRequest, LlmResponse,
-    LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place, RunState, Runtime,
-    Sensitivity, Status, Usage, VisionRead, commands as cmd, errors, events,
+    AddServer, Backend, Choose, EmbedRequest, Fallback, Folder, FolderPath, LlmRequest,
+    LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place, RunState,
+    Runtime, Sensitivity, ServerRef, SetServerModels, Status, Usage, VisionRead, commands as cmd,
+    errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -81,6 +84,12 @@ pub struct Inference {
     embed_starting: tokio::sync::Mutex<()>,
     /// Vectors made in place of a model (tests).
     embed_fake: RwLock<Option<(String, embed::EmbedFn)>>,
+    /// The key store for servers' keys.
+    keys: RwLock<Option<Arc<dyn ep_os::KeyStore>>>,
+    /// The client for servers, made when first needed.
+    client: std::sync::OnceLock<Arc<ep_inference_remote::http::Client>>,
+    /// Builds server backends (tests).
+    server_backends: RwLock<Option<ServerBackends>>,
 }
 
 fn failed(kind: &str, message: impl Into<String>) -> CommandError {
@@ -212,6 +221,9 @@ impl Inference {
             embed_used: Mutex::new(Instant::now()),
             embed_starting: tokio::sync::Mutex::new(()),
             embed_fake: RwLock::new(None),
+            keys: RwLock::new(None),
+            client: std::sync::OnceLock::new(),
+            server_backends: RwLock::new(None),
         })
     }
 
@@ -256,6 +268,9 @@ impl Inference {
             embed_used: Mutex::new(Instant::now()),
             embed_starting: tokio::sync::Mutex::new(()),
             embed_fake: RwLock::new(None),
+            keys: RwLock::new(None),
+            client: std::sync::OnceLock::new(),
+            server_backends: RwLock::new(None),
         })
     }
 
@@ -429,6 +444,9 @@ impl Inference {
                 build: build.and_then(|b| b.parent().map(|p| p.display().to_string())),
             },
             vision: self.vision_model(c),
+            servers: choices.servers.clone(),
+            runs: choices.runs,
+            routes: choices.routes.clone(),
         }
     }
 
@@ -462,6 +480,12 @@ impl Inference {
             }
             if let Some(g) = i.use_gpu {
                 choices.no_gpu = !g;
+            }
+            if let Some(r) = i.runs {
+                choices.runs = r;
+            }
+            if let Some(r) = i.routes {
+                choices.routes = r;
             }
         })?;
         // The card turned on or off: a running model starts again where it now belongs.
@@ -933,7 +957,12 @@ impl Inference {
         cx: &Cx,
         req: &LlmRequest,
     ) -> Result<LlmResponse, CommandError> {
-        let (backend, why) = self.backend(cx, req.background).await?;
+        let served = self.served(req);
+        let remote = served.is_some();
+        let (backend, why) = match served {
+            Some(b) => b,
+            None => self.backend(cx, req.background).await?,
+        };
         // Guarantee 4: local-only data never leaves the machine.
         if req.sensitivity == Sensitivity::LocalOnly && !backend.is_local() {
             return Err(failed(
@@ -948,7 +977,7 @@ impl Inference {
             "local model available"
         };
         let reason = format!("{}: {} ({why}; {data})", req.task, backend.name());
-        self.publish(events::ROUTE_DECIDED, json!({ "task": req.task, "backend": backend.name(), "model": model, "reason": reason }), cx);
+        self.publish(events::ROUTE_DECIDED, json!({ "task": req.task, "backend": backend.name(), "model": model, "reason": reason, "server": remote }), cx);
 
         let mut prepared = prepare(req);
         let prefill = req.prefill.clone().unwrap_or_default();
@@ -1001,8 +1030,10 @@ impl Inference {
             }
             let total = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let begun = first.lock().unwrap_or_default();
-            self.watch(cx, &model, c.completion_tokens, total.saturating_sub(begun))
-                .await;
+            if !remote {
+                self.watch(cx, &model, c.completion_tokens, total.saturating_sub(begun))
+                    .await;
+            }
             return Ok(LlmResponse {
                 content,
                 model,
@@ -1192,6 +1223,54 @@ impl Inference {
             move |cx, (): ()| {
                 let me = me.clone();
                 async move { Ok(me.unload(&cx).await) }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            make(
+                cmd::ADD_SERVER,
+                "Add a server that runs models; its key goes to the key store",
+            ),
+            move |cx, i: AddServer| {
+                let me = me.clone();
+                async move { me.add_server(&cx, &i) }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            make(cmd::REMOVE_SERVER, "Forget a server and delete its key"),
+            move |_cx, i: ServerRef| {
+                let me = me.clone();
+                async move { me.remove_server(&i) }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::SERVER_MODELS,
+                summary: "Ask a server which models it has",
+                stability: Stability::Experimental,
+                // Only the key and the request for a list leave this computer.
+                permission: Permission {
+                    operation: ep_policy::Operation::ExternalApi,
+                    data: std::collections::BTreeSet::new(),
+                    destination: ep_policy::Destination::External,
+                },
+            },
+            move |_cx, i: ServerRef| {
+                let me = me.clone();
+                async move { me.server_models(&i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            make(
+                cmd::SET_SERVER_MODELS,
+                "Choose the models of a server that are offered beside the local ones",
+            ),
+            move |_cx, i: SetServerModels| {
+                let me = me.clone();
+                async move { me.set_server_models(i) }
             },
         )?;
         Ok(())

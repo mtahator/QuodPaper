@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.10.0      Stability: experimental      Tier: T1
+Version: 0.11.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -61,6 +61,15 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 `ProjectInfo { id, name, kind, folder, format, created_ms, papers }`
 `Paper { id, file: BlobRef, original_name, original_path?, source_url?, title?, authors, doi?, pages?, metadata_source?, tags, external, added_ms, opened_ms? }` — `external` lists the paper's ids in other programs: `ExternalId { source: "zotero", library, key, citekey? }`.
 
+### Kept offline (plan C3)
+
+| Command | Input → Output | Permission |
+|---|---|---|
+| `workspace.set_air_gap` | `{ paper? , collection?, on }` → `null` | create |
+| `workspace.air_gap` | `{ papers, files, library? }` → `{ air_gapped }` (a paper, given by id or by its file, or a folder holding it or holding that folder, is kept offline; `library`: anything in the library is) | read |
+
+`Paper.air_gapped` and `Collection.air_gapped` say it (migration 9).
+
 ### Zotero, read only (plan C2)
 
 | Command | Input → Output | Permission |
@@ -97,6 +106,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.11.0 (2026-12-13): papers and folders kept offline — `set_air_gap`, `air_gap`, `Paper.air_gapped`, `Collection.air_gapped`; migration 9 (C3).
 - 0.10.0 (2026-12-13): Zotero, read only — `zotero_status`, `zotero_library`, `zotero_import`; `Paper.external`; migration 8 (C2).
 - 0.9.0 (2026-12-11): `notes_version`, to read an earlier version of the notes before restoring it.
 - 0.8.0 (2026-12-08): references, chats and provenance kept with the library (M6).

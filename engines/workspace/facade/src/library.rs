@@ -37,6 +37,7 @@ pub(crate) fn row_to_collection(r: &rusqlite::Row<'_>) -> rusqlite::Result<Colle
             .and_then(|p| p.parse().ok()),
         papers: u64::try_from(r.get::<_, i64>("papers")?).unwrap_or(0),
         created_ms: r.get("created_ms")?,
+        air_gapped: r.get::<_, Option<bool>>("air_gapped")?.unwrap_or(false),
     })
 }
 

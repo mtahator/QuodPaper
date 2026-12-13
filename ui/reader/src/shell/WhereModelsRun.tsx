@@ -1,0 +1,183 @@
+// Settings → Language model, at the top (plan 2026-12-12 C3): where models run — Local only, API
+// only or Hybrid — the air-gap switch, the servers the person adds (keys in Windows Credential
+// Manager), and, in Hybrid, which model does each kind of work.
+
+import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@electropaper/bindings";
+import { Button, IconButton, type MessageKey, t } from "@electropaper/kit";
+import { For, type JSX, Show, createSignal } from "solid-js";
+
+import { addServer, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
+import { network, setNetwork } from "../references/state";
+import { Choice } from "./Settings";
+import { KINDS, routeOf, serverModels, withRoute } from "./where-models";
+
+const RUNS: LlmRuns[] = ["local", "api", "hybrid"];
+const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
+
+export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+  const runs = (): LlmRuns => p.all?.runs ?? "local";
+  const servers = (): LlmServer[] => p.all?.servers ?? [];
+  const routes = (): Record<string, string> => (p.all?.routes ?? {}) as Record<string, string>;
+  const offered = (): [string, string][] => serverModels(servers());
+  return (
+    <div class="runs-card">
+      <h4>{t("runs.title")}</h4>
+      <div class="runs-choice" role="radiogroup" aria-label={t("runs.title")}>
+        <For each={RUNS}>
+          {(r) => (
+            <label class="runs-option" classList={{ chosen: runs() === r }}>
+              <input type="radio" name="runs" value={r} checked={runs() === r} disabled={p.busy} onChange={() => void p.run(() => chooseModels({ runs: r }))} />
+              <span>
+                <strong>{t(`runs.${r}` as MessageKey)}</strong>
+                <span class="muted">{t(`runs.${r}_note` as MessageKey)}</span>
+              </span>
+            </label>
+          )}
+        </For>
+      </div>
+      <Show when={runs() !== "local"}>
+        <p class="muted">{t("runs.kept_here")}</p>
+        <Show when={offered().length === 0}>
+          <p class="error">{t("runs.no_server")}</p>
+        </Show>
+      </Show>
+      <label class="settings-row">
+        <span>
+          {t("runs.air_gap")}
+          <span class="muted small block">{t("runs.air_gap_note")}</span>
+        </span>
+        <input type="checkbox" checked={network().air_gapped} onChange={(e) => void p.run(() => setNetwork({ air_gapped: e.currentTarget.checked }))} />
+      </label>
+      <Show when={runs() === "hybrid" && offered().length > 0}>
+        <h4>{t("runs.routes")}</h4>
+        <div class="runs-routes">
+          <For each={KINDS}>
+            {(kind) => (
+              <Choice
+                label={t(`runs.kind.${kind}` as MessageKey)}
+                value={routeOf(kind, runs(), routes(), servers())}
+                options={[["local", t("runs.here")] as const, ...offered()]}
+                onChange={(to) => void p.run(() => chooseModels({ routes: withRoute(kind, to, runs(), routes(), servers()) }))}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
+      <Servers servers={servers()} run={p.run} busy={p.busy} />
+    </div>
+  );
+}
+
+function Servers(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+  const [kind, setKind] = createSignal<LlmServerKind>("openai");
+  const [name, setName] = createSignal("");
+  const [address, setAddress] = createSignal("");
+  const [key, setKey] = createSignal("");
+  const add = (): void =>
+    void p.run(async () => {
+      await addServer({ kind: kind(), name: name().trim() || address().trim(), address: address(), key: key() || undefined });
+      setName("");
+      setAddress("");
+      setKey("");
+    });
+  return (
+    <div class="servers">
+      <h4>{t("server.title")}</h4>
+      <Show when={p.servers.length > 0} fallback={<p class="muted">{t("server.none")}</p>}>
+        <ul class="model-list">
+          <For each={p.servers}>{(s) => <ServerRow server={s} run={p.run} busy={p.busy} />}</For>
+        </ul>
+      </Show>
+      <details class="server-add">
+        <summary>{t("server.add")}</summary>
+        <Choice label={t("server.kind")} value={kind()} options={SERVER_KINDS.map((k) => [k, t(`server.kind.${k}` as MessageKey)] as const)} onChange={(k) => setKind(k as LlmServerKind)} />
+        <label class="settings-row">
+          <span>{t("server.name")}</span>
+          <input class="ep-input" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+        </label>
+        <label class="settings-row">
+          <span>{t("server.address")}</span>
+          <input class="ep-input" placeholder={kind() === "ollama" ? "http://localhost:11434" : "https://"} value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
+        </label>
+        <Show when={kind() !== "ollama"}>
+          <label class="settings-row">
+            <span>{t("server.key")}</span>
+            <input class="ep-input" type="password" autocomplete="off" value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
+          </label>
+        </Show>
+        <Button icon="plus" disabled={p.busy || !address().trim()} onClick={add}>
+          {t("server.add")}
+        </Button>
+      </details>
+    </div>
+  );
+}
+
+function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+  const s = (): LlmServer => p.server;
+  const [found, setFound] = createSignal<string[] | null>(null);
+  const [ticked, setTicked] = createSignal<Set<string>>(new Set());
+  const [asking, setAsking] = createSignal(false);
+  const test = (): void =>
+    void p.run(async () => {
+      setAsking(true);
+      try {
+        const list = await modelsOfServer(s().id);
+        setFound(list);
+        setTicked(new Set((s().models ?? []).filter((m) => list.includes(m))));
+      } finally {
+        setAsking(false);
+      }
+    });
+  const tick = (m: string, on: boolean): void => {
+    const next = new Set(ticked());
+    if (on) next.add(m);
+    else next.delete(m);
+    setTicked(next);
+  };
+  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
+  return (
+    <li class="model-row server-row">
+      <div class="model-text">
+        <strong>{s().name}</strong>
+        <span class="muted">{facts()}</span>
+        <Show when={(s().models ?? []).length > 0}>
+          <span class="muted">{t("server.offered", { models: (s().models ?? []).join(", ") })}</span>
+        </Show>
+        <Show when={asking()}>
+          <span class="muted" role="status">
+            {t("server.testing")}
+          </span>
+        </Show>
+        <Show when={found()}>
+          {(list) => (
+            <Show when={list().length > 0} fallback={<span class="muted">{t("server.found_none")}</span>}>
+              <span class="muted">{t("server.found", { n: list().length })}</span>
+              <div class="server-models">
+                <For each={list()}>
+                  {(m) => (
+                    <label>
+                      <input type="checkbox" checked={ticked().has(m)} onChange={(e) => tick(m, e.currentTarget.checked)} /> {m}
+                    </label>
+                  )}
+                </For>
+              </div>
+              <Button disabled={p.busy} onClick={() => void p.run(async () => {
+                await offerServerModels(s().id, list().filter((m) => ticked().has(m)));
+                setFound(null);
+              })}>
+                {t("server.offer")}
+              </Button>
+            </Show>
+          )}
+        </Show>
+      </div>
+      <div class="row">
+        <Button variant="quiet" disabled={p.busy} onClick={test}>
+          {t("server.test")}
+        </Button>
+        <IconButton icon="x" size="sm" label={t("server.remove", { server: s().name })} disabled={p.busy} onClick={() => void p.run(() => removeServer(s().id))} />
+      </div>
+    </li>
+  );
+}

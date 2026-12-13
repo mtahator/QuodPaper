@@ -8,7 +8,7 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 
 import { bus, renderUrl } from "../host";
 
-import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setFilter, setPaperTags, tags, titleOf } from "../library";
+import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
@@ -221,6 +221,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
           .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => void navigator.clipboard.writeText(e.citekey ?? "").then(() => showToast(t("cite.copied"))) })),
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
+        { label: p.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => void setAirGap({ paper: p.id }, !p.air_gapped).catch(props.onError) },
         { separator: true },
         { label: t("library.remove"), icon: "trash", shortcut: "Delete", run: () => remove([p]) },
       ],
@@ -349,6 +350,11 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                         fallback={
                           <button type="button" class="paper-open" onClick={(e) => click(e, p)}>
                             <span class="paper-title">{p.title ?? p.original_name ?? t("library.untitled")}</span>
+                            <Show when={p.air_gapped}>
+                              <span class="offline-mark" title={t("library.offline")} aria-label={t("library.offline")}>
+                                <Icon name="cloud-off" size={13} />
+                              </span>
+                            </Show>
                             <span class="muted">
                               {(p.authors ?? []).slice(0, 4).join(", ")}
                               {p.pages ? ` · ${t("library.pages", { n: p.pages })}` : ""}

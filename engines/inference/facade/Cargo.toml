@@ -10,6 +10,8 @@ description = "Inference engine facade: language model commands on the bus (see 
 ep-inference-contract = { path = "../contract" }
 ep-inference-core = { path = "../core" }
 ep-inference-adapter-llamacpp = { path = "../adapters/llamacpp" }
+ep-inference-remote = { path = "../adapters/remote" }
+ep-policy = { path = "../../../foundation/policy" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-os = { path = "../../../foundation/os" }
 ep-types = { path = "../../../foundation/types" }

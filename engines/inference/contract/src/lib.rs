@@ -3,12 +3,14 @@
 //! See `engines/inference/CONTRACT.md` (Draft 2.2 §14.1, ADR-005).
 #![deny(missing_docs)]
 
+use std::collections::BTreeMap;
+
 use ep_types::BlobRef;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.8.0";
 
 /// Command names.
 pub mod commands {
@@ -38,6 +40,14 @@ pub mod commands {
     pub const WARM: &str = "inference.warm";
     /// Stop the runtime.
     pub const UNLOAD: &str = "inference.unload";
+    /// Add a server that runs models (its key goes to the key store).
+    pub const ADD_SERVER: &str = "inference.add_server";
+    /// Forget a server and delete its key.
+    pub const REMOVE_SERVER: &str = "inference.remove_server";
+    /// Ask a server which models it has.
+    pub const SERVER_MODELS: &str = "inference.server_models";
+    /// Choose the models of a server that are offered.
+    pub const SET_SERVER_MODELS: &str = "inference.set_server_models";
 }
 
 /// Event names.
@@ -86,6 +96,12 @@ pub mod errors {
     pub const TOO_MANY_TEXTS: &str = "too_many_texts";
     /// Local-only data and no local backend.
     pub const REMOTE_NOT_ALLOWED: &str = "remote_not_allowed";
+    /// No such server.
+    pub const NO_SERVER: &str = "no_server";
+    /// The server did not answer, or answered with an error.
+    pub const SERVER_FAILED: &str = "server_failed";
+    /// The address is not one the app speaks to.
+    pub const BAD_ADDRESS: &str = "bad_address";
 }
 
 /// Who says a message.
@@ -369,6 +385,103 @@ pub struct Choose {
     /// Use the graphics card (off: the processor only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_gpu: Option<bool>,
+    /// Where models run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<Runs>,
+    /// For each kind of work, `local` or `<server id>/<model>` (replaces all routes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes: Option<BTreeMap<String, String>>,
+}
+
+/// Where models run (plan 2026-12-12 C3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmRuns")]
+pub enum Runs {
+    /// Only on this computer.
+    #[default]
+    Local,
+    /// Every task on a server; the local model is not loaded.
+    Api,
+    /// Each kind of work where its route says.
+    Hybrid,
+}
+
+/// What a server speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmServerKind")]
+pub enum ServerKind {
+    /// chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).
+    Openai,
+    /// Anthropic's Messages API.
+    Anthropic,
+    /// Ollama (its OpenAI-compatible API; models from `/api/tags`).
+    Ollama,
+}
+
+/// A server that runs models.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmServer")]
+pub struct Server {
+    /// Id.
+    pub id: String,
+    /// What it speaks.
+    pub kind: ServerKind,
+    /// Name shown.
+    pub name: String,
+    /// Address (`https://api.example.org`, `http://localhost:11434`).
+    pub address: String,
+    /// Models offered beside the local ones.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// A key is kept for it in the key store (the key itself is never shown).
+    #[serde(default)]
+    pub has_key: bool,
+    /// It runs on this computer (`localhost`).
+    #[serde(default)]
+    pub on_this_computer: bool,
+}
+
+/// Input of `inference.add_server`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmAddServer")]
+pub struct AddServer {
+    /// What it speaks.
+    pub kind: ServerKind,
+    /// Name shown.
+    pub name: String,
+    /// Address.
+    pub address: String,
+    /// Key, kept in the key store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// One server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmServerRef")]
+pub struct ServerRef {
+    /// Id.
+    pub id: String,
+}
+
+/// The models a server has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmServerModels")]
+pub struct ServerModels {
+    /// Their names.
+    pub models: Vec<String>,
+}
+
+/// Input of `inference.set_server_models`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmSetServerModels")]
+pub struct SetServerModels {
+    /// Server.
+    pub id: String,
+    /// Models offered.
+    pub models: Vec<String>,
 }
 
 /// Where the running model is.
@@ -439,6 +552,15 @@ pub struct Models {
     /// The model that looks at pictures, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vision: Option<VisionModel>,
+    /// Servers added by the person.
+    #[serde(default)]
+    pub servers: Vec<Server>,
+    /// Where models run.
+    #[serde(default)]
+    pub runs: Runs,
+    /// For each kind of work, `local` or `<server id>/<model>`.
+    #[serde(default)]
+    pub routes: BTreeMap<String, String>,
 }
 
 /// The model that looks at pictures.

@@ -1,0 +1,226 @@
+//! Servers that run models and where each kind of work runs (plan 2026-12-12 C3).
+//!
+//! Servers and routes are kept with the other choices; keys only in the key store, under
+//! `server:<id>`. The router sends a request to a server only when the switch says so and its text
+//! may leave this computer: a `local_only` request stays on the local model.
+
+use std::sync::Arc;
+
+use ep_bus::{CommandError, Cx};
+use ep_inference_contract::{
+    AddServer, LlmRequest, Runs, Sensitivity, Server, ServerModels, ServerRef, SetServerModels,
+    errors,
+};
+use ep_inference_core::InferenceBackend;
+use ep_inference_remote::http::Client;
+use ep_inference_remote::{
+    Remote, Target, check_address, check_secure, list_models, on_this_computer,
+};
+
+use super::{Inference, failed};
+
+/// Builds the backend of a server model (tests put a stand-in here).
+pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend> + Send + Sync>;
+
+/// Kinds of work that go to a server in *Hybrid* unless the person chose otherwise.
+const SERVED_IN_HYBRID: [&str; 3] = ["chat", "matrix", "methods"];
+
+/// The kind of work of a task: its first part (`chat.answer` → `chat`).
+#[must_use]
+pub fn kind_of(task: &str) -> &str {
+    match task.split('.').next().unwrap_or(task) {
+        "find" | "judge" | "judges" => "digest",
+        "refs" => "links",
+        k => k,
+    }
+}
+
+fn key_name(id: &str) -> String {
+    format!("server:{id}")
+}
+
+impl Inference {
+    /// Use the operating system's key store for the servers' keys.
+    pub fn use_keys(&self, keys: Arc<dyn ep_os::KeyStore>) {
+        *self.keys.write() = Some(keys);
+    }
+
+    /// Build server backends with `f` (tests: a stand-in that must not be asked).
+    pub fn use_server_backends(&self, f: ServerBackends) {
+        *self.server_backends.write() = Some(f);
+    }
+
+    fn key(&self, id: &str) -> Option<String> {
+        let keys = self.keys.read().clone()?;
+        keys.get(&key_name(id)).ok().flatten()
+    }
+
+    fn target(&self, s: &Server) -> Target {
+        Target {
+            kind: s.kind,
+            address: s.address.clone(),
+            key: self.key(&s.id),
+        }
+    }
+
+    fn client(&self) -> Arc<Client> {
+        self.client
+            .get_or_init(|| Arc::new(Client::default()))
+            .clone()
+    }
+
+    fn server_backend(&self, s: &Server, model: &str) -> Arc<dyn InferenceBackend> {
+        if let Some(f) = self.server_backends.read().clone() {
+            return f(s, model);
+        }
+        Arc::new(Remote {
+            server: s.name.clone(),
+            target: self.target(s),
+            model: model.to_string(),
+            client: self.client(),
+        })
+    }
+
+    /// The server model that answers this request, if the switch sends it to one; with why.
+    pub(crate) fn served(&self, req: &LlmRequest) -> Option<(Arc<dyn InferenceBackend>, String)> {
+        let c = self.choices.read().clone();
+        let kind = kind_of(&req.task);
+        let first = || {
+            c.servers
+                .iter()
+                .find_map(|s| s.models.first().map(|m| format!("{}/{m}", s.id)))
+        };
+        let route = c.routes.get(kind).cloned();
+        let target = match c.runs {
+            Runs::Local => None,
+            Runs::Api => route.filter(|r| r != "local").or_else(first),
+            Runs::Hybrid => {
+                route.or_else(|| SERVED_IN_HYBRID.contains(&kind).then(first).flatten())
+            }
+        }?;
+        let (id, model) = target.split_once('/')?;
+        let server = c.servers.iter().find(|s| s.id == id)?;
+        let backend = self.server_backend(server, model);
+        // Guarantee 4: text that must stay here is answered here, whatever the switch says.
+        if req.sensitivity == Sensitivity::LocalOnly && !backend.is_local() {
+            return None;
+        }
+        let runs = match c.runs {
+            Runs::Api => "API only",
+            _ => "hybrid",
+        };
+        Some((
+            backend,
+            format!("models run: {runs}; {kind} goes to {}", server.name),
+        ))
+    }
+
+    pub(crate) fn add_server(&self, cx: &Cx, i: &AddServer) -> Result<Server, CommandError> {
+        let address = check_address(&i.address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
+        check_secure(&address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
+        let name = i.name.trim();
+        if name.is_empty() {
+            return Err(CommandError::InvalidInput {
+                message: "give the server a name".into(),
+            });
+        }
+        let id = cx.ids.next().simple().to_string()[..12].to_string();
+        let key = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        if let Some(k) = key {
+            let keys = self.keys.read().clone().ok_or_else(|| {
+                failed(
+                    errors::IO,
+                    "there is no key store here; the key is not kept",
+                )
+            })?;
+            keys.set(&key_name(&id), k)
+                .map_err(|e| failed(errors::IO, e.to_string()))?;
+        }
+        let server = Server {
+            id,
+            kind: i.kind,
+            name: name.to_string(),
+            on_this_computer: on_this_computer(&address),
+            address,
+            models: vec![],
+            has_key: key.is_some(),
+        };
+        let s = server.clone();
+        self.change(|c| c.servers.push(s))?;
+        Ok(server)
+    }
+
+    pub(crate) fn remove_server(&self, i: &ServerRef) -> Result<(), CommandError> {
+        let prefix = format!("{}/", i.id);
+        let mut found = false;
+        self.change(|c| {
+            let before = c.servers.len();
+            c.servers.retain(|s| s.id != i.id);
+            found = c.servers.len() != before;
+            c.routes.retain(|_, r| !r.starts_with(&prefix));
+        })?;
+        if !found {
+            return Err(failed(errors::NO_SERVER, i.id.clone()));
+        }
+        if let Some(keys) = self.keys.read().clone() {
+            keys.delete(&key_name(&i.id))
+                .map_err(|e| failed(errors::IO, e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn server(&self, id: &str) -> Result<Server, CommandError> {
+        self.choices
+            .read()
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| failed(errors::NO_SERVER, id.to_string()))
+    }
+
+    pub(crate) async fn server_models(&self, i: &ServerRef) -> Result<ServerModels, CommandError> {
+        let s = self.server(&i.id)?;
+        let models = list_models(&self.client(), &self.target(&s))
+            .await
+            .map_err(|e| failed(errors::SERVER_FAILED, e))?;
+        Ok(ServerModels { models })
+    }
+
+    pub(crate) fn set_server_models(&self, i: SetServerModels) -> Result<Server, CommandError> {
+        self.server(&i.id)?;
+        let mut seen = std::collections::HashSet::new();
+        let models: Vec<String> = i
+            .models
+            .into_iter()
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty() && seen.insert(m.clone()))
+            .collect();
+        let prefix = format!("{}/", i.id);
+        self.change(|c| {
+            if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id) {
+                s.models.clone_from(&models);
+            }
+            // A route to a model no longer offered goes back to its default.
+            c.routes.retain(|_, r| {
+                r.strip_prefix(&prefix)
+                    .is_none_or(|m| models.iter().any(|x| x == m))
+            });
+        })?;
+        self.server(&i.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kind_of;
+
+    #[test]
+    fn kinds_of_work() {
+        assert_eq!(kind_of("chat.answer"), "chat");
+        assert_eq!(kind_of("explain.draft"), "explain");
+        assert_eq!(kind_of("find.quick"), "digest");
+        assert_eq!(kind_of("refs.parse"), "links");
+        assert_eq!(kind_of("notes"), "notes");
+    }
+}

@@ -38,7 +38,7 @@ import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, lay
 import { importPdf, openDefaultLibrary, refresh } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
-import { netBusy, startNetwork, useOpener } from "./references/state";
+import { netBusy, network, startNetwork, useOpener } from "./references/state";
 import { flushAll, onNotesError } from "./notes/state";
 import { registerActions } from "./shell/actions";
 import {
@@ -63,7 +63,7 @@ import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
 import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, toggleSplit, updatePaper } from "./shell/session";
 import { PrintSheet } from "./shell/Print";
-import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, stopLookingAtAll } from "./assistant/explain";
+import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
@@ -826,6 +826,21 @@ export function App(): JSX.Element {
           <>
             <Show when={busy()}>
               <StatusItem icon="file-plus">{t("library.adding")}</StatusItem>
+            </Show>
+            <Show when={network().air_gapped}>
+              <StatusItem icon="cloud-off" label={t("status.air_gapped")} onClick={() => setSettings(true)}>
+                {t("status.air_gapped")}
+              </StatusItem>
+            </Show>
+            <Show when={!network().air_gapped && reading() && current().paper?.air_gapped}>
+              <StatusItem icon="cloud-off">{t("status.offline_paper")}</StatusItem>
+            </Show>
+            <Show when={servedBy()}>
+              {(s) => (
+                <StatusItem icon="cloud" tone="accent">
+                  {t("status.served", { server: s() })}
+                </StatusItem>
+              )}
             </Show>
             <Show when={netBusy()}>
               <StatusItem icon="cloud" label={t("refs.asking")} onClick={() => setSettings(true)}>

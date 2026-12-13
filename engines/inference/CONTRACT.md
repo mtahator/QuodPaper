@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.5.0      Stability: experimental      Tier: T1
+Version: 0.8.0      Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -71,6 +71,26 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `bad_output` (schema not met after one retry), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
 
+## Servers and where models run (plan C3)
+
+| Command | Input → Output | Permission |
+|---|---|---|
+| `inference.add_server` | `AddServer { kind: openai \| anthropic \| ollama, name, address, key? }` → `Server` | create |
+| `inference.remove_server` | `{ id }` → `null` (its key is deleted from the key store) | create |
+| `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
+| `inference.set_server_models` | `{ id, models }` → `Server` (the models offered beside the local ones) | create |
+
+- `Server { id, kind, name, address, models, has_key }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer.
+- **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
+- Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures are never sent to a server (guarantee 6).
+- `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
+- **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
+  - `local` (default): every task runs on the local model; no server is asked.
+  - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded.
+  - `hybrid`: each kind of work goes where its route says; by default `chat` goes to the first server model and `explain`, `links`, `digest`, `notes`, `sorting` stay local.
+  - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
+  - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
+
 ## Events (hub)
 - `inference.token` `{ id, text }` — the next piece of a streamed answer (`stream.id` of the request). The final `LlmResponse` is the exact text.
 - `model.loading` `{ model }`, `model.loaded` `{ model, backend, ms }`, `model.unloaded` `{ model }`.
@@ -96,7 +116,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 1. With a schema, the output is valid JSON matching it, or the call fails with `bad_output` after one retry.
 2. `data` is placed in its own section, labelled as data, after the instructions; it is never part of an instruction.
 3. The route reason is returned with every answer and published as `route.decided`.
-4. `local_only` requests never go to a remote backend (there is none in this slice; the router refuses them anyway).
+4. `local_only` requests never go to a backend off this computer: they run on the local model even when `runs` is `api` or `hybrid` (tested with a recorded server that fails the test if asked).
 5. Cancelling a call stops the generation (the HTTP stream is closed; llama-server stops the slot).
 6. A picture is read only with consent, and only by a model on this computer.
 
@@ -108,6 +128,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.
 - 0.5.0 (2026-11-25): `vision_read`; `Models.vision`.

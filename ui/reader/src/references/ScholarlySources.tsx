@@ -25,8 +25,11 @@ export function ScholarlySources(): JSX.Element {
       <p class="muted">{t("refs.settings_note")}</p>
       <label class="settings-row">
         <span>{t("refs.settings_allow")}</span>
-        <input type="checkbox" checked={network().allowed} onChange={(e) => void setNetwork({ allowed: e.currentTarget.checked })} />
+        <input type="checkbox" checked={network().allowed} disabled={network().air_gapped} onChange={(e) => void setNetwork({ allowed: e.currentTarget.checked })} />
       </label>
+      <Show when={network().air_gapped}>
+        <p class="muted small">{t("runs.air_gap_note")}</p>
+      </Show>
       <h4>{t("refs.log_title")}</h4>
       <Show when={netLog().length > 0} fallback={<p class="muted small">{t("refs.log_empty")}</p>}>
         <table class="net-log">

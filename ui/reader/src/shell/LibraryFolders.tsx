@@ -5,7 +5,7 @@ import type { Collection } from "@electropaper/bindings";
 import { Button, Icon, IconButton, type MenuItem, openMenu, t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
-import { childrenOf, collections, createCollection, deleteCollection, filter, moveCollection, pathOf, renameCollection, setFilter } from "../library";
+import { childrenOf, collections, createCollection, deleteCollection, filter, moveCollection, pathOf, renameCollection, setAirGap, setFilter } from "../library";
 
 /** Where a new folder is being named (null: nowhere; "": at the top), and which one is renamed. */
 const [naming, setNaming] = createSignal<string | null>(null);
@@ -48,6 +48,7 @@ function menuOf(c: Collection, at: DOMRect, act: Act): void {
       { label: t("library.new_folder_in"), icon: "plus", run: () => newFolder(c.id) },
       { label: t("library.rename"), icon: "pen-line", run: () => setRenaming(c.id) },
       { label: t("library.move_folder"), icon: "folder", run: () => folderMenu(t("library.move_folder"), at, (to) => act.safe(() => moveCollection(c.id, to)), { top: t("library.top"), without: c.id }) },
+      { label: c.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => act.safe(() => setAirGap({ collection: c.id }, !c.air_gapped)) },
       { separator: true },
       { label: t("library.delete_folder"), icon: "trash", run: () => act.safe(() => deleteCollection(c, act.confirm)) },
     ],
@@ -102,6 +103,11 @@ export function FolderTree(props: Act): JSX.Element {
                   <button type="button" class="nav-item" classList={{ active: filter().collection === c.id }} onClick={() => setFilter({ collection: c.id, unfiled: false, tag: null })}>
                     <Icon name="folder" size={16} />
                     <span class="nav-name">{c.name}</span>
+                    <Show when={c.air_gapped}>
+                      <span class="offline-mark" title={t("library.offline")} aria-label={t("library.offline")}>
+                        <Icon name="cloud-off" size={13} />
+                      </span>
+                    </Show>
                     <span class="muted">{c.papers}</span>
                   </button>
                 }

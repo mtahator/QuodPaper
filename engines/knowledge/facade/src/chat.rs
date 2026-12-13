@@ -630,6 +630,7 @@ impl Knowledge {
         let sid = stream.as_deref();
         let understand = i.mode == ChatMode::Understanding;
         let papers = self.scope_papers(cx, &chat.scope).await?;
+        let _mark = self.mark(cx, papers.clone(), vec![]).await;
         let mut items = vec![];
         let mut turn_steps: Vec<Step> = vec![];
         if let Some(ps) = &papers {
@@ -777,6 +778,7 @@ impl Knowledge {
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
             let mut req = LlmRequest::new("chat.step", msgs);
+            req.sensitivity = self.marks.of(cx);
             req.data = Some(evidence_block(&evs(&found), several));
             req.schema = Some(step_schema());
             req.limits.max_tokens = 200;
@@ -902,6 +904,7 @@ impl Knowledge {
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
         let mut req = LlmRequest::new("chat.answer", msgs);
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(format!(
             "{}{}",
             evidence_block(&evs(&found), several),
@@ -995,7 +998,7 @@ impl Knowledge {
     /// question's words are sent. When nothing is found or nothing is said, the turn stays
     /// `cannot_answer`, with the works found listed.
     async fn outside(&self, cx: &Cx, sid: Option<&str>, chat: &str, turn: &mut ChatTurn) {
-        if !self.network_setting().allowed {
+        if !self.may_go_out(cx) {
             return;
         }
         self.say_chat(cx, sid, chat, ChatStep::Finding, None, None);
@@ -1050,6 +1053,7 @@ impl Knowledge {
                 Message::user(format!("Question: {}", turn.question)),
             ],
         );
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(data);
         req.limits.max_tokens = 220;
         req.limits.temperature = 0.1;
@@ -1091,7 +1095,7 @@ impl Knowledge {
         chat: &str,
         question: &str,
     ) -> Vec<WebText> {
-        if !self.network_setting().allowed {
+        if !self.may_go_out(cx) {
             return vec![];
         }
         let query: Vec<String> = ep_knowledge_core::words(question)

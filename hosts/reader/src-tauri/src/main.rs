@@ -205,6 +205,15 @@ fn main() -> anyhow::Result<()> {
     }
     #[cfg(windows)]
     inference.use_machine(Arc::new(ep_os_windows::WinMachine));
+    // Servers' keys live in Windows Credential Manager; tests keep them in memory instead.
+    if std::env::var("EP_KEYSTORE").as_deref() == Ok("memory") {
+        inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
+    } else {
+        #[cfg(windows)]
+        inference.use_keys(Arc::new(ep_os_windows::CredentialStore::new(
+            ep_config::STORAGE,
+        )));
+    }
     let shown = document.clone();
     inference.use_pictures(Arc::new(move |h| shown.render_path(h)));
     inference.register(&bus)?;

@@ -36,7 +36,8 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.related` | `{ work, limit? }` → `[Work]` | read · network |
 | `knowledge.fetch_fulltext` | `{ work }` → `{ paper }` (a user action: open access only; the file is added to the library and recorded) | create · network |
 | `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, source, url, status, ms, cached }]` (newest first) | read |
-| `knowledge.network_setting` | `null` → `NetworkSetting { allowed }` | read |
+| `knowledge.network_setting` | `null` → `NetworkSetting { allowed, air_gapped }` | read |
+| `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
 | `knowledge.set_network` | `NetworkSetting` → `NetworkSetting` (kept in the app's config folder as `knowledge.json`) | create |
 | `knowledge.history` | `{ paper?, limit? }` → `[Provenance]` (questions, answers, explanations and annotation changes about the paper, newest first) | read |
 | `knowledge.forget` | `{ ids }` → `null` (provenance entries removed; `memory.forget`) | destructive |
@@ -156,7 +157,12 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - **Golden chat set** `fixtures/golden/chat/questions.toml` (P0.C.3): ≥ 50 questions on the fixture papers with the answering page and a passage that must be located; some cannot be answered from the paper. Wired as `tests/golden_chat.rs`: locating and retrieval (recall@10) run always; answers with the real model are `--ignored`. Measured 2026-12-08 with Qwen3-4B-Instruct-2507 Q4_K_M: the answer cites the answering page in 0.82 of the answerable questions, all 8 unanswerable ones are "the paper does not say", 3–5 s per answer. The misses are mostly the step model saying `cannot_answer` too early.
 - Live check with the real model on fixture papers (digest accepted share, example question finds the figure).
 
+## Air-gap (plan C3)
+- `NetworkSetting.air_gapped` is the switch for the whole app: no web, no scholarly sources, no models off this computer. With it on, `allowed` reads false and every scholarly command is refused with `network_off`.
+- A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
+
 ## Changelog
+- 0.9.0 (2026-12-13): `NetworkSetting.air_gapped`, `knowledge.sensitivity`; requests to models are `local_only` for papers kept offline and `any` otherwise (C3).
 - 0.8.0 (2026-12-13): the question planner and sections read by role (items 1–2), the step "until enough" `{ enough, missing, queries, exact, sections }` in place of `{ do, words, query }`, `Tool::read_section`, `ChatTurn.plan`, steps `planning` and `reading`, `Chatting.detail`; web never for questions about the paper itself; refusal only when the answer is one (item 4).
 - 0.7.0 (2026-12-11): chat `mode` (`facts` | `understanding`; item 8), `ChatTurn.mode`.
 - 0.6.0 (2026-12-08): chat `web` (papers and the web together, `WebSource` cites), Markdown answers with `uncited`, step `web`; Wikipedia as a source.

@@ -45,6 +45,7 @@ impl Knowledge {
         tokens: u32,
     ) -> Result<(Value, String), CommandError> {
         let mut req = LlmRequest::new(task, vec![Message::system(system), Message::user(question)]);
+        req.sensitivity = self.marks.of(cx);
         req.data = data;
         req.schema = Some(schema);
         req.limits.max_tokens = tokens;

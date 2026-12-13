@@ -67,6 +67,8 @@ export interface Commands {
   "document.thumbnails": { input: T.ThumbnailsRequest; output: T.Rendered[] };
   /** Search a folder for language models, from now on */
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
+  /** Add a server that runs models; its key goes to the key store */
+  "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */
   "inference.choose": { input: T.LlmChoose; output: T.LlmModels };
   /** Generate an answer with a language model (streamed as inference.token) */
@@ -81,8 +83,14 @@ export interface Commands {
   "inference.models": { input: null; output: T.LlmModels };
   /** Stop searching a folder for language models */
   "inference.remove_folder": { input: T.LlmFolderPath; output: T.LlmModels };
+  /** Forget a server and delete its key */
+  "inference.remove_server": { input: T.LlmServerRef; output: null };
   /** Search the model folders again */
   "inference.search_models": { input: null; output: T.LlmModels };
+  /** Ask a server which models it has */
+  "inference.server_models": { input: T.LlmServerRef; output: T.LlmServerModels };
+  /** Choose the models of a server that are offered beside the local ones */
+  "inference.set_server_models": { input: T.LlmSetServerModels; output: T.LlmServer };
   /** State of the language model runtime */
   "inference.status": { input: null; output: T.LlmStatus };
   /** Stop the language model runtime */
@@ -149,6 +157,8 @@ export interface Commands {
   "knowledge.scholar_search": { input: T.ScholarSearch; output: T.Work[] };
   /** Search passages by words and meaning */
   "knowledge.search": { input: T.PassageSearch; output: T.PassageResults };
+  /** Whether the text of some papers must stay on this computer (air-gapped) */
+  "knowledge.sensitivity": { input: T.SensitivityRequest; output: T.SensitivityAnswer };
   /** Allow or stop asking scholarly sources */
   "knowledge.set_network": { input: T.NetworkSetting; output: T.NetworkSetting };
   /** Where a term is defined and used in a paper */
@@ -189,6 +199,8 @@ export interface Commands {
   "workspace.add_provenance": { input: T.Provenance; output: null };
   /** Put papers in a collection */
   "workspace.add_to_collection": { input: T.CollectionPapers; output: T.Collection };
+  /** Whether any of some papers is kept offline, itself or by a folder */
+  "workspace.air_gap": { input: T.AirGapQuery; output: T.AirGap };
   /** Put groups of papers into folders, all of it or nothing */
   "workspace.apply_folders": { input: T.ApplyFolders; output: T.AppliedFolders };
   /** Tell what kind of file this is (by content) */
@@ -271,6 +283,8 @@ export interface Commands {
   "workspace.save_reading_state": { input: T.SaveReadingState; output: null };
   /** Keep what is known of a paper's reference list with it */
   "workspace.save_references": { input: T.PaperDigest; output: null };
+  /** Keep a paper or a folder offline (its text stays on this computer), or stop */
+  "workspace.set_air_gap": { input: T.SetAirGap; output: null };
   /** Point a paper at a new version of its managed copy (the previous one is kept) */
   "workspace.set_paper_file": { input: T.SetPaperFile; output: T.Paper };
   /** Record title, authors, DOI or page count for a paper */

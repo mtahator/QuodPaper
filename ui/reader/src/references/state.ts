@@ -17,8 +17,8 @@ export function whole(w: WorkData): Work {
 }
 const entry = (r: ReferenceEntry): Entry => ({ ...r, work: r.work ? whole(r.work) : null, resolved: r.resolved ?? false });
 
-const [network, setNetworkSignal] = createSignal<{ allowed: boolean }>({ allowed: false });
-const setting = (s: NetworkSetting): { allowed: boolean } => ({ allowed: s.allowed ?? false });
+const [network, setNetworkSignal] = createSignal<{ allowed: boolean; air_gapped: boolean }>({ allowed: false, air_gapped: false });
+const setting = (s: NetworkSetting): { allowed: boolean; air_gapped: boolean } => ({ allowed: s.allowed ?? false, air_gapped: s.air_gapped ?? false });
 const [netLog, setNetLog] = createSignal<NetworkEntry[]>([]);
 /** A request was made in the last few seconds (status line). */
 const [netBusy, setNetBusy] = createSignal(false);
@@ -53,7 +53,8 @@ export async function loadNetLog(): Promise<void> {
 
 /** Allow or stop asking scholarly sources. */
 export async function setNetwork(s: NetworkSetting): Promise<void> {
-  setNetworkSignal(setting(await bus("knowledge.set_network", s)));
+  // Merged with what is set: allowing the web never turns the air-gap off by the way.
+  setNetworkSignal(setting(await bus("knowledge.set_network", { ...network(), ...s })));
   refs.clear();
 }
 

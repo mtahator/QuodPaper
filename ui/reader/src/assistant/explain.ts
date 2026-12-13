@@ -3,7 +3,7 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type ObjectExplanation, type Symbol } from "@electropaper/bindings";
+import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@electropaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
@@ -91,9 +91,39 @@ export async function removeModelFolder(path: string): Promise<void> {
 }
 
 /** The order in which models are tried (empty: automatic), and whether one is kept ready. */
-export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean }): Promise<void> {
+export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean; runs?: LlmRuns; routes?: Record<string, string> }): Promise<void> {
   setModels(await bus("inference.choose", i));
 }
+
+/** Add a server that runs models; its key goes to the key store (plan C3). */
+export async function addServer(i: { kind: LlmServerKind; name: string; address: string; key?: string }): Promise<LlmServer> {
+  const s = await bus("inference.add_server", i);
+  await refreshLanguageModels();
+  return s;
+}
+
+export async function removeServer(id: string): Promise<void> {
+  await bus("inference.remove_server", { id });
+  await refreshLanguageModels();
+}
+
+/** The models a server has, asked of the server. */
+export async function modelsOfServer(id: string): Promise<string[]> {
+  return (await bus("inference.server_models", { id })).models;
+}
+
+export async function offerServerModels(id: string, models: string[]): Promise<void> {
+  await bus("inference.set_server_models", { id, models });
+  await refreshLanguageModels();
+}
+
+/** The last answer came from a server (status line): its name, or null when it came from here. */
+const [servedBy, setServedBy] = createSignal<string | null>(null);
+export { servedBy };
+void onBusEvent("route.decided", (e) => {
+  const d = e.data as { server?: boolean; backend?: string };
+  setServedBy(d.server ? (d.backend ?? "").split("/").slice(1).join("/") || (d.backend ?? null) : null);
+});
 
 const answering = (p: Phase): boolean => p === "starting" || p === "draft" || p === "checking";
 export const explainRunning = (): boolean => answering(card()?.phase ?? "done") || !!card()?.looking;

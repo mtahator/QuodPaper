@@ -344,6 +344,7 @@ impl Understanding {
                 Message::user("Answer for the items in the data.".to_string()),
             ],
         );
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(data);
         req.schema = Some(schema);
         req.limits.max_tokens = 900;

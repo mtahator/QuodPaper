@@ -18,6 +18,9 @@ pub struct Collection {
     pub papers: u64,
     /// Created, ms since the Unix epoch.
     pub created_ms: i64,
+    /// Kept offline: its papers' text stays on this computer.
+    #[serde(default)]
+    pub air_gapped: bool,
 }
 
 /// Input of `workspace.create_collection`.

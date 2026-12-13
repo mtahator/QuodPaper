@@ -100,6 +100,11 @@
       "Collection": {
         "description": "A named group of papers.",
         "properties": {
+          "air_gapped": {
+            "default": false,
+            "description": "Kept offline: its papers' text stays on this computer.",
+            "type": "boolean"
+          },
           "created_ms": {
             "description": "Created, ms since the Unix epoch.",
             "format": "int64",

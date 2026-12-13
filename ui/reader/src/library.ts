@@ -48,6 +48,12 @@ export async function renamePaper(id: string, title: string): Promise<void> {
   await refresh();
 }
 
+/** Keep a paper or a folder offline (plan C3): its text stays on this computer. */
+export async function setAirGap(target: { paper: string } | { collection: string }, on: boolean): Promise<void> {
+  await bus("workspace.set_air_gap", { ...target, on });
+  await refresh();
+}
+
 export async function refresh(): Promise<void> {
   const f = filter();
   const [p, c, t] = await Promise.all([

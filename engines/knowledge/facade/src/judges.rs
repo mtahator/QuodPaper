@@ -77,6 +77,7 @@ impl Knowledge {
             format!("judge.{}", i.judge),
             vec![Message::system(system), Message::user(user)],
         );
+        req.sensitivity = self.marks.of(cx);
         req.data = Some(format!("{}: {}", capital(&j.text_is), i.text.trim()));
         req.schema = Some(schema());
         req.limits.max_tokens = 16;
