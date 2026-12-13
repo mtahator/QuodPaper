@@ -282,23 +282,22 @@ async fn the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_w
     let inference = ep_inference::Inference::with_backend(Arc::new(ep_inference::Replay::new()));
     let hash = HashEmbedder { dim: 64 };
     let kinds = Arc::new(std::sync::Mutex::new(vec![]));
-    let (k, fail) = (
-        kinds.clone(),
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    );
-    let f = fail.clone();
+    let seen_kinds = kinds.clone();
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let failing = fail.clone();
     inference.use_embeddings(
         "e5-small-v2-q8_0",
-        Arc::new(move |t: &[String]| {
-            if f.load(std::sync::atomic::Ordering::SeqCst) {
+        Arc::new(move |texts: &[String]| {
+            if failing.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err("the model stopped".into());
             }
-            k.lock().unwrap().extend(
-                t.iter()
+            seen_kinds.lock().unwrap().extend(
+                texts
+                    .iter()
                     .map(|s| s.split(':').next().unwrap_or("").to_string()),
             );
             // Without the family words, so a search finds its passage's vector.
-            let bare: Vec<String> = t
+            let bare: Vec<String> = texts
                 .iter()
                 .map(|s| s.split_once(": ").map_or(s.as_str(), |x| x.1).to_string())
                 .collect();
