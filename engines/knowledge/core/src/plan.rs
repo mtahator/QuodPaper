@@ -292,7 +292,10 @@ mod tests {
         );
         let lim = plan("What are the limitations?");
         assert!(lim.roles.contains(&Role::Discussion) && lim.about_paper);
-        assert!(lim.cues.iter().any(|c| c == "does not"), "the passages saying what is not done come first");
+        assert!(
+            lim.cues.iter().any(|c| c == "does not"),
+            "the passages saying what is not done come first"
+        );
         assert!(plan("What is new here?").whole);
     }
 
