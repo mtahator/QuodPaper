@@ -45,8 +45,8 @@ const settings = async (s) => {
   await s.until(`document.querySelector(".llm-searching") ? null : true`, 15000);
 };
 const SEEN = `(() => ({
-  folders: [...document.querySelectorAll(".llm .model-list")][0].innerText,
-  models: [...document.querySelectorAll(".llm .model-list:not(.llm-order) .model-row strong")].map((e) => e.textContent),
+  folders: document.querySelector(".llm .llm-folders")?.innerText ?? "",
+  models: [...document.querySelectorAll(".llm .model-list:not(.llm-order):not(.llm-folders) .model-row strong")].map((e) => e.textContent),
   states: [...document.querySelectorAll(".llm .model-list .model-state")].map((e) => e.textContent.trim()),
   order: [...document.querySelectorAll(".llm-order .model-row")].map((e) => [...e.querySelectorAll(".model-text > *")].map((x) => x.textContent)),
 }))()`;

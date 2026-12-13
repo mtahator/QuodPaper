@@ -137,7 +137,7 @@ export function LanguageModels(): JSX.Element {
       </Show>
 
       <h4>{t("llm.folders")}</h4>
-      <ul class="model-list">
+      <ul class="model-list llm-folders">
         <For each={all()?.folders ?? []}>
           {(f) => (
             <li class="model-row">
