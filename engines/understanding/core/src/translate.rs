@@ -64,7 +64,10 @@ mod tests {
             vec!["3.5", "2019", "120"]
         );
         assert_eq!(numbers_in("دمای ۲۵ درجه"), vec!["25"]);
-        assert_eq!(numbers_lost("en 2019, 3,5 %", "in 2019, 3.5%"), Vec::<String>::new());
+        assert_eq!(
+            numbers_lost("en 2019, 3,5 %", "in 2019, 3.5%"),
+            Vec::<String>::new()
+        );
         assert_eq!(
             numbers_lost("en 2019, 3,5 % et 12", "in 2019, 3.5%"),
             vec!["12"]
