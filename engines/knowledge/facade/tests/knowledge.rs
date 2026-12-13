@@ -868,14 +868,16 @@ mod std_spawner {
 
 #[tokio::test]
 async fn understanding_answers_from_the_paper_as_a_whole() {
-    // "What was the goal?" names nothing in the manual: Facts says so without a model;
     // Understanding gives the model the paper's summary and its sections' summaries.
     let asked = Arc::new(std::sync::Mutex::new(String::new()));
     let seen = asked.clone();
     let replay = Replay::new()
         .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
         .on("digest.paper", paper_card())
-        .on("chat.step", r#"{"do":"answer"}"#)
+        .on(
+            "chat.step",
+            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
+        )
         .on_with("chat.answer", None, move |p| {
             *seen.lock().unwrap() = p
                 .messages
@@ -891,8 +893,9 @@ async fn understanding_answers_from_the_paper_as_a_whole() {
     l.ok("knowledge.digest_paper", json!({ "paper": l.ids[0] }))
         .await;
     let ask = |mode: &str| json!({ "question": "zygomorphic xylophones goal?", "scope": { "papers": [l.ids[0]] }, "mode": mode });
-    let facts: ChatTurn =
-        serde_json::from_value(l.ok("knowledge.paper_chat", ask("facts")).await).unwrap();
+    // Words the paper does not have, and nothing the planner knows: Facts says so without a model.
+    let none = json!({ "question": "zygomorphic xylophones?", "scope": { "papers": [l.ids[0]] }, "mode": "facts" });
+    let facts: ChatTurn = serde_json::from_value(l.ok("knowledge.paper_chat", none).await).unwrap();
     assert_eq!(facts.status, TurnStatus::CannotAnswer);
     assert!(facts.model.is_none());
     let t: ChatTurn =

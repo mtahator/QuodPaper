@@ -288,6 +288,8 @@ export type ChatTurn = {
   model?: string | null;
   /** Outside sources, for `outside`. */
   outside?: OutsideSource[];
+  /** What the question was planned to need. */
+  plan?: SearchPlan | null;
   /** The question. */
   question: string;
   /** How well it stands. */
@@ -2608,6 +2610,18 @@ export type ScopeRequest = {
   scope?: unknown & (PaperScope | null);
 };
 
+/** What a question was planned to need (plan 2026-12-12 B2). */
+export interface SearchPlan {
+  /** About the paper itself: nothing was searched on the web. */
+  about_paper?: boolean;
+  /** Searches made for it. */
+  queries?: string[];
+  /** Sections read, by what they do. */
+  roles?: SectionRole[];
+  /** About the paper as a whole: its opening was read first. */
+  whole?: boolean;
+}
+
 /** Input of `document.search`. */
 export type SearchRequest = {
   /** What is returned around each hit. */
@@ -2979,7 +2993,7 @@ export interface ThumbnailsRequest {
 }
 
 /** A tool the model used. */
-export type Tool = "find_in_paper" | "search";
+export type Tool = "find_in_paper" | "search" | "read_section";
 
 /** How well an answer stands on the papers. */
 export type TurnStatus = "supported" | "partly" | "unsupported" | "cannot_answer" | "outside" | "stopped";

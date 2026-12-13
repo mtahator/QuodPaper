@@ -94,6 +94,8 @@ const en = {
   "chat.ask_papers": "Ask these papers",
   "chat.send": "Send",
   "chat.empty": "Ask a question. Answers come from the paper, with the pages they stand on.",
+  "chat.step.planning": "Working out what the question needs",
+  "chat.step.reading": "Reading the sections it needs",
   "chat.step.searching": "Searching the paper",
   "chat.step.finding": "Looking for {words}",
   "chat.step.finding_any": "Looking further",

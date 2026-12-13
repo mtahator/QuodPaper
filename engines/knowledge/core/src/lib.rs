@@ -7,6 +7,7 @@ pub mod fuse;
 pub mod index;
 pub mod locate;
 pub mod passage;
+pub mod plan;
 pub mod rank;
 pub mod split;
 

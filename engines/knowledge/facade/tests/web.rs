@@ -29,7 +29,7 @@ fn number_of(p: &Prepared, needle: &str) -> Option<u32> {
 #[tokio::test]
 async fn web_texts_are_numbered_after_the_passages_and_cited_apart() {
     let replay = Replay::new()
-        .on("chat.step", r#"{"do":"answer"}"#)
+        .on("chat.step", r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#)
         .on_with("chat.answer", None, |p| {
             let web = number_of(p, "(web: Wikipedia");
             let paper = p
@@ -104,4 +104,39 @@ async fn web_texts_are_numbered_after_the_passages_and_cited_apart() {
             .iter()
             .all(|u| u.contains("physics") && !u.contains("2111") && !u.contains("short"))
     );
+}
+
+/// "What is the goal of this paper?" names nothing the paper writes: the chat reads the paper's
+/// first page and opening sections, answers from them, and sends nothing to the web (B2, B5).
+#[tokio::test]
+async fn the_goal_of_a_paper_is_read_from_its_opening_and_not_searched_on_the_web() {
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let s = seen.clone();
+    let replay = Replay::new()
+        .on("chat.step", r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#)
+        .on_with("chat.answer", None, move |p| {
+            *s.lock().unwrap() = p.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+            "The paper builds control-oriented thermal models of buildings with physics-informed neural networks [1].".to_string()
+        });
+    let Some(l) = lib(&[PAPER], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let recorded = Arc::new(Recorded::new(root().join("fixtures/replay/scholar")));
+    l.knowledge
+        .use_scholar(recorded.clone(), Some(l.dir.path().join("knowledge.json")));
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let ask = json!({ "scope": { "papers": [l.ids[0]] }, "question": "What is the goal of this paper?", "web": true, "mode": "facts" });
+    let t = serde_json::from_value::<ChatTurn>(l.ok("knowledge.paper_chat", ask).await).unwrap();
+    assert!(
+        recorded.asked().is_empty(),
+        "nothing goes to the web: {:?}",
+        recorded.asked()
+    );
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert_eq!(t.cites[0].page, 1, "the abstract answers it");
+    let shown = seen.lock().unwrap().clone();
+    assert!(shown.contains("[1] "), "{shown}");
+    // The opening and the introduction, several passages, before any search by words.
+    assert!(shown.contains("[3] "), "{shown}");
 }

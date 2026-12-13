@@ -32,7 +32,7 @@ use crate::models::{self, LAYOUT};
 use crate::{Document, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
-const INTEL_IMPL: &str = "intel-5";
+const INTEL_IMPL: &str = "intel-6";
 /// Papers whose analysis stays in memory.
 const ANALYSES: usize = 4;
 /// Width the page is rendered at for the layout model.

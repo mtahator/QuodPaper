@@ -40,6 +40,18 @@ pub struct Case {
     pub expect: Vec<String>,
     #[serde(default = "yes")]
     pub answerable: bool,
+    /// Other pages that answer it too.
+    #[serde(default)]
+    pub also: Vec<u32>,
+    /// "facts" or "understanding".
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+impl Case {
+    fn answered_on(&self, page: u32) -> bool {
+        page == self.page || self.also.contains(&page)
+    }
 }
 
 fn yes() -> bool {
@@ -126,7 +138,7 @@ async fn golden_passages_are_located_and_found() {
         .unwrap();
         if r.hits
             .iter()
-            .any(|h| h.passage.pages[0] <= c.page && c.page <= h.passage.pages[1])
+            .any(|h| (h.passage.pages[0]..=h.passage.pages[1]).any(|p| c.answered_on(p)))
         {
             found += 1;
         } else {
@@ -166,12 +178,14 @@ async fn golden_answers_with_the_real_model() {
         .zip(l.ids.iter().map(String::as_str))
         .collect();
     let (mut cited, mut words, mut answerable, mut refused, mut not) = (0, 0, 0, 0, 0);
-    for c in &g.case {
+    // `EP_GOLDEN_PAPER=gcbb` asks only the questions of papers whose file names hold it.
+    let only = std::env::var("EP_GOLDEN_PAPER").unwrap_or_default();
+    for c in g.case.iter().filter(|c| c.paper.contains(&only)) {
         let t0 = std::time::Instant::now();
         let t: ChatTurn = serde_json::from_value(
             l.ok(
                 "knowledge.paper_chat",
-                json!({ "question": c.q, "scope": { "papers": [id[c.paper.as_str()]] } }),
+                json!({ "question": c.q, "scope": { "papers": [id[c.paper.as_str()]] }, "mode": c.mode.as_deref().unwrap_or("facts") }),
             )
             .await,
         )
@@ -179,7 +193,7 @@ async fn golden_answers_with_the_real_model() {
         let ms = t0.elapsed().as_millis();
         if c.answerable {
             answerable += 1;
-            let on_page = t.cites.iter().any(|x| x.page == c.page);
+            let on_page = t.cites.iter().any(|x| c.answered_on(x.page));
             let low = t.answer.to_lowercase();
             let has = c
                 .expect

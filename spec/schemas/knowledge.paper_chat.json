@@ -261,6 +261,57 @@
         "format": "uuid",
         "type": "string"
       },
+      "SearchPlan": {
+        "description": "What a question was planned to need (plan 2026-12-12 B2).",
+        "properties": {
+          "about_paper": {
+            "default": false,
+            "description": "About the paper itself: nothing was searched on the web.",
+            "type": "boolean"
+          },
+          "queries": {
+            "default": [],
+            "description": "Searches made for it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "default": [],
+            "description": "Sections read, by what they do.",
+            "items": {
+              "$ref": "#/$defs/SectionRole"
+            },
+            "type": "array"
+          },
+          "whole": {
+            "default": false,
+            "description": "About the paper as a whole: its opening was read first.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SectionRole": {
+        "description": "What a section does.",
+        "enum": [
+          "introduction",
+          "background",
+          "method",
+          "data",
+          "results",
+          "discussion",
+          "conclusion",
+          "instructions",
+          "legal",
+          "administrative",
+          "appendix",
+          "references",
+          "other"
+        ],
+        "type": "string"
+      },
       "Step": {
         "description": "One tool step of an answer.",
         "properties": {
@@ -297,6 +348,11 @@
           {
             "const": "search",
             "description": "Passages by meaning (`knowledge.search`).",
+            "type": "string"
+          },
+          {
+            "const": "read_section",
+            "description": "The passages of sections, in reading order (input: what the sections do).",
             "type": "string"
           }
         ]
@@ -411,6 +467,17 @@
           "$ref": "#/$defs/OutsideSource"
         },
         "type": "array"
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/SearchPlan"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What the question was planned to need."
       },
       "question": {
         "description": "The question.",

@@ -31,13 +31,15 @@ fn turn(v: Value) -> ChatTurn {
 
 #[tokio::test]
 async fn an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out() {
-    let replay =
-        Replay::new()
-            .on("chat.step", r#"{"do":"answer"}"#)
-            .on_with("chat.answer", None, |p| {
-                let n = shown(p)[0].0;
-                format!("The manual explains this [{n}]. It costs 987654 euros [{n}]. Also [99].")
-            });
+    let replay = Replay::new()
+        .on(
+            "chat.step",
+            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
+        )
+        .on_with("chat.answer", None, |p| {
+            let n = shown(p)[0].0;
+            format!("The manual explains this [{n}]. It costs 987654 euros [{n}]. Also [99].")
+        });
     let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };
@@ -82,9 +84,9 @@ async fn the_model_can_look_for_exact_words_before_it_answers() {
     let replay = Replay::new()
         .on_with("chat.step", None, move |_| {
             if s.fetch_add(1, Ordering::SeqCst) == 0 {
-                json!({ "do": "find_in_paper", "words": [w] }).to_string()
+                json!({ "enough": false, "missing": "the exact words", "queries": [], "exact": [w], "sections": [] }).to_string()
             } else {
-                r#"{"do":"answer"}"#.into()
+                r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#.into()
             }
         })
         .on_with("chat.answer", None, |p| {
@@ -116,9 +118,12 @@ async fn the_model_can_look_for_exact_words_before_it_answers() {
 
 #[tokio::test]
 async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
-    // The step model gives up; the answer model, reading the passages again, says so too.
+    // The passages are enough to tell; the answer model, reading the passages again, says so too.
     let replay = Replay::new()
-        .on("chat.step", r#"{"do":"cannot_answer"}"#)
+        .on(
+            "chat.step",
+            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
+        )
         .on("chat.answer", "The paper does not say.");
     let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
@@ -147,10 +152,12 @@ async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
 
 #[tokio::test]
 async fn chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed() {
-    let replay =
-        Replay::new()
-            .on("chat.step", r#"{"do":"answer"}"#)
-            .on_with("chat.answer", None, |p| format!("Yes [{}].", shown(p)[0].0));
+    let replay = Replay::new()
+        .on(
+            "chat.step",
+            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
+        )
+        .on_with("chat.answer", None, |p| format!("Yes [{}].", shown(p)[0].0));
     let r = replay.clone();
     let Some(l) = lib(&[MANUAL, REPORT], Inference::with_backend(Arc::new(replay))).await else {
         return;
@@ -243,12 +250,14 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
 
 #[tokio::test]
 async fn an_answer_is_seen_while_it_is_made() {
-    let replay =
-        Replay::new()
-            .on("chat.step", r#"{"do":"answer"}"#)
-            .on_with("chat.answer", None, |p| {
-                format!("It grinds coffee beans evenly [{}].", shown(p)[0].0)
-            });
+    let replay = Replay::new()
+        .on(
+            "chat.step",
+            r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#,
+        )
+        .on_with("chat.answer", None, |p| {
+            format!("It grinds coffee beans evenly [{}].", shown(p)[0].0)
+        });
     let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };
@@ -276,7 +285,60 @@ async fn an_answer_is_seen_while_it_is_made() {
             break;
         }
     }
-    assert_eq!(steps.first().map(String::as_str), Some("searching"));
+    assert_eq!(steps.first().map(String::as_str), Some("planning"));
+    assert!(steps.contains(&"searching".to_string()));
     assert!(steps.contains(&"answering".to_string()));
     assert_eq!(steps.last().map(String::as_str), Some("done"));
+}
+
+/// When the passages are not enough the model says what is missing and where to look: the
+/// sections it names are read, and its searches made, before it answers (B4).
+#[tokio::test]
+async fn the_model_reads_the_sections_it_asks_for_before_it_answers() {
+    let rounds = Arc::new(AtomicUsize::new(0));
+    let r = rounds.clone();
+    let replay = Replay::new()
+        .on_with("chat.step", None, move |_| {
+            if r.fetch_add(1, Ordering::SeqCst) == 0 {
+                json!({ "enough": false, "missing": "what they conclude", "queries": ["prediction error"], "exact": [], "sections": ["conclusion"] }).to_string()
+            } else {
+                json!({ "enough": true, "missing": "", "queries": [], "exact": [], "sections": [] }).to_string()
+            }
+        })
+        .on_with("chat.answer", None, |p| {
+            let last = shown(p).last().unwrap().0;
+            format!("They say so [{last}].")
+        });
+    let Some(l) = lib(
+        &[".fixtures/papers/arxiv-2111.12066v2.pdf"],
+        Inference::with_backend(Arc::new(replay)),
+    )
+    .await
+    else {
+        return;
+    };
+    let t = turn(
+        l.ok(
+            "knowledge.paper_chat",
+            json!({ "question": "How large is the prediction error?", "scope": { "papers": [l.ids[0]] } }),
+        )
+        .await,
+    );
+    assert_eq!(
+        rounds.load(Ordering::SeqCst),
+        2,
+        "asked again after looking"
+    );
+    let read = t
+        .steps
+        .iter()
+        .find(|s| s.tool == Tool::ReadSection && s.input == "Conclusion")
+        .expect("the conclusion was read");
+    assert!(read.hits > 0, "{t:?}");
+    assert!(
+        t.steps
+            .iter()
+            .any(|s| s.tool == Tool::Search && s.input == "prediction error")
+    );
+    assert!(t.plan.is_some());
 }

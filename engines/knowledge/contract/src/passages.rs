@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Role;
 
 /// Version of the cutting into passages; passages of an older one are made again.
-pub const CHUNKER: u32 = 2;
+pub const CHUNKER: u32 = 3;
 
 /// What a passage mostly does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]

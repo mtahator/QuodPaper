@@ -29,7 +29,8 @@ pub struct Heading {
 }
 
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+(\p{Lu}[^\n]{1,90})$")
+    // "1 Introduction", "2.1. Data", and Wiley's "1 | INTRODUCTION".
+    Regex::new(r"^(\d{1,2}(?:\.\d{1,2}){0,3})(?:\.?\s+|\s*[|│｜]\s*)(\p{Lu}[^\n]{1,90})$")
         .unwrap_or_else(|_| unreachable!())
 });
 static ROMAN: LazyLock<Regex> = LazyLock::new(|| {
@@ -416,6 +417,41 @@ mod tests {
         assert_eq!(
             h[1].title,
             "Hyperparameters for Physics Informed Neural Networks"
+        );
+    }
+
+    #[test]
+    fn numbers_with_a_bar_are_headings() {
+        let p = page(
+            1,
+            &[
+                ("1 | INTRODUCTION", 72.0, 100.0, 11.0),
+                (
+                    "The demand for forest biomass for energy generation has grown in many regions.",
+                    72.0,
+                    130.0,
+                    10.0,
+                ),
+                ("2.1 | Global Timber Model", 72.0, 160.0, 11.0),
+                (
+                    "The model is a dynamic optimization of forest land and harvests over a century.",
+                    72.0,
+                    190.0,
+                    10.0,
+                ),
+            ],
+        );
+        let heads = headings(&[lines(&p)]);
+        let titles: Vec<(String, String)> = heads
+            .iter()
+            .map(|h| (h.number.clone(), h.title.clone()))
+            .collect();
+        assert_eq!(
+            titles,
+            vec![
+                ("1".into(), "INTRODUCTION".into()),
+                ("2.1".into(), "Global Timber Model".into())
+            ]
         );
     }
 

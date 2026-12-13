@@ -201,13 +201,16 @@ impl Knowledge {
             .await
             .unwrap_or_default();
         flatten(&outline, 1, &mut heads);
-        if heads.len() < 2 {
-            let c: Result<Contents, _> = self
-                .call(cx, "document.contents", json!({ "file": file }))
-                .await;
-            if let Ok(c) = c {
-                heads.clear();
-                flatten(&c.sections, 1, &mut heads);
+        // The bookmarks, unless the headings printed on the pages say more: some publishers'
+        // bookmarks list only "Abstract" and "Acknowledgments" around the whole paper.
+        let c: Result<Contents, _> = self
+            .call(cx, "document.contents", json!({ "file": file }))
+            .await;
+        if let Ok(c) = c {
+            let mut printed = vec![];
+            flatten(&c.sections, 1, &mut printed);
+            if printed.len() >= 2 && printed.len() > heads.len() + heads.len() / 2 + 1 {
+                heads = printed;
             }
         }
         heads

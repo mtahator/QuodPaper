@@ -349,8 +349,14 @@ tags: chat, paper chat, pdf chat, composer, send key, ctrl+enter, web search, wi
 connects: #passages #knowledge #inference #search #explain
 practice: command engine ai page
 - Contract `engines/knowledge/CONTRACT.md` (*Chatting with papers*). Pure: `engines/knowledge/core/src/chat.rs` (exact terms of a question, numbered evidence, cites, number checks). Steps: `engines/knowledge/facade/src/chat.rs`. Kept by Workspace as `chats/<id>.json` (`workspace.save_chat`).
-- Code searches first (passages and exact words); the model then chooses `answer`, `find_in_paper`, `search` or `cannot_answer` with an enforced schema (task `chat.step`, at most 3 tool steps), and writes the answer streamed (task `chat.answer`, `[n]` cites). Nothing found → "The paper does not say." without asking a model.
-- Measured with Qwen3-4B on the golden chat set: cites the page 0.82, unanswerable 8/8, 3–5 s an answer (`--ignored` test).
+- A question is planned by rules first (`engines/knowledge/core/src/plan.rs`: the paper as a whole, the sections it names, searches in the paper's words); the sections are read by role in reading order, then code searches (passages and exact words). The model then says whether the passages are enough and, if not, what to search, find exactly or read (task `chat.step`, at most 3 rounds), and writes the answer streamed (task `chat.answer`, `[n]` cites). Nothing found → "The paper does not say." without asking a model.
+- best: "What is the goal of this paper?" reads the paper's opening and its words for an aim, not "goal" and "paper" — `test:the_goal_of_a_paper_reads_its_opening_and_searches_its_words` `test:the_goal_of_a_paper_is_read_from_its_opening_and_not_searched_on_the_web`
+- best: section words name the sections read; a fact question keeps its words — `test:section_words_name_the_sections_to_read` `test:a_fact_question_keeps_its_words_and_a_concept_may_go_to_the_web`
+- best: the model says what is missing and the sections it asks for are read — `test:the_model_reads_the_sections_it_asks_for_before_it_answers`
+- best: only an answer that is a refusal refuses — `test:only_an_answer_that_is_a_refusal_refuses`
+- best: a paper whose bookmarks are only Abstract and Acknowledgments is split by its printed headings ("1 | INTRODUCTION") — `test:a_paper_with_two_bookmarks_is_split_by_its_printed_headings` `test:numbers_with_a_bar_are_headings`
+- Measured with Qwen3-4B on the golden chat set (64 questions, 2026-12-13): cites the page 0.94, expected words 0.94, unanswerable 9/9, mean ≈ 13 s an answer (`--ignored` test).
+- best: a closing "The paper does not say." after a real answer is dropped — `test:a_refusal_added_after_an_answer_is_dropped`
 - best: an answer cites only what it was shown; a sentence with a number its passage lacks is taken out — `test:an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out` `test:a_number_not_in_its_passage_is_taken_out`
 - best: symbols and abbreviations are looked for exactly, and the model may look again — `test:symbols_abbreviations_and_quotes_are_looked_for_exactly` `test:the_model_can_look_for_exact_words_before_it_answers`
 - best: what the papers do not say is said, never filled in — `test:what_the_papers_do_not_say_is_said_and_never_filled_in` `test:golden_answers_with_the_real_model`

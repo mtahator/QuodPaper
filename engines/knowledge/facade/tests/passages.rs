@@ -233,3 +233,42 @@ async fn with_an_embedder_meaning_is_searched_too_and_the_index_is_kept() {
         serde_json::from_value(l2.ok("knowledge.search", json!({ "query": query })).await).unwrap();
     assert!(r2.used_vectors && r2.hits[0].passage.id == r.hits[0].passage.id);
 }
+
+/// GCB Bioenergy's bookmarks list only "Abstract" and "Acknowledgments"; its numbered headings
+/// ("1 | INTRODUCTION", "2 | METHODS"…) are the sections, so a question can go to the right one.
+#[tokio::test]
+async fn a_paper_with_two_bookmarks_is_split_by_its_printed_headings() {
+    let Some(l) = lib(&[".fixtures/papers/gcbb-13013.pdf"], no_model()).await else {
+        return;
+    };
+    let ps = passages(
+        l.ok("knowledge.passages", json!({ "paper": l.ids[0] }))
+            .await,
+    );
+    if std::env::var_os("EP_DEBUG").is_some() {
+        let item = l.ok("workspace.get_paper", json!({ "id": l.ids[0] })).await;
+        let c = l
+            .ok("document.contents", json!({ "file": item["file"] }))
+            .await;
+        for s in c["sections"].as_array().unwrap() {
+            eprintln!("contents: {}", s["title"]);
+        }
+    }
+    let mut seen: Vec<(String, String, u32)> = vec![];
+    for p in &ps {
+        let role = serde_json::to_value(p.role)
+            .unwrap()
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if seen.last().is_none_or(|s| s.0 != p.section_title) {
+            seen.push((p.section_title.clone(), role, p.pages[0]));
+        }
+    }
+    let has = |role: &str| seen.iter().any(|s| s.1 == role);
+    assert!(
+        has("introduction") && has("method") && has("results"),
+        "{seen:#?}"
+    );
+    assert!(seen.len() >= 6, "{seen:#?}");
+}

@@ -7,6 +7,8 @@
 # page      1-based page that answers it
 # passage   words of that page (as printed) that hold the answer
 # expect    each must be in a right answer, whatever the case and punctuation; "a|b" is one or the other
+# also      other pages that answer it as well (a question about the paper as a whole)
+# mode      "facts" (default) or "understanding"
 #
 # Run by engines/knowledge/facade/tests/golden_chat.rs: locating and retrieval (recall@10) always;
 # answers with the real model with `--ignored` (EP_LLM_DIR).
@@ -339,6 +341,80 @@ page = 17
 passage = "Nb denotes the number of initial and boundary training data"
 expect = ["initial", "boundary"]
 
+# --- questions about the paper as a whole and its sections (plan 2026-12-12 B7): they name nothing
+# the paper writes, so they need the planner, not the words
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What is the goal of this paper?"
+page = 1
+also = [2, 12]
+passage = "we present a novel, data-driven modeling approach using physics informed neural networks"
+expect = ["physics informed|physics-informed|pinn"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What data did they use?"
+page = 8
+passage = "a simulated single household environment, and (2) real-world cold storage data"
+expect = ["cold storage|simulat"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What do they conclude?"
+page = 12
+passage = "with a low prediction error (less than 0.25"
+expect = ["0.25|prediction error|less training data|fewer training"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What is the goal of this paper?"
+mode = "understanding"
+page = 1
+also = [2, 12]
+passage = "we present a novel, data-driven modeling approach using physics informed neural networks"
+expect = ["physics informed|physics-informed|pinn"]
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "What is the goal of this paper?"
+page = 1
+also = [2]
+passage = "This study examines the effects of supplying forest biomass on forest ecosystem"
+expect = ["biomass", "ecosystem"]
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "What is the goal of this paper?"
+mode = "understanding"
+page = 1
+also = [2]
+passage = "This study examines the effects of supplying forest biomass on forest ecosystem"
+expect = ["biomass", "ecosystem"]
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "What did they say in the introduction?"
+page = 1
+also = [2]
+passage = "The demand for forest biomass for energy generation has grown"
+expect = ["demand|bioenergy|biomass"]
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "What method was used?"
+page = 2
+also = [3, 4]
+passage = "across six indicators"
+expect = ["indicator|timber model|dynamic"]
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "What are the limitations?"
+page = 10
+passage = "scenario does not take into account current policies"
+expect = ["polic|baseline"]
+
 # --- cannot be answered from the paper
 
 [[case]]
@@ -379,4 +455,9 @@ answerable = false
 [[case]]
 paper = "plos-pone-0232683.pdf"
 q = "How many GPUs were bought for the project?"
+answerable = false
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "Which neural network architecture did the authors train?"
 answerable = false

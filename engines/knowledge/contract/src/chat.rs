@@ -91,6 +91,25 @@ pub enum Tool {
     FindInPaper,
     /// Passages by meaning (`knowledge.search`).
     Search,
+    /// The passages of sections, in reading order (input: what the sections do).
+    ReadSection,
+}
+
+/// What a question was planned to need (plan 2026-12-12 B2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SearchPlan {
+    /// About the paper as a whole: its opening was read first.
+    #[serde(default)]
+    pub whole: bool,
+    /// About the paper itself: nothing was searched on the web.
+    #[serde(default)]
+    pub about_paper: bool,
+    /// Sections read, by what they do.
+    #[serde(default)]
+    pub roles: Vec<crate::Role>,
+    /// Searches made for it.
+    #[serde(default)]
+    pub queries: Vec<String>,
 }
 
 /// One tool step of an answer.
@@ -160,6 +179,9 @@ pub struct ChatTurn {
     /// The model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// What the question was planned to need.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<SearchPlan>,
     /// Time taken.
     pub total_ms: i64,
     /// When it was asked (ms since 1970).
@@ -218,6 +240,10 @@ pub struct RenameChat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatStep {
+    /// What the question needs is worked out.
+    Planning,
+    /// Sections are read.
+    Reading,
     /// The papers are searched.
     Searching,
     /// The model looks for words.
@@ -244,6 +270,9 @@ pub struct Chatting {
     /// The answer so far.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What is being done, for the person: "Looking in Methods", "Searching \"carbon stock\"".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// The finished turn (with `done`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<ChatTurn>,

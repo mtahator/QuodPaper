@@ -336,8 +336,82 @@ pub fn check_answer(answer: &str, text_of: &dyn Fn(u32) -> Option<String>) -> Ch
     }
 }
 
+/// An answer with what the papers say, without a closing "The paper does not say." the model
+/// added by habit (a small model often ends so even after answering).
+#[must_use]
+pub fn without_closing_refusal(answer: &str) -> String {
+    let t = answer.trim_end();
+    for end in ["The paper does not say.", "The papers do not say."] {
+        if let Some(head) = t.strip_suffix(end) {
+            let head = head.trim_end();
+            if !head.is_empty()
+                && !refuses(head)
+                && (head.ends_with('\n')
+                    || head.ends_with(']')
+                    || head.ends_with('.')
+                    || head.ends_with(')'))
+            {
+                return head.to_string();
+            }
+        }
+    }
+    answer.to_string()
+}
+
+/// Whether an answer is a refusal: it says the papers do not answer, and says little else. An
+/// answer that tells what the paper does say and then "it does not say how…" is kept.
+#[must_use]
+pub fn refuses(answer: &str) -> bool {
+    let a = without_cites(answer).trim().to_lowercase();
+    if a.is_empty() {
+        return true;
+    }
+    let says_not = [
+        "does not say",
+        "do not say",
+        "does not mention",
+        "not found in the paper",
+        "no information",
+    ]
+    .iter()
+    .any(|k| a.contains(k));
+    let opening = [
+        "the paper does not",
+        "the papers do not",
+        "the passages do not",
+        "not found",
+        "no information",
+    ]
+    .iter()
+    .any(|k| a.starts_with(k));
+    says_not && (opening || a.chars().count() < 120)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refusal_added_after_an_answer_is_dropped() {
+        assert_eq!(
+            without_closing_refusal("- They use PINNs [1].\n\nThe paper does not say."),
+            "- They use PINNs [1]."
+        );
+        assert_eq!(
+            without_closing_refusal("The paper does not say."),
+            "The paper does not say."
+        );
+    }
+
+    #[test]
+    fn only_an_answer_that_is_a_refusal_refuses() {
+        assert!(refuses("The paper does not say."));
+        assert!(refuses("The papers do not say which dataset was used [1]."));
+        assert!(refuses(""));
+        assert!(!refuses(
+            "The study assesses how forest biomass supply affects forest carbon and ecosystem services [1]. \
+             It finds that plantations can grow without losing natural forest [2]. The paper does not say how costs are split."
+        ));
+    }
+
     use super::*;
 
     #[test]

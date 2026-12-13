@@ -349,6 +349,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
   const stepText = (): string => {
     const a = asking();
     if (!a) return "";
+    if (a.detail && a.step !== "answering") return `${a.detail}…`;
     return a.step === "finding" ? t("chat.step.finding_any") : t(`chat.step.${a.step === "done" ? "checking" : a.step}`);
   };
 

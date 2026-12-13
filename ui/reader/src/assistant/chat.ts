@@ -7,13 +7,15 @@ import { createSignal } from "solid-js";
 import { bus, cancelCall, onBusEvent } from "../host";
 
 /** Where an answer is (event `knowledge.chatting`). */
-export type ChatStep = "searching" | "finding" | "web" | "answering" | "checking" | "done";
+export type ChatStep = "planning" | "reading" | "searching" | "finding" | "web" | "answering" | "checking" | "done";
 
 /** The answer being made. */
 export interface Asking {
   id: string;
   question: string;
   step: ChatStep;
+  /** What is being done: "Looking in Method", "Searching "carbon stock"". */
+  detail?: string;
   text: string;
   /** The chat it goes into (from the first event, for a new chat). */
   chat?: string;
@@ -72,8 +74,10 @@ function listen(): void {
   if (listening) return;
   listening = true;
   void onBusEvent("knowledge.chatting", (e) => {
-    const d = e.data as { id: string; chat: string; step: ChatStep; text?: string | null };
-    setAsking((a) => (a && a.id === d.id ? { ...a, chat: d.chat, step: d.step, text: d.text ?? a.text } : a));
+    const d = e.data as { id: string; chat: string; step: ChatStep; text?: string | null; detail?: string | null };
+    setAsking((a) =>
+      a && a.id === d.id ? { ...a, chat: d.chat, step: d.step, detail: d.detail ?? undefined, text: d.text ?? a.text } : a,
+    );
   });
 }
 
@@ -112,7 +116,7 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   listen();
   setFailure(null);
   const id = crypto.randomUUID();
-  setAsking({ id, question: q, step: "searching", text: "" });
+  setAsking({ id, question: q, step: "planning", text: "" });
   const c = chat();
   try {
     const turn = await bus(
