@@ -89,6 +89,7 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
           ) : p.kind === "mention" ? (
             <MentionPeek
               p={p}
+              paper={props.paper}
               show={(object) => <RegionPeek p={{ kind: "object", at: p.at, file: p.file, object, mention: p.mention }} paper={props.paper} goTo={props.goTo} />}
             />
           ) : p.kind === "symbol" ? (

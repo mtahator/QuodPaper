@@ -163,6 +163,39 @@ export interface ApplyFolders {
   groups: FolderGroup[];
 }
 
+/** Input of `workspace.attach`. */
+export interface Attach {
+  /** The paper. */
+  paper: PaperId;
+  /** The file on this computer. */
+  path: string;
+}
+
+/** A file attached to a paper. */
+export type Attachment = {
+  /** When it was attached (ms since 1970). */
+  added_ms: number;
+  /** A PDF: the paper of the library that holds it. */
+  as_paper?: PaperId | null;
+  /** The stored file. */
+  file: BlobRef;
+  /** What it is. */
+  kind: AttachmentKind;
+  /** Its file name ("Supplementary Data 1.csv"). */
+  name: string;
+  /** The paper it belongs to. */
+  paper: PaperId;
+};
+
+/** What an attached file is. */
+export type AttachmentKind = "pdf" | "csv" | "tsv";
+
+/** Input of `workspace.attachments`. */
+export type AttachmentsQuery = {
+  /** One paper's; all of them when missing. */
+  paper?: unknown & (PaperId | null);
+};
+
 /** What an explanation was made from. */
 export type Basis = "caption" | "text" | "mentions" | "words" | "cells" | "formula" | "picture";
 
@@ -566,6 +599,14 @@ export type DataClass = "public_paper" | "confidential_dataset" | "unpublished_i
 
 /** Where the data goes. */
 export type Destination = "device" | "our_server" | "external";
+
+/** Input of `workspace.detach`. */
+export interface Detach {
+  /** The attached file. */
+  file: BlobRef;
+  /** The paper. */
+  paper: PaperId;
+}
 
 /** The digest of a paper. */
 export type Digest = {

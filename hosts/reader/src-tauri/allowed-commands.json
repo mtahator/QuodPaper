@@ -126,6 +126,9 @@
     "inference.set_server_models",
     "workspace.set_air_gap",
     "workspace.air_gap",
+    "workspace.attach",
+    "workspace.attachments",
+    "workspace.detach",
     "knowledge.sensitivity"
   ]
 }

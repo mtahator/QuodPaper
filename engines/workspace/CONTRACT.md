@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.11.0      Stability: experimental      Tier: T1
+Version: 0.12.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -70,6 +70,21 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 `Paper.air_gapped` and `Collection.air_gapped` say it (migration 9).
 
+### Supplementary files (plan C7)
+
+| Command | Input → Output | Permission |
+|---|---|---|
+| `workspace.attach` | `{ paper, path }` → `Attachment` | create |
+| `workspace.attachments` | `{ paper? }` → `[Attachment]` (one paper's, or all of them) | read |
+| `workspace.detach` | `{ paper, file }` → `null` (the file stays in the store; an attached PDF stays a paper of the library) | create |
+
+`Attachment { paper, file: BlobRef, name, kind: pdf | csv | tsv, as_paper?, added_ms }`.
+- A PDF is stored like an added paper (the same paper when it is in the library already); `as_paper` is that paper, so it opens in the Reader and its figures and tables are found. The library shows it under the paper it belongs to.
+- CSV and TSV files are kept in the store as they are (`text/csv`, `text/tab-separated-values`); the Reader reads them through `ep://blob`.
+- Other files are refused with `unsupported_file` (XLSX needs a reader that is not yet part of the app).
+- Attaching the same file to the same paper again changes nothing. Migration 10.
+- Event `workspace.attachments_changed` (`{ paper }`).
+
 ### Zotero, read only (plan C2)
 
 | Command | Input → Output | Permission |
@@ -88,7 +103,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 Error kinds: `no_project_open`, `not_found`, `unsupported_file`, `folder_in_use`, `bad_format`, `exists` (collection name taken), `conflict` (notes changed meanwhile), `io`.
 
 ## Events (hub)
-- `workspace.opened` (`ProjectInfo`), `workspace.paper_added` (`Paper`), `workspace.paper_changed` (`Paper`), `workspace.notes_changed` (`{ paper, version }`).
+- `workspace.opened` (`ProjectInfo`), `workspace.paper_added` (`Paper`), `workspace.paper_changed` (`Paper`), `workspace.notes_changed` (`{ paper, version }`), `workspace.attachments_changed` (`{ paper }`).
 
 The same facts are appended to the project's event log; opening a project also makes its log the bus's provenance log.
 
@@ -106,6 +121,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.12.0 (2026-12-13): supplementary files — `attach`, `attachments`, `detach`, event `attachments_changed`; migration 10 (C7).
 - 0.11.0 (2026-12-13): papers and folders kept offline — `set_air_gap`, `air_gap`, `Paper.air_gapped`, `Collection.air_gapped`; migration 9 (C3).
 - 0.10.0 (2026-12-13): Zotero, read only — `zotero_status`, `zotero_library`, `zotero_import`; `Paper.external`; migration 8 (C2).
 - 0.9.0 (2026-12-11): `notes_version`, to read an earlier version of the notes before restoring it.

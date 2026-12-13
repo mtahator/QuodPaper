@@ -3,9 +3,11 @@
 // A number outside this PDF (supplementary material) or past the paper's last one says so.
 
 import type { DocObject, MentionTarget } from "@electropaper/bindings";
-import { Card, IconButton, Skeleton, t } from "@electropaper/kit";
+import { Button, Card, IconButton, Skeleton, t } from "@electropaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
+import { attachmentsOf, supplements } from "./attachments";
+import { attachmentFor } from "./sheet";
 import { type Peek, objectsOf, setPeek } from "./state";
 import { stepIndex, targetName } from "./targets";
 
@@ -13,6 +15,8 @@ type MentionPeekProps = {
   p: Extract<Peek, { kind: "mention" }>;
   /** Shows one object the way every popover does. */
   show: (object: DocObject) => JSX.Element;
+  /** The paper the mention is in (for its supplementary files). */
+  paper: string;
 };
 
 /** The word of a mention for a number on its own: "Figure", "Table", "Supplementary Data". */
@@ -90,6 +94,14 @@ export function MentionPeek(props: MentionPeekProps): JSX.Element {
                       ? t("intel.not_in_paper", { what: name(x) })
                       : t("intel.not_found_yet", { what: name(x) })}
                 </p>
+                {/* An attached supplementary file that holds it (plan C7). */}
+                <Show when={x.missing === "supplementary" && attachmentFor(name(x), attachmentsOf(props.paper))}>
+                  {(hit) => (
+                    <Button icon="file-plus" onClick={() => (setPeek(null), supplements.open(hit().file, hit().label))}>
+                      {t("supplement.open_in", { name: hit().file.name })}
+                    </Button>
+                  )}
+                </Show>
               </Card>
             }
           >

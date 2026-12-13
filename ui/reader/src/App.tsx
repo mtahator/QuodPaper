@@ -63,6 +63,9 @@ import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
 import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, splitSame, toggleSplit, updatePaper } from "./shell/session";
 import { keepPinsOf } from "./intel/pins";
+import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
+import { findLabelled } from "./intel/sheet";
+import { SheetView } from "./intel/SheetView";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
@@ -340,6 +343,19 @@ export function App(): JSX.Element {
   };
 
   // A place of a paper that may not be open yet (asking the library).
+  // An SI PDF opens as a paper; at the figure or table a mention names, when it is found (plan C7).
+  supplements.open = (a, label) => {
+    if (a.kind !== "pdf" || !a.as_paper) {
+      setSheetOpen(a);
+      return;
+    }
+    void bus("workspace.get_paper", { id: a.as_paper }).then(async (p) => {
+      if (!label) return openAt(p, 1, 0);
+      const c = await bus("document.contents", { file: p.file }).catch(() => null);
+      const o = c ? findLabelled([...c.figures, ...c.tables], label) : null;
+      openAt(p, o?.rect.page ?? 1, Math.max(0, (o?.rect.y0 ?? 0) - 40));
+    });
+  };
   const openAt = (p: Paper, page: number, y: number): void => {
     openTab(p);
     const end = Date.now() + 15000;
@@ -824,6 +840,9 @@ export function App(): JSX.Element {
             </div>
           </Show>
         </div>
+      </Show>
+      <Show when={sheetOpen()} keyed>
+        {(a) => <SheetView file={a} onClose={() => setSheetOpen(null)} />}
       </Show>
       <StatusLine
         left={

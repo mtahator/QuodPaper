@@ -164,6 +164,22 @@ try {
   const gap = await call("workspace.air_gap", { papers: [grinder?.id] });
   const sensitivity = await call("knowledge.sensitivity", { papers: [grinder?.id], files: [] });
   check("keep_offline", !!marked && grinder?.air_gapped === true && gap.air_gapped === true && sensitivity.local_only === true, { marked: !!marked, gap, sensitivity });
+
+  // Supplementary files (plan C7): a sheet attached to a paper is listed under it and opens beside
+  // the paper in a grid that searches and sorts. (Picking files is the system dialog, so the step
+  // attaches through the bus, as the dialog's choice does.)
+  const sheetFile = join(scratch, "Supplementary Data 1.csv");
+  writeFileSync(sheetFile, ["gene,tissue,score", ...Array.from({ length: 5000 }, (_, i) => `g${i},${i % 2 ? "lung" : "liver"},${(i * 37) % 1000}`)].join("\r\n"));
+  const attached = await call("workspace.attach", { paper: grinder?.id, path: sheetFile });
+  const listedFile = await s.until(`[...document.querySelectorAll(".paper-item")].find((c) => c.textContent.includes("Grinder manual"))?.querySelector(".paper-file")?.textContent ?? null`, 8000).catch(() => null);
+  await s.js(`[...document.querySelectorAll(".paper-item")].find((c) => c.textContent.includes("Grinder manual")).querySelector(".paper-file").click()`);
+  const counted = await s.until(`document.querySelector(".sheet-view .muted")?.textContent?.includes("5000 of 5000") ? document.querySelectorAll(".sheet-view .sheet-cell").length : null`, 10000).catch(() => null);
+  await s.js(`(() => { const i = document.querySelector('.sheet-view [aria-label="Search the sheet"]'); i.value = "lung"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+  const lung = await s.until(`document.querySelector(".sheet-view .muted")?.textContent?.includes("2500 of 5000") ? true : null`, 5000).catch(() => null);
+  await s.js(`document.querySelector('.sheet-view [aria-label="Sort by score"]').click()`);
+  const firstScore = await s.until(`document.querySelectorAll(".sheet-view .sheet-body .sheet-cell")[2]?.textContent ?? null`, 5000).catch(() => null);
+  await s.js(`document.querySelector('.sheet-view [aria-label="Close"]').click()`);
+  check("supplementary_sheet", attached?.kind === "csv" && listedFile?.includes("Supplementary Data 1.csv") && counted > 0 && counted < 5000 * 3 && !!lung && firstScore === "1", { listedFile, drawn: counted, lung: !!lung, firstScore });
 } catch (e) {
   report.error = String(e?.stack ?? e);
   failures.push("exception");

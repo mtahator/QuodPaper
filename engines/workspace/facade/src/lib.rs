@@ -27,6 +27,7 @@ use ep_workspace_core::{
 use parking_lot::RwLock;
 
 mod airgap;
+mod attachments;
 mod digests;
 mod folders;
 mod library;
@@ -478,6 +479,24 @@ impl Workspace {
             "Whether any of some papers is kept offline, itself or by a folder",
             Permission::read(),
             air_gap
+        );
+        reg!(
+            cmd::ATTACH,
+            "Attach a supplementary file (PDF, CSV, TSV) to a paper",
+            Permission::create(),
+            attach
+        );
+        reg!(
+            cmd::ATTACHMENTS,
+            "The files attached to a paper, or to every paper",
+            Permission::read(),
+            attachments
+        );
+        reg!(
+            cmd::DETACH,
+            "Take an attached file off a paper",
+            Permission::create(),
+            detach
         );
         reg!(
             cmd::ZOTERO_STATUS,

@@ -8,6 +8,7 @@ import Bookmark from "lucide-solid/icons/bookmark";
 import BookmarkPlus from "lucide-solid/icons/bookmark-plus";
 import Check from "lucide-solid/icons/check";
 import CloudOff from "lucide-solid/icons/cloud-off";
+import FileText from "lucide-solid/icons/file-text";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
@@ -144,6 +145,7 @@ export const ICONS = {
   cloud: Cloud,
   "cloud-off": CloudOff,
   pin: Pin,
+  "file-text": FileText,
   globe: Globe,
   "circle-help": CircleHelp,
   "arrow-up": ArrowUp,

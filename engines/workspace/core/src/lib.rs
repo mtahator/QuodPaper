@@ -216,6 +216,21 @@ pub const MIGRATIONS: &[(u32, &str, &str)] = &[
         "ALTER TABLE paper ADD COLUMN air_gapped INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE collection ADD COLUMN air_gapped INTEGER NOT NULL DEFAULT 0;",
     ),
+    (
+        10,
+        "supplementary files of a paper",
+        "CREATE TABLE attachment (
+        paper TEXT NOT NULL REFERENCES paper(id),
+        hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        media_type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        as_paper TEXT REFERENCES paper(id),
+        added_ms INTEGER NOT NULL,
+        PRIMARY KEY (paper, hash)
+    );",
+    ),
 ];
 
 /// Seconds counted from one `record_reading` report at most (the UI reports every few seconds;

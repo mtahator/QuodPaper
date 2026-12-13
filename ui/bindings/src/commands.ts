@@ -203,6 +203,10 @@ export interface Commands {
   "workspace.air_gap": { input: T.AirGapQuery; output: T.AirGap };
   /** Put groups of papers into folders, all of it or nothing */
   "workspace.apply_folders": { input: T.ApplyFolders; output: T.AppliedFolders };
+  /** Attach a supplementary file (PDF, CSV, TSV) to a paper */
+  "workspace.attach": { input: T.Attach; output: T.Attachment };
+  /** The files attached to a paper, or to every paper */
+  "workspace.attachments": { input: T.AttachmentsQuery; output: T.Attachment[] };
   /** Tell what kind of file this is (by content) */
   "workspace.classify": { input: T.FilePath; output: T.Classification };
   /** Make a collection */
@@ -213,6 +217,8 @@ export interface Commands {
   "workspace.current": { input: null; output: T.ProjectInfo | null };
   /** Delete a collection (its papers stay in the library) */
   "workspace.delete_collection": { input: T.CollectionRef; output: null };
+  /** Take an attached file off a paper */
+  "workspace.detach": { input: T.Detach; output: null };
   /** Keep the person's correction beside an entry */
   "workspace.edit_provenance": { input: T.EditProvenance; output: T.Provenance };
   /** Delete entries of what AI said or what changed */

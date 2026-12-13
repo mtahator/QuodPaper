@@ -9,12 +9,14 @@ use serde::{Deserialize, Serialize};
 
 pub use ep_types::{BlobRef, CollectionId, Hash, MediaType, PaperId, ProjectId};
 
+mod attachments;
 mod digests;
 mod folders;
 mod library;
 mod notes;
 mod provenance;
 mod zotero;
+pub use attachments::*;
 pub use digests::*;
 pub use folders::*;
 pub use library::*;
@@ -23,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.0";
+pub const VERSION: &str = "0.12.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -60,6 +62,12 @@ pub mod commands {
     pub const SET_AIR_GAP: &str = "workspace.set_air_gap";
     /// Whether any of some papers (by id or file) is kept offline, itself or by a folder.
     pub const AIR_GAP: &str = "workspace.air_gap";
+    /// Attach a supplementary file to a paper (plan C7).
+    pub const ATTACH: &str = "workspace.attach";
+    /// The files attached to a paper, or to every paper.
+    pub const ATTACHMENTS: &str = "workspace.attachments";
+    /// Take an attached file off a paper.
+    pub const DETACH: &str = "workspace.detach";
     /// Command: take a paper out of the library (undoable until the library is next opened).
     pub const REMOVE_PAPER: &str = "workspace.remove_paper";
     /// Command: bring a removed paper back.
@@ -397,6 +405,8 @@ pub mod errors {
 
 /// Events published on the hub.
 pub mod events {
+    /// The files attached to a paper changed. Data: `{ paper }`.
+    pub const ATTACHMENTS_CHANGED: &str = "workspace.attachments_changed";
     /// A paper's notebook was saved. Data: `{ paper, version }`.
     pub const NOTES_CHANGED: &str = "workspace.notes_changed";
     /// A library or project was opened. Data: `ProjectInfo`.

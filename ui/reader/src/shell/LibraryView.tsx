@@ -12,6 +12,7 @@ import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, pr
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
+import { attachFiles, attachmentsOf, detach, refreshAttachments, supplementPapers, supplements } from "../intel/attachments";
 import { AskView } from "./AskView";
 import { BrainMark } from "./BrainMark";
 import { FolderPath, FolderTiles, FolderTree, dropOn, folderMenu, setDropOn } from "./LibraryFolders";
@@ -58,6 +59,12 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
   let anchor: string | null = null;
   const chosen = createMemo(() => papers().filter((p) => selected().has(p.id)));
+  onMount(() => void refreshAttachments());
+  // An SI PDF is listed under the paper it belongs to, not on its own (plan C7).
+  const listed = createMemo(() => {
+    const si = supplementPapers();
+    return si.size === 0 ? papers() : papers().filter((p) => !si.has(p.id));
+  });
   // Only what is shown can be selected: nothing unseen is moved or removed.
   createEffect(() => {
     const here = new Set(papers().map((p) => p.id));
@@ -221,6 +228,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
           .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => void navigator.clipboard.writeText(e.citekey ?? "").then(() => showToast(t("cite.copied"))) })),
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
+        { label: t("supplement.attach"), icon: "file-plus", run: () => void attachFiles(p.id, t("supplement.attach")).then((n) => n > 0 && showToast(t("supplement.attached", { n }))).catch(props.onError) },
         { label: p.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => void setAirGap({ paper: p.id }, !p.air_gapped).catch(props.onError) },
         { separator: true },
         { label: t("library.remove"), icon: "trash", shortcut: "Delete", run: () => remove([p]) },
@@ -341,7 +349,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             when={view() === "covers"}
             fallback={
               <ul class="paper-list">
-                <For each={papers()}>
+                <For each={listed()}>
                   {(p) => (
                     <li class="paper-item" classList={{ selected: selected().has(p.id) }} data-paper={p.id} tabIndex={-1} onKeyDown={(e) => keys(e, p)} onPointerDown={(e) => onPress(e, p)}>
                       <Check paper={p} />
@@ -394,6 +402,21 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                         </Show>
                         <IconButton icon="ellipsis" size="sm" class="row-action" label={t("library.paper_menu")} onClick={(e) => menu(e.currentTarget.getBoundingClientRect(), p)} />
                       </div>
+                      <Show when={attachmentsOf(p.id).length > 0}>
+                        <ul class="paper-files" aria-label={t("supplement.files")}>
+                          <For each={attachmentsOf(p.id)}>
+                            {(a) => (
+                              <li>
+                                <button type="button" class="paper-file" aria-label={t("supplement.open", { name: a.name })} onClick={() => supplements.open(a, null)}>
+                                  <Icon name={a.kind === "pdf" ? "file-text" : "table"} size={13} />
+                                  {a.name}
+                                </button>
+                                <IconButton icon="x" size="sm" class="row-action" label={t("supplement.detach")} onClick={() => void detach(p.id, a.file).catch(props.onError)} />
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </Show>
                     </li>
                   )}
                 </For>
@@ -401,7 +424,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             }
           >
             <ul class="paper-covers">
-              <For each={papers()}>
+              <For each={listed()}>
                 {(p) => (
                   <li class="paper-cover" classList={{ selected: selected().has(p.id) }} data-paper={p.id} tabIndex={-1} onKeyDown={(e) => keys(e, p)} onPointerDown={(e) => onPress(e, p)}>
                     <Check paper={p} />

@@ -293,6 +293,18 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #supplementary Supplementary files of a paper (C7)
+tags: supplementary, SI, supporting information, attach, attachment, csv, tsv, sheet, grid, Table S2, Supplementary Data
+connects: #tables-exact, #hover
+practice: engine
+- Engine: `engines/workspace/facade/src/attachments.rs` (`workspace.attach`, `attachments`, `detach`; an SI PDF is stored as a paper of the library, sheets as they are; migration 10), contract `engines/workspace/contract/src/attachments.rs` (workspace contract 0.12.0, *Supplementary files*).
+- UI: `ui/reader/src/intel/attachments.ts` (state, *Attach supplementary files…*), `intel/SheetView.tsx` (virtualised grid beside the paper: search, a filter per column, sort), `intel/sheet.ts` (CSV/TSV reading, the view, which file a mention names, labels in an SI PDF); the library lists files under their paper (`shell/LibraryView.tsx`); a "Table S2" mention offers *Open in …* (`intel/MentionPeek.tsx`), an SI PDF opening at that label (`App.tsx` `supplements.open`).
+- Not yet: XLSX (needs the `calamine` crate, a download to approve).
+- best: attach, list and take off supplementary files — `test:attach_list_and_take_off_supplementary_files`
+- best: a mention names an attached sheet, or a label in the SI PDF — `test:a mention names an attached sheet, or a label in the SI PDF`
+- best: 200 000 rows are filtered and sorted quickly — `test:200 000 rows are filtered and sorted quickly`
+check: `cargo test -p ep-workspace --test attachments` · `node --test ui/reader/tests/sheet.test.mjs` · `node e2e/library.mjs …` (step `supplementary_sheet`)
+
 ## #tables-exact Tables exactly, and their exports (C6)
 tags: table, regression table, standard error, significance stars, merged header, multi-row header, notes under table, export, csv, tsv, markdown, latex, booktabs, pandas
 connects: #hover
