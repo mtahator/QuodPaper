@@ -63,6 +63,12 @@
       "CitationMarker": {
         "description": "An in-text citation marker (\"[12]\", \"[3–5, 9]\", \"(Smith et al., 2020)\").",
         "properties": {
+          "confidence": {
+            "default": 1.0,
+            "description": "1 when the code is sure; lower when a link had to be guessed (a surname shared by entries).",
+            "format": "float",
+            "type": "number"
+          },
           "entries": {
             "description": "Indexes into the reference list (0-based), in order.",
             "items": {
@@ -79,6 +85,22 @@
             },
             "type": "array"
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LinkReview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the language model changed, added or doubted this link."
+          },
+          "style": {
+            "$ref": "#/$defs/MarkerStyle",
+            "default": "bracket",
+            "description": "How it is printed."
+          },
           "text": {
             "description": "The text as printed.",
             "type": "string"
@@ -90,6 +112,84 @@
           "entries"
         ],
         "type": "object"
+      },
+      "LinkReview": {
+        "description": "What the language model said about a link (A6), kept with the link it changed.",
+        "properties": {
+          "id": {
+            "description": "The override's id (for `document.clear_link_override`).",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "description": "The model that said it.",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/$defs/OverrideKind",
+            "description": "`changed`, `added` or `unsure`."
+          },
+          "why": {
+            "default": "",
+            "description": "Why, in a few words, as the model said it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "MarkerStyle": {
+        "description": "How a citation is printed.",
+        "oneOf": [
+          {
+            "const": "bracket",
+            "description": "\"[12]\", \"[3–5, 9]\", \"Ref. 12\".",
+            "type": "string"
+          },
+          {
+            "const": "superscript",
+            "description": "Raised small numbers: \"emissions¹²\".",
+            "type": "string"
+          },
+          {
+            "const": "author_year",
+            "description": "\"(Smith et al., 2020a, b; Lee, 2019)\".",
+            "type": "string"
+          },
+          {
+            "const": "narrative",
+            "description": "\"Smith et al. (2020)\".",
+            "type": "string"
+          },
+          {
+            "const": "link",
+            "description": "Found from the PDF's own link into the reference list.",
+            "type": "string"
+          }
+        ]
+      },
+      "OverrideKind": {
+        "description": "What an override does.",
+        "oneOf": [
+          {
+            "const": "changed",
+            "description": "The link now points elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "added",
+            "description": "A link the code had missed.",
+            "type": "string"
+          },
+          {
+            "const": "unsure",
+            "description": "The link is kept, but the model doubts it.",
+            "type": "string"
+          }
+        ]
       },
       "PagePoint": {
         "description": "A point on a page.",

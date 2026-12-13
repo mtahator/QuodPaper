@@ -547,7 +547,7 @@ targets = [
 [[object]]
 label = "Figure 1"
 page = 3
-rect = [45.6, 23.2, 549.7, 284.3]
+rect = [47.8, 47.2, 286.0, 284.3]
 caption = [45.6, 296.9, 290.2, 320.9]
 
 [[object]]

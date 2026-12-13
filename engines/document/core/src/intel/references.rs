@@ -19,17 +19,29 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)^(?:\d+\.?\s+|[IVX]+\.\s+)?(references|bibliography|literature cited|works cited|reference list)$",
     )
 });
-static END: LazyLock<Regex> =
-    LazyLock::new(|| re(r"^(?:Appendix\b|APPENDIX\b|Supplementary|[A-H]\.?\s+\p{Lu}[\w ]{2,60}$)"));
+/// Where the list ends: an appendix, or one of the end-matter headings journals print after it.
+static END: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"^(?:Appendix\b|APPENDIX\b|[A-H]\.?\s+\p{Lu}[\w ]{2,60}$|(?i:supporting\s+information|supplementary(?:\s+(?:information|materials?|data))?|acknowledge?ments?|author\s+contributions?|competing\s+interests?|conflicts?\s+of\s+interest|declaration\s+of\s+competing|data\s+availability|funding(?:\s+information)?|additional\s+information|extended\s+data|how\s+to\s+cite|credit\s+authorship|orcid|peer\s+review\s+information|publisher['’]s\s+note|reprints\s+and\s+permissions)\b)",
+    )
+});
 static BRACKET: LazyLock<Regex> = LazyLock::new(|| re(r"^\[([^\]]{1,12})\]\s*"));
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d{1,3})\.\s+"));
-static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})[a-z]?\b"));
+static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})([a-z])?\b"));
+/// A DOI cut at a line end: "10.1016/j." + "enbuild.2021.111604".
+static DOI_BREAK: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(10\.\d{4,9}/\S*?[./\-_])\s+([A-Za-z0-9][^\s,;]*)"));
+/// An acronym in brackets: "European Commission (EC)".
+static ACRONYM: LazyLock<Regex> = LazyLock::new(|| re(r"\((\p{Lu}{2,10})\)"));
 static DOI: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(10\.\d{4,9}/[^\s,;]+)"));
 static ARXIV: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)arxiv[:\s]*(?:abs/)?(\d{4}\.\d{4,5}(?:v\d+)?)"));
 static URL: LazyLock<Regex> = LazyLock::new(|| re(r"https?://[^\s]+"));
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| re(r#"[“"]([^”"]{8,})[”"]"#));
 static SURNAME_FIRST: LazyLock<Regex> = LazyLock::new(|| re(r"^\p{Lu}[\p{L}'’\-]+,\s+\p{Lu}"));
+/// An entry by an organisation: "EC, 2021a.", "Swedish Forest Agency, 2022.", "FAO (2020).".
+static ORG_FIRST: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^\p{Lu}[\p{L}&'’\-\s().]{0,80}?(?:,\s*|\s*\(\s*)(?:19|20)\d{2}[a-z]?\b"));
 
 /// Where the reference list starts: the line after its heading.
 fn start(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
@@ -93,12 +105,16 @@ fn starts(style: Style, l: &Line, prev: Option<&Line>, left: f32) -> bool {
             let Some(p) = prev else { return true };
             // A new column or page, or back at the left edge after an indented line.
             if l.page != p.page || l.rect.y0 < p.rect.y0 - 1.0 {
-                return SURNAME_FIRST.is_match(&l.text) || l.rect.x0 <= left + 2.0;
+                return SURNAME_FIRST.is_match(&l.text)
+                    || ORG_FIRST.is_match(&l.text)
+                    || l.rect.x0 <= left + 2.0;
             }
             let outdent = l.rect.x0 < p.rect.x0 - 3.0;
             let at_left = (l.rect.x0 - left).abs() < 2.5;
             outdent
-                || (at_left && p.text.trim_end().ends_with('.') && SURNAME_FIRST.is_match(&l.text))
+                || (at_left
+                    && p.text.trim_end().ends_with('.')
+                    && (SURNAME_FIRST.is_match(&l.text) || ORG_FIRST.is_match(&l.text)))
         }
     }
 }
@@ -119,7 +135,22 @@ pub fn references(pages: &[Vec<Line>]) -> Vec<Reference> {
             .filter(|o| o.page == l.page && (o.rect.x0 - l.rect.x0).abs() < 40.0)
             .map(|o| o.rect.x0)
             .fold(f32::INFINITY, f32::min);
-        let prev = if i > 0 { lines.get(i - 1) } else { None };
+        // The line before, or the first piece of it when the text split one line in two
+        // (so the second piece does not make the next line look outdented).
+        let prev = i.checked_sub(1).and_then(|j| lines.get(j)).map(|p| {
+            lines[..i]
+                .iter()
+                .rev()
+                .take(4)
+                .filter(|o| {
+                    o.page == p.page
+                        && (o.rect.y0 - p.rect.y0).abs() < 2.0
+                        && o.rect.x0 < p.rect.x0
+                        && p.rect.x0 - o.rect.x1 < 40.0
+                })
+                .min_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0))
+                .unwrap_or(p)
+        });
         if groups.is_empty() || starts(st, l, prev, left) {
             groups.push(vec![l.clone()]);
         } else if let Some(g) = groups.last_mut() {
@@ -169,21 +200,58 @@ fn entry(index: u32, g: &[Line], st: Style) -> Reference {
         .iter()
         .filter(|l| l.page == first.page)
         .fold(first.rect, |r, l| r.union(&l.rect));
-    let year = YEAR.captures(&text).map(|c| c[1].to_string());
+    let years = YEAR.captures(&text);
+    let year = years.as_ref().map(|c| c[1].to_string());
+    let year_suffix = years
+        .as_ref()
+        .and_then(|c| c.get(2))
+        .map(|m| m.as_str().to_string());
+    // A DOI broken over two lines: join the piece on the next line, unless that is a new word
+    // ("URL", "Available", "http…") or, after a full stop, has no digits, dots or slashes.
+    let joined = DOI_BREAK.replace_all(&text, |c: &regex::Captures| {
+        let next = &c[2];
+        let word = next.to_lowercase();
+        let new_word = [
+            "url",
+            "http",
+            "doi",
+            "available",
+            "accessed",
+            "retrieved",
+            "arxiv",
+            "pmid",
+            "issn",
+            "isbn",
+        ]
+        .iter()
+        .any(|w| word.starts_with(w));
+        let doi_like = next
+            .trim_end_matches(['.', ')'])
+            .contains(|ch: char| ch.is_ascii_digit() || ch == '.' || ch == '/');
+        let after_stop = c[1].ends_with('.') && !doi_like;
+        if new_word || after_stop {
+            format!("{} {next}", &c[1])
+        } else {
+            format!("{}{next}", &c[1])
+        }
+    });
     let doi = DOI
-        .captures(&text)
+        .captures(&joined)
         .map(|c| c[1].trim_end_matches(['.', ')']).to_lowercase());
     let arxiv = ARXIV.captures(&text).map(|c| c[1].to_string());
     let url = URL
         .find(&text)
         .map(|m| m.as_str().trim_end_matches(['.', ')', ',']).to_string());
     let (authors, title) = authors_title(&text);
+    let aliases = aliases(&text, &authors);
     Reference {
         index,
         label,
         text,
         authors,
         year,
+        year_suffix,
+        aliases,
         title,
         doi,
         arxiv,
@@ -194,6 +262,53 @@ fn entry(index: u32, g: &[Line], st: Style) -> Reference {
             ..rect
         },
     }
+}
+
+/// Other names an entry is cited by. An organisation as author is cited by its acronym: "EC,
+/// 2021a." (printed in small capitals, so the text may read "Ec"), "European Commission (EC)",
+/// "Swedish Forest Agency" → "SFA". The first author's surname as printed is always one.
+fn aliases(text: &str, authors: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |s: &str| {
+        let s = s.trim().trim_matches(|c: char| !c.is_alphanumeric());
+        if s.chars().count() >= 2 && !out.iter().any(|o| o == s) {
+            out.push(s.to_string());
+        }
+    };
+    // The author part: up to the year or the first ". ".
+    let head_end = YEAR
+        .find(text)
+        .map_or(text.len().min(120), |m| m.start())
+        .min(text.find(". ").map_or(usize::MAX, |i| i + 1));
+    let head = text[..head_end].trim().trim_end_matches(['(', ',', ' ']);
+    if let Some(first) = authors.first() {
+        add(first.split(',').next().unwrap_or(first));
+    }
+    for c in ACRONYM.captures_iter(head) {
+        add(&c[1]);
+    }
+    // An organisation: no initials ("Smith, J.") in the author part.
+    let person = Regex::new(r"\p{Lu}\.\s?(?:\p{Lu}\.)?").is_ok_and(|r| r.is_match(head));
+    if !person && !head.is_empty() {
+        let name = head.split(',').next().unwrap_or(head).trim();
+        let words: Vec<&str> = name.split_whitespace().collect();
+        if words.len() == 1 && words[0].chars().count() <= 10 {
+            // "Ec" / "EC" / "SCB": cited in capitals.
+            add(&words[0].to_uppercase());
+            add(words[0]);
+        } else if words.len() >= 2 {
+            add(name);
+            let initials: String = words
+                .iter()
+                .filter(|w| w.chars().next().is_some_and(char::is_uppercase))
+                .filter_map(|w| w.chars().next())
+                .collect();
+            if initials.chars().count() >= 2 {
+                add(&initials);
+            }
+        }
+    }
+    out
 }
 
 /// Authors and title, by the two common shapes:
@@ -346,6 +461,39 @@ mod tests {
     }
 
     #[test]
+    fn a_first_line_split_in_two_does_not_start_an_entry_below_it() {
+        // "Leskinen, P., …" is one printed line that the text gives as two pieces; the indented
+        // line after it continues the entry.
+        let p = page(
+            9,
+            &[
+                ("References", 72.0, 100.0, 11.0),
+                ("Leskinen, P., Cardellini, G.,", 72.0, 120.0, 10.0),
+                ("Gonzalez-Garcia, S., Hurmekoski, E.,", 260.0, 120.0, 10.0),
+                (
+                    "et al., 2018. Substitution Effects of Wood-Based Products.",
+                    84.0,
+                    132.0,
+                    10.0,
+                ),
+                (
+                    "Lewis, S., 2019. Another title here. Journal of Things.",
+                    72.0,
+                    146.0,
+                    10.0,
+                ),
+            ],
+        );
+        let r = references(&[lines(&p)]);
+        assert_eq!(r.len(), 2, "{r:#?}");
+        assert!(
+            r[0].text.contains("Substitution Effects"),
+            "{:?}",
+            r[0].text
+        );
+    }
+
+    #[test]
     fn author_year_list_with_hanging_indent() {
         let p = page(
             3,
@@ -383,6 +531,77 @@ mod tests {
         assert_eq!(
             references(&[lines(&p)]),
             [] as [ep_document_contract::Reference; 0]
+        );
+    }
+
+    #[test]
+    fn end_matter_year_letters_organisations_and_broken_dois() {
+        let p = page(
+            10,
+            &[
+                ("References", 72.0, 100.0, 11.0),
+                (
+                    "Ec, 2021a. New EU Forest Strategy for 2030. Brussels.",
+                    72.0,
+                    120.0,
+                    10.0,
+                ),
+                (
+                    "Ec, 2021b. The New European Bauhaus. Brussels.",
+                    72.0,
+                    134.0,
+                    10.0,
+                ),
+                (
+                    "European Commission (JRC), 2020. Wood flows in Europe. Ispra.",
+                    72.0,
+                    148.0,
+                    10.0,
+                ),
+                (
+                    "Swedish Forest Agency, 2022. Gross felled volume. Jönköping.",
+                    72.0,
+                    162.0,
+                    10.0,
+                ),
+                (
+                    "Andersen, J.H., 2022. Comparative life cycle. https://doi.org/10.1016/j.",
+                    72.0,
+                    176.0,
+                    10.0,
+                ),
+                ("enbuild.2021.111604.", 84.0, 188.0, 10.0),
+                ("SUPPORTING INFORMATION", 72.0, 210.0, 10.0),
+                (
+                    "Additional supporting information can be found online.",
+                    72.0,
+                    224.0,
+                    10.0,
+                ),
+            ],
+        );
+        let r = references(&[lines(&p)]);
+        assert_eq!(r.len(), 5, "{r:#?}");
+        assert_eq!(
+            (r[0].year.as_deref(), r[0].year_suffix.as_deref()),
+            (Some("2021"), Some("a"))
+        );
+        assert_eq!(r[1].year_suffix.as_deref(), Some("b"));
+        assert!(r[0].aliases.iter().any(|a| a == "EC"), "{:?}", r[0].aliases);
+        assert!(
+            r[2].aliases.iter().any(|a| a == "JRC"),
+            "{:?}",
+            r[2].aliases
+        );
+        assert!(
+            r[3].aliases.iter().any(|a| a == "SFA"),
+            "{:?}",
+            r[3].aliases
+        );
+        assert_eq!(r[4].doi.as_deref(), Some("10.1016/j.enbuild.2021.111604"));
+        assert!(
+            r[4].aliases.iter().all(|a| a != "AJH"),
+            "a person is not an organisation"
         );
     }
 }

@@ -3,6 +3,7 @@
 //! Deterministic first — the PDF's own text and printed labels — models only fill gaps.
 
 pub mod formula;
+pub mod furniture;
 pub mod headings;
 pub mod layout;
 pub mod mentions;

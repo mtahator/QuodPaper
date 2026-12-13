@@ -2827,6 +2827,8 @@ body,
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  /* above the PDF's own links: a marker's popover wins over a jump */
+  z-index: 1;
 }
 
 .mention {
@@ -2839,6 +2841,18 @@ body,
   opacity: 0.55;
   pointer-events: auto;
   cursor: pointer;
+}
+
+/* the engine is unsure which entry, or the language model doubts it */
+.mention.unsure {
+  border-bottom-style: dashed;
+  border-bottom-color: var(--fg-muted);
+}
+
+/* corrected with the language model */
+.mention.reviewed {
+  border-bottom-style: solid;
+  opacity: 0.45;
 }
 
 .mention:hover,
@@ -2869,6 +2883,44 @@ body,
 .peek {
   position: fixed;
   z-index: 26;
+}
+
+.mention-peek {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.peek-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
+}
+
+.peek-range-chip {
+  min-width: 28px;
+  padding: 2px var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.peek-range-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.peek-range-chip.missing {
+  color: var(--fg-muted);
+  border-style: dashed;
 }
 
 .peek .ep-card {

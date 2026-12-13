@@ -60,6 +60,34 @@
   },
   "output": {
     "$defs": {
+      "LinkReview": {
+        "description": "What the language model said about a link (A6), kept with the link it changed.",
+        "properties": {
+          "id": {
+            "description": "The override's id (for `document.clear_link_override`).",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "description": "The model that said it.",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/$defs/OverrideKind",
+            "description": "`changed`, `added` or `unsure`."
+          },
+          "why": {
+            "default": "",
+            "description": "Why, in a few words, as the model said it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ],
+        "type": "object"
+      },
       "Mention": {
         "description": "A mention of a figure, table, equation or section in the text.",
         "properties": {
@@ -91,10 +119,22 @@
               }
             ],
             "default": null,
-            "description": "The object it refers to (the first number's), when found: `(page, object id)`."
+            "description": "The object it refers to (the first number's), when found: `(page, object id)`.\nDeprecated since 0.5.0: read `targets`, which has every number."
+          },
+          "targets": {
+            "default": [],
+            "description": "Every number with its object, in the order printed (\"Figs. 4–7\" → four).",
+            "items": {
+              "$ref": "#/$defs/MentionTarget"
+            },
+            "type": "array"
           },
           "text": {
             "description": "The text as printed (\"Fig. 3(b)\").",
+            "type": "string"
+          },
+          "word": {
+            "description": "The words naming the kind (\"Fig.\", \"Theorem\", \"Supplementary Table\").",
             "type": "string"
           }
         },
@@ -128,6 +168,94 @@
             "const": "section",
             "description": "\"Section 4.2\", \"Sec. 4\".",
             "type": "string"
+          },
+          {
+            "const": "appendix",
+            "description": "\"Appendix A\", \"Appendix B.2\".",
+            "type": "string"
+          },
+          {
+            "const": "statement",
+            "description": "\"Theorem 1\", \"Lemma 2\", \"Definition 3\", \"Proposition 4\", \"Corollary 5\", \"Box 1\".",
+            "type": "string"
+          },
+          {
+            "const": "algorithm",
+            "description": "\"Algorithm 2\".",
+            "type": "string"
+          },
+          {
+            "const": "supplementary",
+            "description": "\"Supplementary Data 3\", \"Supplementary Note 2\": material that is not in the PDF.",
+            "type": "string"
+          }
+        ]
+      },
+      "MentionTarget": {
+        "description": "One number of a mention and what it points at.",
+        "properties": {
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Missing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is none, when that is known."
+          },
+          "number": {
+            "description": "The number as printed, with its prefix (\"3\", \"S7\", \"A.2\").",
+            "type": "string"
+          },
+          "object": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ObjectRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object, when found."
+          },
+          "panel": {
+            "description": "The panel letter, when the mention names one (\"Fig. 2B\" → \"B\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LinkReview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the language model changed or added this link (see `document.link_overrides`)."
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "type": "object"
+      },
+      "Missing": {
+        "description": "Why a mentioned thing has no place in this PDF.",
+        "oneOf": [
+          {
+            "const": "supplementary",
+            "description": "In the supplementary material (\"Figure S7\", \"Supplementary Table 2\").",
+            "type": "string"
+          },
+          {
+            "const": "not_in_paper",
+            "description": "A number beyond what the paper has (\"Figure 9\" in a paper with 6 figures).",
+            "type": "string"
           }
         ]
       },
@@ -150,6 +278,26 @@
           "id"
         ],
         "type": "object"
+      },
+      "OverrideKind": {
+        "description": "What an override does.",
+        "oneOf": [
+          {
+            "const": "changed",
+            "description": "The link now points elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "added",
+            "description": "A link the code had missed.",
+            "type": "string"
+          },
+          {
+            "const": "unsure",
+            "description": "The link is kept, but the model doubts it.",
+            "type": "string"
+          }
+        ]
       },
       "PagePoint": {
         "description": "A point on a page.",

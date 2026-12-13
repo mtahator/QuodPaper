@@ -132,6 +132,25 @@ practice: fact test data
 - best: the scorer counts hits, misses and extras the same way for every measure — `test:the_scorer_counts_hits_misses_and_extras`
 check: `cargo test -p ep-document --test intel_score` · `cargo xtask intel-score`
 
+## #links Citation markers, mentions and page furniture
+tags: citation marker, superscript, author year, et al, 2020a, corporate author, pdf link, mention, figure 3b, supplementary, extended data, appendix, theorem, running head, page number, furniture
+connects: #golden #labels #text #references
+practice: fact
+- Furniture (running heads and feet, page numbers, side strips, "Downloaded from …"): `engines/document/core/src/intel/furniture.rs`; left out of headings, references, objects and knowledge passages (blanked with spaces in `engines/knowledge/facade/src/digest.rs`, so offsets stay). `document.furniture` lists it.
+- Markers: `engines/document/core/src/intel/mentions.rs` — brackets and "Refs.", raised small numbers from character boxes (not units, not author marks), author–year groups (year letters, several years, organisations by `Reference.aliases`, second author when two share a name), narrative "Smith et al. (2020)", then the PDF's own links (`add_link_markers`) fix a guess or add a marker. Names compare by `fold()` (accents and marks dropped).
+- Mentions: every number is a `MentionTarget` with its panel; supplementary and past-the-last numbers say `missing`; a caption's own label is not a mention. The facade (`engines/document/facade/src/intel.rs`, `mentions()`) fills each target's object.
+- References end at end matter (acknowledgements, data availability …) and know year letters and aliases: `engines/document/core/src/intel/references.rs`.
+- best: running heads, page numbers and side strips are furniture — `test:headers_page_numbers_and_side_strips_are_furniture`
+- best: author–year groups with year letters, organisations and second authors — `test:author_year_groups_with_letters_organisations_and_second_authors`
+- best: raised small numbers are citations, units and affiliations are not — `test:raised_small_numbers_are_citations_but_units_and_affiliations_are_not`
+- best: the PDF's own links confirm and add markers — `test:the_pdfs_own_links_confirm_and_add_markers`
+- best: ranges, lists, panels and material outside the PDF — `test:ranges_lists_panels_and_material_outside_the_pdf`
+- best: end matter, year letters, organisations and broken DOIs — `test:end_matter_year_letters_organisations_and_broken_dois` `test:a_first_line_split_in_two_does_not_start_an_entry_below_it`
+- best: pictures of one figure join it, logos and running-head pictures are furniture, a table the model missed is taken from under its caption — `test:panels_join_their_figure_and_logos_are_furniture`
+- best: furniture is blanked in passages and offsets stay — `test:furniture_is_blanked_and_offsets_stay`
+- best: a mention naming several things shows them one at a time with arrows and ← / →, and says when one is not in this PDF (`ui/reader/src/intel/MentionPeek.tsx`, layout part `peek_range`) — `test:a mention steps through every thing it names, round at both ends` `test:the popover opens on the first thing in the paper; material outside it still gets an underline`
+check: `cargo test -p ep-document-core intel` · `cargo xtask intel-score`
+
 ## #equations Equations and LaTeX
 tags: equation, latex, formula, pix2tex, katex, refinement
 connects: #text #labels #models

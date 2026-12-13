@@ -15,12 +15,18 @@ export interface Commands {
   "document.annotations_undo": { input: T.AnnotationsOf; output: T.AnnotationSet };
   /** Citation markers on a page, linked to the reference list */
   "document.citation_markers": { input: T.ObjectsRequest; output: T.CitationMarker[] };
+  /** Undo one correction of a link, or all of them */
+  "document.clear_link_override": { input: T.ClearLinkOverride; output: T.LinkOverride[] };
   /** Generated outline and lists of figures, tables and equations */
   "document.contents": { input: T.FileOnly; output: T.Contents };
   /** An equation as an image, with LaTeX when the formula model is installed */
   "document.equation": { input: T.EquationRequest; output: T.Equation };
+  /** Lines and pictures printed on every page that are not the paper's text */
+  "document.furniture": { input: T.FileOnly; output: T.Furniture };
   /** Page count and the size of every page */
   "document.info": { input: T.FileRequest; output: T.DocInfo };
+  /** Corrections of citation markers and mentions made with the language model */
+  "document.link_overrides": { input: T.FileOnly; output: T.LinkOverride[] };
   /** Link areas of a page and where they go */
   "document.links": { input: T.PageRequest; output: T.Link[] };
   /** Mentions of figures, tables, equations and sections on a page */
@@ -47,6 +53,8 @@ export interface Commands {
   "document.render": { input: T.RenderRequest; output: T.Rendered };
   /** Notation-aware word search with context in one or more papers */
   "document.search": { input: T.SearchRequest; output: T.SearchResult };
+  /** Add or replace corrections of links (made after asking the language model) */
+  "document.set_link_overrides": { input: T.SetLinkOverrides; output: T.LinkOverride[] };
   /** A table as rows of cells, with CSV */
   "document.table": { input: T.TableRequest; output: T.Table };
   /** Characters, words and lines of a page, with boxes in page space */

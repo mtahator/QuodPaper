@@ -57,3 +57,37 @@ What the numbers say, and the step that answers each:
 - Ranges and lists open only the first figure; supplementary mentions point at nothing or a
   caption: A4, A4b.
 - Logos, banners and split panels counted as figures; GCB Table 1 has no box: A1, A5.
+
+## After A1–A5 (2026-12-13, layout model on)
+
+| Measure | Precision | Recall | F1 | Baseline F1 |
+|---|---|---|---|---|
+| references | 99.5 % | 100 % | 99.8 % | 95.9 % |
+| markers → entries | 97.7 % | 96.5 % | 97.1 % | 69.9 % |
+| mentions → targets | 100 % | 100 % | 100 % | 70.4 % |
+| mentions of what is not in the PDF | 100 % | 100 % | 100 % | — |
+| figure/table boxes | 88.9 % | 88.9 % | 88.9 % | 56.1 % |
+
+By paper (F1, references / markers / mentions / boxes): arXiv 100, 99.2, 100, 86.1 · GCB 100,
+94.0, 100, 100 · JCLePro 99.4, 96.4, 100, 100 · Nature Communications 100, 98.7, 100, 75.0.
+
+What made the difference:
+- A1 page furniture: running heads, page numbers, the Wiley download strip and print notes are
+  left out of references, headings and passages.
+- A2: the list stops at end matter; year letters and organisation names ("EC", "Skogsstyrelsen");
+  a DOI broken over two lines is joined; a line the text split in two no longer starts an entry.
+- A3: superscript numbers from character boxes; author–year groups split per citation; names
+  compared without accents; the PDF's own links fix a guess between two entries of one name.
+- A4: every number of a mention is a target, with its panel; "Figs" without a dot; supplementary
+  numbers say they are not in the PDF; a caption's own label is not a mention (also Nature's
+  "Fig. 1 Title" and Elsevier's label alone on its line).
+- A5: pictures of one figure join it (`parts`, panel letters); logos and running-head pictures are
+  furniture; a table the model did not box is taken from the rows under its caption.
+
+Two labels were wrong and are fixed: the arXiv mention "Figs. 2B, 3, 6B, 3, and 13–16" had lost
+"13–16"; the GCB Figure 1 box took in the running-head picture.
+
+Left: five boxes that are right but drawn a little tighter than the labels (overlap 0.83–0.85),
+arXiv Figure 5 joined with the text box beside it, Nature Table 1 without its notes; one
+continuation line at a JCLePro column top ("et al., 2018. …"); markers whose citation runs across
+a page break or a figure caption.

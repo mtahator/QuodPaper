@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use ep_document_contract::{DocObject, ObjectKind, PageText};
+use ep_document_contract::{DocObject, ObjectKind, PageSize, PageText, Panel};
 use ep_types::PageRect;
 use regex::Regex;
 
@@ -72,6 +72,17 @@ fn kind_of(class: usize) -> Option<ObjectKind> {
 static CAPTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^(Fig\.?|Figure|FIGURE|Table|TABLE|Tab\.|شکل|جدول)\s*((?:[A-Z]|S)?[0-9\u{6f0}-\u{6f9}]+(?:[.\-][0-9\u{6f0}-\u{6f9}]+)*|[A-Z]\.[0-9]+|[IVX]+)\b(.*)$",
+    )
+    .unwrap_or_else(|_| unreachable!())
+});
+/// A numbered section heading starting a line: "2.6 Forest biomass", "3 | Results".
+static NUMBERED_HEAD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\d+(?:\.\d+)*\.?\s+(?:\|\s+)?\p{Lu}").unwrap_or_else(|_| unreachable!())
+});
+/// A numbered statement starting a line: "Theorem 1.", "Lemma 2 (Bound).", "Box 1 |".
+static STATEMENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(Theorem|Lemma|Definition|Proposition|Corollary|Box|Algorithm)\s+([A-Z]?\d{1,3}(?:\.\d{1,2})?)\s*(?:[.:|]|\(|$)",
     )
     .unwrap_or_else(|_| unreachable!())
 });
@@ -229,8 +240,15 @@ pub fn caption_area(lines: &[Line], cap: &PageRect, table: bool) -> Option<PageR
             })
             .collect();
         below.sort_by(|a, b| a.rect.y0.total_cmp(&b.rect.y0));
+        // Gaps are measured in the rows' own line height (a caption can be set smaller).
+        let h = h.max(super::median(
+            below.iter().take(5).map(|l| l.rect.height()).collect(),
+        ));
         for l in below {
-            if l.rect.y0 - bottom > 2.5 * h || (running(l) && l.rect.y0 - bottom > 0.8 * h) {
+            let heading = NUMBERED_HEAD.is_match(l.text.trim());
+            if l.rect.y0 - bottom > 2.5 * h
+                || ((running(l) || heading) && l.rect.y0 - bottom > 0.8 * h)
+            {
                 break;
             }
             bottom = bottom.max(l.rect.y1);
@@ -423,6 +441,7 @@ fn equation_number(lines: &[Line], r: &PageRect) -> Option<(String, PageRect)> {
 #[must_use]
 pub fn objects(
     page: u32,
+    size: PageSize,
     detections: Vec<Detection>,
     pt: &PageText,
     lines: &[Line],
@@ -434,80 +453,54 @@ pub fn objects(
         .iter()
         .filter_map(|d| {
             let kind = kind_of(d.class)?;
-            Some(DocObject {
-                id: String::new(),
-                kind,
-                rect: PageRect { page, ..d.rect },
-                label: None,
-                number: None,
-                text: None,
-                caption_rect: None,
-                score: d.score,
-                order: 0,
-            })
+            Some(new_object(kind, PageRect { page, ..d.rect }, d.score))
         })
         .collect();
+
+    // With a model: caption lines it read as text are captions too.
+    if detected {
+        for l in lines {
+            if caption_label(&l.text).is_none() {
+                continue;
+            }
+            let centre = ep_types::PagePoint {
+                x: f32::midpoint(l.rect.x0, l.rect.x1),
+                y: f32::midpoint(l.rect.y0, l.rect.y1),
+            };
+            let known = objs.iter().any(|o| {
+                o.kind == ObjectKind::Caption
+                    && (o.rect.contains(centre) || iou(&o.rect, &l.rect) > 0.3)
+            });
+            if !known {
+                objs.push(new_object(ObjectKind::Caption, l.rect, 0.6));
+            }
+        }
+    }
 
     // Without a model: captions, headings and numbered equations from the text alone.
     if !detected {
         for l in lines {
             if let Some((table, _, _)) = caption_label(&l.text) {
-                objs.push(DocObject {
-                    id: String::new(),
-                    kind: ObjectKind::Caption,
-                    rect: l.rect,
-                    label: None,
-                    number: None,
-                    text: None,
-                    caption_rect: None,
-                    score: 1.0,
-                    order: 0,
-                });
+                objs.push(new_object(ObjectKind::Caption, l.rect, 1.0));
                 // The figure or table itself, from the space around its caption.
                 if let Some(area) = caption_area(lines, &l.rect, table) {
-                    objs.push(DocObject {
-                        id: String::new(),
-                        kind: if table {
+                    objs.push(new_object(
+                        if table {
                             ObjectKind::Table
                         } else {
                             ObjectKind::Figure
                         },
-                        rect: area,
-                        label: None,
-                        number: None,
-                        text: None,
-                        caption_rect: None,
-                        score: 0.5,
-                        order: 0,
-                    });
+                        area,
+                        0.5,
+                    ));
                 }
             }
         }
         for rect in equation_blocks(lines) {
-            objs.push(DocObject {
-                id: String::new(),
-                kind: ObjectKind::Equation,
-                rect,
-                label: None,
-                number: None,
-                text: None,
-                caption_rect: None,
-                score: 1.0,
-                order: 0,
-            });
+            objs.push(new_object(ObjectKind::Equation, rect, 1.0));
         }
         for h in heads.iter().filter(|h| h.line.page == page) {
-            objs.push(DocObject {
-                id: String::new(),
-                kind: ObjectKind::Heading,
-                rect: h.line.rect,
-                label: None,
-                number: None,
-                text: None,
-                caption_rect: None,
-                score: 1.0,
-                order: 0,
-            });
+            objs.push(new_object(ObjectKind::Heading, h.line.rect, 1.0));
         }
     }
 
@@ -548,6 +541,7 @@ pub fn objects(
                     > 0.3 * cap.width().min(o.rect.width())
             })
             .map(|(i, o)| {
+                let (above, below) = (o.rect.y1 <= cap.y0 + 4.0, cap.y1 <= o.rect.y0 + 4.0);
                 let gap = if o.rect.y1 <= cap.y0 {
                     cap.y0 - o.rect.y1
                 } else if cap.y1 <= o.rect.y0 {
@@ -555,11 +549,17 @@ pub fn objects(
                 } else {
                     0.0
                 };
-                (i, gap)
+                // Figures have their caption below, tables above: the other side costs more.
+                let wrong = if is_table {
+                    above && !below
+                } else {
+                    below && !above
+                };
+                (i, gap, gap + if wrong { 40.0 } else { 0.0 })
             })
-            .filter(|(_, g)| *g < 80.0)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i);
+            .filter(|(_, g, _)| *g < 80.0)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(i, _, _)| i);
         objs[ci].label = Some(label.clone());
         objs[ci].number = Some(number.clone());
         if let Some(t) = best {
@@ -569,6 +569,35 @@ pub fn objects(
             o.number = Some(number);
             o.text = text;
             o.caption_rect = Some(cap);
+        } else if detected && let Some(area) = caption_area(lines, &cap, is_table) {
+            // The model saw the caption but not what it names (a table without rulings).
+            let mut o = new_object(want, area, 0.4);
+            o.label = Some(label);
+            o.number = Some(number);
+            o.text.clone_from(&objs[ci].text);
+            o.caption_rect = Some(cap);
+            objs.push(o);
+        }
+    }
+
+    if detected {
+        mark_furniture(&mut objs, page, size);
+        merge_panels(&mut objs, lines);
+    }
+
+    // Numbered statements and algorithms, from the text.
+    for l in lines {
+        if let Some(c) = STATEMENT.captures(l.text.trim()) {
+            let kind = if &c[1] == "Algorithm" {
+                ObjectKind::Code
+            } else {
+                ObjectKind::Statement
+            };
+            let mut o = new_object(kind, l.rect, 1.0);
+            o.label = Some(format!("{} {}", &c[1], &c[2]));
+            o.number = Some(c[2].to_string());
+            o.text = Some(l.text.clone());
+            objs.push(o);
         }
     }
 
@@ -616,6 +645,162 @@ pub fn objects(
     out
 }
 
+/// Pictures of one figure found apart (its panels) become that figure: an unlabelled picture
+/// joins the labelled figure whose caption it stands over, with no running text or other caption
+/// between them. Unlabelled boxes inside a labelled figure or table go too. Panel letters ("a",
+/// "(b)") inside a figure are kept.
+#[allow(clippy::too_many_lines)] // each picture is weighed against every rule in one place
+fn merge_panels(objs: &mut Vec<DocObject>, lines: &[Line]) {
+    let captions: Vec<PageRect> = objs.iter().filter_map(|o| o.caption_rect).collect();
+    let running = |l: &Line, x0: f32, x1: f32| {
+        l.text.chars().count() > 45 && overlap(l.rect.x0, l.rect.x1, x0, x1) > 0.6 * l.rect.width()
+    };
+    let mut gone = vec![false; objs.len()];
+    for f in 0..objs.len() {
+        let o = &objs[f];
+        if o.label.is_none() || !matches!(o.kind, ObjectKind::Figure | ObjectKind::Table) {
+            continue;
+        }
+        let Some(cap) = o.caption_rect else { continue };
+        let is_figure = o.kind == ObjectKind::Figure;
+        let mut whole = o.rect;
+        let mut parts = vec![o.rect];
+        for u in 0..objs.len() {
+            let c = &objs[u];
+            if u == f
+                || gone[u]
+                || c.label.is_some()
+                || !matches!(c.kind, ObjectKind::Figure | ObjectKind::Table)
+            {
+                continue;
+            }
+            let inside = {
+                let i = PageRect {
+                    x0: c.rect.x0.max(whole.x0),
+                    y0: c.rect.y0.max(whole.y0),
+                    x1: c.rect.x1.min(whole.x1),
+                    y1: c.rect.y1.min(whole.y1),
+                    ..c.rect
+                };
+                let a = (i.width().max(0.0) * i.height().max(0.0))
+                    / (c.rect.width() * c.rect.height()).max(1.0);
+                i.x1 > i.x0 && i.y1 > i.y0 && a > 0.8
+            };
+            if inside {
+                gone[u] = true;
+                if is_figure && c.kind == ObjectKind::Figure && parts.len() > 1 {
+                    parts.push(c.rect);
+                }
+                continue;
+            }
+            if !is_figure || c.kind != ObjectKind::Figure {
+                continue;
+            }
+            // Over the caption (figures have theirs below), within the figure's and caption's width.
+            let over = c.rect.y1 <= cap.y0 + 4.0
+                && overlap(
+                    c.rect.x0,
+                    c.rect.x1,
+                    cap.x0.min(whole.x0) - 12.0,
+                    cap.x1.max(whole.x1) + 12.0,
+                ) > 0.6 * c.rect.width();
+            if !over {
+                continue;
+            }
+            let top = c.rect.y1.min(whole.y0);
+            let text_between = lines.iter().any(|l| {
+                l.rect.y0 >= top - 1.0
+                    && l.rect.y1 <= cap.y0 + 1.0
+                    && l.rect.y0 >= c.rect.y1 - 1.0
+                    && !(l.rect.y0 >= whole.y0 - 1.0 && l.rect.y1 <= whole.y1 + 1.0)
+                    && running(l, cap.x0.min(whole.x0), cap.x1.max(whole.x1))
+            });
+            let caption_between = captions.iter().any(|k| {
+                *k != cap
+                    && k.y0 >= c.rect.y1 - 1.0
+                    && k.y1 <= cap.y0 + 1.0
+                    && overlap(k.x0, k.x1, cap.x0, cap.x1) > 0.0
+            });
+            if text_between || caption_between {
+                continue;
+            }
+            whole = whole.union(&c.rect);
+            parts.push(c.rect);
+            gone[u] = true;
+        }
+        let o = &mut objs[f];
+        if parts.len() > 1 {
+            o.rect = whole;
+            o.parts = parts;
+        }
+        if is_figure {
+            o.panels = lines
+                .iter()
+                .filter(|l| {
+                    l.rect.x0 >= whole.x0 - 2.0
+                        && l.rect.x1 <= whole.x1 + 2.0
+                        && l.rect.y0 >= whole.y0 - 2.0
+                        && l.rect.y1 <= whole.y1 + 2.0
+                })
+                .filter_map(|l| {
+                    let t = l.text.trim().trim_start_matches('(').trim_end_matches(')');
+                    let mut cs = t.chars();
+                    match (cs.next(), cs.next()) {
+                        (Some(c), None) if c.is_ascii_alphabetic() => Some(Panel {
+                            letter: c.to_string(),
+                            rect: l.rect,
+                        }),
+                        _ => None,
+                    }
+                })
+                .collect();
+        }
+    }
+    let mut i = 0;
+    objs.retain(|_| {
+        i += 1;
+        !gone[i - 1]
+    });
+}
+
+/// Pictures that are not the paper's: unlabelled pictures in the top or bottom band of a page
+/// (journal logos in running heads), small ones near the top of the first page (publisher logo,
+/// cover, "Check for updates") and tiny icons anywhere become page furniture.
+fn mark_furniture(objs: &mut [DocObject], page: u32, size: PageSize) {
+    let (w, h) = (size.width.max(1.0), size.height.max(1.0));
+    for o in objs.iter_mut() {
+        if o.kind != ObjectKind::Figure || o.label.is_some() {
+            continue;
+        }
+        let r = o.rect;
+        let area = r.width() * r.height();
+        let band = r.y1 <= 0.08 * h || r.y0 >= 0.92 * h;
+        let first_page_logo = page == 1 && r.y1 <= 0.3 * h && area <= 0.06 * w * h;
+        let icon = area <= 0.004 * w * h;
+        if band || first_page_logo || icon {
+            o.kind = ObjectKind::PageFurniture;
+        }
+    }
+}
+
+/// A new object of a page, not yet labelled or placed in reading order.
+#[must_use]
+pub fn new_object(kind: ObjectKind, rect: PageRect, score: f32) -> DocObject {
+    DocObject {
+        id: String::new(),
+        kind,
+        rect,
+        label: None,
+        number: None,
+        text: None,
+        caption_rect: None,
+        score,
+        order: 0,
+        parts: Vec::new(),
+        panels: Vec::new(),
+    }
+}
+
 fn serde_kind(k: ObjectKind) -> &'static str {
     match k {
         ObjectKind::Figure => "figure",
@@ -629,6 +814,7 @@ fn serde_kind(k: ObjectKind) -> &'static str {
         ObjectKind::Footnote => "footnote",
         ObjectKind::PageFurniture => "furniture",
         ObjectKind::Code => "code",
+        ObjectKind::Statement => "statement",
     }
 }
 
@@ -671,6 +857,61 @@ pub fn best_cover<'a>(objs: &'a [DocObject], r: &PageRect) -> Option<&'a DocObje
 mod tests {
     use super::super::{lines as page_lines, testing::page};
     use super::*;
+
+    const LETTER: PageSize = PageSize {
+        width: 612.0,
+        height: 792.0,
+    };
+
+    #[test]
+    fn panels_join_their_figure_and_logos_are_furniture() {
+        // Figure 2 in three pictures over one caption, panel letters a and b; a body line above.
+        let p = page(
+            1,
+            &[
+                (
+                    "This is a running line of body text that stands above the figure here.",
+                    72.0,
+                    120.0,
+                    10.0,
+                ),
+                ("a", 74.0, 152.0, 8.0),
+                ("b", 300.0, 152.0, 8.0),
+                ("Figure 2: Two panels of results.", 72.0, 420.0, 10.0),
+                ("Table 1: Policies.", 72.0, 500.0, 10.0),
+                ("Policy  Year  Cost", 72.0, 520.0, 10.0),
+                ("Tax     2020  12", 72.0, 534.0, 10.0),
+            ],
+        );
+        let dets = vec![
+            det("Picture", 0.9, 72.0, 150.0, 290.0, 300.0),
+            det("Picture", 0.9, 296.0, 150.0, 520.0, 300.0),
+            det("Picture", 0.9, 72.0, 310.0, 520.0, 410.0),
+            det("Caption", 0.9, 72.0, 420.0, 300.0, 430.0),
+            det("Caption", 0.9, 72.0, 500.0, 180.0, 510.0),
+            // the publisher's logo and a picture in the running head
+            det("Picture", 0.8, 36.0, 20.0, 96.0, 60.0),
+            det("Picture", 0.8, 320.0, 10.0, 470.0, 40.0),
+        ];
+        let o = objects(1, LETTER, dets, &p, &page_lines(&p), &[]);
+        let figs: Vec<&DocObject> = o.iter().filter(|x| x.kind == ObjectKind::Figure).collect();
+        assert_eq!(figs.len(), 1, "{o:#?}");
+        assert_eq!(figs[0].label.as_deref(), Some("Figure 2"));
+        assert_eq!(figs[0].parts.len(), 3);
+        assert_eq!((figs[0].rect.y0, figs[0].rect.y1), (150.0, 410.0));
+        let letters: Vec<&str> = figs[0].panels.iter().map(|p| p.letter.as_str()).collect();
+        assert_eq!(letters, ["a", "b"]);
+        assert_eq!(
+            o.iter()
+                .filter(|x| x.kind == ObjectKind::PageFurniture)
+                .count(),
+            2
+        );
+        // The model missed the table under its caption: the rows below are taken.
+        let t = o.iter().find(|x| x.kind == ObjectKind::Table).unwrap();
+        assert_eq!(t.label.as_deref(), Some("Table 1"));
+        assert!(t.rect.y1 >= 540.0, "{t:#?}");
+    }
 
     fn det(class: &str, score: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Detection {
         Detection {
@@ -715,7 +956,7 @@ mod tests {
                 ),
             ],
         );
-        let o = objects(3, vec![], &p, &page_lines(&p), &[]);
+        let o = objects(3, LETTER, vec![], &p, &page_lines(&p), &[]);
         let fig = o
             .iter()
             .find(|x| x.kind == ObjectKind::Figure)
@@ -794,7 +1035,7 @@ mod tests {
             det("Formula", 0.8, 320.0, 415.0, 500.0, 435.0),
             det("Text", 0.3, 0.0, 0.0, 10.0, 10.0),
         ];
-        let o = objects(1, dets, &p, &ls, &[]);
+        let o = objects(1, LETTER, dets, &p, &ls, &[]);
         assert_eq!(o.len(), 7, "duplicate and low-score removed: {o:#?}");
         let fig = o.iter().find(|x| x.kind == ObjectKind::Figure).unwrap();
         assert_eq!(fig.label.as_deref(), Some("Figure 2"));
@@ -888,7 +1129,7 @@ mod tests {
                 ("a = b + c (12)", 200.0, 200.0, 10.0),
             ],
         );
-        let o = objects(3, vec![], &p, &page_lines(&p), &[]);
+        let o = objects(3, LETTER, vec![], &p, &page_lines(&p), &[]);
         assert!(
             o.iter()
                 .any(|x| x.kind == ObjectKind::Caption && x.label.as_deref() == Some("Figure 4"))

@@ -179,6 +179,22 @@ fn match_references(found: &[String], gold: &[GoldRef]) -> (Score, HashMap<u32, 
     )
 }
 
+/// Items of `a` not matched in `b` (as multisets).
+fn minus<T: std::hash::Hash + Eq + Clone>(a: &[T], b: &[T]) -> Vec<T> {
+    let mut left: HashMap<&T, usize> = HashMap::new();
+    for x in b {
+        *left.entry(x).or_default() += 1;
+    }
+    let mut out = Vec::new();
+    for x in a {
+        match left.get_mut(x) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => out.push(x.clone()),
+        }
+    }
+    out
+}
+
 /// Multiset overlap of `(page, item)` pairs.
 fn overlap<T: std::hash::Hash + Eq + Clone>(found: &[T], labelled: &[T]) -> Score {
     let mut left: HashMap<&T, usize> = HashMap::new();
@@ -235,7 +251,7 @@ struct Found {
 }
 
 /// Figure and table boxes: a labelled box is found when one engine box of that page has
-/// IoU ≥ 0.85; the label must agree too for `labelled_right`.
+/// `IoU` ≥ 0.85; the label must agree too for `labelled_right`.
 fn score_objects(found: &[Found], gold: &[GoldObject]) -> (Score, usize) {
     let mut used = vec![false; found.len()];
     let (mut hits, mut labelled_right) = (0, 0);
@@ -363,6 +379,8 @@ struct PaperScore {
     references: Score,
     markers: Score,
     mentions: Score,
+    /// Mentions of things not in this PDF, said so.
+    missing: Score,
     objects: Score,
     objects_labelled_right: usize,
     /// Mentions the labels say are in the supplementary file or not in this PDF.
@@ -404,8 +422,28 @@ async fn score_paper(
     let refs: Vec<Reference> = call(&bus, "document.references", json!({ "file": blob })).await;
     let texts: Vec<String> = refs.iter().map(|r| r.text.clone()).collect();
     let (references, map) = match_references(&texts, &golden.reference);
+    if std::env::var_os("EP_INTEL_DEBUG").is_some() {
+        let known: std::collections::HashSet<u32> = map.keys().copied().collect();
+        let extra: Vec<String> = refs
+            .iter()
+            .filter(|r| !known.contains(&r.index))
+            .map(|r| {
+                format!(
+                    "p{} {:?}",
+                    r.page,
+                    r.text.chars().take(60).collect::<String>()
+                )
+            })
+            .collect();
+        if !extra.is_empty() {
+            eprintln!("  extra entries: {}", extra.join(" · "));
+        }
+    }
 
     let (mut found_links, mut found_targets, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut found_missing: Vec<(u32, String)> = Vec::new();
+    let mut marker_text: HashMap<(u32, u32), String> = HashMap::new();
+    let mut mention_text: HashMap<u32, String> = HashMap::new();
     let mut labels: HashMap<String, (ObjectKind, Option<String>)> = HashMap::new();
     for page in 1..=golden.pages {
         let objs: PageObjects = call(
@@ -414,6 +452,26 @@ async fn score_paper(
             json!({ "file": blob, "page": page }),
         )
         .await;
+        if std::env::var("EP_INTEL_DEBUG").as_deref() == Ok("2") {
+            for o in &objs.objects {
+                let r = o.rect;
+                eprintln!(
+                    "  p{page} {:?} {:?} [{:.0} {:.0} {:.0} {:.0}] {:?}",
+                    o.kind,
+                    o.label,
+                    r.x0,
+                    r.y0,
+                    r.x1,
+                    r.y1,
+                    o.text
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(40)
+                        .collect::<String>()
+                );
+            }
+        }
         for o in &objs.objects {
             labels.insert(o.id.clone(), (o.kind, o.label.clone()));
             if matches!(o.kind, ObjectKind::Figure | ObjectKind::Table) {
@@ -436,6 +494,7 @@ async fn score_paper(
             for e in &m.entries {
                 // an entry the labels do not know counts as a wrong link
                 found_links.push((page, map.get(e).copied().unwrap_or(0)));
+                marker_text.insert((page, map.get(e).copied().unwrap_or(0)), m.text.clone());
             }
         }
         let mentions: Vec<Mention> = call(
@@ -444,23 +503,54 @@ async fn score_paper(
             json!({ "file": blob, "page": page }),
         )
         .await;
-        for m in mentions
-            .iter()
-            .filter(|m| !matches!(format!("{:?}", m.kind).as_str(), "Section"))
-        {
-            let target =
-                m.target
-                    .as_ref()
-                    .and_then(|t| labels.get(&t.id))
-                    .and_then(|(kind, label)| {
-                        matches!(
-                            kind,
-                            ObjectKind::Figure | ObjectKind::Table | ObjectKind::Equation
-                        )
-                        .then(|| label.as_deref().map(norm_label))
-                        .flatten()
-                    });
-            found_targets.push((page, target.unwrap_or_else(|| "(none)".into())));
+        if std::env::var("EP_INTEL_DEBUG").as_deref() == Ok("2") {
+            let t: Vec<String> = mentions
+                .iter()
+                .map(|m| format!("{:?}{:?}", m.text, m.numbers))
+                .collect();
+            eprintln!("  p{page} mentions: {}", t.join(" "));
+            let pt: serde_json::Value =
+                call(&bus, "document.text", json!({ "file": blob, "page": page })).await;
+            let text = pt["text"].as_str().unwrap_or("");
+            if let Some(i) = text.find("13–16") {
+                let from = text[..i].char_indices().rev().nth(400).map_or(0, |c| c.0);
+                eprintln!("  text: {:?}", &text[from..i + 8]);
+            }
+        }
+        for m in mentions.iter().filter(|m| {
+            !matches!(
+                format!("{:?}", m.kind).as_str(),
+                "Section" | "Appendix" | "Statement" | "Algorithm"
+            )
+        }) {
+            for t in &m.targets {
+                if t.missing.is_some() {
+                    let label = if format!("{:?}", m.kind) == "Supplementary" {
+                        format!("Supplementary Data {}", t.number)
+                    } else {
+                        format!("{:?} {}", m.kind, t.number)
+                    };
+                    found_missing.push((page, label));
+                    continue;
+                }
+                let target =
+                    t.object
+                        .as_ref()
+                        .and_then(|o| labels.get(&o.id))
+                        .and_then(|(kind, label)| {
+                            matches!(
+                                kind,
+                                ObjectKind::Figure | ObjectKind::Table | ObjectKind::Equation
+                            )
+                            .then(|| label.as_deref().map(norm_label))
+                            .flatten()
+                        });
+                mention_text.insert(page, m.text.clone());
+                found_targets.push((
+                    page,
+                    target.unwrap_or_else(|| format!("(none: {})", m.text)),
+                ));
+            }
         }
     }
     let gold_links: Vec<(u32, u32)> = golden
@@ -478,6 +568,108 @@ async fn score_paper(
                 .map(move |t| (m.page, t.label.clone()))
         })
         .collect();
+    let gold_missing: Vec<(u32, String)> = golden
+        .mention
+        .iter()
+        .flat_map(|m| {
+            m.targets
+                .iter()
+                .filter(|t| t.state == "supplementary" || t.state == "not_in_paper")
+                .map(move |t| {
+                    let l = t
+                        .label
+                        .replace("Supplementary Figure ", "Figure S")
+                        .replace("Supplementary Table ", "Table S");
+                    (m.page, l)
+                })
+        })
+        .collect();
+    if std::env::var_os("EP_INTEL_DEBUG").is_some() {
+        let show = |what: &str, extra: Vec<String>| {
+            if !extra.is_empty() {
+                eprintln!("  {what}: {}", extra.join(" · "));
+            }
+        };
+        show(
+            "extra links",
+            minus(&found_links, &gold_links)
+                .iter()
+                .map(|(p, e)| {
+                    format!(
+                        "p{p} #{e} {:?}",
+                        marker_text.get(&(*p, *e)).cloned().unwrap_or_default()
+                    )
+                })
+                .collect(),
+        );
+        show(
+            "missed links",
+            minus(&gold_links, &found_links)
+                .iter()
+                .map(|(p, e)| format!("p{p} #{e}"))
+                .collect(),
+        );
+        show(
+            "extra targets",
+            minus(&found_targets, &gold_targets)
+                .iter()
+                .map(|(p, l)| format!("p{p} {l}"))
+                .collect(),
+        );
+        show(
+            "missed targets",
+            minus(&gold_targets, &found_targets)
+                .iter()
+                .map(|(p, l)| format!("p{p} {l}"))
+                .collect(),
+        );
+        show(
+            "missing differs",
+            minus(&found_missing, &gold_missing)
+                .iter()
+                .chain(minus(&gold_missing, &found_missing).iter())
+                .map(|(p, l)| format!("p{p} {l}"))
+                .collect(),
+        );
+        let _ = &mention_text;
+        let r = |x: [f32; 4]| format!("[{:.0} {:.0} {:.0} {:.0}]", x[0], x[1], x[2], x[3]);
+        let extra: Vec<String> = boxes
+            .iter()
+            .filter(|f| {
+                !golden
+                    .object
+                    .iter()
+                    .any(|g| g.page == f.page && iou(f.rect, g.rect) >= 0.85)
+            })
+            .map(|f| {
+                format!(
+                    "p{} {} {}",
+                    f.page,
+                    f.label.as_deref().unwrap_or("-"),
+                    r(f.rect)
+                )
+            })
+            .collect();
+        show("extra boxes", extra);
+        let missed: Vec<String> = golden
+            .object
+            .iter()
+            .filter(|g| {
+                !boxes
+                    .iter()
+                    .any(|f| g.page == f.page && iou(f.rect, g.rect) >= 0.85)
+            })
+            .map(|g| {
+                let near = boxes
+                    .iter()
+                    .filter(|f| f.page == g.page)
+                    .map(|f| iou(f.rect, g.rect))
+                    .fold(0.0_f32, f32::max);
+                format!("p{} {} {} best {near:.2}", g.page, g.label, r(g.rect))
+            })
+            .collect();
+        show("missed boxes", missed);
+    }
     let (objects, objects_labelled_right) = score_objects(&boxes, &golden.object);
     Some(PaperScore {
         paper: golden.paper.clone(),
@@ -485,6 +677,7 @@ async fn score_paper(
         references,
         markers: overlap(&found_links, &gold_links),
         mentions: overlap(&found_targets, &gold_targets),
+        missing: overlap(&found_missing, &gold_missing),
         objects,
         objects_labelled_right,
         mentions_missing_labelled: golden
@@ -553,6 +746,7 @@ async fn intel_score() {
         row("references", p.references);
         row("markers", p.markers);
         row("mentions", p.mentions);
+        row("not in PDF", p.missing);
         row("objects", p.objects);
         eprintln!(
             "  boxes labelled right {} · unlabelled boxes {} · mentions of things not in the PDF {}",
@@ -565,6 +759,7 @@ async fn intel_score() {
             "references": total(|p| p.references),
             "markers": total(|p| p.markers),
             "mentions": total(|p| p.mentions),
+            "missing": total(|p| p.missing),
             "objects": total(|p| p.objects),
         }
     });
@@ -572,6 +767,7 @@ async fn intel_score() {
     row("references", total(|p| p.references));
     row("markers", total(|p| p.markers));
     row("mentions", total(|p| p.mentions));
+    row("not in PDF", total(|p| p.missing));
     row("objects", total(|p| p.objects));
     let out = root().join("target/intel-score.json");
     std::fs::write(&out, serde_json::to_string_pretty(&all).unwrap()).unwrap();

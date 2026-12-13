@@ -116,6 +116,8 @@ pub enum ObjectKind {
     PageFurniture,
     /// Program code or an algorithm.
     Code,
+    /// A numbered statement: theorem, lemma, definition, proposition, corollary, box.
+    Statement,
 }
 
 /// An object on a page.
@@ -143,6 +145,21 @@ pub struct DocObject {
     pub score: f32,
     /// Position in reading order on the page (0 = first).
     pub order: u32,
+    /// The pieces a figure was merged from (panels drawn as separate pictures); empty when whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PageRect>,
+    /// Lettered panels ("a", "B") with their boxes, when they could be found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<Panel>,
+}
+
+/// One lettered panel of a figure.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Panel {
+    /// The letter as printed, without brackets ("a", "B").
+    pub letter: String,
+    /// Its box.
+    pub rect: PageRect,
 }
 
 /// Objects of one page.
@@ -238,6 +255,43 @@ pub enum MentionKind {
     Equation,
     /// "Section 4.2", "Sec. 4".
     Section,
+    /// "Appendix A", "Appendix B.2".
+    Appendix,
+    /// "Theorem 1", "Lemma 2", "Definition 3", "Proposition 4", "Corollary 5", "Box 1".
+    Statement,
+    /// "Algorithm 2".
+    Algorithm,
+    /// "Supplementary Data 3", "Supplementary Note 2": material that is not in the PDF.
+    Supplementary,
+}
+
+/// Why a mentioned thing has no place in this PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    /// In the supplementary material ("Figure S7", "Supplementary Table 2").
+    Supplementary,
+    /// A number beyond what the paper has ("Figure 9" in a paper with 6 figures).
+    NotInPaper,
+}
+
+/// One number of a mention and what it points at.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MentionTarget {
+    /// The number as printed, with its prefix ("3", "S7", "A.2").
+    pub number: String,
+    /// The panel letter, when the mention names one ("Fig. 2B" → "B").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    /// The object, when found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectRef>,
+    /// Why there is none, when that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+    /// Set when the language model changed or added this link (see `document.link_overrides`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<LinkReview>,
 }
 
 /// A mention of a figure, table, equation or section in the text.
@@ -252,8 +306,15 @@ pub struct Mention {
     /// Where it is (one quad per line piece).
     pub quads: Vec<PageQuad>,
     /// The object it refers to (the first number's), when found: `(page, object id)`.
+    /// Deprecated since 0.5.0: read `targets`, which has every number.
     #[serde(default)]
     pub target: Option<ObjectRef>,
+    /// Every number with its object, in the order printed ("Figs. 4–7" → four).
+    #[serde(default)]
+    pub targets: Vec<MentionTarget>,
+    /// The words naming the kind ("Fig.", "Theorem", "Supplementary Table").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub word: String,
 }
 
 /// A reference to an object in the same file.
@@ -265,6 +326,38 @@ pub struct ObjectRef {
     pub id: String,
 }
 
+/// How a citation is printed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerStyle {
+    /// "[12]", "[3–5, 9]", "Ref. 12".
+    #[default]
+    Bracket,
+    /// Raised small numbers: "emissions¹²".
+    Superscript,
+    /// "(Smith et al., 2020a, b; Lee, 2019)".
+    AuthorYear,
+    /// "Smith et al. (2020)".
+    Narrative,
+    /// Found from the PDF's own link into the reference list.
+    Link,
+}
+
+/// What the language model said about a link (A6), kept with the link it changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkReview {
+    /// The override's id (for `document.clear_link_override`).
+    pub id: String,
+    /// `changed`, `added` or `unsure`.
+    pub verdict: OverrideKind,
+    /// Why, in a few words, as the model said it.
+    #[serde(default)]
+    pub why: String,
+    /// The model that said it.
+    #[serde(default)]
+    pub model: String,
+}
+
 /// An in-text citation marker ("[12]", "[3–5, 9]", "(Smith et al., 2020)").
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CitationMarker {
@@ -274,6 +367,19 @@ pub struct CitationMarker {
     pub quads: Vec<PageQuad>,
     /// Indexes into the reference list (0-based), in order.
     pub entries: Vec<u32>,
+    /// How it is printed.
+    #[serde(default)]
+    pub style: MarkerStyle,
+    /// 1 when the code is sure; lower when a link had to be guessed (a surname shared by entries).
+    #[serde(default = "one")]
+    pub confidence: f32,
+    /// Set when the language model changed, added or doubted this link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<LinkReview>,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 /// One entry of the reference list.
@@ -292,6 +398,13 @@ pub struct Reference {
     /// Year.
     #[serde(default)]
     pub year: Option<String>,
+    /// The letter after the year that tells apart two entries of one author and year ("2021a").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year_suffix: Option<String>,
+    /// Other names the entry is cited by: an organisation's acronym ("EC" for "European
+    /// Commission (EC)"), the first author as printed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// Title (best guess).
     #[serde(default)]
     pub title: Option<String>,
@@ -427,4 +540,110 @@ pub mod intel_events {
     pub const PREPARING: &str = "document.preparing";
     /// Every stage finished: `Preparation`.
     pub const PREPARED: &str = "document.prepared";
+}
+
+// ------------------------------------------------------------------------ page furniture ----
+
+/// A line printed in a margin of every page (running header, page number, journal name, a
+/// download note set on its side): not part of the paper's text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FurnitureLine {
+    /// Where it is.
+    pub rect: PageRect,
+    /// First character index in the page text.
+    pub start: u32,
+    /// One past the last character.
+    pub end: u32,
+    /// The text.
+    pub text: String,
+}
+
+/// Output of `document.furniture`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Furniture {
+    /// Furniture lines of every page, in page order.
+    pub lines: Vec<FurnitureLine>,
+    /// Pictures that are furniture (a journal banner, a publisher logo, the same picture on
+    /// several pages), from the pages whose objects were found.
+    pub images: Vec<PageRect>,
+}
+
+// ---------------------------------------------------------------------- link overrides ----
+
+/// What an override does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OverrideKind {
+    /// The link now points elsewhere.
+    Changed,
+    /// A link the code had missed.
+    Added,
+    /// The link is kept, but the model doubts it.
+    Unsure,
+}
+
+/// What a link points at, for an override.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LinkTo {
+    /// Entries of the reference list (0-based).
+    Entries {
+        /// The entries.
+        entries: Vec<u32>,
+    },
+    /// Objects of the paper.
+    Objects {
+        /// The objects.
+        objects: Vec<ObjectRef>,
+    },
+}
+
+/// A correction of one citation marker or mention, made after the language model was asked
+/// (A6). Detection is never edited; overrides are applied over it and can be undone one by one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkOverride {
+    /// Stable id.
+    pub id: String,
+    /// What it does.
+    pub kind: OverrideKind,
+    /// 1-based page.
+    pub page: u32,
+    /// The printed text of the marker or mention it is about.
+    pub text: String,
+    /// Where that text is (for `added`, the words the model pointed at).
+    pub rect: PageRect,
+    /// `true` for a citation marker, `false` for a mention.
+    pub citation: bool,
+    /// What it pointed at before (`None` for `added`).
+    #[serde(default)]
+    pub before: Option<LinkTo>,
+    /// What it points at now (the alternative for `unsure`).
+    #[serde(default)]
+    pub after: Option<LinkTo>,
+    /// The model that was asked.
+    pub model: String,
+    /// Why, as the model said it.
+    #[serde(default)]
+    pub why: String,
+    /// When, ms since 1970.
+    pub made_ms: i64,
+}
+
+/// Input of `document.set_link_overrides`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SetLinkOverrides {
+    /// The file.
+    pub file: BlobRef,
+    /// Overrides to add (an override with the id of an existing one replaces it).
+    pub overrides: Vec<LinkOverride>,
+}
+
+/// Input of `document.clear_link_override`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClearLinkOverride {
+    /// The file.
+    pub file: BlobRef,
+    /// The override, or `None` for all of them.
+    #[serde(default)]
+    pub id: Option<String>,
 }

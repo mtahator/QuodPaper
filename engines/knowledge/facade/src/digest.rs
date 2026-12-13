@@ -182,6 +182,14 @@ impl Knowledge {
         if pages.iter().all(|p| p.text.trim().is_empty()) {
             return Err(failed(errors::NO_TEXT, "this document has no text"));
         }
+        // Running heads, page numbers and side strips are not the paper's text: blank them with
+        // spaces, so passages leave them out and character offsets stay where they were.
+        let furniture: Result<ep_document_contract::Furniture, _> = self
+            .call(cx, "document.furniture", json!({ "file": file }))
+            .await;
+        if let Ok(f) = furniture {
+            blank(&mut pages, &f.lines);
+        }
         Ok(pages)
     }
 
@@ -580,5 +588,58 @@ impl Knowledge {
             json!({ "paper": d.paper, "data": data }),
         )
         .await
+    }
+}
+
+/// Replace the characters of furniture lines with spaces (line breaks stay).
+fn blank(pages: &mut [PageText], lines: &[ep_document_contract::FurnitureLine]) {
+    for l in lines {
+        let Some(p) = pages.iter_mut().find(|p| p.page == l.rect.page) else {
+            continue;
+        };
+        let (a, b) = (l.start as usize, l.end as usize);
+        if a >= b {
+            continue;
+        }
+        p.text = p
+            .text
+            .chars()
+            .enumerate()
+            .map(|(i, c)| if i >= a && i < b && c != '\n' { ' ' } else { c })
+            .collect();
+    }
+}
+
+#[cfg(test)]
+mod furniture_tests {
+    use super::*;
+
+    #[test]
+    fn furniture_is_blanked_and_offsets_stay() {
+        let mut pages = vec![PageText {
+            page: 2,
+            text: "Journal of Things 12\nBody text here.\n".into(),
+            boxes: vec![],
+            words: vec![],
+            lines: vec![],
+            unknown: 0,
+        }];
+        let line = ep_document_contract::FurnitureLine {
+            rect: ep_types::PageRect {
+                page: 2,
+                x0: 0.0,
+                y0: 0.0,
+                x1: 1.0,
+                y1: 1.0,
+            },
+            start: 0,
+            end: 20,
+            text: "Journal of Things 12".into(),
+        };
+        blank(&mut pages, &[line]);
+        assert_eq!(
+            pages[0].text,
+            format!("{}\nBody text here.\n", " ".repeat(20))
+        );
     }
 }

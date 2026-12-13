@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.4.3";
+pub const VERSION: &str = "0.5.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -427,6 +427,14 @@ pub mod commands {
     pub const OCR: &str = "document.ocr";
     /// Page models and whether they are present.
     pub const MODELS: &str = "document.models";
+    /// Lines and pictures printed on every page that are not the paper's text.
+    pub const FURNITURE: &str = "document.furniture";
+    /// Corrections of citation markers and mentions made with the language model.
+    pub const LINK_OVERRIDES: &str = "document.link_overrides";
+    /// Add or replace corrections of links.
+    pub const SET_LINK_OVERRIDES: &str = "document.set_link_overrides";
+    /// Undo one correction of a link, or all of them.
+    pub const CLEAR_LINK_OVERRIDE: &str = "document.clear_link_override";
 }
 
 /// Input of `document.metadata`.

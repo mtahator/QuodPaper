@@ -95,6 +95,13 @@
       "Reference": {
         "description": "One entry of the reference list.",
         "properties": {
+          "aliases": {
+            "description": "Other names the entry is cited by: an organisation's acronym (\"EC\" for \"European\nCommission (EC)\"), the first author as printed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "arxiv": {
             "default": null,
             "description": "arXiv identifier.",
@@ -166,6 +173,13 @@
           "year": {
             "default": null,
             "description": "Year.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year_suffix": {
+            "description": "The letter after the year that tells apart two entries of one author and year (\"2021a\").",
             "type": [
               "string",
               "null"

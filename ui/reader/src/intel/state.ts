@@ -118,6 +118,8 @@ void onBusEvent("document.prepar", (e) => {
 export type Peek = (
   | { kind: "object"; at: DOMRect; file: BlobRef; object: DocObject; mention?: Mention }
   | { kind: "citation"; at: DOMRect; file: BlobRef; marker: CitationMarker }
+  /** A mention: every thing it names, one at a time (`index`). */
+  | { kind: "mention"; at: DOMRect; file: BlobRef; mention: Mention; index: number }
   | { kind: "region"; at: DOMRect; file: BlobRef; page: number; rect: { x0: number; y0: number; x1: number; y1: number } }
   /** Opened at once while what it shows is still being found (design language §17.1). */
   | { kind: "loading"; at: DOMRect; file: BlobRef; title: string }

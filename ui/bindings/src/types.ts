@@ -303,14 +303,20 @@ export type ChatTurn = {
 };
 
 /** An in-text citation marker ("[12]", "[3–5, 9]", "(Smith et al., 2020)"). */
-export interface CitationMarker {
+export type CitationMarker = {
+  /** 1 when the code is sure; lower when a link had to be guessed (a surname shared by entries). */
+  confidence?: number;
   /** Indexes into the reference list (0-based), in order. */
   entries: number[];
   /** Where it is. */
   quads: PageQuad[];
+  /** Set when the language model changed, added or doubted this link. */
+  review?: LinkReview | null;
+  /** How it is printed. */
+  style?: MarkerStyle;
   /** The text as printed. */
   text: string;
-}
+};
 
 /** A passage an answer stands on. */
 export type Cite = {
@@ -337,6 +343,14 @@ export interface Classification {
   /** Size in bytes. */
   size: number;
 }
+
+/** Input of `document.clear_link_override`. */
+export type ClearLinkOverride = {
+  /** The file. */
+  file: BlobRef;
+  /** The override, or `None` for all of them. */
+  id?: string | null;
+};
 
 /** A named group of papers. */
 export type Collection = {
@@ -677,6 +691,10 @@ export type DocObject = {
   number?: string | null;
   /** Position in reading order on the page (0 = first). */
   order: number;
+  /** Lettered panels ("a", "B") with their boxes, when they could be found. */
+  panels?: Panel[];
+  /** The pieces a figure was merged from (panels drawn as separate pictures); empty when whole. */
+  parts?: PageRect[];
   /** Where it is. */
   rect: PageRect;
   /** Detector confidence 0–1 (1 when found from the text alone). */
@@ -972,6 +990,32 @@ export interface ForgetProvenance {
   ids: string[];
 }
 
+/** Output of `document.furniture`. */
+export interface Furniture {
+  /**
+   * Pictures that are furniture (a journal banner, a publisher logo, the same picture on
+   * several pages), from the pages whose objects were found.
+   */
+  images: PageRect[];
+  /** Furniture lines of every page, in page order. */
+  lines: FurnitureLine[];
+}
+
+/**
+ * A line printed in a margin of every page (running header, page number, journal name, a
+ * download note set on its side): not part of the paper's text.
+ */
+export interface FurnitureLine {
+  /** One past the last character. */
+  end: number;
+  /** Where it is. */
+  rect: PageRect;
+  /** First character index in the page text. */
+  start: number;
+  /** The text. */
+  text: string;
+}
+
 /** Input of `workspace.get_chats`. */
 export type GetChats = {
   /** Only these. */
@@ -1098,6 +1142,47 @@ export interface Link {
   target: LinkTarget;
 }
 
+/**
+ * A correction of one citation marker or mention, made after the language model was asked
+ * (A6). Detection is never edited; overrides are applied over it and can be undone one by one.
+ */
+export type LinkOverride = {
+  /** What it points at now (the alternative for `unsure`). */
+  after?: unknown & (LinkTo | null);
+  /** What it pointed at before (`None` for `added`). */
+  before?: unknown & (LinkTo | null);
+  /** `true` for a citation marker, `false` for a mention. */
+  citation: boolean;
+  /** Stable id. */
+  id: string;
+  /** What it does. */
+  kind: OverrideKind;
+  /** When, ms since 1970. */
+  made_ms: number;
+  /** The model that was asked. */
+  model: string;
+  /** 1-based page. */
+  page: number;
+  /** Where that text is (for `added`, the words the model pointed at). */
+  rect: PageRect;
+  /** The printed text of the marker or mention it is about. */
+  text: string;
+  /** Why, as the model said it. */
+  why?: string;
+};
+
+/** What the language model said about a link (A6), kept with the link it changed. */
+export interface LinkReview {
+  /** The override's id (for `document.clear_link_override`). */
+  id: string;
+  /** The model that said it. */
+  model?: string;
+  /** `changed`, `added` or `unsure`. */
+  verdict: OverrideKind;
+  /** Why, in a few words, as the model said it. */
+  why?: string;
+}
+
 /** A place a link or bookmark points to. */
 export type LinkTarget = {
   kind: "page";
@@ -1111,6 +1196,17 @@ export type LinkTarget = {
   url: string;
 } | {
   kind: "unsupported";
+};
+
+/** What a link points at, for an override. */
+export type LinkTo = {
+  /** The entries. */
+  entries: number[];
+  type: "entries";
+} | {
+  /** The objects. */
+  objects: ObjectRef[];
+  type: "objects";
 };
 
 /** Input of `workspace.list_papers`. */
@@ -1426,6 +1522,9 @@ export type LookAtFigures = {
   stream?: ExplainStream | null;
 };
 
+/** How a citation is printed. */
+export type MarkerStyle = "bracket" | "superscript" | "author_year" | "narrative" | "link";
+
 /** How a hit matched its term. */
 export type MatchKind = "exact" | "notation" | "word_form" | "prefix" | "substring" | "fuzzy";
 
@@ -1519,20 +1618,44 @@ export type Mention = {
   numbers: string[];
   /** Where it is (one quad per line piece). */
   quads: PageQuad[];
-  /** The object it refers to (the first number's), when found: `(page, object id)`. */
+  /**
+   * The object it refers to (the first number's), when found: `(page, object id)`.
+   * Deprecated since 0.5.0: read `targets`, which has every number.
+   */
   target?: unknown & (ObjectRef | null);
+  /** Every number with its object, in the order printed ("Figs. 4–7" → four). */
+  targets?: MentionTarget[];
   /** The text as printed ("Fig. 3(b)"). */
   text: string;
+  /** The words naming the kind ("Fig.", "Theorem", "Supplementary Table"). */
+  word?: string;
 };
 
 /** What a mention points at. */
-export type MentionKind = "figure" | "table" | "equation" | "section";
+export type MentionKind = "figure" | "table" | "equation" | "section" | "appendix" | "statement" | "algorithm" | "supplementary";
+
+/** One number of a mention and what it points at. */
+export type MentionTarget = {
+  /** Why there is none, when that is known. */
+  missing?: Missing | null;
+  /** The number as printed, with its prefix ("3", "S7", "A.2"). */
+  number: string;
+  /** The object, when found. */
+  object?: ObjectRef | null;
+  /** The panel letter, when the mention names one ("Fig. 2B" → "B"). */
+  panel?: string | null;
+  /** Set when the language model changed or added this link (see `document.link_overrides`). */
+  review?: LinkReview | null;
+};
 
 /** Input of `document.metadata`. */
 export interface MetadataRequest {
   /** The stored PDF. */
   file: BlobRef;
 }
+
+/** Why a mentioned thing has no place in this PDF. */
+export type Missing = "supplementary" | "not_in_paper";
 
 /** Page models the engine can use, and whether each is present. */
 export interface ModelInfo {
@@ -1658,7 +1781,7 @@ export type ObjectExplanation = {
 export type ObjectId = string;
 
 /** What an object on the page is. */
-export type ObjectKind = "figure" | "table" | "equation" | "heading" | "title" | "caption" | "text" | "list_item" | "footnote" | "page_furniture" | "code";
+export type ObjectKind = "figure" | "table" | "equation" | "heading" | "title" | "caption" | "text" | "list_item" | "footnote" | "page_furniture" | "code" | "statement";
 
 /** A reference to an object in the same file. */
 export interface ObjectRef {
@@ -1722,6 +1845,9 @@ export type OutsideSource = {
   /** Where to read it. */
   url?: string | null;
 };
+
+/** What an override does. */
+export type OverrideKind = "changed" | "added" | "unsure";
 
 /** Page colours (`#rrggbb`) for drawing a page on a dark paper. */
 export interface PageColors {
@@ -1829,6 +1955,14 @@ export type PageText = {
   /** Words. */
   words: TextSpan[];
 };
+
+/** One lettered panel of a figure. */
+export interface Panel {
+  /** The letter as printed, without brackets ("a", "B"). */
+  letter: string;
+  /** Its box. */
+  rect: PageRect;
+}
 
 /** A paper in a library or project. */
 export type Paper = {
@@ -2203,6 +2337,11 @@ export interface RecordReading {
 
 /** One entry of the reference list. */
 export type Reference = {
+  /**
+   * Other names the entry is cited by: an organisation's acronym ("EC" for "European
+   * Commission (EC)"), the first author as printed.
+   */
+  aliases?: string[];
   /** arXiv identifier. */
   arxiv?: string | null;
   /** Authors as printed (surnames first when the entry gives them that way). */
@@ -2225,6 +2364,8 @@ export type Reference = {
   url?: string | null;
   /** Year. */
   year?: string | null;
+  /** The letter after the year that tells apart two entries of one author and year ("2021a"). */
+  year_suffix?: string | null;
 };
 
 /** One entry of a paper's reference list (`knowledge.references`). */
@@ -2487,6 +2628,14 @@ export interface SectionDigest {
 
 /** What a section does. */
 export type SectionRole = "introduction" | "background" | "method" | "data" | "results" | "discussion" | "conclusion" | "instructions" | "legal" | "administrative" | "appendix" | "references" | "other";
+
+/** Input of `document.set_link_overrides`. */
+export interface SetLinkOverrides {
+  /** The file. */
+  file: BlobRef;
+  /** Overrides to add (an override with the id of an existing one replaces it). */
+  overrides: LinkOverride[];
+}
 
 /**
  * Input of `workspace.set_paper_file`: a new version of the paper's managed copy, already in

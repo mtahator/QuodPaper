@@ -12,6 +12,7 @@ import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
 import { WorkView } from "../references/WorkView";
 import { copyImage, kindOf, nameOf } from "./objects";
+import { MentionPeek } from "./MentionPeek";
 import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
@@ -83,6 +84,11 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
         <div class="peek" ref={box} style={place(p.at)} onPointerEnter={hoverStay} onPointerLeave={() => p.hover && hoverLeave()}>
           {p.kind === "citation" ? (
             <CitationPeek p={p} paper={props.paper} goTo={props.goTo} />
+          ) : p.kind === "mention" ? (
+            <MentionPeek
+              p={p}
+              show={(object) => <RegionPeek p={{ kind: "object", at: p.at, file: p.file, object, mention: p.mention }} paper={props.paper} goTo={props.goTo} />}
+            />
           ) : p.kind === "term" ? (
             <TermPeek paper={p.paper} term={p.term} goTo={props.goTo} />
           ) : p.kind === "loading" ? (
@@ -167,7 +173,7 @@ function CitationPeek(props: { p: Extract<Peek, { kind: "citation" }>; paper: st
   );
 }
 
-function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "loading" } | { kind: "term" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
+function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "loading" } | { kind: "term" } | { kind: "mention" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
   let image: HTMLImageElement | undefined;
   const request = (): { page: number; rect?: unknown; point?: unknown } => {
     const p = props.p;

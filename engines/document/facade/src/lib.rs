@@ -438,6 +438,28 @@ impl Document {
         );
         reg!(commands::REFERENCES, "The reference list", references);
         reg!(
+            commands::FURNITURE,
+            "Lines and pictures printed on every page that are not the paper's text",
+            furniture
+        );
+        reg!(
+            commands::LINK_OVERRIDES,
+            "Corrections of citation markers and mentions made with the language model",
+            link_overrides
+        );
+        reg!(
+            commands::SET_LINK_OVERRIDES,
+            "Add or replace corrections of links (made after asking the language model)",
+            set_link_overrides,
+            Permission::create()
+        );
+        reg!(
+            commands::CLEAR_LINK_OVERRIDE,
+            "Undo one correction of a link, or all of them",
+            clear_link_override,
+            Permission::create()
+        );
+        reg!(
             commands::EQUATION,
             "An equation as an image, with LaTeX when the formula model is installed",
             equation

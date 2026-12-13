@@ -1,13 +1,15 @@
 // Mentions and citation markers on a page (P1.M4.LNK.3, guideline §1 "quiet until asked"): a
 // faint dotted underline; hover (after a short pause) or click shows the figure, table, equation
-// or reference in a popover. Ctrl+drag (or Ctrl+click) picks a region of the page (P1.M4.OBJ.5).
+// or reference in a popover. A marker the engine is unsure of, or one the language model doubts,
+// has a sparser underline. They sit above the PDF's own links, so the popover wins over a jump.
+// Ctrl+drag (or Ctrl+click) picks a region of the page (P1.M4.OBJ.5).
 
 import type { BlobRef, CitationMarker, Mention, PageQuad } from "@electropaper/bindings";
 import { t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { bus } from "../host";
-import { hoverLeave, hoverStay, linksOf, peek, setPeek } from "./state";
+import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";
+import { firstShown, worthShowing } from "./targets";
 
 const HOVER_MS = 450;
 
@@ -28,24 +30,18 @@ export function PageLinks(props: { file: BlobRef; page: number; scale: number })
   let timer: number | undefined;
   onMount(() => {
     void linksOf(props.file, props.page).then((l) => {
-      setMentions(l.mentions.filter((m) => m.target));
+      setMentions(l.mentions.filter((m) => worthShowing(m.targets)));
       setCitations(l.citations);
     });
   });
   onCleanup(() => window.clearTimeout(timer));
 
-  const openMention = async (m: Mention, at: DOMRect, hover = false): Promise<void> => {
-    const target = m.target;
-    if (!target) return;
-    // Answer at once: the popover opens now and fills in when the object is known.
-    const waiting = { kind: "loading" as const, at, file: props.file, title: m.text, hover };
-    setPeek(waiting);
-    const objs = await bus("document.objects", { file: props.file, page: target.page }).catch(() => null);
-    const object = objs?.objects.find((o) => o.id === target.id);
-    if (peek() !== waiting) return;
-    if (object) setPeek({ kind: "object", at, file: props.file, object, mention: m, hover });
-    else setPeek(null);
+  // The popover opens at once on the first thing the mention names that is in this paper.
+  const openMention = (m: Mention, at: DOMRect, hover = false): void => {
+    setPeek({ kind: "mention", at, file: props.file, mention: m, index: firstShown(m.targets ?? []), hover });
   };
+  const unsure = (c: CitationMarker): boolean => (c.confidence ?? 1) < 1 || c.review?.verdict === "unsure";
+  const reviewed = (c: { review?: { verdict: string } | null }): boolean => !!c.review && c.review.verdict !== "unsure";
   const hover = (f: () => void): void => {
     window.clearTimeout(timer);
     timer = window.setTimeout(f, HOVER_MS);
@@ -60,13 +56,14 @@ export function PageLinks(props: { file: BlobRef; page: number; scale: number })
               <button
                 type="button"
                 class="mention"
+                classList={{ unsure: (m.targets ?? []).some((x) => x.review?.verdict === "unsure"), reviewed: (m.targets ?? []).some((x) => reviewed(x)) }}
                 style={quadBox(q, props.scale)}
                 aria-label={`${m.text}: ${t("intel.show")}`}
-                onClick={(e) => void openMention(m, e.currentTarget.getBoundingClientRect())}
+                onClick={(e) => openMention(m, e.currentTarget.getBoundingClientRect())}
                 onMouseEnter={(e) => {
                   hoverStay();
                   const at = e.currentTarget.getBoundingClientRect();
-                  hover(() => void openMention(m, at, true));
+                  hover(() => openMention(m, at, true));
                 }}
                 onMouseLeave={() => {
                   window.clearTimeout(timer);
@@ -84,6 +81,7 @@ export function PageLinks(props: { file: BlobRef; page: number; scale: number })
               <button
                 type="button"
                 class="mention citation"
+                classList={{ unsure: unsure(c), reviewed: reviewed(c) }}
                 style={quadBox(q, props.scale)}
                 aria-label={`${c.text}: ${t("intel.show_reference")}`}
                 onClick={(e) => setPeek({ kind: "citation", at: e.currentTarget.getBoundingClientRect(), file: props.file, marker: c })}

@@ -98,6 +98,20 @@
             "minimum": 0,
             "type": "integer"
           },
+          "panels": {
+            "description": "Lettered panels (\"a\", \"B\") with their boxes, when they could be found.",
+            "items": {
+              "$ref": "#/$defs/Panel"
+            },
+            "type": "array"
+          },
+          "parts": {
+            "description": "The pieces a figure was merged from (panels drawn as separate pictures); empty when whole.",
+            "items": {
+              "$ref": "#/$defs/PageRect"
+            },
+            "type": "array"
+          },
           "rect": {
             "$ref": "#/$defs/PageRect",
             "description": "Where it is."
@@ -247,6 +261,11 @@
             "const": "code",
             "description": "Program code or an algorithm.",
             "type": "string"
+          },
+          {
+            "const": "statement",
+            "description": "A numbered statement: theorem, lemma, definition, proposition, corollary, box.",
+            "type": "string"
           }
         ]
       },
@@ -319,6 +338,24 @@
           "y0",
           "x1",
           "y1"
+        ],
+        "type": "object"
+      },
+      "Panel": {
+        "description": "One lettered panel of a figure.",
+        "properties": {
+          "letter": {
+            "description": "The letter as printed, without brackets (\"a\", \"B\").",
+            "type": "string"
+          },
+          "rect": {
+            "$ref": "#/$defs/PageRect",
+            "description": "Its box."
+          }
+        },
+        "required": [
+          "letter",
+          "rect"
         ],
         "type": "object"
       }

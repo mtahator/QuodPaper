@@ -372,11 +372,15 @@ targets = [
 
 [[mention]]
 page = 4
-text = "Figs. 2B, 3, 6B, 3"
+text = "Figs. 2B, 3, 6B, 3, and 13–16"
 targets = [
   { label = "Figure 2", panel = "B", state = "found" },
   { label = "Figure 3", state = "found" },
   { label = "Figure 6", panel = "B", state = "found" },
+  { label = "Figure 13", state = "found" },
+  { label = "Figure 14", state = "found" },
+  { label = "Figure 15", state = "found" },
+  { label = "Figure 16", state = "found" },
 ]
 
 [[mention]]

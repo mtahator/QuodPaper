@@ -12,15 +12,17 @@ use std::sync::{Arc, OnceLock};
 use ep_bus::cache::cache_key;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
-    CitationMarker, Contents, DocObject, Equation, EquationRequest, FileOnly, Mention, MentionKind,
-    ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, PageColors, PageObjects, PageText,
-    Preparation, PrepareRequest, Reference, RegionHit, RegionRequest, Stage, StageState,
-    StageStatus, Table, TableRequest, errors, intel_errors, intel_events,
+    CitationMarker, ClearLinkOverride, Contents, DocObject, Equation, EquationRequest, FileOnly,
+    Furniture, FurnitureLine, Link, LinkOverride, LinkReview, LinkTo, Mention, MentionKind,
+    Missing, ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, OverrideKind, PageColors,
+    PageObjects, PageText, Preparation, PrepareRequest, Reference, RegionHit, RegionRequest,
+    SetLinkOverrides, Stage, StageState, StageStatus, Table, TableRequest, errors, intel_errors,
+    intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
 use ep_document_core::intel::{
-    self as core, LayoutModel, Line, formula, layout, mentions, references, tables,
+    self as core, LayoutModel, Line, formula, furniture, layout, mentions, references, tables,
 };
 use ep_document_core::pdf::{Bitmap, PageGeom};
 use ep_types::{BlobRef, Hash, MediaType, PageRect};
@@ -30,7 +32,7 @@ use crate::models::{self, LAYOUT};
 use crate::{Document, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
-const INTEL_IMPL: &str = "intel-4";
+const INTEL_IMPL: &str = "intel-5";
 /// Papers whose analysis stays in memory.
 const ANALYSES: usize = 4;
 /// Width the page is rendered at for the layout model.
@@ -41,10 +43,60 @@ const MIN_CHARS: usize = 20;
 /// The paper-wide analysis: every page's text and lines, headings, reference list.
 pub(crate) struct Analysis {
     pages: Vec<PageText>,
+    /// Lines of each page without page furniture.
     lines: Vec<Vec<Line>>,
+    /// The furniture that was left out.
+    furniture: Vec<FurnitureLine>,
+    /// The PDF's own links of each page.
+    links: Vec<Vec<Link>>,
     heads: Vec<Heading>,
     refs: Vec<Reference>,
     image_only: Vec<u32>,
+}
+
+/// Mention kinds and object kinds share these keys for looking a number up.
+fn target_key(kind: MentionKind, word: &str) -> Option<&'static str> {
+    Some(match kind {
+        MentionKind::Figure => "figure",
+        MentionKind::Table => "table",
+        MentionKind::Equation => "equation",
+        MentionKind::Section => "section",
+        MentionKind::Appendix => "appendix",
+        MentionKind::Algorithm => "algorithm",
+        MentionKind::Statement => statement_word(word)?,
+        MentionKind::Supplementary => return None,
+    })
+}
+
+/// "Theorem", "Thm.", "Lemmas" → "theorem", "lemma" (a theorem 1 and a lemma 1 are two things).
+fn statement_word(word: &str) -> Option<&'static str> {
+    let w = word.split_whitespace().last().unwrap_or("").to_lowercase();
+    Some(if w.starts_with("theorem") || w.starts_with("thm") {
+        "theorem"
+    } else if w.starts_with("lemma") {
+        "lemma"
+    } else if w.starts_with("def") {
+        "definition"
+    } else if w.starts_with("prop") {
+        "proposition"
+    } else if w.starts_with("corollar") {
+        "corollary"
+    } else if w.starts_with("box") {
+        "box"
+    } else {
+        return None;
+    })
+}
+
+/// "A.1" and "A1" are one number.
+fn number_key(n: &str) -> String {
+    let n = n.trim().trim_matches(['(', ')']);
+    match n.char_indices().nth(1) {
+        Some((i, '.')) if n.starts_with(|c: char| c.is_ascii_alphabetic()) => {
+            format!("{}{}", &n[..i], &n[i + 1..])
+        }
+        _ => n.to_string(),
+    }
 }
 
 /// Page-model state of the engine.
@@ -413,12 +465,42 @@ impl Document {
                 pages.push(pt);
             }
         }
-        let lines: Vec<Vec<Line>> = pages.iter().map(core::lines).collect();
+        let all: Vec<Vec<Line>> = pages.iter().map(core::lines).collect();
+        let sizes: Vec<_> = g.iter().map(PageGeom::size).collect();
+        let marks = furniture::furniture(&all, &sizes);
+        let lines = furniture::without(&all, &marks);
+        let furniture: Vec<FurnitureLine> = all
+            .iter()
+            .zip(&marks)
+            .flat_map(|(ls, ms)| ls.iter().zip(ms).filter(|(_, m)| **m))
+            .map(|(l, _)| FurnitureLine {
+                rect: l.rect,
+                start: l.start,
+                end: l.end,
+                text: l.text.clone(),
+            })
+            .collect();
+        let n = u32::try_from(g.len()).unwrap_or(0);
+        let pdf_links: Vec<Vec<Link>> = (0..n)
+            .map(|idx| {
+                let raw = backend.links(path, idx).unwrap_or_default();
+                raw.iter()
+                    .map(|l| Link {
+                        rect: g[idx as usize].rect(idx + 1, l.rect),
+                        target: ep_document_core::pdf::target_with(&l.dest, |t| {
+                            g.get(t as usize).copied()
+                        }),
+                    })
+                    .collect()
+            })
+            .collect();
         let heads = headings::headings(&lines);
         let refs = references::references(&lines);
         Ok(Arc::new(Analysis {
             pages,
             lines,
+            furniture,
+            links: pdf_links,
             heads,
             refs,
             image_only,
@@ -465,9 +547,9 @@ impl Document {
         let idx = Self::page_index(&g, page)?;
         let pt = &a.pages[idx as usize];
         let lines = &a.lines[idx as usize];
+        let size = g[idx as usize].size();
         let dets = match &model {
             Some(m) => {
-                let size = g[idx as usize].size();
                 let bmp = self
                     .backend()?
                     .render(path, idx, LAYOUT_RENDER_W)
@@ -479,7 +561,7 @@ impl Document {
             }
             None => Vec::new(),
         };
-        let objects = layout::objects(page, dets, pt, lines, &a.heads);
+        let objects = layout::objects(page, size, dets, pt, lines, &a.heads);
         let out = PageObjects {
             page,
             objects,
@@ -903,6 +985,7 @@ impl Document {
         blocking(move || Ok(me.analysis(&i.file, &path)?.refs.clone())).await
     }
 
+    #[allow(clippy::too_many_lines)] // find, then name every target, then corrections
     pub(crate) async fn mentions(
         self: Arc<Self>,
         _cx: Cx,
@@ -922,42 +1005,104 @@ impl Document {
             }
             // Targets: labelled objects of the whole paper, by kind and number.
             let all = me.all_objects(&i.file, &path)?;
-            let mut targets: HashMap<(u8, String), ObjectRef> = HashMap::new();
+            let mut targets: HashMap<(&'static str, String), ObjectRef> = HashMap::new();
+            let mut captions: HashMap<(&'static str, String), ObjectRef> = HashMap::new();
+            let mut most: HashMap<&'static str, u32> = HashMap::new();
             for po in &all {
                 for o in &po.objects {
                     let Some(n) = o.number.clone() else { continue };
-                    let k = match o.kind {
-                        ObjectKind::Figure => 0,
-                        ObjectKind::Table => 1,
-                        ObjectKind::Equation => 2,
-                        ObjectKind::Heading => 3,
-                        ObjectKind::Caption
-                            if o.label.as_deref().is_some_and(|l| l.starts_with("Figure")) =>
-                        {
-                            10
+                    let label = o.label.as_deref().unwrap_or("");
+                    let key = match o.kind {
+                        ObjectKind::Figure => "figure",
+                        ObjectKind::Table => "table",
+                        ObjectKind::Equation => "equation",
+                        ObjectKind::Heading if n.starts_with(|c: char| c.is_ascii_uppercase()) => {
+                            "appendix"
                         }
-                        ObjectKind::Caption => 11,
+                        ObjectKind::Heading => "section",
+                        ObjectKind::Code => "algorithm",
+                        ObjectKind::Statement => match statement_word(label) {
+                            Some(w) => w,
+                            None => continue,
+                        },
+                        ObjectKind::Caption => {
+                            let k = if label.starts_with("Table") {
+                                "table"
+                            } else {
+                                "figure"
+                            };
+                            captions.entry((k, number_key(&n))).or_insert(ObjectRef {
+                                page: po.page,
+                                id: o.id.clone(),
+                            });
+                            continue;
+                        }
                         _ => continue,
                     };
-                    targets.entry((k, n)).or_insert(ObjectRef {
+                    if let Ok(v) = n.parse::<u32>() {
+                        let m = most.entry(key).or_insert(0);
+                        *m = (*m).max(v);
+                    }
+                    targets.entry((key, number_key(&n))).or_insert(ObjectRef {
                         page: po.page,
                         id: o.id.clone(),
                     });
                 }
             }
-            for m in &mut found {
-                let (k, fallback) = match m.kind {
-                    MentionKind::Figure => (0, Some(10)),
-                    MentionKind::Table => (1, Some(11)),
-                    MentionKind::Equation => (2, None),
-                    MentionKind::Section => (3, None),
+            // A caption's own label is not a mention ("Fig. 1 Global marginal …" in Nature).
+            let own: Vec<(PageRect, String)> = all
+                .iter()
+                .filter(|po| po.page == i.page)
+                .flat_map(|po| &po.objects)
+                .filter_map(|o| {
+                    let rect = match o.kind {
+                        ObjectKind::Caption => o.rect,
+                        _ => o.caption_rect?,
+                    };
+                    Some((rect, number_key(o.number.as_deref()?)))
+                })
+                .collect();
+            found.retain(|m| {
+                let Some(q) = m.quads.first().map(ep_types::PageQuad::bounds) else {
+                    return true;
                 };
-                let n = m.numbers.first().cloned().unwrap_or_default();
-                m.target = targets
-                    .get(&(k, n.clone()))
-                    .or_else(|| fallback.and_then(|f| targets.get(&(f, n))))
-                    .cloned();
+                !own.iter().any(|(r, n)| {
+                    q.x0 >= r.x0 - 2.0
+                        && q.y0 >= r.y0 - 2.0
+                        && q.y0 <= r.y0 + q.height() * 1.5
+                        && q.x0 <= r.x0 + 4.0
+                        && m.numbers.first().map(|x| number_key(x)) == Some(n.clone())
+                })
+            });
+            // Without the layout model a caption stands for its figure or table.
+            for (k, v) in captions {
+                if let Ok(n) = k.1.parse::<u32>() {
+                    let m = most.entry(k.0).or_insert(0);
+                    *m = (*m).max(n);
+                }
+                targets.entry(k).or_insert(v);
             }
+            for m in &mut found {
+                let key = target_key(m.kind, &m.word);
+                for t in &mut m.targets {
+                    if t.missing.is_some() {
+                        continue;
+                    }
+                    let Some(key) = key else { continue };
+                    t.object = targets.get(&(key, number_key(&t.number))).cloned();
+                    if t.object.is_none()
+                        && let (Ok(n), Some(&max)) = (t.number.parse::<u32>(), most.get(key))
+                        && matches!(key, "figure" | "table")
+                        && max > 0
+                        && n > max
+                    {
+                        t.missing = Some(Missing::NotInPaper);
+                    }
+                }
+                m.target = m.targets.iter().find_map(|t| t.object.clone());
+            }
+            let overrides = me.overrides(&i.file);
+            apply_mention_overrides(i.page, &mut found, &overrides);
             Ok(found)
         })
         .await
@@ -976,7 +1121,13 @@ impl Document {
                 .pages
                 .get(i.page.saturating_sub(1) as usize)
                 .ok_or_else(|| CommandError::failed("bad_page", format!("page {}", i.page)))?;
-            Ok(mentions::citation_markers(pt, &a.refs))
+            let mut found = mentions::citation_markers(pt, &a.refs);
+            if let Some(links) = a.links.get(i.page.saturating_sub(1) as usize) {
+                mentions::add_link_markers(pt, links, &a.refs, &mut found);
+            }
+            let overrides = me.overrides(&i.file);
+            apply_marker_overrides(i.page, &mut found, &overrides);
+            Ok(found)
         })
         .await
     }
@@ -1209,6 +1360,101 @@ impl Document {
         .await
     }
 
+    pub(crate) async fn furniture(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: FileOnly,
+    ) -> Result<Furniture, CommandError> {
+        let path = self.path(&i.file)?;
+        let me = self.clone();
+        blocking(move || {
+            let a = me.analysis(&i.file, &path)?;
+            // Pictures that are not the paper's: logos and pictures in running heads.
+            let images = me
+                .all_objects(&i.file, &path)
+                .unwrap_or_default()
+                .iter()
+                .flat_map(|po| &po.objects)
+                .filter(|o| o.kind == ObjectKind::PageFurniture)
+                .map(|o| o.rect)
+                .collect();
+            Ok(Furniture {
+                lines: a.furniture.clone(),
+                images,
+            })
+        })
+        .await
+    }
+
+    fn overrides_key(file: &BlobRef) -> Hash {
+        cache_key(
+            "document.link_overrides",
+            "1",
+            &json!({ "file": file.hash }),
+        )
+    }
+
+    /// Corrections of links made with the language model, kept with the file's results.
+    pub(crate) fn overrides(&self, file: &BlobRef) -> Vec<LinkOverride> {
+        self.renders
+            .as_ref()
+            .and_then(|(_, index)| index.get(&Self::overrides_key(file)))
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    fn keep_overrides(&self, file: &BlobRef, all: &[LinkOverride]) -> Result<(), CommandError> {
+        let (_, index) = self
+            .renders
+            .as_ref()
+            .ok_or_else(|| CommandError::failed("no_cache", "this engine keeps no results"))?;
+        index
+            .put(
+                &Self::overrides_key(file),
+                &serde_json::to_value(all).unwrap_or_default(),
+            )
+            .map_err(|e| CommandError::failed("io", e.to_string()))
+    }
+
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
+    pub(crate) async fn link_overrides(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: FileOnly,
+    ) -> Result<Vec<LinkOverride>, CommandError> {
+        Ok(self.overrides(&i.file))
+    }
+
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
+    pub(crate) async fn set_link_overrides(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: SetLinkOverrides,
+    ) -> Result<Vec<LinkOverride>, CommandError> {
+        let mut all = self.overrides(&i.file);
+        for o in i.overrides {
+            all.retain(|x| x.id != o.id);
+            all.push(o);
+        }
+        self.keep_overrides(&i.file, &all)?;
+        Ok(all)
+    }
+
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
+    pub(crate) async fn clear_link_override(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: ClearLinkOverride,
+    ) -> Result<Vec<LinkOverride>, CommandError> {
+        let mut all = self.overrides(&i.file);
+        match &i.id {
+            Some(id) => all.retain(|x| &x.id != id),
+            None => all.clear(),
+        }
+        self.keep_overrides(&i.file, &all)?;
+        Ok(all)
+    }
+
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
     pub(crate) async fn models(
         self: Arc<Self>,
@@ -1217,5 +1463,76 @@ impl Document {
     ) -> Result<Vec<ModelInfo>, CommandError> {
         let dirs = self.models.read().dirs.clone();
         Ok(models::ALL.iter().map(|m| m.info(&dirs)).collect())
+    }
+}
+
+/// Whether an override is about a place: same page and its box overlaps the quads.
+fn at_place(o: &LinkOverride, page: u32, quads: &[ep_types::PageQuad]) -> bool {
+    o.page == page
+        && quads.iter().any(|q| {
+            let r = q.bounds();
+            r.x0 < o.rect.x1 && o.rect.x0 < r.x1 && r.y0 < o.rect.y1 && o.rect.y0 < r.y1
+        })
+}
+
+fn review_of(o: &LinkOverride) -> LinkReview {
+    LinkReview {
+        id: o.id.clone(),
+        verdict: o.kind,
+        why: o.why.clone(),
+        model: o.model.clone(),
+    }
+}
+
+/// Corrections of citation markers: a changed marker points at the new entries, a doubted one
+/// carries the doubt, an added one is a new marker.
+fn apply_marker_overrides(page: u32, markers: &mut Vec<CitationMarker>, all: &[LinkOverride]) {
+    for o in all.iter().filter(|o| o.citation && o.page == page) {
+        let entries = match &o.after {
+            Some(LinkTo::Entries { entries }) => entries.clone(),
+            _ => Vec::new(),
+        };
+        match o.kind {
+            OverrideKind::Added => {
+                if entries.is_empty() || markers.iter().any(|m| at_place(o, page, &m.quads)) {
+                    continue;
+                }
+                markers.push(CitationMarker {
+                    text: o.text.clone(),
+                    quads: vec![ep_types::PageQuad::from_rect(&o.rect)],
+                    entries,
+                    style: ep_document_contract::MarkerStyle::Link,
+                    confidence: 0.8,
+                    review: Some(review_of(o)),
+                });
+            }
+            OverrideKind::Changed | OverrideKind::Unsure => {
+                if let Some(m) = markers.iter_mut().find(|m| at_place(o, page, &m.quads)) {
+                    if o.kind == OverrideKind::Changed && !entries.is_empty() {
+                        m.entries = entries;
+                    }
+                    m.review = Some(review_of(o));
+                }
+            }
+        }
+    }
+}
+
+/// Corrections of mentions, the same way.
+fn apply_mention_overrides(page: u32, found: &mut [Mention], all: &[LinkOverride]) {
+    for o in all.iter().filter(|o| !o.citation && o.page == page) {
+        let Some(m) = found.iter_mut().find(|m| at_place(o, page, &m.quads)) else {
+            continue;
+        };
+        if let (OverrideKind::Changed, Some(LinkTo::Objects { objects })) = (o.kind, &o.after) {
+            for (t, obj) in m.targets.iter_mut().zip(objects) {
+                t.object = Some(obj.clone());
+                t.missing = None;
+            }
+            m.target = m.targets.iter().find_map(|t| t.object.clone());
+        }
+        for t in &mut m.targets {
+            t.review = Some(review_of(o));
+        }
     }
 }

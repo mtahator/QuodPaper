@@ -415,6 +415,8 @@ mod tests {
             caption_rect: None,
             score: 1.0,
             order: 0,
+            parts: Vec::new(),
+            panels: Vec::new(),
         };
         table(&p, &obj)
             .rows
@@ -471,6 +473,8 @@ mod tests {
             caption_rect: None,
             score: 1.0,
             order: 0,
+            parts: Vec::new(),
+            panels: Vec::new(),
         }
     }
 
