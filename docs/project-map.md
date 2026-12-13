@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #matrix Cross-paper matrix (C9)
+tags: matrix, compare papers, datasets, metrics, baselines, hyperparameters, PICO, population, intervention, outcome, not stated
+connects: #methods-card, #tables-exact
+practice: engine
+- Engine: `engines/knowledge/facade/src/matrix.rs` (`knowledge.matrix_cell`, task `matrix.cell`: that paper's nearest passages only; kept only with a quote that stands in the passage it names, else *Not stated*), contract `engines/knowledge/contract/src/matrix.rs` (knowledge contract 0.10.0).
+- UI: `ui/reader/src/shell/MatrixSheet.tsx` (from the library selection: *Compare in a matrix*; columns, your own question, fill one cell at a time, stop, copy Markdown, save CSV), `intel/matrix.ts` (the table to export).
+- best: cells come from their paper with quotes that stand — `test:cells_come_from_their_paper_with_quotes_that_stand`
+- best: the matrix exports as CSV and Markdown, with Not stated and pages — `test:the matrix exports as CSV and Markdown, with Not stated and pages`
+check: `cargo test -p ep-knowledge --test matrix` · `node --test ui/reader/tests/matrix.test.mjs` · `node e2e/find.mjs …` with `EP_LLM_DIR` (step `matrix_cells_rest_on_quotes`)
+
 ## #methods-card Methods and statistics card (C8)
 tags: methods, statistics, sample size, study design, software version, reference genome, hardware, statistical model, multiple comparisons, FDR, Bonferroni
 connects: #supplementary

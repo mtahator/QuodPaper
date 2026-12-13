@@ -6,6 +6,7 @@ mod chat;
 mod digest;
 mod find;
 mod judges;
+mod matrix;
 mod passages;
 mod provenance;
 mod references;
@@ -21,9 +22,9 @@ pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary, DigestRequest,
     DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest, Level, LocateRequest,
-    NetworkLogRequest, NetworkSetting, PaperId, PaperRequest, Papers, PassageSearch, RenameChat,
-    ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting,
-    WorkRequest, commands as cmd, events,
+    MatrixCellRequest, NetworkLogRequest, NetworkSetting, PaperId, PaperRequest, Papers,
+    PassageSearch, RenameChat, ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest,
+    TermRequest, Waiting, WorkRequest, commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -593,6 +594,15 @@ impl Knowledge {
             |me, cx, i: FindRequest| {
                 let _mark = me.mark(&cx, i.papers.clone(), vec![]).await;
                 me.find(&cx, i).await
+            }
+        );
+        reg!(
+            cmd::MATRIX_CELL,
+            "One cell of the cross-paper matrix, from its paper, with a located quote",
+            Permission::read(),
+            |me, cx, i: MatrixCellRequest| {
+                let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
+                me.matrix_cell(&cx, i).await
             }
         );
         reg!(

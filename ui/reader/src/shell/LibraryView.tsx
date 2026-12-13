@@ -21,6 +21,7 @@ import { SortSheet } from "./SortSheet";
 import { CiteSheet } from "../references/CiteSheet";
 import { SummarySheet } from "./SummarySheet";
 import { ZoteroSheet } from "./ZoteroSheet";
+import { MatrixSheet } from "./MatrixSheet";
 
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
@@ -131,6 +132,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   };
   const [summaryOf, setSummaryOf] = createSignal<Paper | null>(null);
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
+  const [matrixOf, setMatrixOf] = createSignal<Paper[] | null>(null);
   const [zoteroOpen, setZoteroOpen] = createSignal(false);
   /** Summaries of the selected papers, in the background. */
   const summarise = (): void =>
@@ -299,6 +301,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             <Button icon="sparkles" onClick={() => setSorting(chosen())}>
               {t("sort.action")}
             </Button>
+            <Button icon="table" onClick={() => setMatrixOf(chosen())}>
+              {t("matrix.action")}
+            </Button>
             <Button icon="list-tree" onClick={summarise}>
               {t("summary.make_short")}
             </Button>
@@ -465,6 +470,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       </Show>
       <Show when={zoteroOpen()}>
         <ZoteroSheet onClose={() => setZoteroOpen(false)} onImported={() => void refresh().catch(props.onError)} />
+      </Show>
+      <Show when={matrixOf()} keyed>
+        {(ps) => <MatrixSheet papers={ps} onClose={() => setMatrixOf(null)} onOpenAt={props.onOpenAt} onError={props.onError} />}
       </Show>
       <Show when={citeOf()} keyed>
         {(p) => <CiteSheet title={titleOf(p)} sources={[{ paper: p.id }]} onClose={() => setCiteOf(null)} />}

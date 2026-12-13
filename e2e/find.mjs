@@ -189,6 +189,41 @@ if (llm) {
     await click(withText(".ep-dialog-actions button", "Stop"));
     const gone = await s.until(`document.querySelector(".summary-sheet .spinner") ? null : true`, 15000);
     check("making_summaries_can_be_stopped", gone === true);
+
+    // The cross-paper matrix (plan C9) on three papers: every filled cell has a quote that stands
+    // in its paper; the rest say Not stated.
+    await s.key("Escape");
+    await sleep(300);
+    await s.js(`[...document.querySelectorAll(".paper-item .paper-check")].slice(0, 3).forEach((c) => c.click())`);
+    await click(withText(".library-selection button", "Compare in a matrix"));
+    await s.until(`document.querySelector(".matrix-sheet") ? true : null`, 4000);
+    // Two columns keep the run short: datasets and the person's own question.
+    await s.js(`[...document.querySelectorAll(".matrix-columns label")].filter((l) => !/^Datasets/.test(l.textContent.trim()) && l.querySelector("input").checked).forEach((l) => l.querySelector("input").click())`);
+    await s.js(`(() => { const i = document.querySelector('.matrix-columns [aria-label="Your own question"]'); i.value = "How is it cleaned?"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+    await click(withText(".matrix-columns button", "Add column"));
+    await click(withText(".ep-dialog-actions button", "Fill the matrix"));
+    const filled = await s.until(`/6 of 6 cells/.test(document.querySelector(".matrix-sheet [role=status]")?.textContent ?? "") ? true : null`, 400000).catch(() => null);
+    await s.shot("matrix.png");
+    const cells = await s.js(`(async () => {
+      const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
+      const titles = [...document.querySelectorAll(".matrix-table tbody th")].map((e) => e.textContent);
+      const papers = (await bus("workspace.list_papers", {})).filter((p) => titles.includes(p.title ?? p.original_name));
+      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+      const out = [];
+      for (const td of document.querySelectorAll(".matrix-table td.matrix-cell")) {
+        const status = td.dataset.status;
+        if (status !== "stated") { out.push({ status }); continue; }
+        const quote = td.querySelector("q")?.textContent ?? "";
+        const page = Number((td.querySelector(".loc-chip")?.textContent ?? "").replace(/\D/g, ""));
+        const row = td.parentElement.querySelector("th").textContent;
+        const paper = papers.find((p) => (p.title ?? p.original_name) === row);
+        // A passage may run on to the next page.
+        const text = paper && page ? (await bus("document.text", { file: paper.file, page })).text + " " + (await bus("document.text", { file: paper.file, page: page + 1 }).then((t) => t.text, () => "")) : "";
+        out.push({ status, stands: squash(text).includes(squash(quote)), quote: quote.slice(0, 80) });
+      }
+      return out;
+    })()`);
+    check("matrix_cells_rest_on_quotes", filled === true && cells.length === 6 && cells.every((c) => c.status === "not_stated" || c.stands), { cells });
   });
 }
 writeFileSync(join(out, "find.json"), JSON.stringify(report, null, 2));

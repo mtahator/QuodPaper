@@ -4836,3 +4836,22 @@ body,
   color: var(--fg-muted);
   font-size: 0.9em;
 }
+
+/* The cross-paper matrix (plan C9). */
+.matrix-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.matrix-table td.matrix-cell {
+  min-width: 160px;
+  vertical-align: top;
+}
+.matrix-table th[scope="row"] {
+  max-width: 220px;
+  text-align: start;
+}

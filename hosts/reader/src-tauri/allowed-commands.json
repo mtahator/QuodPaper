@@ -50,6 +50,7 @@
     "knowledge.digests",
     "knowledge.fetch_fulltext",
     "knowledge.find",
+    "knowledge.matrix_cell",
     "knowledge.get_digest",
     "knowledge.index_paper",
     "knowledge.index_status",

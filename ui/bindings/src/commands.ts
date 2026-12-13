@@ -135,6 +135,8 @@ export interface Commands {
   "knowledge.judge": { input: T.JudgeRequest; output: T.Verdict };
   /** The exact place of a quote on the page */
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
+  /** One cell of the cross-paper matrix, from its paper, with a located quote */
+  "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
   /** What was asked of scholarly sources */
   "knowledge.network_log": { input: T.NetworkLogRequest; output: T.NetworkEntry[] };
   /** Whether scholarly sources may be asked */

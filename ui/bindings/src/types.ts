@@ -269,6 +269,9 @@ export interface CellRef {
 /** Whether a cell is the answer or was used for it. */
 export type CellRole = "answer" | "used";
 
+/** Whether the paper says it. */
+export type CellStatus = "stated" | "not_stated";
+
 /** A chat with papers. */
 export interface Chat {
   /** Made. */
@@ -1881,6 +1884,43 @@ export type MathWordsRequest = {
   /** The paper's file, for its own symbols. */
   file?: BlobRef | null;
 };
+
+/** Output of `knowledge.matrix_cell`. */
+export type MatrixCell = {
+  /** The model that answered (empty when no passage was found). */
+  model?: string;
+  /** 1-based page of the quote. */
+  page?: number | null;
+  /** The paper. */
+  paper: PaperId;
+  /** Where the passage holding the quote is. */
+  quads?: PageQuad[];
+  /** The words of the paper it rests on, exactly as printed. */
+  quote?: string | null;
+  /** Stated or not. */
+  status: CellStatus;
+  /** The answer, short. */
+  value?: string | null;
+};
+
+/** Input of `knowledge.matrix_cell`. */
+export interface MatrixCellRequest {
+  /** The column. */
+  column: MatrixColumn;
+  /** The paper of the row. */
+  paper: PaperId;
+}
+
+/** A column of the matrix. */
+export type MatrixColumn = {
+  /** What it asks. */
+  kind: MatrixKind;
+  /** The question of a custom column. */
+  question?: string | null;
+};
+
+/** What a column asks. */
+export type MatrixKind = "datasets" | "metrics" | "baselines" | "hyperparameters" | "population" | "intervention" | "comparison" | "outcome" | "custom";
 
 /** A media type such as `application/pdf`. */
 export type MediaType = string;
