@@ -637,6 +637,9 @@ pub struct LinksReviewed {
     pub added: u32,
     /// Links the model doubted without a better answer.
     pub unsure: u32,
+    /// Reference entries whose authors, year or title the model read (each field found in the
+    /// entry's text), kept as `document.set_reference_fixes`.
+    pub repaired: u32,
     /// Model that answered.
     pub model: String,
     /// Total time in milliseconds.

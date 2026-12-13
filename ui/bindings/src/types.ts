@@ -1221,6 +1221,11 @@ export interface LinksReviewed {
   kept: number;
   /** Model that answered. */
   model: string;
+  /**
+   * Reference entries whose authors, year or title the model read (each field found in the
+   * entry's text), kept as `document.set_reference_fixes`.
+   */
+  repaired: number;
   /** Total time in milliseconds. */
   total_ms: number;
   /** Links the model doubted without a better answer. */
@@ -2406,6 +2411,25 @@ export type ReferenceEntry = {
   work?: Work | null;
 };
 
+/**
+ * Fields of a reference entry read by the language model where the rules could not (plan
+ * 2026-12-12 A6 c). Each field was checked to be in the entry's text.
+ */
+export type ReferenceFix = {
+  /** Authors as printed. */
+  authors?: string[];
+  /** The entry (`Reference::index`). */
+  index: number;
+  /** When, milliseconds since 1970. */
+  made_ms: number;
+  /** Model that read them. */
+  model: string;
+  /** Title. */
+  title?: string | null;
+  /** Year. */
+  year?: string | null;
+};
+
 /** Output of `document.region`. */
 export type RegionHit = {
   /** The region as a PNG. */
@@ -2691,6 +2715,14 @@ export type SetPaperMetadata = {
   /** Title. */
   title?: string | null;
 };
+
+/** Input of `document.set_reference_fixes`: the file's fixes (an empty list removes them all). */
+export interface SetReferenceFixes {
+  /** The file. */
+  file: BlobRef;
+  /** Every fix of the file. */
+  fixes: ReferenceFix[];
+}
 
 /** Input of `workspace.set_tags`: replaces the paper's tags. */
 export interface SetTags {

@@ -15,9 +15,9 @@ use ep_document_contract::{
     CitationMarker, ClearLinkOverride, Contents, DocObject, Equation, EquationRequest, FileOnly,
     Furniture, FurnitureLine, Link, LinkOverride, LinkReview, LinkTo, Mention, MentionKind,
     Missing, ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, OverrideKind, PageColors,
-    PageObjects, PageText, Preparation, PrepareRequest, Reference, RegionHit, RegionRequest,
-    SetLinkOverrides, Stage, StageState, StageStatus, Table, TableRequest, errors, intel_errors,
-    intel_events,
+    PageObjects, PageText, Preparation, PrepareRequest, Reference, ReferenceFix, RegionHit,
+    RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus, Table,
+    TableRequest, errors, intel_errors, intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
@@ -982,7 +982,11 @@ impl Document {
     ) -> Result<Vec<Reference>, CommandError> {
         let path = self.path(&i.file)?;
         let me = self.clone();
-        blocking(move || Ok(me.analysis(&i.file, &path)?.refs.clone())).await
+        blocking(move || {
+            let a = me.analysis(&i.file, &path)?;
+            Ok(fixed(&a.refs, &me.reference_fixes_of(&i.file)))
+        })
+        .await
     }
 
     #[allow(clippy::too_many_lines)] // find, then name every target, then corrections
@@ -1121,9 +1125,10 @@ impl Document {
                 .pages
                 .get(i.page.saturating_sub(1) as usize)
                 .ok_or_else(|| CommandError::failed("bad_page", format!("page {}", i.page)))?;
-            let mut found = mentions::citation_markers(pt, &a.refs);
+            let refs = fixed(&a.refs, &me.reference_fixes_of(&i.file));
+            let mut found = mentions::citation_markers(pt, &refs);
             if let Some(links) = a.links.get(i.page.saturating_sub(1) as usize) {
-                mentions::add_link_markers(pt, links, &a.refs, &mut found);
+                mentions::add_link_markers(pt, links, &refs, &mut found);
             }
             let overrides = me.overrides(&i.file);
             apply_marker_overrides(i.page, &mut found, &overrides);
@@ -1386,6 +1391,51 @@ impl Document {
         .await
     }
 
+    fn fixes_key(file: &BlobRef) -> Hash {
+        cache_key(
+            "document.reference_fixes",
+            "1",
+            &json!({ "file": file.hash }),
+        )
+    }
+
+    /// Fields of reference entries read by the language model, kept with the file's results.
+    pub(crate) fn reference_fixes_of(&self, file: &BlobRef) -> Vec<ReferenceFix> {
+        self.renders
+            .as_ref()
+            .and_then(|(_, index)| index.get(&Self::fixes_key(file)))
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
+    pub(crate) async fn reference_fixes(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: FileOnly,
+    ) -> Result<Vec<ReferenceFix>, CommandError> {
+        Ok(self.reference_fixes_of(&i.file))
+    }
+
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // bus handlers are async
+    pub(crate) async fn set_reference_fixes(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: SetReferenceFixes,
+    ) -> Result<Vec<ReferenceFix>, CommandError> {
+        let (_, index) = self
+            .renders
+            .as_ref()
+            .ok_or_else(|| CommandError::failed("no_cache", "this engine keeps no results"))?;
+        index
+            .put(
+                &Self::fixes_key(&i.file),
+                &serde_json::to_value(&i.fixes).unwrap_or_default(),
+            )
+            .map_err(|e| CommandError::failed("io", e.to_string()))?;
+        Ok(i.fixes)
+    }
+
     fn overrides_key(file: &BlobRef) -> Hash {
         cache_key(
             "document.link_overrides",
@@ -1464,6 +1514,26 @@ impl Document {
         let dirs = self.models.read().dirs.clone();
         Ok(models::ALL.iter().map(|m| m.info(&dirs)).collect())
     }
+}
+
+/// The reference list with the language model's fields filled in where the rules left them empty.
+fn fixed(refs: &[Reference], fixes: &[ReferenceFix]) -> Vec<Reference> {
+    let mut out = refs.to_vec();
+    for f in fixes {
+        let Some(r) = out.iter_mut().find(|r| r.index == f.index) else {
+            continue;
+        };
+        if r.authors.is_empty() && !f.authors.is_empty() {
+            r.authors.clone_from(&f.authors);
+        }
+        if r.year.is_none() {
+            r.year.clone_from(&f.year);
+        }
+        if r.title.is_none() {
+            r.title.clone_from(&f.title);
+        }
+    }
+    out
 }
 
 /// Whether an override is about a place: same page and its box overlaps the quads.
@@ -1610,5 +1680,47 @@ mod tests {
         let mut undone = vec![marker(10.0, vec![0])];
         apply_marker_overrides(3, &mut undone, &all[1..2]);
         assert_eq!(undone[0].entries, vec![0]);
+    }
+
+    #[test]
+    fn read_fields_fill_only_what_the_rules_left_empty() {
+        let entry = |index: u32, authors: Vec<String>, year: Option<String>| Reference {
+            index,
+            label: None,
+            text: "Swedish Wood. Low-rise housing in wood, 2023.".into(),
+            authors,
+            year,
+            year_suffix: None,
+            aliases: vec![],
+            title: None,
+            doi: None,
+            arxiv: None,
+            url: None,
+            page: 3,
+            rect: rect(0.0),
+        };
+        let refs = vec![
+            entry(0, vec![], None),
+            entry(1, vec!["Dale, V.".into()], Some("2017".into())),
+        ];
+        let fix = |index: u32| ReferenceFix {
+            index,
+            authors: vec!["Swedish Wood".into()],
+            year: Some("2023".into()),
+            title: Some("Low-rise housing in wood".into()),
+            model: "qwen3-4b".into(),
+            made_ms: 0,
+        };
+        let out = fixed(&refs, &[fix(0), fix(1)]);
+        assert_eq!(
+            (out[0].authors.clone(), out[0].year.clone()),
+            (vec!["Swedish Wood".to_string()], Some("2023".into()))
+        );
+        assert_eq!(out[0].title.as_deref(), Some("Low-rise housing in wood"));
+        assert_eq!(
+            (out[1].authors.clone(), out[1].year.clone()),
+            (vec!["Dale, V.".to_string()], Some("2017".into())),
+            "the rules' fields stay"
+        );
     }
 }

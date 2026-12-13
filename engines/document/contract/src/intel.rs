@@ -647,3 +647,33 @@ pub struct ClearLinkOverride {
     #[serde(default)]
     pub id: Option<String>,
 }
+
+/// Fields of a reference entry read by the language model where the rules could not (plan
+/// 2026-12-12 A6 c). Each field was checked to be in the entry's text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReferenceFix {
+    /// The entry (`Reference::index`).
+    pub index: u32,
+    /// Authors as printed.
+    #[serde(default)]
+    pub authors: Vec<String>,
+    /// Year.
+    #[serde(default)]
+    pub year: Option<String>,
+    /// Title.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Model that read them.
+    pub model: String,
+    /// When, milliseconds since 1970.
+    pub made_ms: i64,
+}
+
+/// Input of `document.set_reference_fixes`: the file's fixes (an empty list removes them all).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SetReferenceFixes {
+    /// The file.
+    pub file: BlobRef,
+    /// Every fix of the file.
+    pub fixes: Vec<ReferenceFix>,
+}

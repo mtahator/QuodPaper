@@ -45,6 +45,8 @@ export interface Commands {
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
   "document.prepare": { input: T.PrepareRequest; output: T.Preparation };
+  /** Fields of reference entries read by the language model */
+  "document.reference_fixes": { input: T.FileOnly; output: T.ReferenceFix[] };
   /** The reference list */
   "document.references": { input: T.FileOnly; output: T.Reference[] };
   /** The object at a point or in a rectangle, with an image of it */
@@ -55,6 +57,8 @@ export interface Commands {
   "document.search": { input: T.SearchRequest; output: T.SearchResult };
   /** Add or replace corrections of links (made after asking the language model) */
   "document.set_link_overrides": { input: T.SetLinkOverrides; output: T.LinkOverride[] };
+  /** Keep the fields of reference entries read by the language model (an empty list removes them) */
+  "document.set_reference_fixes": { input: T.SetReferenceFixes; output: T.ReferenceFix[] };
   /** A table as rows of cells, with CSV */
   "document.table": { input: T.TableRequest; output: T.Table };
   /** Characters, words and lines of a page, with boxes in page space */

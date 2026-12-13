@@ -62,7 +62,7 @@ fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sy
 
 type Kept = Arc<Mutex<Vec<Value>>>;
 
-fn world(replay: Replay) -> (Arc<Bus>, Kept) {
+fn world(replay: Replay) -> (Arc<Bus>, Kept, Kept) {
     let bus = Arc::new(Bus::default());
     on(
         &bus,
@@ -90,6 +90,8 @@ fn world(replay: Replay) -> (Arc<Bus>, Kept) {
                 "Lewis, S.",
                 "2019"
             ),
+            json!({ "index": 3, "text": "Swedish Wood. Low-rise housing in wood. Stockholm, 2023.", "page": 2,
+                "rect": { "page": 2, "x0": 0.0, "y0": 130.0, "x1": 200.0, "y1": 140.0 } }),
         ])
     });
     on(&bus, "document.citation_markers", |_| json!([marker()]));
@@ -100,11 +102,19 @@ fn world(replay: Replay) -> (Arc<Bus>, Kept) {
             .extend(i["overrides"].as_array().unwrap().iter().cloned());
         json!([])
     });
+    on(&bus, "document.reference_fixes", |_| json!([]));
+    let fixes: Kept = Arc::default();
+    let f = fixes.clone();
+    on(&bus, "document.set_reference_fixes", move |i| {
+        f.lock()
+            .extend(i["fixes"].as_array().unwrap().iter().cloned());
+        json!([])
+    });
     Inference::with_backend(Arc::new(replay))
         .register(&bus)
         .unwrap();
     Understanding::new().register(&bus).unwrap();
-    (bus, kept)
+    (bus, kept, fixes)
 }
 
 fn file() -> BlobRef {
@@ -132,8 +142,9 @@ async fn a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added() {
         .on("links.check", r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"the sentence is about carbon"}]}"#)
         .on("links.confirm", r#"{"choice":2,"why":"same author, carbon"}"#)
         // The second proposal names an entry whose author is not in the sentence: refused.
-        .on("links.find", r#"{"found":[{"sentence":0,"entry":2},{"sentence":0,"entry":0}]}"#);
-    let (bus, kept) = world(replay.clone());
+        .on("links.find", r#"{"found":[{"sentence":0,"entry":2},{"sentence":0,"entry":0}]}"#)
+        .on("refs.parse", r#"{"entries":[]}"#);
+    let (bus, kept, _) = world(replay.clone());
     let r = review(&bus).await;
     assert_eq!(
         (r.checked, r.kept, r.changed, r.added, r.unsure),
@@ -171,8 +182,9 @@ async fn a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added() {
 async fn agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure() {
     let replay = Replay::new()
         .on("links.check", r#"{"answers":[{"item":0,"verdict":"right","better":null,"why":"same author and year"}]}"#)
-        .on("links.find", r#"{"found":[]}"#);
-    let (bus, kept) = world(replay);
+        .on("links.find", r#"{"found":[]}"#)
+        .on("refs.parse", r#"{"entries":[]}"#);
+    let (bus, kept, _) = world(replay);
     let r = review(&bus).await;
     assert_eq!((r.checked, r.kept, r.changed, r.added), (1, 1, 0, 0));
     assert!(
@@ -189,12 +201,42 @@ async fn agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure() {
             "links.confirm",
             r#"{"choice":1,"why":"the first one after all"}"#,
         )
-        .on("links.find", r#"{"found":[]}"#);
-    let (bus, kept) = world(replay);
+        .on("links.find", r#"{"found":[]}"#)
+        .on("refs.parse", r#"{"entries":[]}"#);
+    let (bus, kept, _) = world(replay);
     let r = review(&bus).await;
     assert_eq!((r.changed, r.unsure), (0, 1));
     let kept = kept.lock().clone();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0]["kind"], "unsure");
     assert!(kept[0]["after"].is_null(), "the link itself stays");
+}
+
+#[tokio::test]
+async fn an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kept() {
+    let replay = Replay::new()
+        .on("links.check", r#"{"answers":[{"item":0,"verdict":"right","better":null,"why":"fits"}]}"#)
+        .on("links.find", r#"{"found":[]}"#)
+        // The title is not in the entry: it is left out; the author and year are kept.
+        .on("refs.parse", r#"{"entries":[{"item":0,"authors":["Swedish Wood"],"year":"2023","title":"Wooden houses of Europe"}]}"#);
+    let (bus, _, fixes) = world(replay.clone());
+    let r = review(&bus).await;
+    assert_eq!(r.repaired, 1);
+    let fixes = fixes.lock().clone();
+    assert_eq!(fixes.len(), 1, "{fixes:#?}");
+    assert_eq!(fixes[0]["index"], 3);
+    assert_eq!(fixes[0]["authors"], json!(["Swedish Wood"]));
+    assert_eq!(fixes[0]["year"], "2023");
+    assert!(fixes[0]["title"].is_null());
+    let asked = replay
+        .seen()
+        .into_iter()
+        .find(|p| p.task == "refs.parse")
+        .unwrap();
+    let said: String = asked.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(
+        said.contains("Swedish Wood. Low-rise"),
+        "the unread entry is asked"
+    );
+    assert!(!said.contains("Lewis, S., Kim"), "read entries are not");
 }

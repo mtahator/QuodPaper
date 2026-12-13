@@ -83,6 +83,8 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.link_overrides` | `{ file }` → `[LinkOverride { id, kind, page, text, rect, citation, before?, after?, model, why, made_ms }]`: corrections of citation markers and mentions made with the language model (`kind` changed, added or unsure) | read |
 | `document.set_link_overrides` | `SetLinkOverrides { file, overrides }` → the file's corrections (same `id` replaces) | create |
 | `document.clear_link_override` | `ClearLinkOverride { file, id? }` → the file's corrections, without `id` (all of them when `id` is left out) | create |
+| `document.reference_fixes` | `FileOnly` → `Vec<ReferenceFix>`: authors, year and title of entries read by the language model where the rules left them empty | read |
+| `document.set_reference_fixes` | `SetReferenceFixes { file, fixes }` → the fixes kept; `document.references` and `document.citation_markers` use them from then on (an empty list removes them) | create |
 | `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
 | `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv }` (numbers parsed) | read |
 | `document.ocr` | `{ file }` → `Ocred { file, pages, words }`: a **new** PDF = the original bytes + an incremental update with an invisible text layer on every scanned page (ADR-013); the original is never changed | create |
@@ -138,6 +140,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - none yet (the Greek-name table and stemming rules are code; they move to assets if they become language-specific lists).
 
 ## Changelog
+- 0.5.1 (2026-12-13): `reference_fixes` / `set_reference_fixes` — fields of entries read by the language model (plan 2026-12-12 A6 c).
 - 0.5.0 (2026-12-13): `document.furniture`; mentions name every number (`targets`, panels, supplementary and not-in-paper); markers have a `style` (superscript, author–year, narrative, PDF links) and a `confidence`; references end at end matter and know `year_suffix` and `aliases`; objects have `parts` and `panels`, and kind `statement`; corrections of links (`link_overrides`, `set_link_overrides`, `clear_link_override`) (plan 2026-12-12 A1–A6).
 - 0.4.3 (2026-12-08): `document.annotations_changed` lists what a person's edit changed (`changes`), for provenance (M6 PRV.1).
 - 0.4.2 (2026-11-29): `document.render` keeps a few sizes of each page instead of one picture for every width asked (a page zoomed step by step had up to 97); the result can be wider than asked (at most twice); a picture with annotations no longer shares the cache entry of one without; old entries and pictures nothing names are swept.

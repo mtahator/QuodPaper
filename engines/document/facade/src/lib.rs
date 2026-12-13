@@ -460,6 +460,17 @@ impl Document {
             Permission::create()
         );
         reg!(
+            commands::REFERENCE_FIXES,
+            "Fields of reference entries read by the language model",
+            reference_fixes
+        );
+        reg!(
+            commands::SET_REFERENCE_FIXES,
+            "Keep the fields of reference entries read by the language model (an empty list removes them)",
+            set_reference_fixes,
+            Permission::create()
+        );
+        reg!(
             commands::EQUATION,
             "An equation as an image, with LaTeX when the formula model is installed",
             equation
