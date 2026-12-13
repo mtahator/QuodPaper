@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 100" fill="none">
+  <g transform="translate(8, 2) scale(0.96)">
+    <path d="M 55.035 77.531 A 35.300 35.300 0 1 1 77.531 55.035 A 16.000 16.000 0 0 0 67.534 51.500 A 24.700 24.700 0 1 0 51.500 67.534 A 16.000 16.000 0 0 0 55.035 77.531 Z" fill="#141413"/>
+    <circle cx="67.5" cy="67.5" r="10.6" fill="#D13B24"/>
+  </g>
+  <text x="118" y="66" fill="#141413" font-family="Inter, DejaVu Sans, sans-serif" font-size="48" font-weight="800" letter-spacing="8">QUOD</text>
+</svg>

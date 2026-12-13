@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ElectroPaper Reader",
+  "productName": "QuodPaper",
   "version": "0.1.0",
   "identifier": "app.electropaper.reader",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ElectroPaper Reader",
+        "title": "QuodPaper",
         "width": 1280,
         "height": 860,
         "minWidth": 800,
@@ -44,7 +44,8 @@
       "../../../.natives/onnxruntime/onnxruntime-win-x64-1.31.1/LICENSE": "licenses/onnxruntime-LICENSE.txt",
       "../../../.natives/models/ppocrv5-det/inference.onnx": "models/ppocrv5-det/inference.onnx",
       "../../../.natives/models/ppocrv5-rec-en/inference.onnx": "models/ppocrv5-rec-en/inference.onnx",
-      "../../../.natives/models/ppocrv5-rec-en/inference.yml": "models/ppocrv5-rec-en/inference.yml"
+      "../../../.natives/models/ppocrv5-rec-en/inference.yml": "models/ppocrv5-rec-en/inference.yml",
+      "icons/pdf.ico": "icons/pdf.ico"
     },
     "shortDescription": "Read, annotate and understand research papers",
     "windows": {

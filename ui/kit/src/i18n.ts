@@ -3,7 +3,7 @@
 
 /** Every UI string. */
 const en = {
-  "app.title": "ElectroPaper Reader",
+  "app.title": "QuodPaper",
   "library.title": "Library",
   "library.empty": "No papers yet. Add a PDF to start.",
   "library.no_match": "No papers match.",

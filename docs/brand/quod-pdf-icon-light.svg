@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="paper-clip">
+      <path d="M13 4H42L55 17V56A4 4 0 0 1 51 60H13A4 4 0 0 1 9 56V8A4 4 0 0 1 13 4Z"/>
+    </clipPath>
+  </defs>
+  <path d="M13 4H42L55 17V56A4 4 0 0 1 51 60H13A4 4 0 0 1 9 56V8A4 4 0 0 1 13 4Z" fill="#FAF9F6" stroke="#C8C3B9" stroke-width="1.7" stroke-linejoin="round"/>
+  <rect x="15" y="11" width="16" height="1.6" rx="0.8" fill="#DDD8CE"/>
+  <rect x="15" y="14.5" width="11" height="1.4" rx="0.7" fill="#DDD8CE"/>
+  <g clip-path="url(#paper-clip)">
+    <path d="M42 17H55V19.5H44.5Z" fill="rgba(24,24,27,0.08)"/>
+    <path d="M42 4V15A2 2 0 0 0 44 17H55Z" fill="#E5E2DC" stroke="#C8C3B9" stroke-width="1.7" stroke-linejoin="round"/>
+  </g>
+  <path d="M 34.127 37.044 A 11.150 11.150 0 1 1 41.044 30.127 A 4.900 4.900 0 0 0 38.179 28.915 A 8.050 8.050 0 1 0 32.915 34.179 A 4.900 4.900 0 0 0 34.127 37.044 Z" fill="#1C1B19"/>
+  <circle cx="37.8" cy="33.8" r="3.2" fill="#D13B24"/>
+  <rect x="13" y="44.5" width="38" height="11.5" rx="2.6" fill="#B82E1A"/>
+  <text x="32" y="53.1" text-anchor="middle" fill="#FFFFFF" font-family="Inter, DejaVu Sans, sans-serif" font-size="8.2" font-weight="800" letter-spacing="0.9">PDF</text>
+</svg>

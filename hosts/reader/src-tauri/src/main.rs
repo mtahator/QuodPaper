@@ -110,7 +110,7 @@ fn dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
 
 #[cfg(windows)]
 fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::PRODUCT)?))
+    Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
 }
 
 #[cfg(not(windows))]

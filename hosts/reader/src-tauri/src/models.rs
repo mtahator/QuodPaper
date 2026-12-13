@@ -65,7 +65,7 @@ async fn fetch_file(
         "--continue-at",
         "-",
         "--user-agent",
-        "ElectroPaper-Reader",
+        "QuodPaper",
         "--output",
     ])
     .arg(&part)

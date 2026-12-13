@@ -7,6 +7,8 @@
 ; Settings.
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; PDF files opened with the app show the Quod PDF icon, not the app's own.
+  WriteRegStr HKCU "Software\Classes\ElectroPaper.PDF\DefaultIcon" "" "$INSTDIR\icons\pdf.ico"
   MessageBox MB_YESNO|MB_ICONQUESTION "Also get the layout model (about 78 MB)?$\r$\n$\r$\nIt finds figures, tables and equations on every page, so you can jump to them and open them in place. It runs on this computer; nothing about your papers is sent anywhere.$\r$\n$\r$\nIt is downloaded the first time the Reader starts. You can also get it or remove it later in Settings." /SD IDNO IDNO ep_skip_layout_model
     FileOpen $0 "$INSTDIR\get-layout-model" w
     FileClose $0

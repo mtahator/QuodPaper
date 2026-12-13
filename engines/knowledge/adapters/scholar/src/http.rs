@@ -10,7 +10,7 @@ use hyper_util::rt::TokioExecutor;
 use crate::client::{Fetch, Reply};
 
 /// What every request says it comes from (no contact details unless the person adds them).
-pub const CLIENT_NAME: &str = "ElectroPaper-Reader/0.1";
+pub const CLIENT_NAME: &str = "QuodPaper/0.1";
 
 /// Most bytes read of one answer (a large PDF).
 const MOST: usize = 200 << 20;

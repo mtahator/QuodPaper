@@ -242,7 +242,7 @@ fn open_folder(root: &Path) -> Result<Opened, CommandError> {
             CommandError::failed(
                 errors::NOT_FOUND,
                 format!(
-                    "{} is not an ElectroPaper library or project",
+                    "{} is not a QuodPaper library or project",
                     root.display()
                 ),
             )

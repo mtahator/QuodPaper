@@ -6,9 +6,13 @@
 //! `[1, 2]`), otherwise taken as strings.
 #![deny(missing_docs)]
 
-/// The product name (a placeholder until decided). Source of truth: `product.toml`;
-/// change it with `cargo xtask set-name`. Used for per-user folders and the key store.
-pub const PRODUCT: &str = "ElectroPaper";
+/// The product name as shown (a placeholder until decided). Source of truth: `product.toml`;
+/// change it with `cargo xtask set-name`.
+pub const PRODUCT: &str = "QuodPaper";
+
+/// Where the data lives: per-user folders and the key store. Fixed, so that a new name finds
+/// the library and settings made under the old one.
+pub const STORAGE: &str = "ElectroPaper";
 
 use std::fs;
 use std::io;

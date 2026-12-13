@@ -2,7 +2,7 @@
   "name": "@electropaper/reader-host",
   "version": "0.1.0",
   "private": true,
-  "description": "Tauri shell of ElectroPaper Reader (Rust in src-tauri/, UI in ui/reader)",
+  "description": "Tauri shell of QuodPaper (Rust in src-tauri/, UI in ui/reader)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

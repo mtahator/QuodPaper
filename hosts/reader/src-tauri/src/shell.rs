@@ -125,7 +125,7 @@ pub async fn download_pdf(url: String) -> Result<String, String> {
             "--max-time",
             "120",
             "--user-agent",
-            "ElectroPaper-Reader",
+            "QuodPaper",
             "--output",
         ])
         .arg(&target)

@@ -1,4 +1,7 @@
 # The product name, in one place. It is a placeholder until the founder decides.
 # Change it everywhere with:   cargo xtask set-name "<Name>"
 # `cargo xtask arch-check` fails if any place that shows the name disagrees with this file.
-name = "ElectroPaper"
+name = "QuodPaper"
+# Where the data lives (per-user folders, key store, window storage). Never change it: a person's
+# library and settings are found by it. It is not shown.
+storage = "ElectroPaper"

@@ -245,7 +245,7 @@ fn boundary_rule(class: DataClass, dest: Destination, s: &Settings) -> Decision 
             if needs && !s.server_consent.contains(&c) {
                 ask(
                     "16.5.server_consent",
-                    format!("{c:?} would be sent to the ElectroPaper server"),
+                    format!("{c:?} would be sent to the QuodPaper server"),
                 )
             } else {
                 allow("16.5.server")

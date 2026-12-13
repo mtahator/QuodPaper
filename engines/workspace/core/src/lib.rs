@@ -85,7 +85,7 @@ impl Manifest {
     #[must_use]
     pub fn to_toml(&self) -> String {
         let body = toml::to_string(self).unwrap_or_default();
-        format!("# ElectroPaper library/project folder. Do not edit by hand.\n{body}")
+        format!("# QuodPaper library/project folder. Do not edit by hand.\n{body}")
     }
 }
 
