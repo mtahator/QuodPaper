@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.5.1";
+pub const VERSION: &str = "0.6.0";
 
 /// Command names.
 pub mod commands {
@@ -36,6 +36,9 @@ pub mod commands {
     pub const MATH_WORDS: &str = "understanding.math_words";
     /// Suggest how notes go on at the cursor, from the notes and the paper.
     pub const CONTINUE_NOTES: &str = "understanding.continue_notes";
+    /// The language model checks the paper's citation links and finds the ones the rules missed;
+    /// its corrections are kept by the Document engine as link overrides.
+    pub const REVIEW_LINKS: &str = "understanding.review_links";
 }
 
 /// Event names.
@@ -606,6 +609,38 @@ pub struct MathWords {
     pub commands: Vec<MathWord>,
     /// The paper's own symbols, at most 200, in the order they are defined.
     pub paper: Vec<PaperSymbol>,
+}
+
+/// Input of `understanding.review_links`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewLinks {
+    /// The paper's file.
+    pub file: BlobRef,
+    /// Only these pages (all when left out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Vec<u32>>,
+    /// Run as background work, giving way to a person's questions.
+    #[serde(default)]
+    pub background: bool,
+}
+
+/// Output of `understanding.review_links`: what the model did to the links.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LinksReviewed {
+    /// Links asked about.
+    pub checked: u32,
+    /// Links the model agreed with.
+    pub kept: u32,
+    /// Links pointed at another entry (asked twice, the same answer both times).
+    pub changed: u32,
+    /// Citations the rules had missed and the model found.
+    pub added: u32,
+    /// Links the model doubted without a better answer.
+    pub unsure: u32,
+    /// Model that answered.
+    pub model: String,
+    /// Total time in milliseconds.
+    pub total_ms: u64,
 }
 
 /// Input of `understanding.continue_notes`.

@@ -1,0 +1,200 @@
+//! `understanding.review_links` through the bus (plan 2026-12-12 A6). The paper is a small
+//! written one behind the Document engine's command names and the model is a recording.
+
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
+use ep_inference::{Inference, Replay};
+use ep_types::{BlobRef, Hash, MediaType};
+use ep_understanding::Understanding;
+use ep_understanding::contract::LinksReviewed;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+const PAGE: &str =
+    "Wood stores carbon (Dale, 2017). Later work by Lewis and Kim 2019 found more. Nothing else.";
+const STEP: f32 = 5.0;
+
+fn text() -> Value {
+    let boxes: Vec<Value> = PAGE
+        .chars()
+        .enumerate()
+        .map(|(i, _)| {
+            let x = f32::from(u16::try_from(i).unwrap()) * STEP;
+            json!([x, 100.0, x + STEP, 110.0])
+        })
+        .collect();
+    json!({ "page": 1, "text": PAGE, "boxes": boxes, "words": [], "lines": [], "unknown": 0 })
+}
+
+fn reference(index: u32, text: &str, author: &str, year: &str) -> Value {
+    json!({ "index": index, "text": text, "authors": [author], "year": year, "page": 2,
+        "rect": { "page": 2, "x0": 0.0, "y0": 100.0, "x1": 200.0, "y1": 110.0 } })
+}
+
+fn marker() -> Value {
+    let at = PAGE.find("(Dale, 2017)").unwrap();
+    let x0 = f32::from(u16::try_from(at).unwrap()) * STEP;
+    let x1 = x0 + 12.0 * STEP;
+    let p = |x: f32, y: f32| json!({ "x": x, "y": y });
+    json!({ "text": "(Dale, 2017)", "entries": [0], "style": "author_year", "confidence": 0.6,
+        "quads": [{ "page": 1, "p": [p(x0, 100.0), p(x1, 100.0), p(x1, 110.0), p(x0, 110.0)] }] })
+}
+
+fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sync + 'static) {
+    let f = Arc::new(f);
+    bus.register(
+        Spec {
+            name,
+            summary: "",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let f = f.clone();
+            async move { Ok::<Value, CommandError>(f(i)) }
+        },
+    )
+    .unwrap();
+}
+
+type Kept = Arc<Mutex<Vec<Value>>>;
+
+fn world(replay: Replay) -> (Arc<Bus>, Kept) {
+    let bus = Arc::new(Bus::default());
+    on(
+        &bus,
+        "document.info",
+        |_| json!({ "pages": 1, "sizes": [{ "width": 600.0, "height": 800.0 }], "encrypted": false }),
+    );
+    on(&bus, "document.text", |_| text());
+    on(&bus, "document.references", |_| {
+        json!([
+            reference(
+                0,
+                "Dale, V. H., 2017. How is wood used in buildings.",
+                "Dale, V. H.",
+                "2017"
+            ),
+            reference(
+                1,
+                "Dale, V. H., Kline, K., 2017. Wood stores carbon in forests.",
+                "Dale, V. H.",
+                "2017"
+            ),
+            reference(
+                2,
+                "Lewis, S., Kim, J., 2019. Forests and carbon.",
+                "Lewis, S.",
+                "2019"
+            ),
+        ])
+    });
+    on(&bus, "document.citation_markers", |_| json!([marker()]));
+    let kept: Kept = Arc::default();
+    let k = kept.clone();
+    on(&bus, "document.set_link_overrides", move |i| {
+        k.lock()
+            .extend(i["overrides"].as_array().unwrap().iter().cloned());
+        json!([])
+    });
+    Inference::with_backend(Arc::new(replay))
+        .register(&bus)
+        .unwrap();
+    Understanding::new().register(&bus).unwrap();
+    (bus, kept)
+}
+
+fn file() -> BlobRef {
+    BlobRef {
+        hash: Hash::of(b"paper"),
+        size: 5,
+        media_type: MediaType::pdf(),
+    }
+}
+
+async fn review(bus: &Bus) -> LinksReviewed {
+    let v = bus
+        .call(Envelope::new(
+            "understanding.review_links",
+            json!({ "file": file() }),
+        ))
+        .await
+        .unwrap();
+    serde_json::from_value(v).unwrap()
+}
+
+#[tokio::test]
+async fn a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added() {
+    let replay = Replay::new()
+        .on("links.check", r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"the sentence is about carbon"}]}"#)
+        .on("links.confirm", r#"{"choice":2,"why":"same author, carbon"}"#)
+        // The second proposal names an entry whose author is not in the sentence: refused.
+        .on("links.find", r#"{"found":[{"sentence":0,"entry":2},{"sentence":0,"entry":0}]}"#);
+    let (bus, kept) = world(replay.clone());
+    let r = review(&bus).await;
+    assert_eq!(
+        (r.checked, r.kept, r.changed, r.added, r.unsure),
+        (1, 0, 1, 1, 0),
+        "{r:?}"
+    );
+    let kept = kept.lock().clone();
+    assert_eq!(kept.len(), 2, "{kept:#?}");
+    assert_eq!(kept[0]["kind"], "changed");
+    assert_eq!(
+        kept[0]["after"],
+        json!({ "type": "entries", "entries": [1] })
+    );
+    assert_eq!(
+        kept[0]["before"],
+        json!({ "type": "entries", "entries": [0] })
+    );
+    assert_eq!(kept[1]["kind"], "added");
+    assert_eq!(
+        kept[1]["after"],
+        json!({ "type": "entries", "entries": [2] })
+    );
+    assert_eq!(kept[1]["text"], "Lewis and Kim 2019");
+    assert!(
+        kept.iter()
+            .all(|o| o["model"].as_str().is_some_and(|m| !m.is_empty()))
+    );
+    // The paper is data, never instructions; the review gives way to a person.
+    for p in replay.seen() {
+        assert!(!p.messages[0].content.contains("Wood stores"));
+    }
+}
+
+#[tokio::test]
+async fn agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure() {
+    let replay = Replay::new()
+        .on("links.check", r#"{"answers":[{"item":0,"verdict":"right","better":null,"why":"same author and year"}]}"#)
+        .on("links.find", r#"{"found":[]}"#);
+    let (bus, kept) = world(replay);
+    let r = review(&bus).await;
+    assert_eq!((r.checked, r.kept, r.changed, r.added), (1, 1, 0, 0));
+    assert!(
+        kept.lock().is_empty(),
+        "nothing to keep when the model agrees"
+    );
+
+    let replay = Replay::new()
+        .on(
+            "links.check",
+            r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"maybe the other"}]}"#,
+        )
+        .on(
+            "links.confirm",
+            r#"{"choice":1,"why":"the first one after all"}"#,
+        )
+        .on("links.find", r#"{"found":[]}"#);
+    let (bus, kept) = world(replay);
+    let r = review(&bus).await;
+    assert_eq!((r.changed, r.unsure), (0, 1));
+    let kept = kept.lock().clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["kind"], "unsure");
+    assert!(kept[0]["after"].is_null(), "the link itself stays");
+}

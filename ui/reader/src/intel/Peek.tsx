@@ -3,7 +3,7 @@
 // and Back returns to the sentence.
 
 import type { BlobRef, DocObject, Reference, RegionHit } from "@electropaper/bindings";
-import { Button, Card, IconButton, type IconName, Skeleton, showToast, t } from "@electropaper/kit";
+import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { canExplain, explain } from "../assistant/explain";
@@ -13,6 +13,7 @@ import { type Entry, byline, openPaper, referencesOf } from "../references/state
 import { WorkView } from "../references/WorkView";
 import { copyImage, kindOf, nameOf } from "./objects";
 import { MentionPeek } from "./MentionPeek";
+import { undoOverride } from "./review";
 import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
@@ -114,8 +115,23 @@ function CitationPeek(props: { p: Extract<Peek, { kind: "citation" }>; paper: st
   const [picked, setPicked] = createSignal<number | null>(null);
   const goTo = (page: number, y: number): void => (setPeek(null), props.goTo(page, y));
   const open = (id: string): void => (setPeek(null), openPaper(id));
+  // A correction made with the language model: a sparkles mark, its reason, and Undo.
+  const review = props.p.marker.review;
+  const reviewFooter = review ? (
+    <div class="link-review" title={review.why}>
+      <Icon name="sparkles" size={14} />
+      <span class="muted small">
+        {review.verdict === "unsure" ? t("links.not_sure") : review.verdict === "added" ? t("links.added_by_model") : t("links.changed_by_model")}
+        <Show when={review.why}> — {review.why}</Show>
+      </span>
+      <span class="ep-spacer" />
+      <Button variant="quiet" icon="undo-2" onClick={() => (setPeek(null), void undoOverride(props.p.file, review.id).catch(() => showToast(t("links.undo_failed"))))}>
+        {review.verdict === "unsure" ? t("links.keep") : t("links.undo")}
+      </Button>
+    </div>
+  ) : undefined;
   return (
-    <Card title={props.p.marker.text} icon="quote" onClose={() => setPeek(null)} closeLabel={t("common.close")}>
+    <Card title={props.p.marker.text} icon="quote" onClose={() => setPeek(null)} closeLabel={t("common.close")} footer={reviewFooter}>
       <Show when={refs() && plain()} fallback={<Skeleton lines={3} />}>
         <Show
           when={entries().length > 0}

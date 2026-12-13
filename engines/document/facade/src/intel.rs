@@ -1536,3 +1536,79 @@ fn apply_mention_overrides(page: u32, found: &mut [Mention], all: &[LinkOverride
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use ep_document_contract::MarkerStyle;
+    use ep_types::PageQuad;
+
+    use super::*;
+
+    fn rect(x0: f32) -> PageRect {
+        PageRect {
+            page: 3,
+            x0,
+            y0: 100.0,
+            x1: x0 + 40.0,
+            y1: 110.0,
+        }
+    }
+
+    fn marker(x0: f32, entries: Vec<u32>) -> CitationMarker {
+        CitationMarker {
+            text: "(Dale, 2017)".into(),
+            quads: vec![PageQuad::from_rect(&rect(x0))],
+            entries,
+            style: MarkerStyle::AuthorYear,
+            confidence: 0.6,
+            review: None,
+        }
+    }
+
+    fn correction(id: &str, kind: OverrideKind, x0: f32, after: Option<Vec<u32>>) -> LinkOverride {
+        LinkOverride {
+            id: id.into(),
+            kind,
+            page: 3,
+            text: "Lewis 2019".into(),
+            rect: rect(x0),
+            citation: true,
+            before: None,
+            after: after.map(|entries| LinkTo::Entries { entries }),
+            model: "qwen3-4b".into(),
+            why: "the title fits".into(),
+            made_ms: 0,
+        }
+    }
+
+    #[test]
+    fn corrections_change_add_and_doubt_markers_and_go_with_undo() {
+        let all = vec![
+            correction("a", OverrideKind::Changed, 10.0, Some(vec![1])),
+            correction("b", OverrideKind::Added, 300.0, Some(vec![2])),
+            correction("c", OverrideKind::Unsure, 150.0, None),
+        ];
+        let mut ms = vec![marker(10.0, vec![0]), marker(150.0, vec![4])];
+        apply_marker_overrides(3, &mut ms, &all);
+        assert_eq!(ms.len(), 3);
+        assert_eq!(ms[0].entries, vec![1]);
+        assert_eq!(
+            ms[0].review.as_ref().unwrap().verdict,
+            OverrideKind::Changed
+        );
+        assert_eq!(ms[1].entries, vec![4], "a doubted link stays");
+        assert_eq!(ms[1].review.as_ref().unwrap().verdict, OverrideKind::Unsure);
+        assert_eq!(
+            (ms[2].entries.clone(), ms[2].style),
+            (vec![2], MarkerStyle::Link)
+        );
+        // Another page is not touched; without the corrections (undone) the markers are as found.
+        let mut other = vec![marker(10.0, vec![0])];
+        apply_marker_overrides(4, &mut other, &all);
+        assert!(other[0].review.is_none());
+        let mut undone = vec![marker(10.0, vec![0])];
+        apply_marker_overrides(3, &mut undone, &all[1..2]);
+        assert_eq!(undone[0].entries, vec![0]);
+    }
+}

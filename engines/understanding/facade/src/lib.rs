@@ -8,6 +8,7 @@
 mod draft;
 mod equations;
 mod figures;
+mod links;
 mod notes;
 mod objects;
 mod prompts;
@@ -24,8 +25,8 @@ use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
 use ep_understanding_contract::{
     Evidence, ExplainRegion, ExplainRequest, ExplainStatus, ExplainTimings, ExplainedKind,
-    Explanation, FiguresSeenRequest, LookAtFigures, SuggestFolders, TableQuestion, commands as cmd,
-    errors, events,
+    Explanation, FiguresSeenRequest, LookAtFigures, ReviewLinks, SuggestFolders, TableQuestion,
+    commands as cmd, errors, events,
 };
 use ep_understanding_core::{abbreviations, numbers};
 use parking_lot::RwLock;
@@ -499,6 +500,19 @@ impl Understanding {
                     }
                     r
                 }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::REVIEW_LINKS,
+                summary: "The language model checks the paper's citation links and finds missed ones; corrections are kept as link overrides",
+                stability: Stability::Experimental,
+                permission: Permission::create(),
+            },
+            move |cx, i: ReviewLinks| {
+                let me = me.clone();
+                async move { me.review_links(&cx, i).await }
             },
         )?;
         let me = self.clone();

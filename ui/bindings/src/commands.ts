@@ -163,6 +163,8 @@ export interface Commands {
   "understanding.math_markup": { input: T.MathMarkup; output: T.MathDrawn };
   /** Hints for writing formulas, with the paper's own symbols; no model */
   "understanding.math_words": { input: T.MathWordsRequest; output: T.MathWords };
+  /** The language model checks the paper's citation links and finds missed ones; corrections are kept as link overrides */
+  "understanding.review_links": { input: T.ReviewLinks; output: T.LinksReviewed };
   /** Suggest folders for papers; nothing is moved */
   "understanding.suggest_folders": { input: T.SuggestFolders; output: T.FolderSuggestion };
   /** Answer a question from a table's cells; the number is computed */

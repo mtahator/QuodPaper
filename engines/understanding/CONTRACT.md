@@ -20,6 +20,7 @@ Explain and understand a paper (Draft 2.2 §14.5). Phase 1 builds the Reader com
 | `understanding.math_markup` | `MathMarkup { formulas: [{ latex, display? }] }` → `MathDrawn { drawn: [{ mathml, unknown }] }` (no model; at most 500) | read |
 | `understanding.math_words` | `MathWordsRequest { file? }` → `MathWords { commands, paper }` (formula hints; no model) | read |
 | `understanding.continue_notes` | `ContinueNotes { file, before, after?, stream? }` → `Continuation { text, evidence, model, total_ms }` (streamed when `stream` is set) | read |
+| `understanding.review_links` | `ReviewLinks { file, pages?, background }` → `LinksReviewed { checked, kept, changed, added, unsure, model, total_ms }`: the language model checks author–year, narrative and PDF-link citation markers (right / wrong with a better entry / unsure; a change only when asked twice with the same answer) and finds citations the rules missed (kept only when the sentence has the entry's surname and year). Results go to `document.set_link_overrides`; nothing in the detection changes. Tasks `links.check`, `links.confirm`, `links.find` | create |
 
 `ExplainRequest { file: BlobRef, page, selection, before?, after?, depth?: simpler | normal | deeper, stream?: { id } }`
 - `selection` is the selected text (a word, term, symbol or sentence); `before` / `after` are up to 500 characters of the text around it on the page. When they are missing, the engine reads them from the page.
@@ -111,6 +112,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.6.0 (2026-12-13): `review_links` — the language model reviews citation links; corrections are Document link overrides (plan 2026-12-12 A6).
 - 0.5.1 (2026-12-08): the event `understanding.explained` after every explanation, for provenance (M6 PRV.1).
 - 0.5.0 (2026-11-29): writing notes — `math_markup` (formulas drawn as MathML, no model), `math_words` (formula hints with the paper's own symbols), `continue_notes` (a suggestion on request, evidence with it); prompts version 4.
 - 0.4.0 (2026-11-25): objects (`explain_region`, `explain_equation`, `explain_figure`, `table_answer`, `look_at_figures`, `figures_seen`), depth, prompts as an asset; `explain_span` begins an abbreviation with the paper's own words; golden set.

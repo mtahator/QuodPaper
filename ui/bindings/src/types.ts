@@ -1209,6 +1209,24 @@ export type LinkTo = {
   type: "objects";
 };
 
+/** Output of `understanding.review_links`: what the model did to the links. */
+export interface LinksReviewed {
+  /** Citations the rules had missed and the model found. */
+  added: number;
+  /** Links pointed at another entry (asked twice, the same answer both times). */
+  changed: number;
+  /** Links asked about. */
+  checked: number;
+  /** Links the model agreed with. */
+  kept: number;
+  /** Model that answered. */
+  model: string;
+  /** Total time in milliseconds. */
+  total_ms: number;
+  /** Links the model doubted without a better answer. */
+  unsure: number;
+}
+
 /** Input of `workspace.list_papers`. */
 export type ListPapers = {
   /** Only papers in this collection. */
@@ -2501,6 +2519,16 @@ export interface RestoreNotes {
   /** The version to bring back. */
   version: number;
 }
+
+/** Input of `understanding.review_links`. */
+export type ReviewLinks = {
+  /** Run as background work, giving way to a person's questions. */
+  background?: boolean;
+  /** The paper's file. */
+  file: BlobRef;
+  /** Only these pages (all when left out). */
+  pages?: number[] | null;
+};
 
 /** Input of `workspace.save_notes`. */
 export type SaveNotes = {

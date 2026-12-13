@@ -149,7 +149,10 @@ practice: fact
 - best: pictures of one figure join it, logos and running-head pictures are furniture, a table the model missed is taken from under its caption — `test:panels_join_their_figure_and_logos_are_furniture`
 - best: furniture is blanked in passages and offsets stay — `test:furniture_is_blanked_and_offsets_stay`
 - best: a mention naming several things shows them one at a time with arrows and ← / →, and says when one is not in this PDF (`ui/reader/src/intel/MentionPeek.tsx`, layout part `peek_range`) — `test:a mention steps through every thing it names, round at both ends` `test:the popover opens on the first thing in the paper; material outside it still gets an underline`
-check: `cargo test -p ep-document-core intel` · `cargo xtask intel-score`
+- The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Assistant → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
+- best: a link changes only when the model says so twice; a missed citation is kept only when the sentence has the entry's surname and year — `test:a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added` `test:agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure`
+- best: corrections change, add and doubt markers, and Undo brings back what the rules found — `test:corrections_change_add_and_doubt_markers_and_go_with_undo`
+check: `cargo test -p ep-document-core intel` · `cargo test -p ep-understanding --test links` · `cargo xtask intel-score`
 
 ## #equations Equations and LaTeX
 tags: equation, latex, formula, pix2tex, katex, refinement

@@ -2885,6 +2885,13 @@ body,
   z-index: 26;
 }
 
+.link-review {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+}
+
 .mention-peek {
   display: flex;
   flex-direction: column;

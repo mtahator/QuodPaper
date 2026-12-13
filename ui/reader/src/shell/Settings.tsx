@@ -8,6 +8,7 @@ import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { type ChatMode, mode, setMode } from "../assistant/chat";
 import { setUnderstandOn, understandOn } from "../assistant/understand";
+import { checkLinksOn, setCheckLinksOn } from "../intel/review";
 
 import { download, fetchModel, models, removeModel } from "../intel/state";
 import { ScholarlySources } from "../references/ScholarlySources";
@@ -124,6 +125,10 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
               <label class="settings-row">
                 <span>{t("brain.setting")}</span>
                 <input type="checkbox" checked={understandOn()} onChange={(e) => setUnderstandOn(e.currentTarget.checked)} />
+              </label>
+              <label class="settings-row">
+                <span>{t("links.setting")}</span>
+                <input type="checkbox" checked={checkLinksOn()} onChange={(e) => setCheckLinksOn(e.currentTarget.checked)} />
               </label>
             </section>
           </div>
