@@ -23,6 +23,7 @@ import { SummarySheet } from "./SummarySheet";
 import { ZoteroSheet } from "./ZoteroSheet";
 import { MatrixSheet } from "./MatrixSheet";
 import { HighlightsView } from "./HighlightsView";
+import { ProjectSheet } from "./ProjectSheet";
 
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
@@ -134,6 +135,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [summaryOf, setSummaryOf] = createSignal<Paper | null>(null);
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
   const [matrixOf, setMatrixOf] = createSignal<Paper[] | null>(null);
+  const [projectOf, setProjectOf] = createSignal<string[] | null>(null);
   const [zoteroOpen, setZoteroOpen] = createSignal(false);
   /** The library, or the papers chosen, written to a folder as files (plan C10). */
   const exportFiles = (ids?: string[]): void =>
@@ -320,6 +322,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             <Button icon="sparkles" onClick={() => setSorting(chosen())}>
               {t("sort.action")}
             </Button>
+            <Button icon="folder" onClick={() => setProjectOf([...selected()])}>
+              {t("project_add.short")}
+            </Button>
             <Button icon="table" onClick={() => setMatrixOf(chosen())}>
               {t("matrix.action")}
             </Button>
@@ -493,6 +498,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       </Show>
       <Show when={zoteroOpen()}>
         <ZoteroSheet onClose={() => setZoteroOpen(false)} onImported={() => void refresh().catch(props.onError)} />
+      </Show>
+      <Show when={projectOf()} keyed>
+        {(ids) => <ProjectSheet papers={ids} onClose={() => setProjectOf(null)} onError={props.onError} />}
       </Show>
       <Show when={matrixOf()} keyed>
         {(ps) => <MatrixSheet papers={ps} onClose={() => setMatrixOf(null)} onOpenAt={props.onOpenAt} onError={props.onError} />}

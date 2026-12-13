@@ -209,6 +209,8 @@ export interface Commands {
   "workspace.add_provenance": { input: T.Provenance; output: null };
   /** Put papers in a collection */
   "workspace.add_to_collection": { input: T.CollectionPapers; output: T.Collection };
+  /** Copy papers, with their details and tags, into another project or library folder */
+  "workspace.add_to_project": { input: T.AddToProject; output: T.AddedToProject };
   /** Whether any of some papers is kept offline, itself or by a folder */
   "workspace.air_gap": { input: T.AirGapQuery; output: T.AirGap };
   /** Put groups of papers into folders, all of it or nothing */

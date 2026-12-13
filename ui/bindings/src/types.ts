@@ -19,12 +19,32 @@ export interface AddBookmark {
   name: string;
 }
 
+/** Input of `workspace.add_to_project`. */
+export interface AddToProject {
+  /** The other project's (or library's) folder. */
+  folder: string;
+  /** Papers of the open library to copy there. */
+  papers: PaperId[];
+  /** Tags given to them there, besides their own. */
+  tags?: string[];
+}
+
 /** Output of `workspace.add_file`. */
 export interface Added {
   /** The same content was already in the library (nothing new was stored). */
   already_present: boolean;
   /** The paper. */
   paper: Paper;
+}
+
+/** Output of `workspace.add_to_project`. */
+export interface AddedToProject {
+  /** Papers copied there. */
+  added: number;
+  /** Papers that were there already (their tags were added). */
+  already: number;
+  /** The other project's name. */
+  project: string;
 }
 
 /** Output of `workspace.air_gap`. */

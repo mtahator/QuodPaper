@@ -25,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.13.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -118,6 +118,8 @@ pub mod commands {
     pub const LIST_COLLECTIONS: &str = "workspace.list_collections";
     /// Put papers in a collection.
     pub const ADD_TO_COLLECTION: &str = "workspace.add_to_collection";
+    /// Copy papers, with their details and tags, into another project or library folder.
+    pub const ADD_TO_PROJECT: &str = "workspace.add_to_project";
     /// Take papers out of a collection.
     pub const REMOVE_FROM_COLLECTION: &str = "workspace.remove_from_collection";
     /// Replace a paper's tags.
@@ -417,4 +419,27 @@ pub mod events {
     pub const PAPER_CHANGED: &str = "workspace.paper_changed";
     /// A paper was taken out of the library (`{ paper }`).
     pub const PAPER_REMOVED: &str = "workspace.paper_removed";
+}
+
+/// Input of `workspace.add_to_project`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AddToProject {
+    /// The other project's (or library's) folder.
+    pub folder: String,
+    /// Papers of the open library to copy there.
+    pub papers: Vec<PaperId>,
+    /// Tags given to them there, besides their own.
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Output of `workspace.add_to_project`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AddedToProject {
+    /// The other project's name.
+    pub project: String,
+    /// Papers copied there.
+    pub added: u32,
+    /// Papers that were there already (their tags were added).
+    pub already: u32,
 }

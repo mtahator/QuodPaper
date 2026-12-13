@@ -32,6 +32,7 @@ mod digests;
 mod folders;
 mod library;
 mod notes;
+mod projects;
 mod provenance;
 mod zotero;
 use serde_json::json;
@@ -515,6 +516,12 @@ impl Workspace {
             "Bring Zotero items with PDFs into the library (copies; Zotero is never written)",
             Permission::create(),
             zotero_import
+        );
+        reg!(
+            cmd::ADD_TO_PROJECT,
+            "Copy papers, with their details and tags, into another project or library folder",
+            Permission::create(),
+            add_to_project
         );
         reg!(
             cmd::LIST_PAPERS,

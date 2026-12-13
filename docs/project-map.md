@@ -293,10 +293,19 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #add-to-project Add papers to a project (C12, P1.M7.BRG.1)
+tags: add to project, copy papers, another library, project folder, tags, add to collection
+connects: #library-files
+practice: engine
+- `workspace.add_to_project` (`engines/workspace/facade/src/projects.rs`; workspace contract 0.13.0): the other folder is opened on its own, the papers are copied with title, authors, DOI and tags (and the tags given), details set there are kept; the open library stays open and is refused as a target. *Add to collection* is the library's *Move to* folder menu.
+- UI: *Add to project* for the papers chosen (`ui/reader/src/shell/ProjectSheet.tsx`).
+- best: papers go to another project with their tags — `test:papers_go_to_another_project_with_their_tags`
+check: `cargo test -p ep-workspace --test projects` · `node e2e/layout.mjs …` (part `project_sheet`)
+
 ## #highlights-view All highlights in one place (C12, P1.M7.UI.4)
 tags: highlights, comments, annotations library, filter by colour, category, search highlights
 connects: #notes-export
-practice: ui
+practice: panel
 - `ui/reader/src/shell/HighlightsView.tsx` (library nav *Highlights*: every paper's `document.annotations`, filter by paper, colour, category, words; a click opens the paper at the passage), filter in `ui/reader/src/shell/highlights.ts`.
 - best: highlights are filtered by paper, colour, category and words, in reading order — `test:highlights are filtered by paper, colour, category and words, in reading order`
 check: `node --test ui/reader/tests/highlights.test.mjs` · `node e2e/library.mjs …` (step `all_highlights_in_one_place`) · `node e2e/layout.mjs …` (part `highlights_view`)

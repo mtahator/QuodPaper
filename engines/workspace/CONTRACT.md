@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.12.0      Stability: experimental      Tier: T1
+Version: 0.13.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -121,6 +121,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.13.0 (2026-12-13): `add_to_project` — copy papers with their details and tags into another project folder, which is not opened (P1.M7.BRG.1, plan C12).
 - 0.12.0 (2026-12-13): supplementary files — `attach`, `attachments`, `detach`, event `attachments_changed`; migration 10 (C7).
 - 0.11.0 (2026-12-13): papers and folders kept offline — `set_air_gap`, `air_gap`, `Paper.air_gapped`, `Collection.air_gapped`; migration 9 (C3).
 - 0.10.0 (2026-12-13): Zotero, read only — `zotero_status`, `zotero_library`, `zotero_import`; `Paper.external`; migration 8 (C2).
