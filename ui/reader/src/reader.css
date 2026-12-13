@@ -4513,3 +4513,25 @@ body,
     grid-column: auto;
   }
 }
+
+/* The Cite sheet (plan C1). */
+.cite-style {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.cite-entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 50vh;
+  overflow: auto;
+  user-select: text;
+}
+.cite-entry {
+  margin: 0;
+  padding-left: 2em;
+  text-indent: -2em;
+  overflow-wrap: anywhere;
+}

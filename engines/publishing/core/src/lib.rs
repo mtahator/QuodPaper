@@ -1,0 +1,12 @@
+//! Publishing engine core: citations in seven styles and four reference file formats, written by
+//! hand (no style files). Pure: no I/O.
+#![deny(missing_docs)]
+
+pub mod details;
+pub mod export;
+pub mod names;
+pub mod styles;
+
+pub use details::{complete, of_paper};
+pub use export::export;
+pub use styles::cite;

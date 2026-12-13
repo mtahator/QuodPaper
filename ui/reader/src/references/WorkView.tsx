@@ -1,11 +1,15 @@
 // One cited work (P1.M6.UI.4, design §17.15): what is known of it — offline from the entry, enriched
 // when scholarly sources may be asked — its links, and what can be done with it.
 
-import { Button, IconButton, showToast, t } from "@electropaper/kit";
+import { Button, IconButton, t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Entry, type Work, byline, citation, citing, fetchCopy, network, related, resolve, setNetwork } from "./state";
+import type { Source } from "@electropaper/bindings";
+
+import { itemOfWork } from "./cite";
+import { CiteSheet } from "./CiteSheet";
+import { type Entry, type Work, byline, citing, fetchCopy, network, related, resolve, setNetwork } from "./state";
 
 export interface WorkViewProps {
   /** The citing paper. */
@@ -21,6 +25,12 @@ type Shown = { kind: "citing" | "related"; works: Work[] } | null;
 
 export function WorkView(props: WorkViewProps): JSX.Element {
   const [work, setWork] = createSignal<Work | null>(props.entry.work ?? null);
+  const [citingOpen, setCiting] = createSignal(false);
+  /** A matched work is cited from what was found; otherwise from the entry as the paper prints it. */
+  const citeSource = (): Source => {
+    const w = work();
+    return w && resolved() ? { item: itemOfWork(w, props.entry.text) } : { paper: props.paper, index: props.entry.index };
+  };
   const [looking, setLooking] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   const [list, setList] = createSignal<Shown>(null);
@@ -115,7 +125,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
         <Button icon={props.entry.in_library ? "book-open" : "file-down"} disabled={!canOpen() || fetching()} onClick={() => void open()} data-tip={props.entry.in_library ? t("refs.open_tip") : t("refs.add_tip")}>
           {fetching() ? t("refs.adding") : props.entry.in_library ? t("refs.open") : t("refs.add")}
         </Button>
-        <IconButton icon="quote" size="sm" label={t("refs.cite")} disabled={!work()} onClick={() => void navigator.clipboard.writeText(citation(work() as Work)).then(() => showToast(t("refs.cited")))} />
+        <IconButton icon="quote" size="sm" label={t("refs.cite")} onClick={() => setCiting(true)} />
         <IconButton icon="arrow-up-right" size="sm" label={t("refs.citing")} pressed={list()?.kind === "citing"} disabled={!network().allowed || !resolved()} onClick={() => void show("citing")} />
         <IconButton icon="network" size="sm" label={t("refs.related")} pressed={list()?.kind === "related"} disabled={!network().allowed || !resolved()} onClick={() => void show("related")} />
         <span class="ep-spacer" />
@@ -159,6 +169,9 @@ export function WorkView(props: WorkViewProps): JSX.Element {
             </ul>
           </div>
         )}
+      </Show>
+      <Show when={citingOpen()}>
+        <CiteSheet title={work()?.title ?? props.entry.text.slice(0, 60)} sources={[citeSource()]} onClose={() => setCiting(false)} />
       </Show>
     </div>
   );

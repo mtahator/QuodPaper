@@ -42,11 +42,7 @@ const PLACES: &[(&str, &str, &str)] = &[
         "\"app.title\":",
         "\"app.title\": \"{name}\",",
     ),
-    (
-        "ui/reader/index.html",
-        "<title>",
-        "<title>{name}</title>",
-    ),
+    ("ui/reader/index.html", "<title>", "<title>{name}</title>"),
 ];
 
 /// The name and the storage name of `product.toml`.
@@ -138,7 +134,10 @@ mod tests {
             render("app.{slug}.reader", "QuodPaper", "Paper Lab 2"),
             "app.paperlab2.reader"
         );
-        assert_eq!(render("<title>{name}</title>", "X", "Y"), "<title>X</title>");
+        assert_eq!(
+            render("<title>{name}</title>", "X", "Y"),
+            "<title>X</title>"
+        );
         assert_eq!(render("{storage}", "X", "Y"), "Y");
         assert_eq!(find("  \"title\": \"a\",\n\"x\": 1", "\"title\":").len(), 1);
     }

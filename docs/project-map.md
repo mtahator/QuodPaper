@@ -397,6 +397,19 @@ practice: command engine data page
 - best: every request is visible in Settings — `test:settings_lists_every_request`
 check: `cargo test -p ep-knowledge-adapter-scholar` · `cargo test -p ep-knowledge --test references` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
 
+## #cite Citing and reference files (C1)
+tags: cite, citation, style, APA, IEEE, Chicago, ACS, Vancouver, Harvard, MLA, BibTeX, RIS, CSL-JSON, EndNote, export
+connects: #references #library
+practice: command engine dialog
+- Engine `engines/publishing` (contract `CONTRACT.md`): `publishing.cite` and `publishing.export`. Hand-written styles in `core/src/styles.rs`, names in `core/src/names.rs`, details read from a printed entry or a PDF subject line in `core/src/details.rs`, files in `core/src/export.rs`.
+- Reader: *Cite* in a paper's menu (`ui/reader/src/shell/LibraryView.tsx`) and on every reference card (`ui/reader/src/references/WorkView.tsx`) open `ui/reader/src/references/CiteSheet.tsx`; helpers in `cite.ts`. Files are written by the host's `save_text_file`.
+- best: every style and every format has a snapshot (`engines/publishing/core/tests/snapshots/`; `EP_UPDATE_SNAPSHOTS=1` rewrites them) — `test:every_style_matches_its_snapshot` `test:every_format_matches_its_snapshot`
+- best: Persian and other non-Latin names and titles are kept as written, never cut into initials — `test:persian_titles_and_names_are_kept_as_written` `test:persian_names_and_organisations_are_kept_whole`
+- best: BibTeX keys are `surnameYEARfirstword` and told apart with a letter — `test:keys_are_stable_and_told_apart`
+- best: a paper, an entry of its reference list and a matched work are all citable; what is missing is read from the printed entry — `test:a_library_paper_and_a_reference_are_cited_and_exported` `test:details_are_read_from_the_printed_entry`
+- best: copied citations keep their italics, and the entry's HTML is read as runs, never as a page — `test:an entry's italics and bold are runs of text, and its escapes are undone`
+check: `cargo test -p ep-publishing-core -p ep-publishing` · `pnpm --filter @electropaper/reader-ui test`
+
 ## #terms Where a term is used, narrow judges (M6)
 tags: term, where is it used, where else, used elsewhere, definition, defined, abbreviation, written-out form, per page, occurrences, judge, judges, yes or no, threshold, labels, agreement
 connects: #passages #search #knowledge #inference

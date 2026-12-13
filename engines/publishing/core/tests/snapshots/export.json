@@ -1,0 +1,116 @@
+[
+  {
+    "DOI": "10.1016/j.jpowsour.2021.230494",
+    "author": [
+      {
+        "family": "Smith",
+        "given": "John A."
+      },
+      {
+        "family": "Jones",
+        "given": "Bob"
+      },
+      {
+        "family": "Núñez",
+        "given": "María"
+      }
+    ],
+    "container-title": "Journal of Power Sources",
+    "id": "smith2021fast",
+    "issue": "3",
+    "issued": {
+      "date-parts": [
+        [
+          2021
+        ]
+      ]
+    },
+    "page": "230-245",
+    "title": "Fast lithium transport in thin films",
+    "type": "article-journal",
+    "volume": "512"
+  },
+  {
+    "author": [
+      {
+        "family": "Lovelace",
+        "given": "Ada"
+      }
+    ],
+    "id": "lovelace1843notes",
+    "issued": {
+      "date-parts": [
+        [
+          1843
+        ]
+      ]
+    },
+    "publisher": "Taylor & Francis",
+    "title": "Notes on the Analytical Engine",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "literal": "علی رضایی"
+      },
+      {
+        "literal": "مریم احمدی"
+      }
+    ],
+    "container-title": "مجله هوش مصنوعی",
+    "id": "ref1400",
+    "issued": {
+      "date-parts": [
+        [
+          1400
+        ]
+      ]
+    },
+    "page": "10-20",
+    "title": "یادگیری عمیق برای متن فارسی",
+    "type": "article-journal",
+    "volume": "5"
+  },
+  {
+    "URL": "https://example.org/p/1",
+    "author": [
+      {
+        "family": "Author1",
+        "given": "A."
+      },
+      {
+        "family": "Author2",
+        "given": "A."
+      },
+      {
+        "family": "Author3",
+        "given": "A."
+      },
+      {
+        "family": "Author4",
+        "given": "A."
+      },
+      {
+        "family": "Author5",
+        "given": "A."
+      },
+      {
+        "family": "Author6",
+        "given": "A."
+      },
+      {
+        "family": "Author7",
+        "given": "A."
+      },
+      {
+        "family": "Author8",
+        "given": "A."
+      }
+    ],
+    "container-title": "Preprint Server",
+    "id": "author1why",
+    "title": "Why do models forget?",
+    "type": "article-journal"
+  }
+]

@@ -112,12 +112,3 @@ export function byline(w: Work): string {
   return [a, w.venue, w.year].filter((x) => x !== undefined && x !== null && x !== "").join(" · ");
 }
 
-/** A citation to paste: authors (year). Title. Venue. DOI. */
-export function citation(w: Work): string {
-  const a = w.authors.length > 3 ? `${w.authors.slice(0, 3).join(", ")}, et al.` : w.authors.join(", ");
-  const parts = [`${a}${w.year ? ` (${w.year})` : ""}.`, `${w.title}.`];
-  if (w.venue) parts.push(`${w.venue}.`);
-  if (w.ids.doi) parts.push(`https://doi.org/${w.ids.doi}`);
-  else if (w.ids.arxiv) parts.push(`arXiv:${w.ids.arxiv}`);
-  return parts.join(" ");
-}

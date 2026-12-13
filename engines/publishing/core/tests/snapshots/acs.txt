@@ -1,0 +1,11 @@
+(1) Smith, J. A.; Jones, B.; Núñez, M. Fast lithium transport in thin films. Journal of Power Sources 2021, 512 (3), 230–245. https://doi.org/10.1016/j.jpowsour.2021.230494.
+(1) Smith, J. A.; Jones, B.; Núñez, M. Fast lithium transport in thin films. <i>Journal of Power Sources</i> <b>2021</b>, <i>512</i> (3), 230–245. https://doi.org/10.1016/j.jpowsour.2021.230494.
+
+(2) Lovelace, A. Notes on the Analytical Engine; Taylor & Francis, 1843.
+(2) Lovelace, A. <i>Notes on the Analytical Engine</i>; Taylor &amp; Francis, 1843.
+
+(3) علی رضایی; مریم احمدی. یادگیری عمیق برای متن فارسی. مجله هوش مصنوعی 1400, 5, 10–20.
+(3) علی رضایی; مریم احمدی. یادگیری عمیق برای متن فارسی. <i>مجله هوش مصنوعی</i> <b>1400</b>, <i>5</i>, 10–20.
+
+(4) Author1, A.; Author2, A.; Author3, A.; Author4, A.; Author5, A.; Author6, A.; Author7, A.; Author8, A. Why do models forget? Preprint Server n.d. https://example.org/p/1.
+(4) Author1, A.; Author2, A.; Author3, A.; Author4, A.; Author5, A.; Author6, A.; Author7, A.; Author8, A. Why do models forget? <i>Preprint Server</i> <b>n.d.</b> https://example.org/p/1.

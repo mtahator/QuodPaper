@@ -70,6 +70,8 @@
     "knowledge.history",
     "knowledge.edit_memory",
     "knowledge.forget",
+    "publishing.cite",
+    "publishing.export",
     "understanding.continue_notes",
     "understanding.explain_region",
     "understanding.explain_span",

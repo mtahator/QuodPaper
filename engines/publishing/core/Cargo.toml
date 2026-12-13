@@ -1,0 +1,16 @@
+[package]
+name = "ep-publishing-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Publishing engine core: names, citation styles and reference file formats (pure)"
+
+[dependencies]
+ep-publishing-contract = { path = "../contract" }
+regex.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[lints]
+workspace = true

@@ -1376,6 +1376,7 @@ dependencies = [
  "ep-knowledge",
  "ep-os",
  "ep-os-windows",
+ "ep-publishing",
  "ep-telemetry",
  "ep-types",
  "ep-understanding",
@@ -1673,6 +1674,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-publishing"
+version = "0.1.0"
+dependencies = [
+ "ep-bus",
+ "ep-document-contract",
+ "ep-os",
+ "ep-publishing-contract",
+ "ep-publishing-core",
+ "ep-types",
+ "ep-workspace",
+ "ep-workspace-contract",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ep-publishing-contract"
+version = "0.1.0"
+dependencies = [
+ "ep-types",
+ "schemars 1.2.3",
+ "serde",
+]
+
+[[package]]
+name = "ep-publishing-core"
+version = "0.1.0"
+dependencies = [
+ "ep-publishing-contract",
+ "regex",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "ep-reader"
 version = "0.1.0"
 dependencies = [
@@ -1685,6 +1724,7 @@ dependencies = [
  "ep-knowledge-adapter-scholar",
  "ep-os",
  "ep-os-windows",
+ "ep-publishing",
  "ep-telemetry",
  "ep-types",
  "ep-understanding",

@@ -1,0 +1,11 @@
+Author1, A. et al. (n.d.) ‘Why do models forget?’, Preprint Server. Available at: https://example.org/p/1.
+Author1, A. et al. (n.d.) ‘Why do models forget?’, <i>Preprint Server</i>. Available at: https://example.org/p/1.
+
+Lovelace, A. (1843) Notes on the Analytical Engine. Taylor & Francis.
+Lovelace, A. (1843) <i>Notes on the Analytical Engine</i>. Taylor &amp; Francis.
+
+Smith, J.A., Jones, B. and Núñez, M. (2021) ‘Fast lithium transport in thin films’, Journal of Power Sources, 512(3), pp. 230–245. Available at: https://doi.org/10.1016/j.jpowsour.2021.230494.
+Smith, J.A., Jones, B. and Núñez, M. (2021) ‘Fast lithium transport in thin films’, <i>Journal of Power Sources</i>, 512(3), pp. 230–245. Available at: https://doi.org/10.1016/j.jpowsour.2021.230494.
+
+علی رضایی and مریم احمدی (1400) ‘یادگیری عمیق برای متن فارسی’, مجله هوش مصنوعی, 5, pp. 10–20.
+علی رضایی and مریم احمدی (1400) ‘یادگیری عمیق برای متن فارسی’, <i>مجله هوش مصنوعی</i>, 5, pp. 10–20.

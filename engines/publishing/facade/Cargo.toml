@@ -1,0 +1,27 @@
+[package]
+name = "ep-publishing"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Publishing engine facade: cite and export on the bus (see CONTRACT.md)"
+
+[dependencies]
+ep-publishing-contract = { path = "../contract" }
+ep-publishing-core = { path = "../core" }
+ep-workspace-contract = { path = "../../workspace/contract" }
+ep-document-contract = { path = "../../document/contract" }
+ep-bus = { path = "../../../foundation/bus" }
+ep-types = { path = "../../../foundation/types" }
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+ep-workspace = { path = "../../workspace/facade" }
+ep-os = { path = "../../../foundation/os" }
+tempfile.workspace = true
+
+[lints]
+workspace = true

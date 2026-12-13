@@ -17,6 +17,7 @@ import { BrainMark } from "./BrainMark";
 import { FolderPath, FolderTiles, FolderTree, dropOn, folderMenu, setDropOn } from "./LibraryFolders";
 import { Prompt } from "./Overlays";
 import { SortSheet } from "./SortSheet";
+import { CiteSheet } from "../references/CiteSheet";
 import { SummarySheet } from "./SummarySheet";
 
 export interface LibraryViewProps {
@@ -121,6 +122,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     });
   };
   const [summaryOf, setSummaryOf] = createSignal<Paper | null>(null);
+  const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
   /** Summaries of the selected papers, in the background. */
   const summarise = (): void =>
     safe(async () => {
@@ -210,6 +212,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       [
         { label: t("library.open"), icon: "file-plus", run: () => props.onOpen(p) },
         { label: t("summary.title"), icon: "list-tree", run: () => setSummaryOf(p) },
+        { label: t("cite.title"), icon: "quote", run: () => setCiteOf(p) },
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
         { separator: true },
@@ -423,6 +426,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       </Show>
       <Show when={namingFor()}>
         <Prompt message={t("library.new_folder")} placeholder={t("library.folder_name")} action={t("library.make_and_move")} onAnswer={(name) => (name ? intoNew(name) : setNamingFor(null))} />
+      </Show>
+      <Show when={citeOf()} keyed>
+        {(p) => <CiteSheet title={titleOf(p)} sources={[{ paper: p.id }]} onClose={() => setCiteOf(null)} />}
       </Show>
       <Show when={summaryOf()} keyed>
         {(p) => (

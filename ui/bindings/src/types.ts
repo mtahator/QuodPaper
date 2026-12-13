@@ -338,6 +338,20 @@ export type Cite = {
   quote: string;
 };
 
+/** Input of `publishing.cite`. */
+export interface CiteRequest {
+  /** What to cite, in order. */
+  sources: Source[];
+  /** Style. */
+  style: Style;
+}
+
+/** Output of `publishing.cite`: the entries in the style's order. */
+export interface Cited {
+  /** Entries. */
+  entries: Entry[];
+}
+
 /** Output of `workspace.classify`. */
 export interface Classification {
   /** Kind. */
@@ -748,6 +762,14 @@ export interface Embedder {
   model: string;
 }
 
+/** One formatted entry. */
+export interface Entry {
+  /** The same with `<i>` and `<b>`, everything else escaped. */
+  html: string;
+  /** Plain text. */
+  text: string;
+}
+
 /** One command call, as sent by any host (UI, CLI, MCP, IPC). */
 export type Envelope = {
   /** Who asks. */
@@ -877,6 +899,24 @@ export interface Explanation {
   text: string;
   /** Times. */
   timings: ExplainTimings;
+}
+
+/** Input of `publishing.export`. */
+export interface ExportRequest {
+  /** Format. */
+  format: Format;
+  /** What to export, in order. */
+  sources: Source[];
+}
+
+/** Output of `publishing.export`. */
+export interface Exported {
+  /** File extension, without the dot. */
+  extension: string;
+  /** The key of each item, in order (BibTeX keys; ids in the other formats). */
+  keys: string[];
+  /** The file's contents. */
+  text: string;
 }
 
 /** Input of `knowledge.fetch_fulltext`. */
@@ -1019,6 +1059,9 @@ export interface ForgetProvenance {
   ids: string[];
 }
 
+/** A reference file format. */
+export type Format = "bibtex" | "ris" | "csl_json" | "endnote_xml";
+
 /** Output of `document.furniture`. */
 export interface Furniture {
   /**
@@ -1130,6 +1173,34 @@ export interface IndexRequest {
   paper: PaperId;
 }
 
+/** What is known about a work. Every field but the title may be missing. */
+export type Item = {
+  /** Authors in order, each as written ("Family, Given", "Given Family" or "Family IJ"). */
+  authors?: string[];
+  /** Journal, proceedings or book the work is in. */
+  container?: string | null;
+  /** DOI, without `https://doi.org/`. */
+  doi?: string | null;
+  /** Issue. */
+  issue?: string | null;
+  /** Kind. */
+  kind?: Kind;
+  /** Pages ("123-130") or article number. */
+  pages?: string | null;
+  /** Publisher. */
+  publisher?: string | null;
+  /** The entry as printed in a reference list; missing details are read from it. */
+  text?: string | null;
+  /** Title, as written. */
+  title: string;
+  /** Web address. */
+  url?: string | null;
+  /** Volume. */
+  volume?: string | null;
+  /** Year. */
+  year?: string | null;
+};
+
 /** Input of `knowledge.judge`. */
 export interface JudgeRequest {
   /** What it is judged against (a question, a sentence, or a term). */
@@ -1152,6 +1223,9 @@ export interface KeptChat {
   /** The papers it is about. */
   papers: PaperId[];
 }
+
+/** What kind of work an item is. */
+export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "report" | "web";
 
 /** Caps on the size of a result. Counts always include every occurrence. */
 export interface Limits {
@@ -2796,6 +2870,20 @@ export type SortPaper = {
   title: string;
 };
 
+/** Something to cite. */
+export type Source = {
+  /** The entry (`Reference::index`). */
+  index: number;
+  /** The paper whose list it is in. */
+  paper: PaperId;
+} | {
+  /** Which paper. */
+  paper: PaperId;
+} | {
+  /** The work. */
+  item: Item;
+};
+
 /** A place an output stands on. */
 export type SourceRef = {
   /** Its page (0 for an outside source). */
@@ -2838,6 +2926,9 @@ export interface Step {
   /** Which. */
   tool: Tool;
 }
+
+/** A citation style. */
+export type Style = "apa" | "ieee" | "chicago" | "acs" | "vancouver" | "harvard" | "mla";
 
 /** Input of `understanding.suggest_folders`. */
 export type SuggestFolders = {

@@ -86,6 +86,7 @@ impl App {
         .register(&bus)?;
         ep_knowledge::Knowledge::new().register(&bus)?;
         ep_understanding::Understanding::new().register(&bus)?;
+        ep_publishing::Publishing::new().register(&bus)?;
         Ok(Self { bus })
     }
 

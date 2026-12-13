@@ -241,10 +241,7 @@ fn open_folder(root: &Path) -> Result<Opened, CommandError> {
         if e.kind() == std::io::ErrorKind::NotFound {
             CommandError::failed(
                 errors::NOT_FOUND,
-                format!(
-                    "{} is not a QuodPaper library or project",
-                    root.display()
-                ),
+                format!("{} is not a QuodPaper library or project", root.display()),
             )
         } else {
             io_err(e)

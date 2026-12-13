@@ -219,6 +219,7 @@ fn main() -> anyhow::Result<()> {
     );
     knowledge.register(&bus)?;
     ep_understanding::Understanding::new().register(&bus)?;
+    ep_publishing::Publishing::new().register(&bus)?;
 
     #[cfg(windows)]
     let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_windows::WinShell);

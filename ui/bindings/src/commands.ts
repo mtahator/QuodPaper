@@ -153,6 +153,10 @@ export interface Commands {
   "knowledge.set_network": { input: T.NetworkSetting; output: T.NetworkSetting };
   /** Where a term is defined and used in a paper */
   "knowledge.term_usage": { input: T.TermRequest; output: T.TermUsage };
+  /** Citations of papers or references in a style (APA, IEEE, Chicago, ACS, Vancouver, Harvard, MLA) */
+  "publishing.cite": { input: T.CiteRequest; output: T.Cited };
+  /** Papers or references as a reference file (BibTeX, RIS, CSL-JSON, EndNote XML) */
+  "publishing.export": { input: T.ExportRequest; output: T.Exported };
   /** Suggest how notes go on at the cursor; nothing is written */
   "understanding.continue_notes": { input: T.ContinueNotes; output: T.Continuation };
   /** Explain an equation: meaning, symbols, units */
