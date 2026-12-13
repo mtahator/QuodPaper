@@ -30,6 +30,8 @@ delete process.env.EP_LLM_DIR;
 // The question for the layout model is one of the parts: there is none.
 delete process.env.EP_MODELS_DIR;
 const papers = [join(root, "fixtures/documents/product-manual.pdf"), join(root, ".fixtures/papers/arxiv-2111.12066v2.pdf")];
+// The Zotero sheet must never reach a Zotero running on this computer: port 1 does not answer.
+process.env.EP_ZOTERO_PORT = "1";
 const s = await launchApp({ exe, args: papers, data, webview, port: 9390, out, consoleLog: [] });
 const key = async (k, code, vk, modifiers = 0) => {
   for (const type of ["rawKeyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers });
@@ -50,7 +52,7 @@ const selectWords = () =>
     document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
 // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
-// covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
+// covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
 // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
 /** Parts of the interface: open it (true when it is there), close it. */
 const PARTS = {
@@ -142,6 +144,10 @@ const PARTS = {
       return has(".summary-sheet .summary-section", 8000);
     },
     close: async () => (await escape(), click(".library-nav .nav-item", "All papers")),
+  },
+  zotero_sheet: {
+    open: async () => (await click('.library-tools [aria-label="Import from Zotero…"]'), has(".ep-dialog .zotero-sheet .zotero-status", 8000)),
+    close: escape,
   },
   cite_sheet: {
     open: async () => (await click(".library-view .row-action"), await click(".ep-menu [role=menuitem]", "Cite"), has(".ep-dialog .cite-entry", 8000)),

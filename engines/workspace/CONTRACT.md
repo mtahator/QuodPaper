@@ -1,7 +1,7 @@
 # Workspace engine — contract
 
-Version: 0.8.0      Stability: experimental      Tier: T1
-Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace` (facade)
+Version: 0.10.0      Stability: experimental      Tier: T1
+Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
 Libraries and projects: the folders that hold the user's papers, their managed copies and the record of what happened (ADR-010).
@@ -59,7 +59,22 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 `workspace.list_papers` takes `{ limit?, offset, collection?, unfiled, tag?, query?, sort: added | opened | title }`; `query` words match title, authors, DOI or file name. `workspace.add_file` takes an optional `source_url` (http/https/mailto only) for files downloaded from the web.
 
 `ProjectInfo { id, name, kind, folder, format, created_ms, papers }`
-`Paper { id, file: BlobRef, original_name, original_path?, source_url?, title?, authors, doi?, pages?, metadata_source?, tags, added_ms, opened_ms? }`
+`Paper { id, file: BlobRef, original_name, original_path?, source_url?, title?, authors, doi?, pages?, metadata_source?, tags, external, added_ms, opened_ms? }` — `external` lists the paper's ids in other programs: `ExternalId { source: "zotero", library, key, citekey? }`.
+
+### Zotero, read only (plan C2)
+
+| Command | Input → Output | Permission |
+|---|---|---|
+| `workspace.zotero_status` | `null` → `ZoteroStatus { api: on \| off \| not_running, better_bibtex, data_dir? }` | read |
+| `workspace.zotero_library` | `ZoteroSource { data_dir? }` → `ZoteroLibrary { from: api \| copy, collections, items }` | read |
+| `workspace.zotero_import` | `ZoteroImport { data_dir?, collections }` → `ZoteroImported { added, already, updated, without_pdf, papers }` | create |
+
+- Without `data_dir` the running Zotero 7 is asked through its local API (`http://127.0.0.1:23119/api/users/0/…`; the person turns on *Allow other applications on this computer to communicate with Zotero* in Zotero's Advanced settings). Better BibTeX's citation keys are asked through its JSON-RPC when it answers.
+- With `data_dir` (Zotero's data folder, `~/Zotero` by default; `data_dir` in the status when it is there) a **copy** of `zotero.sqlite` (and of `better-bibtex.sqlite`) is read; the live files are never opened. Only the personal library is read.
+- Nothing is ever written to Zotero. PDFs are copied into the library like any added file (`original_path` is Zotero's file), so the guarantees below hold; a PDF is never used where it is, since the library keeps every paper by its content and writes annotations as new versions.
+- `collections` are Zotero collection keys (empty: everything). Each chosen collection becomes a library folder of the same name (inside the folder of its parent when the parent is chosen too); Zotero tags become tags; title, authors and DOI become the paper's metadata (`metadata_source = "zotero"`) unless the person set them.
+- Tests: `EP_ZOTERO_DIR` stands for the usual data folder, and the Reader asks the local API on `EP_ZOTERO_PORT` instead of 23119.
+- Importing again is the re-sync: papers already in the library are not added twice (`already`); their Zotero id, tags and folders are brought up to date (`updated` when something changed). Items without a PDF are counted in `without_pdf`.
 
 Error kinds: `no_project_open`, `not_found`, `unsupported_file`, `folder_in_use`, `bad_format`, `exists` (collection name taken), `conflict` (notes changed meanwhile), `io`.
 
@@ -82,6 +97,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.10.0 (2026-12-13): Zotero, read only — `zotero_status`, `zotero_library`, `zotero_import`; `Paper.external`; migration 8 (C2).
 - 0.9.0 (2026-12-11): `notes_version`, to read an earlier version of the notes before restoring it.
 - 0.8.0 (2026-12-08): references, chats and provenance kept with the library (M6).
 - 0.7.0 (2026-11-25): `save_figures`, `get_figures`.

@@ -116,6 +116,9 @@
     "workspace.set_paper_file",
     "workspace.set_paper_metadata",
     "workspace.set_tags",
-    "workspace.undo_folders"
+    "workspace.undo_folders",
+    "workspace.zotero_import",
+    "workspace.zotero_library",
+    "workspace.zotero_status"
   ]
 }

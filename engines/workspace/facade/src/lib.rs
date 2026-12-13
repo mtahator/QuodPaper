@@ -31,6 +31,7 @@ mod folders;
 mod library;
 mod notes;
 mod provenance;
+mod zotero;
 use serde_json::json;
 
 /// An open library or project.
@@ -115,6 +116,8 @@ pub struct Workspace {
     dirs: Arc<dyn AppDirs>,
     open: RwLock<Option<Arc<Opened>>>,
     bus: RwLock<Weak<Bus>>,
+    /// Where Zotero's local API answers (its own port unless a test says otherwise).
+    zotero_port: RwLock<u16>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -174,6 +177,10 @@ fn row_to_paper(r: &rusqlite::Row<'_>) -> rusqlite::Result<Paper> {
         tags: r
             .get::<_, Option<String>>("tags")?
             .map(|t| t.split('\u{1f}').map(str::to_string).collect())
+            .unwrap_or_default(),
+        external: r
+            .get::<_, Option<String>>("external")?
+            .and_then(|e| serde_json::from_str(&e).ok())
             .unwrap_or_default(),
         added_ms: r.get("added_ms")?,
         opened_ms: r.get("opened_ms")?,
@@ -312,7 +319,13 @@ impl Workspace {
             dirs,
             open: RwLock::new(None),
             bus: RwLock::new(Weak::new()),
+            zotero_port: RwLock::new(ep_workspace_zotero::PORT),
         })
+    }
+
+    /// Ask Zotero's local API on another port (tests serve recorded answers there).
+    pub fn use_zotero_port(&self, port: u16) {
+        *self.zotero_port.write() = port;
     }
 
     /// The open library or project, if any.
@@ -452,6 +465,24 @@ impl Workspace {
             add_file
         );
         reg!(cmd::GET_PAPER, "One paper", Permission::read(), get_paper);
+        reg!(
+            cmd::ZOTERO_STATUS,
+            "Whether Zotero can be read: its local API, Better BibTeX, its data folder",
+            Permission::read(),
+            zotero_status
+        );
+        reg!(
+            cmd::ZOTERO_LIBRARY,
+            "Zotero's collections and items, read from the running Zotero or a copy of its database",
+            Permission::read(),
+            zotero_library
+        );
+        reg!(
+            cmd::ZOTERO_IMPORT,
+            "Bring Zotero items with PDFs into the library (copies; Zotero is never written)",
+            Permission::create(),
+            zotero_import
+        );
         reg!(
             cmd::LIST_PAPERS,
             "Papers: filter by collection, tag or words; sort by added, opened or title",
@@ -1015,6 +1046,7 @@ fn store_file(
         pages: None,
         metadata_source: None,
         tags: vec![],
+        external: vec![],
         added_ms: now,
         opened_ms: None,
     };

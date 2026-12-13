@@ -9,6 +9,7 @@ description = "Workspace engine facade: commands on the bus, composed with blob,
 [dependencies]
 ep-workspace-contract = { path = "../contract" }
 ep-workspace-core = { path = "../core" }
+ep-workspace-zotero = { path = "../adapters/zotero" }
 ep-types = { path = "../../../foundation/types" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-blob = { path = "../../../foundation/blob" }

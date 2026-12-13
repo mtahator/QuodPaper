@@ -279,6 +279,12 @@ export interface Commands {
   "workspace.set_tags": { input: T.SetTags; output: T.Paper };
   /** Take apply_folders back */
   "workspace.undo_folders": { input: T.AppliedFolders; output: null };
+  /** Bring Zotero items with PDFs into the library (copies; Zotero is never written) */
+  "workspace.zotero_import": { input: T.ZoteroImport; output: T.ZoteroImported };
+  /** Zotero's collections and items, read from the running Zotero or a copy of its database */
+  "workspace.zotero_library": { input: T.ZoteroSource; output: T.ZoteroLibrary };
+  /** Whether Zotero can be read: its local API, Better BibTeX, its data folder */
+  "workspace.zotero_status": { input: null; output: T.ZoteroStatus };
 }
 
 /** A command name. */

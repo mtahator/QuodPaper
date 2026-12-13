@@ -14,14 +14,16 @@ mod folders;
 mod library;
 mod notes;
 mod provenance;
+mod zotero;
 pub use digests::*;
 pub use folders::*;
 pub use library::*;
 pub use notes::*;
 pub use provenance::*;
+pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.9.0";
+pub const VERSION: &str = "0.10.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -48,6 +50,12 @@ pub mod commands {
     pub const SET_PAPER_METADATA: &str = "workspace.set_paper_metadata";
     /// Point a paper at a new version of its managed copy (the previous one is kept).
     pub const SET_PAPER_FILE: &str = "workspace.set_paper_file";
+    /// Whether Zotero can be read: its local API, Better BibTeX, its data folder.
+    pub const ZOTERO_STATUS: &str = "workspace.zotero_status";
+    /// Zotero's collections and items (read only).
+    pub const ZOTERO_LIBRARY: &str = "workspace.zotero_library";
+    /// Bring Zotero items with PDFs into the library (Zotero is never written).
+    pub const ZOTERO_IMPORT: &str = "workspace.zotero_import";
     /// Command: take a paper out of the library (undoable until the library is next opened).
     pub const REMOVE_PAPER: &str = "workspace.remove_paper";
     /// Command: bring a removed paper back.
@@ -239,6 +247,9 @@ pub struct Paper {
     /// Tags.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Its ids in other programs (Zotero).
+    #[serde(default)]
+    pub external: Vec<ExternalId>,
     /// Added, ms since the Unix epoch.
     pub added_ms: i64,
     /// Last opened, ms since the Unix epoch.
@@ -339,6 +350,8 @@ pub mod errors {
     pub const IO: &str = "io";
     /// The notebook changed since the version the edit started from.
     pub const CONFLICT: &str = "conflict";
+    /// Zotero cannot be read: not running, its local API off, or no `zotero.sqlite` in the folder.
+    pub const ZOTERO_UNAVAILABLE: &str = "zotero_unavailable";
 }
 
 /// Events published on the hub.

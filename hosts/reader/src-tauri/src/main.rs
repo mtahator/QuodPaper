@@ -148,6 +148,13 @@ fn main() -> anyhow::Result<()> {
     let renders = dirs.cache().join("renders");
     let dirs_for_models = dirs.clone();
     let workspace = Workspace::new(dirs);
+    // Tests point the Zotero import at a stand-in port.
+    if let Some(port) = std::env::var("EP_ZOTERO_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+    {
+        workspace.use_zotero_port(port);
+    }
     workspace.register(&bus)?;
     let pdfium = ep_document::find_pdfium().and_then(|d| match ep_document::start_pdfium(&d) {
         Ok(b) => Some(b),

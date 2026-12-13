@@ -205,6 +205,11 @@ pub const MIGRATIONS: &[(u32, &str, &str)] = &[
     CREATE INDEX collection_parent ON collection (parent);
     CREATE INDEX collection_paper_paper ON collection_paper (paper);",
     ),
+    (
+        8,
+        "ids of papers in other programs (Zotero)",
+        "ALTER TABLE paper ADD COLUMN external TEXT NOT NULL DEFAULT '[]';",
+    ),
 ];
 
 /// Seconds counted from one `record_reading` report at most (the UI reports every few seconds;

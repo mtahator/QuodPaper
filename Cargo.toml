@@ -24,6 +24,7 @@ members = [
     "engines/document/facade",
     "engines/workspace/contract",
     "engines/workspace/core",
+    "engines/workspace/adapters/zotero",
     "engines/workspace/facade",
     "engines/inference/contract",
     "engines/inference/core",

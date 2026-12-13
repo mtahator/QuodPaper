@@ -8,7 +8,7 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 
 import { bus, renderUrl } from "../host";
 
-import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, removePapers, renamePaper, setFilter, setPaperTags, tags, titleOf } from "../library";
+import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
@@ -19,6 +19,7 @@ import { Prompt } from "./Overlays";
 import { SortSheet } from "./SortSheet";
 import { CiteSheet } from "../references/CiteSheet";
 import { SummarySheet } from "./SummarySheet";
+import { ZoteroSheet } from "./ZoteroSheet";
 
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
@@ -123,6 +124,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   };
   const [summaryOf, setSummaryOf] = createSignal<Paper | null>(null);
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
+  const [zoteroOpen, setZoteroOpen] = createSignal(false);
   /** Summaries of the selected papers, in the background. */
   const summarise = (): void =>
     safe(async () => {
@@ -213,6 +215,10 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         { label: t("library.open"), icon: "file-plus", run: () => props.onOpen(p) },
         { label: t("summary.title"), icon: "list-tree", run: () => setSummaryOf(p) },
         { label: t("cite.title"), icon: "quote", run: () => setCiteOf(p) },
+        ...(p.external ?? [])
+          .filter((e) => e.citekey)
+          .slice(0, 1)
+          .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => void navigator.clipboard.writeText(e.citekey ?? "").then(() => showToast(t("cite.copied"))) })),
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
         { separator: true },
@@ -317,6 +323,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             ]}
             onChange={setView}
           />
+          <IconButton icon="library" label={t("zotero.import")} onClick={() => setZoteroOpen(true)} />
           <Button variant="primary" icon="file-plus" onClick={props.onAdd}>
             {t("library.add")}
           </Button>
@@ -426,6 +433,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       </Show>
       <Show when={namingFor()}>
         <Prompt message={t("library.new_folder")} placeholder={t("library.folder_name")} action={t("library.make_and_move")} onAnswer={(name) => (name ? intoNew(name) : setNamingFor(null))} />
+      </Show>
+      <Show when={zoteroOpen()}>
+        <ZoteroSheet onClose={() => setZoteroOpen(false)} onImported={() => void refresh().catch(props.onError)} />
       </Show>
       <Show when={citeOf()} keyed>
         {(p) => <CiteSheet title={titleOf(p)} sources={[{ paper: p.id }]} onClose={() => setCiteOf(null)} />}

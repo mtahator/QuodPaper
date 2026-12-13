@@ -919,6 +919,18 @@ export interface Exported {
   text: string;
 }
 
+/** A paper's id in another program. */
+export type ExternalId = {
+  /** Its citation key (Better BibTeX, or Zotero's own field), when it has one. */
+  citekey?: string | null;
+  /** The item's key there. */
+  key: string;
+  /** Its library (`user` for the personal Zotero library). */
+  library: string;
+  /** The program (`zotero`). */
+  source: string;
+};
+
 /** Input of `knowledge.fetch_fulltext`. */
 export interface FetchFulltext {
   /** The work; its open-access PDF is fetched. */
@@ -2098,6 +2110,8 @@ export type Paper = {
   authors?: string[];
   /** DOI (lowercase, without `https://doi.org/`). */
   doi?: string | null;
+  /** Its ids in other programs (Zotero). */
+  external?: ExternalId[];
   /** The managed copy. */
   file: BlobRef;
   /** Id. */
@@ -3267,4 +3281,107 @@ export type ZoomSpec = {
   /** Factor. */
   factor: number;
   kind: "scale";
+};
+
+/** Whether Zotero's local API answers. */
+export type ZoteroApi = "on" | "off" | "not_running";
+
+/** A Zotero collection. */
+export type ZoteroCollection = {
+  /** Items directly in it. */
+  items: number;
+  /** Key. */
+  key: string;
+  /** Name. */
+  name: string;
+  /** The collection it is in. */
+  parent?: string | null;
+};
+
+/** Where a Zotero library was read from. */
+export type ZoteroFrom = "api" | "copy";
+
+/** Input of `workspace.zotero_import`. */
+export type ZoteroImport = {
+  /** Collection keys to bring in (empty: every item). */
+  collections?: string[];
+  /** As in `ZoteroSource`. */
+  data_dir?: string | null;
+};
+
+/** Output of `workspace.zotero_import`. */
+export interface ZoteroImported {
+  /** Papers new in the library. */
+  added: number;
+  /** Items already in the library. */
+  already: number;
+  /** The papers, new and already there. */
+  papers: PaperId[];
+  /** Of those, the ones whose Zotero id, tags or folders changed. */
+  updated: number;
+  /** Items without a PDF on this computer (not brought in). */
+  without_pdf: number;
+}
+
+/** A Zotero item (not an attachment or a note). */
+export type ZoteroItem = {
+  /** Authors, "Family, Given" (or a single name). */
+  authors: string[];
+  /** Citation key. */
+  citekey?: string | null;
+  /** Keys of the collections it is in. */
+  collections: string[];
+  /** Journal, proceedings or book title. */
+  container?: string | null;
+  /** DOI. */
+  doi?: string | null;
+  /** Issue. */
+  issue?: string | null;
+  /** Key. */
+  key: string;
+  /** Zotero's item type (`journalArticle`, `book`, …). */
+  kind: string;
+  /** Pages. */
+  pages?: string | null;
+  /** Where its first PDF is on this computer. */
+  pdf?: string | null;
+  /** Tags. */
+  tags: string[];
+  /** Title. */
+  title: string;
+  /** Web address. */
+  url?: string | null;
+  /** Volume. */
+  volume?: string | null;
+  /** Year. */
+  year?: string | null;
+};
+
+/** Output of `workspace.zotero_library`. */
+export interface ZoteroLibrary {
+  /** Collections. */
+  collections: ZoteroCollection[];
+  /** Where it was read from. */
+  from: ZoteroFrom;
+  /** Items. */
+  items: ZoteroItem[];
+}
+
+/** Input of `workspace.zotero_library`: where to read. */
+export type ZoteroSource = {
+  /**
+   * Zotero's data folder: a copy of its `zotero.sqlite` is read. Without it, the running
+   * Zotero is asked.
+   */
+  data_dir?: string | null;
+};
+
+/** Output of `workspace.zotero_status`. */
+export type ZoteroStatus = {
+  /** The local API. */
+  api: ZoteroApi;
+  /** Better BibTeX answers (citation keys). */
+  better_bibtex: boolean;
+  /** Zotero's data folder, when one with `zotero.sqlite` is in the usual place. */
+  data_dir?: string | null;
 };

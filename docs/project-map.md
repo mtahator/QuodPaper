@@ -293,6 +293,19 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #zotero Import from Zotero, read only (C2)
+tags: zotero, import, better bibtex, citekey, citation key, collections, sync, local api
+connects: #library #folders #cite
+practice: command engine dialog
+- Adapter `engines/workspace/adapters/zotero`: the running Zotero 7's local API (`api.rs`, a localhost-only client in `http.rs`) or a copy of `zotero.sqlite` (`sqlite.rs`); Better BibTeX keys from its JSON-RPC or a copy of `better-bibtex.sqlite`. Facade `engines/workspace/facade/src/zotero.rs`: `workspace.zotero_status`, `zotero_library`, `zotero_import` (migration 8: `paper.external`).
+- Reader: Library → the library icon (*Import from Zotero…*) opens `ui/reader/src/shell/ZoteroSheet.tsx`; *Copy citation key* in a paper's menu. Sample data: `fixtures/zotero/*.sql`. Test hooks: `EP_ZOTERO_DIR`, `EP_ZOTERO_PORT`.
+- PDFs are copied (never used in place): the library keeps papers by content and saves annotations as new versions, so Zotero's files are never written.
+- best: Zotero is only read — the live database is copied, the copy opened read only and deleted — `test:a_copy_of_zotero_sqlite_gives_the_personal_library`
+- best: the local API's recorded answers give the same library as the database — `test:the_local_api_gives_the_same_library`
+- best: importing again brings Zotero's changes in without adding papers twice or overwriting what the person set — `test:a_zotero_collection_is_imported_then_brought_up_to_date`
+- best: collections are shown as a tree — `test:Zotero collections are shown as a tree, parents first and names in order`
+check: `cargo test -p ep-workspace-zotero -p ep-workspace --test zotero` · `node e2e/library.mjs <reader.exe> <scratch> <out>` (step `zotero_import`)
+
 ## #folders Folders, selecting several papers, suggested sorting
 tags: folder, collection, sort, organise, select, multi, move, drag, remove several, undo, suggest
 connects: #library #inference #explain #layout #knowledge

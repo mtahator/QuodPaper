@@ -4,9 +4,12 @@
 //
 // Library: list and cover views, rename in place, remove with Undo. Printing: Ctrl+P hands the
 // paper to the system print (dry run here: no real print job) and never prints the window.
+// Zotero (plan C2): a collection of a sample Zotero data folder is imported through the sheet.
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { launch as launchApp, sleep } from "./lib.mjs";
 
@@ -24,6 +27,31 @@ const data = join(scratch, "library");
 const webview = join(scratch, "library-webview");
 rmSync(data, { recursive: true, force: true });
 rmSync(webview, { recursive: true, force: true });
+
+// A Zotero data folder from the sample (fixtures/zotero), found as the usual one; nothing answers
+// on the local API's port, so the sheet reads a copy of the folder.
+const zotero = join(scratch, "library-zotero");
+rmSync(zotero, { recursive: true, force: true });
+mkdirSync(zotero, { recursive: true });
+for (const [file, sql] of [["zotero.sqlite", "sample.sql"], ["better-bibtex.sqlite", "better-bibtex.sql"]]) {
+  const db = new DatabaseSync(join(zotero, file));
+  db.exec(readFileSync(join(root, "fixtures/zotero", sql), "utf8"));
+  db.close();
+}
+for (const [key, file] of [["ATT1", "lovelace.pdf"], ["ATT2", "turing.pdf"]]) {
+  mkdirSync(join(zotero, "storage", key), { recursive: true });
+  // Not a paper already in the library: the import must add it.
+  writeFileSync(join(zotero, "storage", key, file), `%PDF-1.4\n% ${file}\n`);
+}
+const zoteroBefore = readFileSync(join(zotero, "zotero.sqlite"));
+const closedPort = await new Promise((done) => {
+  const srv = createServer().listen(0, "127.0.0.1", () => {
+    const p = srv.address().port;
+    srv.close(() => done(p));
+  });
+});
+process.env.EP_ZOTERO_DIR = zotero;
+process.env.EP_ZOTERO_PORT = String(closedPort);
 const s = await launchApp({ exe, args: papers, data, webview, port: 9340, out, consoleLog: [] });
 const key = (k, code, vk, modifiers = 0) =>
   s.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers }).then(() => s.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers }));
@@ -81,6 +109,24 @@ try {
   await s.js(`document.querySelector('.library-tools [aria-label="List"]').click()`);
   const list = await s.until(`document.querySelectorAll(".paper-list .paper-item").length || null`, 3000).catch(() => null);
   check("list_view", list === 2, { items: list });
+
+  // Import the "Computing" collection from Zotero: its book has a PDF, its other item none.
+  await s.js(`document.querySelector('.library-tools [aria-label="Import from Zotero…"]').click()`);
+  const listed = await s.until(`document.querySelectorAll(".zotero-collections li").length >= 3 ? document.querySelectorAll(".zotero-collections li").length : null`, 15000).catch(() => null);
+  await s.js(`[...document.querySelectorAll(".zotero-collections label")].find((l) => l.textContent.startsWith("Computing")).querySelector("input").click()`);
+  await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Import").click()`);
+  const done = await s.until(`document.querySelector(".zotero-done")?.textContent ?? null`, 15000).catch(() => null);
+  await key("Escape", "Escape", 27);
+  const call = (command, input) => s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: ${JSON.stringify(command)}, input: ${JSON.stringify(input)}, deadlineMs: null, approved: [] })`);
+  const all = await call("workspace.list_papers", {});
+  const turing = all.find((p) => p.title === "On Computable Numbers");
+  const folders = await call("workspace.list_collections", null);
+  check("zotero_import", listed >= 3 && !!done && done.startsWith("Added 1;") && !!turing && turing.external?.[0]?.key === "ITEM2" && folders.some((f) => f.name === "Computing") && readFileSync(join(zotero, "zotero.sqlite")).equals(zoteroBefore), {
+    listed,
+    done,
+    title: turing?.title,
+    folders: folders.map((f) => f.name),
+  });
 } catch (e) {
   report.error = String(e?.stack ?? e);
   failures.push("exception");

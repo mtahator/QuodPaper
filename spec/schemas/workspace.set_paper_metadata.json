@@ -91,6 +91,37 @@
         ],
         "type": "object"
       },
+      "ExternalId": {
+        "description": "A paper's id in another program.",
+        "properties": {
+          "citekey": {
+            "default": null,
+            "description": "Its citation key (Better BibTeX, or Zotero's own field), when it has one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The item's key there.",
+            "type": "string"
+          },
+          "library": {
+            "description": "Its library (`user` for the personal Zotero library).",
+            "type": "string"
+          },
+          "source": {
+            "description": "The program (`zotero`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "library",
+          "key"
+        ],
+        "type": "object"
+      },
       "Hash": {
         "description": "BLAKE3 content hash (hex)",
         "pattern": "^[0-9a-f]{64}$",
@@ -129,6 +160,14 @@
           "string",
           "null"
         ]
+      },
+      "external": {
+        "default": [],
+        "description": "Its ids in other programs (Zotero).",
+        "items": {
+          "$ref": "#/$defs/ExternalId"
+        },
+        "type": "array"
       },
       "file": {
         "$ref": "#/$defs/BlobRef",
