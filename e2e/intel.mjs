@@ -91,6 +91,37 @@ if (models) {
     const backTo = await s.until(`document.querySelector(".page-box").value === ${JSON.stringify(before)} ? true : null`, 5000);
     check("mention_popover_go_back", !!mention && !!img && /^(Figure|Table|Equation|Section) /.test(title ?? "") && !!backTo, { mention, img, title, before, moved, backTo });
 
+    // Pin (plan C4): the figure's card is pinned from the mention; ten pages later it is still at
+    // the side of the page, drawn; zooming the pane draws it again, wider.
+    await s.js(`[...document.querySelectorAll(".pane.focused .mention:not(.citation)")][0].click()`);
+    await s.until(`document.querySelector(".peek .peek-image")`, 15000);
+    await s.js(`document.querySelector('.peek [aria-label="Pin"]').click()`);
+    const pinned = await s.until(`(() => { const i = document.querySelector(".pin-pane .pin-card img"); return i && i.complete && i.naturalWidth > 50 ? i.naturalWidth : null; })()`, 15000).catch(() => null);
+    const from = Number(await page(s));
+    // Ten pages on (or to the end of a shorter paper).
+    const pages = Number((await s.js(`document.querySelector(".page-field .muted")?.textContent ?? ""`)).replace(/\D/g, "")) || from;
+    const to = Math.min(pages, from + 10);
+    await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "${to}"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+    const away = await s.until(`Number(document.querySelector(".page-box").value) > ${from} ? document.querySelector(".page-box").value : null`, 5000).catch(() => null);
+    const stays = await s.js(`document.querySelectorAll(".pin-pane .pin-card").length`);
+    await s.js(`document.querySelector('.pin-pane [aria-label="Zoom in"]').click()`);
+    const sharper = await s.until(`(() => { const i = document.querySelector(".pin-pane .pin-card img"); return i && i.complete && i.naturalWidth > ${pinned ?? 0} ? i.naturalWidth : null; })()`, 15000).catch(() => null);
+    await s.shot("c4-pin-pane.png");
+    check("pin_stays_while_scrolling", !!pinned && !!away && stays === 1 && !!sharper, { pinned, away, stays, sharper });
+    await s.js(`document.querySelector('.pin-pane [aria-label="Unpin"]').click()`);
+    const unpinned = await s.until(`document.querySelector(".pin-pane") ? null : true`, 3000).catch(() => null);
+    check("unpin", !!unpinned, {});
+
+    // Split (plan C4): one paper side by side, each view with its own scroll.
+    await s.js(`document.querySelector('.topbar [aria-label="Split view"]')?.click()`);
+    const both = await s.until(`document.querySelectorAll(".pane img.page-canvas").length > 0 && document.querySelectorAll(".pane").length === 2 && [...document.querySelectorAll(".pane .tab-title")].map((x) => x.textContent).every((x, _, a) => x === a[0]) ? true : null`, 15000).catch(() => null);
+    await s.shot("c4-split-one-paper.png");
+    await s.js(`document.querySelector('.topbar [aria-label="Single view"]')?.click()`);
+    // Joined again, the second view of the paper is closed.
+    await s.js(`[...document.querySelectorAll(".tab .tab-close")].at(-1)?.click()`);
+    await s.until(`document.querySelectorAll(".tab").length === 1 ? true : null`, 5000).catch(() => null);
+    check("split_one_paper", !!both, {});
+
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);
     // The citation card (M6 UI.4): the work, a list of works, or the entry as printed.

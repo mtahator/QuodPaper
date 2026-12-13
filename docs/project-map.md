@@ -293,6 +293,17 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #pins Pin and split (C4)
+tags: pin, pinned, pin pane, side by side, split, two places, same paper twice, zoom pinned figure
+connects: #servers
+practice: dialog
+- `ui/reader/src/intel/pins.ts` (pins per paper while it is open; pure list logic and `drawWidth`), `intel/PinPane.tsx` (stack at the side of the page: fold, ×, go to; pictures drawn again at the pane's width × zoom × screen ratio), *Pin* on the figure/table/equation/region card and the citation card (`intel/Peek.tsx`).
+- Split: `shell/session.ts` — with one tab, *Split view* (Ctrl+\\) opens the same paper beside it with its own scroll; command *Show this paper side by side* (`splitSame`).
+- best: the same thing pinned twice is one pin; pins fold and close one by one — `test:the same thing pinned twice is one pin`
+- best: a pinned picture is drawn again, sharper, when the pane is zoomed — `test:a pinned picture is drawn again, sharper, when the pane is zoomed`
+- best: one paper split shows it twice, each in its own tab — `test:one paper split shows it twice, each in its own tab`
+check: `node --test ui/reader/tests/pins.test.mjs ui/reader/tests/session.test.mjs` · `node e2e/intel.mjs …` (steps `pin_stays_while_scrolling`, `unpin`, `split_one_paper`) · `e2e/layout.mjs` part `pin_pane`
+
 ## #servers Where models run, servers and the air-gap (C3)
 tags: api, server, openai, anthropic, ollama, vllm, lm studio, key, credential manager, hybrid, api only, local only, routes, air-gap, air-gapped, offline, keep offline, sensitivity
 connects: #library #folders #cite

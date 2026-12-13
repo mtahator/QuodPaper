@@ -53,7 +53,7 @@ const selectWords = () =>
 
 // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
 // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
-// covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
+// covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
 /** Parts of the interface: open it (true when it is there), close it. */
 const PARTS = {
   reading: { open: () => has(".pane.focused img.page-canvas") },
@@ -102,6 +102,16 @@ const PARTS = {
   peek_range: {
     open: async () => (await s.js(`(() => { const m = document.querySelector(".pane.focused .mention:not(.citation)"); m?.click(); return !!m; })()`)) && has(".peek .mention-peek", 8000),
     close: escape,
+  },
+  // A card pinned at the side of the page (plan C4).
+  pin_pane: {
+    open: async () => {
+      const m = await s.js(`(() => { const m = document.querySelector(".pane.focused .mention.citation"); m?.click(); return !!m; })()`);
+      if (!m || !(await has(".peek", 8000))) return false;
+      await click('.peek [aria-label="Pin"]');
+      return has(".pin-pane .pin-card", 8000);
+    },
+    close: () => click('.pin-pane [aria-label="Unpin"]'),
   },
   page_menu: { open: async () => (await rightClick(), has(".ep-menu")), close: escape },
   settings: { open: async () => (await key(",", "Comma", 188, 2), has(".ep-dialog .settings")), close: escape },

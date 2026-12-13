@@ -19,6 +19,7 @@ import { add, change, find, isMarkup, load as loadAnnotations, pending, picked, 
 import { bus, openExternal } from "../host";
 import { copyPart, kindOf, nameOf, objectAt } from "../intel/objects";
 import { PeekHost } from "../intel/Peek";
+import { PinPane } from "../intel/PinPane";
 import { modelReady, objectsOf, prepare, setPeek, setTableOpen } from "../intel/state";
 import { quoteToNotes } from "../notes/state";
 import { marginView } from "../shell/frame";
@@ -986,6 +987,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
           />
         )}
       </Show>
+      <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
       <Show when={props.active}>
         <PeekHost paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
         <ExplainHost

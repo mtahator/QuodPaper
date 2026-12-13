@@ -14,6 +14,7 @@ import { WorkView } from "../references/WorkView";
 import { copyImage, kindOf, nameOf } from "./objects";
 import { MentionPeek } from "./MentionPeek";
 import { undoOverride } from "./review";
+import { pin } from "./pins";
 import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
@@ -117,6 +118,13 @@ function CitationPeek(props: { p: Extract<Peek, { kind: "citation" }>; paper: st
   const open = (id: string): void => (setPeek(null), openPaper(id));
   // A correction made with the language model: a sparkles mark, its reason, and Undo.
   const review = props.p.marker.review;
+  // The entries as printed, pinned at the side of the page (plan C4).
+  const pinIt = (): void => {
+    const list = entries().length > 0 ? entries() : (plain() ?? []).filter((r) => props.p.marker.entries.includes(r.index));
+    const first = list[0];
+    pin(props.paper, { title: props.p.marker.text, icon: "quote", page: first?.page ?? 1, y: Math.max(0, (first?.rect.y0 ?? 0) - 40), text: list.map((r) => r.text).join("\n\n") });
+    setPeek(null);
+  };
   const reviewFooter = review ? (
     <div class="link-review" title={review.why}>
       <Icon name="sparkles" size={14} />
@@ -131,7 +139,19 @@ function CitationPeek(props: { p: Extract<Peek, { kind: "citation" }>; paper: st
     </div>
   ) : undefined;
   return (
-    <Card title={props.p.marker.text} icon="quote" onClose={() => setPeek(null)} closeLabel={t("common.close")} footer={reviewFooter}>
+    <Card
+      title={props.p.marker.text}
+      icon="quote"
+      onClose={() => setPeek(null)}
+      closeLabel={t("common.close")}
+      footer={
+        <>
+          {reviewFooter}
+          <span class="ep-spacer" />
+          <IconButton icon="pin" size="sm" label={t("pin.action")} onClick={pinIt} />
+        </>
+      }
+    >
       <Show when={refs() && plain()} fallback={<Skeleton lines={3} />}>
         <Show
           when={entries().length > 0}
@@ -254,6 +274,16 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
               <Show when={canExplain()}>
                 <IconButton icon="sparkles" size="sm" label={t("explain.action")} onClick={() => explainIt(h())} />
               </Show>
+              <IconButton
+                icon="pin"
+                size="sm"
+                label={t("pin.action")}
+                onClick={() => {
+                  const o = object();
+                  pin(props.paper, { title: title(), icon: kind().icon, page: h().rect.page, y: Math.max(0, h().rect.y0 - 40), file: props.p.file, rect: h().rect, ...(o?.text && o.kind !== "equation" ? { text: o.text } : {}) });
+                  setPeek(null);
+                }}
+              />
               <Show when={object()?.kind === "table" ? object() : null}>
                 {(o) => <IconButton icon="table" size="sm" label={t("intel.open_table")} onClick={() => setTableOpen({ file: props.p.file, object: o(), ask: false })} />}
               </Show>

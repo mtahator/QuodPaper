@@ -41,6 +41,29 @@ export function openPapers(): Paper[] {
   return [...seen.values()];
 }
 
+/** The paper of the focused tab again in the other pane (two places of one paper side by side). */
+export function splitSame(): void {
+  const tab = activeTab();
+  if (!tab) return;
+  if (session.panes.length === 1) {
+    toggleSplit();
+    if (session.panes[1]?.tabs[0]?.paper.id !== tab.paper.id) openTab(tab.paper, 1);
+    return;
+  }
+  const other = session.focused === 0 ? 1 : 0;
+  setSession(
+    produce((s) => {
+      const p = s.panes[other];
+      if (!p) return;
+      const again = { id: newId(), paper: tab.paper };
+      p.tabs.push(again);
+      p.active = again.id;
+      s.focused = other;
+    }),
+  );
+  persist();
+}
+
 /** Open a paper in the focused pane (or switch to its tab if already open there). */
 export function openTab(paper: Paper, pane = session.focused): void {
   setSession(
@@ -115,7 +138,8 @@ export function moveTab(from: number, id: string, to: number): void {
   persist();
 }
 
-/** Split into two panes (the active tab moves to the new pane) or join back into one. */
+/** Split into two panes or join back into one. With several tabs the active one moves to the new
+ *  pane; with one, the same paper opens again beside it, with its own scroll (plan C4). */
 export function toggleSplit(): void {
   setSession(
     produce((s) => {
@@ -134,6 +158,9 @@ export function toggleSplit(): void {
         a.tabs = a.tabs.filter((t) => t.id !== tab.id);
         a.active = a.tabs[0]?.id ?? null;
         s.panes.push({ tabs: [tab], active: tab.id });
+      } else if (tab) {
+        const again = { id: newId(), paper: tab.paper };
+        s.panes.push({ tabs: [again], active: again.id });
       } else {
         s.panes.push({ tabs: [], active: null });
       }

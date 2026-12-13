@@ -61,7 +61,8 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
-import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, toggleSplit, updatePaper } from "./shell/session";
+import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, splitSame, toggleSplit, updatePaper } from "./shell/session";
+import { keepPinsOf } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
@@ -129,6 +130,8 @@ export function App(): JSX.Element {
     }
   };
   const [split, setSplit] = createSignal(readSplit());
+  // Pins are kept while their paper is open (plan C4).
+  createEffect(() => keepPinsOf(openPapers().map((p) => p.id)));
   const saveSplit = (v: number): void => {
     setSplit(v);
     try {
@@ -394,6 +397,7 @@ export function App(): JSX.Element {
       }),
     },
     { id: "view.split", title: () => (session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")), keys: "Ctrl+\\", run: toggleSplit },
+    { id: "view.split_same", title: () => t("tabs.split_same"), run: splitSame },
     {
       id: "tab.close",
       title: () => t("tabs.close"),
