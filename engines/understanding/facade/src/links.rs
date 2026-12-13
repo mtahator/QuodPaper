@@ -21,7 +21,7 @@ use ep_document_contract::{
     ReferenceFix,
 };
 use ep_inference_contract::{LlmRequest, LlmResponse, Message};
-use ep_types::PageRect;
+use ep_types::{PageQuad, PageRect};
 use ep_understanding_contract::{LinksReviewed, ReviewLinks};
 use serde_json::{Value, json};
 
@@ -47,6 +47,8 @@ struct Item {
     entry: u32,
     others: Vec<u32>,
     sentence: String,
+    /// The words just before the marker on the page.
+    before: String,
 }
 
 /// Letters and digits only, lower case (as the Document engine compares names).
@@ -69,9 +71,34 @@ fn surname(r: &Reference) -> String {
     fold(first)
 }
 
-/// The sentence of a page's text around `needle` (with the one before when it is short).
-fn sentence_around(text: &str, needle: &str) -> Option<String> {
-    let at = text.find(needle.trim())?;
+/// Where a marker is in its page's text (bytes): of the places with its words, the one whose
+/// characters are where its box is.
+fn marker_at(pt: &PageText, m: &CitationMarker) -> Option<usize> {
+    let needle = m.text.trim();
+    let q = m.quads.first().map(PageQuad::bounds);
+    let mut best: Option<(f32, usize)> = None;
+    for (at, _) in pt.text.match_indices(needle) {
+        let ca = pt.text[..at].chars().count();
+        let d = match (q, rect_of(pt, ca, ca + needle.chars().count())) {
+            (Some(q), Some(r)) => (r.x0 - q.x0).abs() + (r.y0 - q.y0).abs(),
+            _ => f32::MAX,
+        };
+        if best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, at));
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// Up to 80 characters of a page's text just before byte `at`.
+fn words_before(text: &str, at: usize) -> String {
+    let mut v: Vec<char> = text[..at].chars().rev().take(80).collect();
+    v.reverse();
+    v.into_iter().collect()
+}
+
+/// The sentence of a page's text around byte `at` (with the one before when it is short).
+fn sentence_around(text: &str, at: usize) -> Option<String> {
     let all = sentences(text);
     let k = all.iter().position(|&(a, b)| a <= at && at < b)?;
     let (mut start, end) = all[k];
@@ -117,6 +144,42 @@ fn sentences(text: &str) -> Vec<(usize, usize)> {
         out.push((start, text.len()));
     }
     out
+}
+
+/// Whether an entry can be what a marker says: the marker's years include the entry's and,
+/// when the marker has a name, it is the entry's first author's.
+fn fits(r: &Reference, marker: &str, before: &str) -> bool {
+    let years: Vec<&str> = marker
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|w| w.len() == 4)
+        .collect();
+    if !years.is_empty() && !r.year.as_deref().is_some_and(|y| years.contains(&y)) {
+        return false;
+    }
+    // A narrative citation's marker may be only the year: the name is just before it.
+    let name = surname(r);
+    name.chars().count() > 1 && (fold(marker).contains(&name) || fold(before).contains(&name))
+}
+
+/// Whether bytes `a..b` of a page are part of the reference list: inside an entry's box, or
+/// their words are an entry's.
+fn in_reference_list(pt: &PageText, a: usize, b: usize, refs: &[Reference]) -> bool {
+    let text = fold(&squash(&pt.text[a..b]));
+    let start: String = text.chars().take(40).collect();
+    if start.chars().count() >= 12 && refs.iter().any(|r| fold(&squash(&r.text)).contains(&start)) {
+        return true;
+    }
+    let (ca, cb) = (pt.text[..a].chars().count(), pt.text[..b].chars().count());
+    rect_of(pt, ca, cb).is_some_and(|q| {
+        let (x, y) = (f32::midpoint(q.x0, q.x1), q.y0 + 2.0);
+        refs.iter().any(|r| {
+            r.page == pt.page
+                && r.rect.x0 - 2.0 <= x
+                && x <= r.rect.x1 + 2.0
+                && r.rect.y0 - 2.0 <= y
+                && y <= r.rect.y1 + 2.0
+        })
+    })
 }
 
 /// Box of characters `a..b` of a page (character indexes).
@@ -362,9 +425,13 @@ impl Understanding {
                 if m.review.is_some() {
                     continue;
                 }
-                let Some(sentence) = sentence_around(&pt.text, &m.text) else {
+                let Some(at) = marker_at(&pt, m) else {
                     continue;
                 };
+                let Some(sentence) = sentence_around(&pt.text, at) else {
+                    continue;
+                };
+                let before = words_before(&pt.text, at);
                 for &e in &m.entries {
                     let Some(r) = refs.iter().find(|r| r.index == e) else {
                         continue;
@@ -384,12 +451,26 @@ impl Understanding {
                         .map(|o| o.index)
                         .take(OTHERS)
                         .collect();
+                    // Only what the rules doubt is asked: an entry that does not fit the name
+                    // and year at the marker, or a link the rules chose among several. (Measured
+                    // on the golden papers: asked about every link, a small model doubts right
+                    // ones and mixes up items.)
+                    let numbered = !m.text.chars().any(char::is_alphabetic)
+                        && !m
+                            .text
+                            .split(|c: char| !c.is_ascii_digit())
+                            .any(|w| w.len() == 4);
+                    let sure = m.confidence >= 0.7 && (numbered || fits(r, &m.text, &before));
+                    if sure {
+                        continue;
+                    }
                     items.push(Item {
                         page,
                         marker: m.clone(),
                         entry: e,
                         others,
                         sentence: head(&sentence, SENTENCE).to_string(),
+                        before: before.clone(),
                     });
                 }
             }
@@ -412,7 +493,7 @@ impl Understanding {
                     x1: 0.0,
                     y1: 0.0,
                 },
-                ep_types::PageQuad::bounds,
+                PageQuad::bounds,
             )
         };
         // (a) Check, a batch at a time.
@@ -518,7 +599,15 @@ impl Understanding {
                                 i.background,
                             )
                             .await?;
-                        if again["choice"].as_u64() == Some(2) {
+                        // The rules' entry stays when it fits the words around the marker, unless
+                        // the rules were unsure (several entries of one name and year).
+                        let fit = |e: u32| {
+                            refs.iter()
+                                .find(|r| r.index == e)
+                                .is_some_and(|r| fits(r, &it.marker.text, &it.before))
+                        };
+                        let fits = fit(better) && (!fit(it.entry) || it.marker.confidence < 0.7);
+                        if again["choice"].as_u64() == Some(2) && fits {
                             out.changed += 1;
                             let mut entries: Vec<u32> = it
                                 .marker
@@ -546,6 +635,15 @@ impl Understanding {
         }
 
         // (b) Citations the rules missed: a surname and a year in a sentence with no marker.
+        // Not in a paper that cites by number: there a name and a year are not a citation.
+        let all_markers = markers_of.iter().flat_map(|(_, m)| m);
+        let by_number = all_markers
+            .clone()
+            .filter(|m| matches!(m.style, MarkerStyle::Bracket | MarkerStyle::Superscript))
+            .count();
+        if by_number * 2 > all_markers.count() {
+            texts.clear();
+        }
         let mut list = String::new();
         for (n, r) in refs.iter().enumerate() {
             let author = r.authors.first().map_or("?", String::as_str);
@@ -568,7 +666,9 @@ impl Understanding {
                             let n = surname(r);
                             n.len() > 3 && fold(s).contains(&n)
                         });
-                    year && named && !markers.iter().any(|m| s.contains(m.text.trim()))
+                    year && named
+                        && !markers.iter().any(|m| s.contains(m.text.trim()))
+                        && !in_reference_list(pt, a, b, &refs)
                 })
                 .take(BATCH)
                 .collect();
@@ -640,6 +740,11 @@ impl Understanding {
                 let Some(rect) = rect_of(pt, ca, cb) else {
                     continue;
                 };
+                // Not a reference entry itself.
+                let words = fold(&pt.text[from..to]);
+                if refs.iter().any(|e| fold(&e.text).contains(&words)) {
+                    continue;
+                }
                 // Not already a marker there.
                 if markers.iter().any(|m| {
                     m.entries.contains(&r.index)
@@ -699,7 +804,41 @@ mod tests {
             &t[s[1].0..s[1].1],
             " As shown by Smith et al. (2020), wood stores carbon."
         );
-        let around = sentence_around(t, "Smith et al. (2020)").unwrap();
+        let around = sentence_around(t, t.find("Smith et al.").unwrap()).unwrap();
         assert!(around.contains("wood stores carbon"), "{around}");
+    }
+
+    fn entry(index: u32, author: &str, year: &str) -> Reference {
+        serde_json::from_value(
+            serde_json::json!({ "index": index, "text": format!("{author} {year}. A title."),
+            "authors": [author], "year": year, "page": 9,
+            "rect": { "page": 9, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 } }),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_change_must_fit_the_words_at_the_marker_itself() {
+        // The second "2019" of a group: its name is Bastin, not the Baker before it.
+        let t = "As found (Baker et al., 2019; Bastin et al., 2019) before.";
+        let at = t.rfind("2019").unwrap();
+        let before = words_before(t, at);
+        let (baker, bastin) = (
+            entry(0, "Baker, J.", "2019"),
+            entry(1, "Bastin, J.-F.", "2019"),
+        );
+        assert!(fits(&bastin, "2019", &before));
+        assert!(
+            fits(&baker, "2019", &before),
+            "Baker is also in the words before"
+        );
+        assert!(
+            !fits(&baker, "(Baker, 2018)", ""),
+            "the year must be the marker's"
+        );
+        assert!(
+            !fits(&bastin, "(Baker, 2019)", ""),
+            "the name must be the marker's"
+        );
     }
 }

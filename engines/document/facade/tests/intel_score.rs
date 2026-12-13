@@ -344,6 +344,11 @@ fn the_scorer_counts_hits_misses_and_extras() {
 
 // ---------------------------------------------------------------- running the engine
 
+/// A paper's file name without its extension: its folder in a kept cache.
+fn stem(paper: &str) -> String {
+    paper.trim_end_matches(".pdf").to_string()
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -715,8 +720,16 @@ async fn intel_score() {
         if only.as_deref().is_some_and(|o| !golden.paper.contains(o)) {
             continue;
         }
-        let cache = tempfile::tempdir().unwrap();
-        if let Some(s) = score_paper(&golden, pdfium.clone(), cache.path()).await {
+        // With `EP_INTEL_CACHE` the results kept there are used: the language model's link
+        // corrections (`understanding` test `review_score`, `cargo xtask intel-score --review`).
+        let temp = tempfile::tempdir().unwrap();
+        let kept =
+            std::env::var_os("EP_INTEL_CACHE").map(|d| PathBuf::from(d).join(stem(&golden.paper)));
+        if let Some(k) = &kept {
+            std::fs::create_dir_all(k).unwrap();
+        }
+        let cache = kept.as_deref().unwrap_or(temp.path());
+        if let Some(s) = score_paper(&golden, pdfium.clone(), cache).await {
             papers.push(s);
         }
     }
@@ -769,7 +782,8 @@ async fn intel_score() {
     row("mentions", total(|p| p.mentions));
     row("not in PDF", total(|p| p.missing));
     row("objects", total(|p| p.objects));
-    let out = root().join("target/intel-score.json");
+    let out = root()
+        .join(std::env::var("EP_INTEL_OUT").unwrap_or_else(|_| "target/intel-score.json".into()));
     std::fs::write(&out, serde_json::to_string_pretty(&all).unwrap()).unwrap();
     eprintln!("written {}", out.display());
 }

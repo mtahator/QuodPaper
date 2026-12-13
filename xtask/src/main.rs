@@ -8,7 +8,7 @@
 //! cargo xtask fetch-natives [name...]  download pinned native libraries and verify their hashes
 //! cargo xtask fetch-fixtures  download pinned fixture papers and verify their hashes
 //! cargo xtask fetch-models [--all]  download the pinned page models (bundled ones; --all: every one)
-//! cargo xtask intel-score [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
+//! cargo xtask intel-score [--review] [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
 //! ```
 
 mod arch;

@@ -91,3 +91,38 @@ Left: five boxes that are right but drawn a little tighter than the labels (over
 arXiv Figure 5 joined with the text box beside it, Nature Table 1 without its notes; one
 continuation line at a JCLePro column top ("et al., 2018. …"); markers whose citation runs across
 a page break or a figure caption.
+
+## The language model's review (A6, 2026-12-13, Qwen3-4B-Instruct-2507 Q4_K_M)
+
+`EP_MODELS_DIR=… EP_LLM_DIR=… cargo xtask intel-score --review` scores the papers, has the model
+review each one (`understanding.review_links`, kept in `target/intel-review-cache`), scores them
+again with its corrections and compares.
+
+| | without review P / R | with review P / R |
+|---|---|---|
+| references | 99.5 / 100 | 99.5 / 100 |
+| markers | 97.7 / 96.5 | 97.7 / 96.5 |
+| mentions | 100 / 100 | 100 / 100 |
+
+Time of the review (CPU, after preparation): arXiv 28 pages 21 s (5 entries read), GCB 12 pages
+40 s, JCLePro 11 pages 63 s (1 link marked unsure, 2 entries read), NatComm 9 pages 6 s.
+
+What the first runs showed, and what was changed:
+
+- Asked about every author–year link, the model doubted right ones (30 of 65 in JCLePro, e.g.
+  "(EC, 2021b)" → "EC, 2021b") and mixed up the items of a batch in its reasons. Now only what the
+  rules doubt is asked: an entry that does not fit the name and year at the marker, or a link
+  chosen among several (confidence under 0.7).
+- A change it confirmed twice was still wrong once: "2019" in "(Baker et al., 2019; Bastin et
+  al., 2019)" was looked up by its words and found at Baker's. Markers are now found by their box,
+  and a change is kept only when the new entry fits the words at the marker and the old one does
+  not (or the rules were unsure).
+- Finding missed citations offered the reference list itself (20 wrong links in GCB), and in a
+  paper that cites by number a data source "FAOSTAT (2019)". Sentences in the reference list and
+  words that are an entry's are no longer offered, and papers citing by number are not searched.
+
+The review is now safe (nothing got worse) but, with this model, does not raise the scores: the
+rules already find 97.7 % / 96.5 %, and what is left are markers missing from groups the rules
+found (GCB page 3) that the find step does not look at, since their sentence has a marker. A
+larger model or finding inside groups would be the next step; the review stays on by default
+because it only touches doubted links.
