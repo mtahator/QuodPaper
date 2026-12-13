@@ -1,7 +1,7 @@
 // The summary of a paper (design language §17.11): what it is, its subjects, and every section with its
 // own summary and tags. It can be read while it is being made.
 
-import type { Digest, Paper, SectionDigest } from "@electropaper/bindings";
+import type { Digest, MethodsCard, Paper, SectionDigest } from "@electropaper/bindings";
 import { Button, Dialog, type MessageKey, Skeleton, t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
@@ -39,10 +39,68 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
   const make = (force: boolean): void => safe(() => makeDigests({ full: false, papers: [props.paper.id], force }));
   const modelName = (): string => languageModels()?.models.find((m) => m.id === digest()?.model)?.name ?? digest()?.model ?? "";
   const pages = (s: SectionDigest): string => (s.pages[0] === s.pages[1] ? t("explain.page_chip", { n: s.pages[0] }) : t("summary.pages", { from: s.pages[0], to: s.pages[1] }));
-  const at = (page: number): void => {
+  const at = (page: number, y = 0): void => {
     props.onClose();
-    props.onOpenAt(page, 0);
+    props.onOpenAt(page, Math.max(0, y - 40));
   };
+  // How the study was done (plan C8): found by code at once; the model only for the rest.
+  const [methods, setMethods] = createSignal<MethodsCard | null>(null);
+  const [asking, setAsking] = createSignal(false);
+  const loadMethods = async (askModel: boolean): Promise<void> => {
+    setAsking(askModel);
+    try {
+      const m = await bus("understanding.methods", { file: props.paper.file, ask_model: askModel });
+      if (open) setMethods(m);
+    } finally {
+      setAsking(false);
+    }
+  };
+  onMount(() => safe(() => loadMethods(false)));
+
+  function MethodsPart(): JSX.Element {
+    return (
+      <section class="methods-card" aria-label={t("methods.title")}>
+        <h4>{t("methods.title")}</h4>
+        <Show when={methods()} fallback={<Skeleton lines={2} />}>
+          {(m) => (
+            <>
+              <Show when={m().lines.length > 0} fallback={<p class="muted">{t("methods.none")}</p>}>
+                <dl class="methods-lines">
+                  <For each={m().lines}>
+                    {(l, i) => (
+                      <>
+                        <Show when={i() === 0 || m().lines[i() - 1]?.field !== l.field}>
+                          <dt>{t(`methods.field.${l.field}` as MessageKey)}</dt>
+                        </Show>
+                        <dd>
+                          <strong>{l.value}</strong>
+                          <Show when={l.by_model}>
+                            <span class="muted small"> · {t("methods.by_model")}</span>
+                          </Show>
+                          <button type="button" class="loc-chip" onClick={() => at(l.page, l.y)}>
+                            {t("explain.page_chip", { n: l.page })}
+                          </button>
+                          <q class="methods-quote">{l.quote}</q>
+                        </dd>
+                      </>
+                    )}
+                  </For>
+                </dl>
+              </Show>
+              <Show when={!m().asked && canExplain()}>
+                <Button icon="sparkles" disabled={asking()} onClick={() => safe(() => loadMethods(true))}>
+                  {asking() ? t("methods.asking") : t("methods.ask")}
+                </Button>
+              </Show>
+              <Show when={m().asked}>
+                <p class="muted small">{t("methods.checked")}</p>
+              </Show>
+            </>
+          )}
+        </Show>
+      </section>
+    );
+  }
 
   return (
     <Dialog
@@ -81,7 +139,15 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
           </p>
         </Show>
         <Show when={loaded()} fallback={<Skeleton lines={4} />}>
-          <Show when={digest()} fallback={<p class="muted">{digests().get(props.paper.id)?.problem === "no_text" ? t("summary.no_text") : t("summary.none")}</p>}>
+          <Show
+            when={digest()}
+            fallback={
+              <>
+                <p class="muted">{digests().get(props.paper.id)?.problem === "no_text" ? t("summary.no_text") : t("summary.none")}</p>
+                <MethodsPart />
+              </>
+            }
+          >
             {(d) => (
               <>
                 <Show when={!full()}>
@@ -106,6 +172,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                     )}
                   </For>
                 </Show>
+                <MethodsPart />
                 <h4>{t("summary.sections", { n: d().sections.length })}</h4>
                 <For each={d().sections}>
                   {(s) => (

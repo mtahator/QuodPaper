@@ -10,12 +10,14 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.7.0";
 
 /// Command names.
 pub mod commands {
     /// Explain a selection: a fast draft, then a version checked against the paper.
     pub const EXPLAIN_SPAN: &str = "understanding.explain_span";
+    /// The methods and statistics card of a paper, every line with its quote (plan C8).
+    pub const METHODS: &str = "understanding.methods";
     /// Explain what is at a place on a page: a paragraph, an equation, a figure or a table.
     pub const EXPLAIN_REGION: &str = "understanding.explain_region";
     /// Explain an equation.
@@ -561,6 +563,70 @@ pub struct DrawnFormula {
 pub struct MathDrawn {
     /// The formulas drawn.
     pub drawn: Vec<DrawnFormula>,
+}
+
+/// What a line of the methods card says (plan C8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MethodField {
+    /// How many were studied.
+    SampleSize,
+    /// The study design.
+    Design,
+    /// The data used.
+    Data,
+    /// Software and its version.
+    Software,
+    /// A reference genome.
+    ReferenceGenome,
+    /// Hardware.
+    Hardware,
+    /// The statistical model or test.
+    StatisticalModel,
+    /// The correction for multiple comparisons.
+    Correction,
+}
+
+/// Input of `understanding.methods`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MethodsRequest {
+    /// The paper's file.
+    pub file: BlobRef,
+    /// Ask the language model about the fields code left empty.
+    #[serde(default)]
+    pub ask_model: bool,
+}
+
+/// A line of the methods card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MethodLine {
+    /// What it says.
+    pub field: MethodField,
+    /// The value as printed ("N = 1,204", "R 4.2.1").
+    pub value: String,
+    /// The sentence it stands in, word for word.
+    pub quote: String,
+    /// 1-based page of the quote.
+    pub page: u32,
+    /// Top of the quote on that page (points).
+    pub y: f32,
+    /// Given by the language model (and checked against the paper).
+    #[serde(default)]
+    pub by_model: bool,
+}
+
+/// Output of `understanding.methods`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MethodsCard {
+    /// The lines, by field.
+    pub lines: Vec<MethodLine>,
+    /// Whether the language model was asked.
+    pub asked: bool,
+    /// The model that was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// How long it took.
+    pub total_ms: u64,
 }
 
 /// Input of `understanding.math_words`.

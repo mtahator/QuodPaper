@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.5.1      Stability: experimental      Tier: T1
+Version: 0.7.0      Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -70,6 +70,12 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 - Kept piece by piece with the paper (`workspace.save_figures`), so an early end loses nothing; what is kept for another version of the file or another place is not used.
 - Progress: `understanding.looking { id, done, total, label, text }` (`text` = what is read so far of this picture).
 
+`understanding.methods`: `MethodsRequest { file, ask_model? }` → `MethodsCard { lines: [MethodLine { field, value, quote, page, y, by_model }], asked, model?, total_ms }` (plan 2026-12-12 C8)
+- `field`: `sample_size`, `design`, `data`, `software`, `reference_genome`, `hardware`, `statistical_model`, `correction` (multiple comparisons: FDR, FWE, Bonferroni …).
+- **Code first:** patterns over the paper's text ("N = …", "312 patients", "randomized controlled trial", "R 4.2.1", "STAR 2.7.10a", "GRCh38", "NVIDIA A100", "linear mixed-effects model", "Benjamini–Hochberg" …), at most four lines of a field, each value once. Each line has the **sentence it stands in**, word for word, and where it is (`page`, `y`).
+- **The model only for the rest** (`ask_model: true`; task `methods.card`, enforced schema): it is asked about the fields code left empty, from the paper's text, and must give a quote; a line is kept only when its quote stands in the paper word for word (spaces aside) and holds its value — else it is dropped. `by_model` marks those lines; `asked` says the model was asked.
+- A field with nothing found is left out. At most 60 pages are read.
+
 Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty_question`, `consent_needed`, `no_vision_model`.
 
 ## How it works (spike S3, ADR-005)
@@ -112,6 +118,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.7.0 (2026-12-13): `methods` — the methods and statistics card, code first, every line with its located quote (plan 2026-12-12 C8).
 - 0.6.0 (2026-12-13): `review_links` (with `repaired` entries) — the language model reviews citation links; corrections are Document link overrides (plan 2026-12-12 A6).
 - 0.5.1 (2026-12-08): the event `understanding.explained` after every explanation, for provenance (M6 PRV.1).
 - 0.5.0 (2026-11-29): writing notes — `math_markup` (formulas drawn as MathML, no model), `math_words` (formula hints with the paper's own symbols), `continue_notes` (a suggestion on request, evidence with it); prompts version 4.

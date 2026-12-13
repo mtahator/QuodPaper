@@ -25,14 +25,14 @@ const SHOWN: usize = 3000;
 const LISTS: usize = 3;
 
 /// Pages read together, one text.
-struct Pages {
-    text: String,
+pub(crate) struct Pages {
+    pub(crate) text: String,
     /// Where each begins (characters).
     parts: Vec<(usize, PageText)>,
 }
 
 impl Pages {
-    fn new(pages: Vec<PageText>) -> Self {
+    pub(crate) fn new(pages: Vec<PageText>) -> Self {
         let (mut text, mut parts, mut at) = (String::new(), vec![], 0);
         for p in pages {
             let n = p.text.chars().count() + 1;
@@ -45,7 +45,7 @@ impl Pages {
     }
 
     /// Page and top of a character.
-    fn place(&self, at: usize) -> Option<(u32, f32)> {
+    pub(crate) fn place(&self, at: usize) -> Option<(u32, f32)> {
         let (start, p) = self.parts.iter().rev().find(|(s, _)| *s <= at)?;
         let y = p.boxes.iter().skip(at - start).flatten().next()?[1];
         Some((p.page, y))

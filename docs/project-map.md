@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #methods-card Methods and statistics card (C8)
+tags: methods, statistics, sample size, study design, software version, reference genome, hardware, statistical model, multiple comparisons, FDR, Bonferroni
+connects: #supplementary
+practice: engine
+- Code first: `engines/understanding/core/src/methods.rs` (patterns, the sentence each value stands in, `stands_in`, `place_of`). The model only for the empty fields, its lines kept only when the quote stands in the paper: `engines/understanding/facade/src/methods.rs` (`understanding.methods`, task `methods.card`; understanding contract 0.7.0).
+- UI: the *Methods and statistics* part of the Summary sheet (`ui/reader/src/shell/SummarySheet.tsx`), each line with its quote and page.
+- best: every line of a methods section — `test:every_line_of_a_methods_section`
+- best: every line has a quote from the paper — `test:every_line_has_a_quote_from_the_paper`
+check: `cargo test -p ep-understanding-core methods` · `cargo test -p ep-understanding --test methods` · `node e2e/intel.mjs …` (step `methods_quotes_stand`)
+
 ## #supplementary Supplementary files of a paper (C7)
 tags: supplementary, SI, supporting information, attach, attachment, csv, tsv, sheet, grid, Table S2, Supplementary Data
 connects: #tables-exact, #hover

@@ -1,0 +1,192 @@
+{
+  "command": "understanding.methods",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `understanding.methods`.",
+    "properties": {
+      "ask_model": {
+        "default": false,
+        "description": "Ask the language model about the fields code left empty.",
+        "type": "boolean"
+      },
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The paper's file."
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "title": "MethodsRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "MethodField": {
+        "description": "What a line of the methods card says (plan C8).",
+        "oneOf": [
+          {
+            "const": "sample_size",
+            "description": "How many were studied.",
+            "type": "string"
+          },
+          {
+            "const": "design",
+            "description": "The study design.",
+            "type": "string"
+          },
+          {
+            "const": "data",
+            "description": "The data used.",
+            "type": "string"
+          },
+          {
+            "const": "software",
+            "description": "Software and its version.",
+            "type": "string"
+          },
+          {
+            "const": "reference_genome",
+            "description": "A reference genome.",
+            "type": "string"
+          },
+          {
+            "const": "hardware",
+            "description": "Hardware.",
+            "type": "string"
+          },
+          {
+            "const": "statistical_model",
+            "description": "The statistical model or test.",
+            "type": "string"
+          },
+          {
+            "const": "correction",
+            "description": "The correction for multiple comparisons.",
+            "type": "string"
+          }
+        ]
+      },
+      "MethodLine": {
+        "description": "A line of the methods card.",
+        "properties": {
+          "by_model": {
+            "default": false,
+            "description": "Given by the language model (and checked against the paper).",
+            "type": "boolean"
+          },
+          "field": {
+            "$ref": "#/$defs/MethodField",
+            "description": "What it says."
+          },
+          "page": {
+            "description": "1-based page of the quote.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quote": {
+            "description": "The sentence it stands in, word for word.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value as printed (\"N = 1,204\", \"R 4.2.1\").",
+            "type": "string"
+          },
+          "y": {
+            "description": "Top of the quote on that page (points).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "quote",
+          "page",
+          "y"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `understanding.methods`.",
+    "properties": {
+      "asked": {
+        "description": "Whether the language model was asked.",
+        "type": "boolean"
+      },
+      "lines": {
+        "description": "The lines, by field.",
+        "items": {
+          "$ref": "#/$defs/MethodLine"
+        },
+        "type": "array"
+      },
+      "model": {
+        "description": "The model that was asked.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "total_ms": {
+        "description": "How long it took.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "lines",
+      "asked",
+      "total_ms"
+    ],
+    "title": "MethodsCard",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The methods and statistics card: code first, the model for the rest, every line with its quote"
+}

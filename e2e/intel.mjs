@@ -142,6 +142,20 @@ if (models) {
       check("symbol_hover_card", !!shown, { shown, tried: hoverable.slice(0, 5) });
     }
 
+    // The methods card (plan C8) on the golden paper: every line's quote stands in its text.
+    const methods = await s.js(`(async () => {
+      const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
+      const [paper] = await bus("workspace.list_papers", {});
+      const card = await bus("understanding.methods", { file: paper.file, ask_model: false });
+      const info = await bus("document.info", { file: paper.file });
+      let all = "";
+      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\n";
+      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
+      const text = squash(all);
+      return { lines: card.lines.length, missing: card.lines.filter((l) => !text.includes(squash(l.quote)) || !l.quote.includes(l.value)).map((l) => l.value), fields: [...new Set(card.lines.map((l) => l.field))] };
+    })()`);
+    check("methods_quotes_stand", methods && methods.missing.length === 0, methods);
+
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);
     // The citation card (M6 UI.4): the work, a list of works, or the entry as printed.

@@ -4815,3 +4815,24 @@ body,
   text-overflow: ellipsis;
   border-bottom: 1px solid var(--border);
 }
+
+/* The methods card (plan C8). */
+.methods-lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.methods-lines dt {
+  grid-column: 1;
+  color: var(--fg-muted);
+}
+.methods-lines dd {
+  grid-column: 2;
+  margin: 0;
+}
+.methods-quote {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 0.9em;
+}

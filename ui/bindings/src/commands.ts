@@ -185,6 +185,8 @@ export interface Commands {
   "understanding.math_markup": { input: T.MathMarkup; output: T.MathDrawn };
   /** Hints for writing formulas, with the paper's own symbols; no model */
   "understanding.math_words": { input: T.MathWordsRequest; output: T.MathWords };
+  /** The methods and statistics card: code first, the model for the rest, every line with its quote */
+  "understanding.methods": { input: T.MethodsRequest; output: T.MethodsCard };
   /** The language model checks the paper's citation links and finds missed ones; corrections are kept as link overrides */
   "understanding.review_links": { input: T.ReviewLinks; output: T.LinksReviewed };
   /** Suggest folders for papers; nothing is moved */

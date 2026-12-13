@@ -1929,6 +1929,45 @@ export interface MetadataRequest {
   file: BlobRef;
 }
 
+/** What a line of the methods card says (plan C8). */
+export type MethodField = "sample_size" | "design" | "data" | "software" | "reference_genome" | "hardware" | "statistical_model" | "correction";
+
+/** A line of the methods card. */
+export interface MethodLine {
+  /** Given by the language model (and checked against the paper). */
+  by_model?: boolean;
+  /** What it says. */
+  field: MethodField;
+  /** 1-based page of the quote. */
+  page: number;
+  /** The sentence it stands in, word for word. */
+  quote: string;
+  /** The value as printed ("N = 1,204", "R 4.2.1"). */
+  value: string;
+  /** Top of the quote on that page (points). */
+  y: number;
+}
+
+/** Output of `understanding.methods`. */
+export type MethodsCard = {
+  /** Whether the language model was asked. */
+  asked: boolean;
+  /** The lines, by field. */
+  lines: MethodLine[];
+  /** The model that was asked. */
+  model?: string | null;
+  /** How long it took. */
+  total_ms: number;
+};
+
+/** Input of `understanding.methods`. */
+export interface MethodsRequest {
+  /** Ask the language model about the fields code left empty. */
+  ask_model?: boolean;
+  /** The paper's file. */
+  file: BlobRef;
+}
+
 /** Why a mentioned thing has no place in this PDF. */
 export type Missing = "supplementary" | "not_in_paper";
 

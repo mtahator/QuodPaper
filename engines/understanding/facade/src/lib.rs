@@ -9,6 +9,7 @@ mod draft;
 mod equations;
 mod figures;
 mod links;
+mod methods;
 mod notes;
 mod objects;
 mod prompts;
@@ -714,6 +715,22 @@ impl Understanding {
             move |_cx, i: contract::MathMarkup| {
                 let me = me.clone();
                 async move { me.math_markup(&i) }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::METHODS,
+                summary: "The methods and statistics card: code first, the model for the rest, every line with its quote",
+                stability: Stability::Experimental,
+                permission: Permission::read(),
+            },
+            move |cx, i: contract::MethodsRequest| {
+                let me = me.clone();
+                async move {
+                    let _mark = me.mark(&cx, vec![], vec![i.file.hash.to_hex()]).await;
+                    me.methods(&cx, i).await
+                }
             },
         )?;
         let me = self.clone();
