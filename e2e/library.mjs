@@ -181,6 +181,18 @@ try {
   await s.js(`document.querySelector('.sheet-view [aria-label="Close"]').click()`);
   check("supplementary_sheet", attached?.kind === "csv" && listedFile?.includes("Supplementary Data 1.csv") && counted > 0 && counted < 5000 * 3 && !!lung && firstScore === "1", { listedFile, drawn: counted, lung: !!lung, firstScore });
 
+  // All highlights in one place (P1.M7.UI.4): a comment on a paper is listed, found by its words,
+  // and opens the paper.
+  await call("document.annotations_apply", { paper: grinder?.id, ops: [{ op: "add", annotation: { id: "e2e-mark", page: 1, kind: "highlight", rect: { page: 1, x0: 72, y0: 100, x1: 200, y1: 112 }, quads: [{ page: 1, p: [{ x: 72, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 112 }, { x: 72, y: 112 }] }], color: "#5fb236", opacity: 1, width: 1, body: "burrs need cleaning", text: "grinder", created_ms: 0, modified_ms: 0 } }] });
+  await s.js(`document.querySelector(".library-nav .nav-highlights").click()`);
+  const markListed = await s.until(`[...document.querySelectorAll(".highlights-view .highlight-row")].some((r) => r.textContent.includes("burrs need cleaning")) ? true : null`, 15000).catch(() => null);
+  await s.js(`(() => { const i = document.querySelector('.highlights-view [type=search]'); i.value = "burrs cleaning"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+  const found = await s.until(`document.querySelectorAll(".highlights-view .highlight-row").length === 1 ? true : null`, 3000).catch(() => null);
+  await s.js(`document.querySelector(".highlights-view .highlight-row").click()`);
+  const opened = await s.until(`document.querySelector(".viewer-host, .pane .page") ? true : null`, 10000).catch(() => null);
+  check("all_highlights_in_one_place", !!markListed && !!found && !!opened, { listed: !!markListed, found: !!found, opened: !!opened });
+  await s.js(`document.querySelector('[aria-label="Library"], .tab-library')?.click()`);
+
   // The library as files (plan C10): a folder that works without the app. (The folder dialog is
   // the system's, so the step asks through the bus, as the dialog's choice does.)
   const filesDir = join(scratch, "library-files");

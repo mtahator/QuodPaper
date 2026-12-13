@@ -22,6 +22,7 @@ import { CiteSheet } from "../references/CiteSheet";
 import { SummarySheet } from "./SummarySheet";
 import { ZoteroSheet } from "./ZoteroSheet";
 import { MatrixSheet } from "./MatrixSheet";
+import { HighlightsView } from "./HighlightsView";
 
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
@@ -259,8 +260,10 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [editingTags, setEditingTags] = createSignal<string | null>(null);
   const recentSelected = (): boolean => filter().sort === "opened" && !filter().collection && !filter().tag && !filter().unfiled;
   /** A filter of the list; it leaves asking. */
+  const [marksOpen, setMarksOpen] = createSignal(false);
   const show = (f: Parameters<typeof setFilter>[0]): void => {
     setAskOpen(false);
+    setMarksOpen(false);
     setFilter(f);
   };
   const homeSelected = (): boolean => filter().unfiled && !filter().collection && !filter().tag;
@@ -269,9 +272,13 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     <div class="library-view">
       <nav class="library-nav">
         <h2>{project()?.name ?? t("library.title")}</h2>
-        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => setAskOpen(true)}>
+        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => (setMarksOpen(false), setAskOpen(true))}>
           <span class="nav-name">{t("ask.title")}</span>
           <Icon name="sparkles" size={16} />
+        </button>
+        <button type="button" class="nav-item nav-highlights" classList={{ active: marksOpen() && !askOpen() }} onClick={() => (setAskOpen(false), setMarksOpen(true))}>
+          <span class="nav-name">{t("highlights.title")}</span>
+          <Icon name="highlighter" size={16} />
         </button>
         <button type="button" class="nav-item" data-folder="" classList={{ active: !askOpen() && homeSelected(), drop: dropOn() === "" }} onClick={() => show({ collection: null, unfiled: true, tag: null })}>
           {t("library.home")}
@@ -300,7 +307,10 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       <Show when={askOpen()}>
         <AskView onOpenAt={props.onOpenAt} onError={props.onError} />
       </Show>
-      <section class="library-main" classList={{ away: askOpen() }}>
+      <Show when={marksOpen() && !askOpen()}>
+        <HighlightsView onOpenAt={props.onOpenAt} onError={props.onError} />
+      </Show>
+      <section class="library-main" classList={{ away: askOpen() || marksOpen() }}>
         <Show when={selected().size > 0}>
           <div class="library-selection" role="toolbar" aria-label={t("library.selection")}>
             <strong>{t("library.selected", { n: selected().size })}</strong>

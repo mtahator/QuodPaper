@@ -293,6 +293,14 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #highlights-view All highlights in one place (C12, P1.M7.UI.4)
+tags: highlights, comments, annotations library, filter by colour, category, search highlights
+connects: #notes-export
+practice: ui
+- `ui/reader/src/shell/HighlightsView.tsx` (library nav *Highlights*: every paper's `document.annotations`, filter by paper, colour, category, words; a click opens the paper at the passage), filter in `ui/reader/src/shell/highlights.ts`.
+- best: highlights are filtered by paper, colour, category and words, in reading order — `test:highlights are filtered by paper, colour, category and words, in reading order`
+check: `node --test ui/reader/tests/highlights.test.mjs` · `node e2e/library.mjs …` (step `all_highlights_in_one_place`) · `node e2e/layout.mjs …` (part `highlights_view`)
+
 ## #notes-export Notes to write with, and a PDF copy (C12, P1.M7.PUB.1–2)
 tags: export notes, markdown, typst, pandoc, citations, page numbers, bib, save a copy, annotated pdf
 connects: #library-files

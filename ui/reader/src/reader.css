@@ -4869,3 +4869,59 @@ body,
 .glossary-list dd {
   margin: 0;
 }
+
+/* All highlights of the library (P1.M7.UI.4). */
+.highlights-view {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+}
+.highlights-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.highlights-tools h2 {
+  margin: 0 var(--space-2) 0 0;
+}
+.highlights-colors {
+  display: flex;
+  gap: var(--space-1);
+}
+.highlights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.highlights-paper {
+  margin-top: var(--space-3);
+  font-weight: 600;
+}
+.highlight-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.highlight-row:hover {
+  background: var(--bg-hover);
+}
+.highlight-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.highlight-text {
+  flex: 1;
+}
