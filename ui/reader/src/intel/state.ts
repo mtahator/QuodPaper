@@ -1,7 +1,7 @@
 // Document intelligence in the UI (P1.M4): background preparation of open papers, page models,
 // and the one popover that shows a figure, table, equation or reference in place.
 
-import type { BlobRef, CitationMarker, DocObject, Mention, ModelInfo, Paper, Preparation, StageState } from "@electropaper/bindings";
+import type { BlobRef, CitationMarker, DocObject, Mention, ModelInfo, PaperSymbol, Paper, Preparation, StageState } from "@electropaper/bindings";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
@@ -125,6 +125,8 @@ export type Peek = (
   | { kind: "loading"; at: DOMRect; file: BlobRef; title: string }
   /** Where a term is defined and used (P1.M6.KNO.9). */
   | { kind: "term"; at: DOMRect; file: BlobRef; paper: string; term: string }
+  /** A symbol the paper defines, under the pointer (plan C5). */
+  | { kind: "symbol"; at: DOMRect; file: BlobRef; symbol: PaperSymbol }
 ) & {
   /** Opened by hovering: it closes by itself (design language §17.7). */
   hover?: boolean;
@@ -143,6 +145,17 @@ export function hoverLeave(): void {
 }
 export function hoverStay(): void {
   window.clearTimeout(leaveTimer);
+}
+
+/** The symbols a paper defines (found by code, no model), fetched once per file. */
+const definedSymbols = new Map<string, Promise<PaperSymbol[]>>();
+export function symbolsOf(file: BlobRef): Promise<PaperSymbol[]> {
+  let p = definedSymbols.get(file.hash);
+  if (!p) {
+    p = bus("understanding.math_words", { file }).then((r) => r.paper, () => []);
+    definedSymbols.set(file.hash, p);
+  }
+  return p;
 }
 
 /** Mentions and citation markers of a page, fetched once per file and page. */

@@ -122,6 +122,26 @@ if (models) {
     await s.until(`document.querySelectorAll(".tab").length === 1 ? true : null`, 5000).catch(() => null);
     check("split_one_paper", !!both, {});
 
+    // A symbol the paper defines opens its card on hover (plan C5).
+    const symbols = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
+      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "understanding.math_words", input: { file: p[0].file }, deadlineMs: null, approved: [] }))
+      .then((r) => r.paper.map((x) => ({ printed: x.printed.trim(), page: x.page })))`);
+    const hoverable = (symbols ?? []).filter((x) => x.printed.length > 1 || !/^[aAIO]$/.test(x.printed));
+    if (hoverable.length === 0) {
+      report.symbol_note = "the fixture paper defines no symbols the hover can show";
+    } else {
+      let shown = null;
+      for (const sym of hoverable.slice(0, 5)) {
+        await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "${sym.page}"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+        const found = await s.until(`(() => { const w = [...document.querySelectorAll(".pane.focused .page[data-page='${sym.page}'] .text-layer span")].find((x) => x.textContent.trim().replace(/[.,;:)]+$/, "") === ${JSON.stringify(sym.printed)}); if (!w) return null; w.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); return true; })()`, 8000).catch(() => null);
+        if (!found) continue;
+        shown = await s.until(`document.querySelector(".peek .symbol-peek") ? document.querySelector(".peek .ep-card-title, .peek header")?.textContent ?? "shown" : null`, 5000).catch(() => null);
+        if (shown) break;
+      }
+      await s.js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+      check("symbol_hover_card", !!shown, { shown, tried: hoverable.slice(0, 5) });
+    }
+
     // A citation marker shows its reference.
     await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);
     // The citation card (M6 UI.4): the work, a list of works, or the entry as printed.

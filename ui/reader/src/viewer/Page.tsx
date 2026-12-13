@@ -18,6 +18,8 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
 import { bus, renderUrl } from "../host";
 import { PageLinks, RegionTool } from "../intel/PageLinks";
+import { hoverLeave, hoverStay, peek, setPeek, symbolsOf } from "../intel/state";
+import { HOVER_MS, looksLikeSymbol, symbolFor } from "../intel/symbol-hover";
 import type { PDFDocumentProxy } from "./pdf";
 import { drawnOf, keepDrawn, previewKey, previewOf } from "./previews";
 import { enqueue } from "./queue";
@@ -130,7 +132,7 @@ export function Page(props: PageProps): JSX.Element {
           </For>
         </Show>
       </div>
-      <TextLayer text={props.text} scale={props.layoutScale} />
+      <TextLayer text={props.text} scale={props.layoutScale} file={props.file} />
       <Show when={props.flash !== null && props.flash !== undefined}>
         <div class="flash-band" style={{ top: `${(props.flash ?? 0) * props.layoutScale - 4}px`, height: `${18 * props.layoutScale}px` }} />
       </Show>
@@ -182,9 +184,37 @@ export function Page(props: PageProps): JSX.Element {
 
 /** Transparent words over the drawing, for selecting and copying (P1.M2.VW.5). Each word carries
  *  its character range, so copied text comes from the Document engine, not from the DOM. */
-function TextLayer(props: { text: PageText | undefined; scale: number }): JSX.Element {
+function TextLayer(props: { text: PageText | undefined; scale: number; file: BlobRef }): JSX.Element {
+  // A symbol the paper defines opens its card after a short pause (plan C5); not while selecting,
+  // and not over a card that was opened by a click.
+  let timer: number | undefined;
+  let over: HTMLElement | null = null;
+  onCleanup(() => window.clearTimeout(timer));
+  const enter = (e: MouseEvent): void => {
+    const span = (e.target as HTMLElement).closest<HTMLElement>(".text-layer span");
+    if (span === over) return;
+    over = span;
+    window.clearTimeout(timer);
+    if (peek()?.kind === "symbol") hoverLeave();
+    const word = span?.textContent ?? "";
+    if (!span || e.buttons !== 0 || !looksLikeSymbol(word)) return;
+    timer = window.setTimeout(() => {
+      void symbolsOf(props.file).then((all) => {
+        const s = symbolFor(all, word);
+        const open = peek();
+        if (!s || over !== span || (open && !open.hover)) return;
+        hoverStay();
+        setPeek({ kind: "symbol", at: span.getBoundingClientRect(), file: props.file, symbol: s, hover: true });
+      });
+    }, HOVER_MS);
+  };
+  const leave = (): void => {
+    over = null;
+    window.clearTimeout(timer);
+    if (peek()?.kind === "symbol") hoverLeave();
+  };
   return (
-    <div class="text-layer">
+    <div class="text-layer" onMouseOver={enter} onMouseLeave={leave}>
       <Show when={props.text}>
         {(pt) => {
           // The words arrive after the layer is first built: keep the characters reactive.

@@ -4683,3 +4683,11 @@ body,
   font-size: 0.9em;
   white-space: pre-wrap;
 }
+
+/* A symbol the paper defines, on hover (plan C5). */
+.symbol-peek p {
+  margin: var(--space-1) 0 0;
+}
+.symbol-math {
+  font-size: 1.4em;
+}

@@ -293,6 +293,16 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #hover Hover previews, symbols included (C5)
+tags: hover, preview, symbol, nomenclature, where x is, glossary of symbols, popover delay
+connects: #pins
+practice: dialog
+- Every preview on the page opens after 300 ms (`HOVER_MS` in `ui/reader/src/intel/symbol-hover.ts`): figures, tables, equations, theorems, sections and appendices, `[n]` and author–year markers (`intel/PageLinks.tsx`).
+- Symbols: a word of the text layer that is a symbol the paper defines ("where ρ is the density", a Nomenclature list; from `understanding.math_words`, found by code) opens a card with its meaning word for word, *Go to page* and *Pin* (`viewer/Page.tsx` `TextLayer`, `intel/Peek.tsx` `SymbolPeek`, `symbolsOf` in `intel/state.ts`).
+- best: a word of the page finds the symbol the paper defines — `test:a word of the page finds the symbol the paper defines`
+- best: plain words are not symbols, even when one is defined like that — `test:plain words are not symbols, even when one is defined like that`
+check: `node --test ui/reader/tests/symbol-hover.test.mjs` · `node e2e/intel.mjs …` (step `symbol_hover_card`)
+
 ## #pins Pin and split (C4)
 tags: pin, pinned, pin pane, side by side, split, two places, same paper twice, zoom pinned figure
 connects: #servers

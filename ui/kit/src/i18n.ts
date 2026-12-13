@@ -209,6 +209,8 @@ const en = {
   "status.offline_paper": "Offline: this paper",
   "status.air_gapped": "Air-gapped",
   "pin.action": "Pin",
+  "symbol.go_to": "Go to page {page}",
+  "symbol.said_on": "As the paper says it on page {page}",
   "pin.pane": "Pinned",
   "pin.unpin": "Unpin",
   "pin.go_to": "Go to page {page}",

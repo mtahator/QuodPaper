@@ -91,6 +91,8 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
               p={p}
               show={(object) => <RegionPeek p={{ kind: "object", at: p.at, file: p.file, object, mention: p.mention }} paper={props.paper} goTo={props.goTo} />}
             />
+          ) : p.kind === "symbol" ? (
+            <SymbolPeek p={p} paper={props.paper} goTo={props.goTo} />
           ) : p.kind === "term" ? (
             <TermPeek paper={p.paper} term={p.term} goTo={props.goTo} />
           ) : p.kind === "loading" ? (
@@ -209,7 +211,41 @@ function CitationPeek(props: { p: Extract<Peek, { kind: "citation" }>; paper: st
   );
 }
 
-function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "loading" } | { kind: "term" } | { kind: "mention" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
+/** A symbol the paper defines: its meaning word for word, where it is said, and Pin. */
+function SymbolPeek(props: { p: Extract<Peek, { kind: "symbol" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
+  const s = (): Extract<Peek, { kind: "symbol" }>["symbol"] => props.p.symbol;
+  return (
+    <Card
+      title={s().printed}
+      icon="sigma"
+      onClose={() => setPeek(null)}
+      closeLabel={t("common.close")}
+      footer={
+        <>
+          <Button icon="arrow-right" onClick={() => (setPeek(null), props.goTo(s().page, 0))}>
+            {t("symbol.go_to", { page: s().page })}
+          </Button>
+          <span class="ep-spacer" />
+          <IconButton
+            icon="pin"
+            size="sm"
+            label={t("pin.action")}
+            onClick={() => (pin(props.paper, { title: s().printed, icon: "sigma", page: s().page, y: 0, text: s().meaning }), setPeek(null))}
+          />
+        </>
+      }
+    >
+      <div class="symbol-peek">
+        {/* MathML drawn by the Understanding engine: well-formed and escaped. */}
+        <span class="symbol-math" innerHTML={s().preview} />
+        <p>{s().meaning}</p>
+        <p class="muted">{t("symbol.said_on", { page: s().page })}</p>
+      </div>
+    </Card>
+  );
+}
+
+function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "loading" } | { kind: "term" } | { kind: "mention" } | { kind: "symbol" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
   let image: HTMLImageElement | undefined;
   const request = (): { page: number; rect?: unknown; point?: unknown } => {
     const p = props.p;

@@ -9,9 +9,8 @@ import { t } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";
+import { HOVER_MS } from "./symbol-hover";
 import { firstShown, worthShowing } from "./targets";
-
-const HOVER_MS = 450;
 
 function quadBox(q: PageQuad, scale: number): JSX.CSSProperties {
   const xs = q.p.map((p) => p.x);
