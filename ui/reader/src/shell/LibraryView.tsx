@@ -3,7 +3,7 @@
 // or by dragging, remove with Undo, and suggested sorting (design language §17.10).
 
 import type { Paper, PaperSort } from "@electropaper/bindings";
-import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t } from "@electropaper/kit";
+import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, pickFolder, renderUrl } from "../host";
@@ -85,7 +85,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const click = (e: MouseEvent, p: Paper): void => {
     if (dragged) return;
     if (e.shiftKey) range(p.id);
-    else if (e.ctrlKey || e.metaKey || selected().size > 0) toggle(p.id);
+    else if (primary(e) || selected().size > 0) toggle(p.id);
     else props.onOpen(p);
   };
   const Check = (c: { paper: Paper }): JSX.Element => (
@@ -205,7 +205,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         setDrag(null);
         setDropOn(null);
       } else if (e.key === "Escape" && selected().size > 0) clear();
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      else if (primary(e) && e.key.toLowerCase() === "a") {
         e.preventDefault();
         setSelected(new Set(papers().map((p) => p.id)));
       } else if (e.key === "Delete" && selected().size > 0) {

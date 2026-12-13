@@ -28,5 +28,8 @@ ep-os-windows = { path = "../../foundation/os-windows" }
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+ep-os-unix = { path = "../../foundation/os-unix" }
+
 [lints]
 workspace = true

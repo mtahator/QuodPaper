@@ -220,7 +220,11 @@ pub fn find_onnxruntime() -> Option<PathBuf> {
         return p.exists().then_some(p);
     }
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    if let Some(p) = names.iter().map(|n| exe_dir.join(n)).find(|p| p.exists()) {
+    if let Some(p) = ep_config::installed_dirs(&exe_dir)
+        .iter()
+        .flat_map(|d| names.map(|n| d.join(n)))
+        .find(|p| p.exists())
+    {
         return Some(p);
     }
     for a in exe_dir.ancestors() {
@@ -241,14 +245,18 @@ pub fn find_onnxruntime() -> Option<PathBuf> {
     None
 }
 
-/// Models shipped with the app: `models/` next to the executable (installed app), or the
-/// repository's `.natives/models` above it (development builds).
+/// Models shipped with the app: `models/` where the installed app keeps its files (beside the
+/// executable, or `../lib/<product>` on Linux), or the repository's `.natives/models` above it
+/// (development builds).
 #[must_use]
 pub fn bundled_models_dir() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let next = exe_dir.join("models");
-    if next.is_dir() {
-        return Some(next);
+    if let Some(d) = ep_config::installed_dirs(&exe_dir)
+        .into_iter()
+        .map(|d| d.join("models"))
+        .find(|d| d.is_dir())
+    {
+        return Some(d);
     }
     exe_dir
         .ancestors()

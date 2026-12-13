@@ -49,13 +49,9 @@ fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
     Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    // macOS and Linux adapters arrive in Phase 3; until then use a folder in the home directory.
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    Ok(Arc::new(ep_os::RootDirs(home.join(".electropaper"))))
+    Ok(Arc::new(ep_os_unix::XdgDirs::new(ep_config::STORAGE)?))
 }
 
 impl App {
@@ -187,10 +183,10 @@ fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
     Ok(Arc::new(ep_os_windows::JobSpawner::new()?))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 #[allow(clippy::unnecessary_wraps)] // same signature on every system
 fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os::fake::FakeSpawner::default()))
+    Ok(Arc::new(ep_os_unix::GroupSpawner::new()))
 }
 
 #[cfg(test)]

@@ -121,8 +121,9 @@ pub fn start_pdfium(dir: &Path) -> Result<Arc<dyn PdfBackend>, String> {
     )?))
 }
 
-/// Where the `PDFium` library is: `EP_PDFIUM_DIR`, next to the executable (installed app), or the
-/// repository's `.natives/pdfium/bin` above it (development builds).
+/// Where the `PDFium` library is: `EP_PDFIUM_DIR`, where the installed app keeps its files (beside
+/// the executable, or `../lib/<product>` on Linux), or the repository's `.natives/pdfium/bin`
+/// (`lib` on Linux) above it (development builds).
 #[must_use]
 pub fn find_pdfium() -> Option<PathBuf> {
     let has_lib = |d: &Path| {
@@ -134,12 +135,15 @@ pub fn find_pdfium() -> Option<PathBuf> {
         return has_lib(&d).then_some(d);
     }
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    if has_lib(&exe_dir) {
-        return Some(exe_dir);
+    if let Some(d) = ep_config::installed_dirs(&exe_dir)
+        .into_iter()
+        .find(|d| has_lib(d))
+    {
+        return Some(d);
     }
     exe_dir
         .ancestors()
-        .map(|a| a.join(".natives").join("pdfium").join("bin"))
+        .flat_map(|a| ["bin", "lib"].map(|b| a.join(".natives").join("pdfium").join(b)))
         .find(|d| has_lib(d))
 }
 

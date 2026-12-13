@@ -167,7 +167,10 @@ pub fn runtime_dirs() -> Vec<PathBuf> {
         .ancestors()
         .map(|a| a.join(".natives"))
         .find(|d| d.is_dir());
-    std::iter::once(dir.clone()).chain(natives).collect()
+    ep_config::installed_dirs(&dir)
+        .into_iter()
+        .chain(natives)
+        .collect()
 }
 
 impl Inference {

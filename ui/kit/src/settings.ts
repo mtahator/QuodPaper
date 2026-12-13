@@ -1,5 +1,6 @@
 // Interface settings shared by every app (guideline §2 density, §4 text size). Per-viewer
 // conveniences, so they live in browser storage; the app works the same without it.
+import { primary } from "./keymap";
 
 import { createSignal } from "solid-js";
 
@@ -57,7 +58,7 @@ export function setSendKey(k: SendKey): void {
  *  method is composing. */
 export function sends(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; isComposing?: boolean }): boolean {
   if (e.key !== "Enter" || e.isComposing) return false;
-  const mod = e.ctrlKey || e.metaKey;
+  const mod = primary(e);
   return sendKey() === "enter" ? !mod && !e.shiftKey : mod;
 }
 

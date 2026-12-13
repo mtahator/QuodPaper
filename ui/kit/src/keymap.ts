@@ -4,6 +4,10 @@ export type Action = () => void;
 
 const bindings = new Map<string, Action>();
 
+/** The shortcut key held: Ctrl on Windows and Linux, Cmd on a Mac. Every shortcut asks this, so
+ *  one place maps the two (plan C11). */
+export const primary = (e: { ctrlKey: boolean; metaKey: boolean }): boolean => e.ctrlKey || e.metaKey;
+
 /** Normalise "Ctrl+Shift+O" / KeyboardEvent into one form. */
 export function chord(e: KeyboardEvent | string): string {
   if (typeof e === "string") {
@@ -14,7 +18,7 @@ export function chord(e: KeyboardEvent | string): string {
       .join("+");
   }
   const parts: string[] = [];
-  if (e.ctrlKey || e.metaKey) parts.push("ctrl");
+  if (primary(e)) parts.push("ctrl");
   if (e.altKey) parts.push("alt");
   if (e.shiftKey) parts.push("shift");
   parts.push(e.key.toLowerCase());
@@ -44,7 +48,7 @@ export function installKeymap(target: Window = window): void {
     // the field; only other shortcuts with Ctrl or Alt reach the app.
     const el = e.target as HTMLElement | null;
     const editable = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-    if (editable && (!(e.ctrlKey || e.metaKey || e.altKey) || TEXT_KEYS.has(k))) return;
+    if (editable && (!(primary(e) || e.altKey) || TEXT_KEYS.has(k))) return;
     const action = bindings.get(k);
     if (action) {
       e.preventDefault();

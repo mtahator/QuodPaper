@@ -1375,6 +1375,7 @@ dependencies = [
  "ep-inference",
  "ep-knowledge",
  "ep-os",
+ "ep-os-unix",
  "ep-os-windows",
  "ep-publishing",
  "ep-telemetry",
@@ -1405,6 +1406,7 @@ version = "0.1.0"
 dependencies = [
  "ep-blob",
  "ep-bus",
+ "ep-config",
  "ep-document-adapter-lopdf",
  "ep-document-adapter-onnx",
  "ep-document-adapter-pdfium",
@@ -1493,6 +1495,7 @@ name = "ep-inference"
 version = "0.1.0"
 dependencies = [
  "ep-bus",
+ "ep-config",
  "ep-inference-adapter-llamacpp",
  "ep-inference-contract",
  "ep-inference-core",
@@ -1646,6 +1649,7 @@ dependencies = [
  "ep-config",
  "ep-document",
  "ep-os",
+ "ep-os-unix",
  "ep-os-windows",
  "ep-policy",
  "ep-types",
@@ -1666,6 +1670,15 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ep-os-unix"
+version = "0.1.0"
+dependencies = [
+ "ep-os",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -1741,6 +1754,7 @@ dependencies = [
  "ep-knowledge",
  "ep-knowledge-adapter-scholar",
  "ep-os",
+ "ep-os-unix",
  "ep-os-windows",
  "ep-publishing",
  "ep-telemetry",

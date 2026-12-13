@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Inference engine facade: language model commands on the bus (see CONTRACT.md)"
 
 [dependencies]
+ep-config = { path = "../../../foundation/config" }
 ep-inference-contract = { path = "../contract" }
 ep-inference-core = { path = "../core" }
 ep-inference-adapter-llamacpp = { path = "../adapters/llamacpp" }

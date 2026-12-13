@@ -3,7 +3,7 @@
 // on, or, in the web colour, to the web page it comes from.
 
 import type { ChatTurn, Cite, LlmStatus, Paper, PaperScope, WebSource } from "@electropaper/bindings";
-import { Button, Dialog, Icon, IconButton, sendKey, sends, showToast, t } from "@electropaper/kit";
+import { Button, Dialog, Icon, IconButton, sendKey, sends, showToast, t, primary } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { bus, openExternal } from "../host";
@@ -179,7 +179,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
       return;
     }
     // Ctrl+Enter while Enter sends: a new line (a text box adds none by itself).
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+    if (e.key === "Enter" && primary(e) && !e.isComposing) {
       e.preventDefault();
       const el = e.currentTarget;
       el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");

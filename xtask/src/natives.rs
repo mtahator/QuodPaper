@@ -39,6 +39,22 @@ struct Native {
     files: std::collections::BTreeMap<String, String>,
 }
 
+/// The `os` of `natives.toml` entries for this computer (`windows-x64`, `linux-x64`, `macos-arm64`, …).
+#[must_use]
+pub fn this_os() -> String {
+    os_name(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn os_name(os: &str, arch: &str) -> String {
+    let os = if os == "macos" { "macos" } else { os };
+    let arch = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        a => a,
+    };
+    format!("{os}-{arch}")
+}
+
 /// Fetch every pinned native library, or only those whose name is in `only` (when not empty).
 pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
     let manifest: Manifest = toml::from_str(
@@ -49,6 +65,7 @@ pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
         .native
         .iter()
         .filter(|n| !n.url.is_empty() && !n.sha256.is_empty())
+        .filter(|n| n.os == this_os())
         .filter(|n| only.is_empty() || only.iter().any(|o| o == &n.name))
         .collect();
     if pinned.is_empty() {
@@ -70,13 +87,26 @@ pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
                 downloads.join(format!("{}-{}-unpacked", n.name, n.version))
             };
             fs::create_dir_all(&unpack)?;
-            // Arguments as a vector, never a shell string (§6.4 rule 7).
-            let status = Command::new("tar")
-                .arg("-xf")
-                .arg(&file)
-                .arg("-C")
-                .arg(&unpack)
-                .status()?;
+            // Arguments as a vector, never a shell string (§6.4 rule 7). GNU tar (Linux) does not
+            // read zip archives; Windows' and macOS's tar do.
+            let lower = file_name.to_ascii_lowercase();
+            let zip = [".zip", ".nupkg"].iter().any(|e| lower.ends_with(e));
+            let status = if zip && cfg!(target_os = "linux") {
+                Command::new("unzip")
+                    .arg("-o")
+                    .arg("-q")
+                    .arg(&file)
+                    .arg("-d")
+                    .arg(&unpack)
+                    .status()?
+            } else {
+                Command::new("tar")
+                    .arg("-xf")
+                    .arg(&file)
+                    .arg("-C")
+                    .arg(&unpack)
+                    .status()?
+            };
             anyhow::ensure!(status.success(), "{}: extraction failed", n.name);
             for (to, from) in &n.files {
                 let src = unpack.join(from);
@@ -91,4 +121,16 @@ pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
         println!("ok  {} {} ({outcome:?})", n.name, n.version);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::os_name;
+
+    #[test]
+    fn entries_are_chosen_for_this_system() {
+        assert_eq!(os_name("windows", "x86_64"), "windows-x64");
+        assert_eq!(os_name("linux", "x86_64"), "linux-x64");
+        assert_eq!(os_name("macos", "aarch64"), "macos-arm64");
+    }
 }

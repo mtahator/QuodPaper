@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Document engine facade: document.* commands on the bus"
 
 [dependencies]
+ep-config = { path = "../../../foundation/config" }
 ep-document-contract = { path = "../contract" }
 ep-document-core = { path = "../core" }
 ep-document-adapter-lopdf = { path = "../adapters/lopdf" }

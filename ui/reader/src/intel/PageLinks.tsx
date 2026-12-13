@@ -5,7 +5,7 @@
 // Ctrl+drag (or Ctrl+click) picks a region of the page (P1.M4.OBJ.5).
 
 import type { BlobRef, CitationMarker, Mention, PageQuad } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import { t, primary } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";
@@ -110,7 +110,7 @@ export function RegionTool(props: { file: BlobRef; page: number; scale: number }
     const page = host.parentElement;
     if (!page) return;
     const down = (e: PointerEvent): void => {
-      if (!e.ctrlKey || e.button !== 0) return;
+      if (!primary(e) || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       const r = page.getBoundingClientRect();

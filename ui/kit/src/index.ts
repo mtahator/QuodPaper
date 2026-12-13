@@ -24,7 +24,7 @@ export { ICONS } from "./icons";
 export type { IconName } from "./icons";
 export { t } from "./i18n";
 export type { MessageKey } from "./i18n";
-export { bind, chord, installKeymap } from "./keymap";
+export { bind, chord, installKeymap, primary } from "./keymap";
 export { TEXT_SIZES, applySettings, density, sendKey, sends, setDensity, setSendKey, setTextSize, textSize } from "./settings";
 export type { Density, SendKey, TextSize } from "./settings";
 export { PAPERS, THEMES, THEME_PAPER, applyTheme, paper, paperChoice, setPaper, setTheme, theme } from "./theme";

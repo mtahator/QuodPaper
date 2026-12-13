@@ -3,7 +3,7 @@
 // as soon as a field is left.
 
 import type { Annotation, AnnotationKind, Category } from "@electropaper/bindings";
-import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t } from "@electropaper/kit";
+import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t, primary } from "@electropaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
@@ -134,7 +134,7 @@ export function Editor(props: { paper: string; annotation: Annotation; scale: nu
               if (v !== (a().body ?? "")) save({ body: v });
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && e.ctrlKey) e.currentTarget.blur();
+              if (e.key === "Enter" && primary(e)) e.currentTarget.blur();
             }}
           />
           <Show when={replies().length > 0}>
@@ -219,7 +219,7 @@ export function PendingEditor(props: { paper: string; annotation: Annotation; sc
           value={text()}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && e.ctrlKey) void save();
+            if (e.key === "Enter" && primary(e)) void save();
             if (e.key === "Escape") {
               e.stopPropagation();
               setPending(null);

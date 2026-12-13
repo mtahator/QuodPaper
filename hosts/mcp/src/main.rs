@@ -183,12 +183,9 @@ fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
     Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    Ok(Arc::new(ep_os::RootDirs(home.join(".electropaper"))))
+    Ok(Arc::new(ep_os_unix::XdgDirs::new(ep_config::STORAGE)?))
 }
 
 async fn build(dirs: Arc<dyn ep_os::AppDirs>, project: Option<PathBuf>) -> anyhow::Result<Server> {

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "appimage",
+      "deb"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ],
+    "resources": {
+      "../../../.natives/llama-cpp-vulkan/llama-server.exe": null,
+      "../../../.natives/llama-cpp-vulkan/*.dll": null,
+      "../../../.natives/llama-cpp-vulkan/LICENSE*": "licenses/llama-cpp/",
+      "licenses/llama.cpp-LICENSE.txt": "licenses/llama-cpp/llama.cpp-LICENSE.txt",
+      "../../../.natives/pdfium/bin/pdfium.dll": null,
+      "../../../.natives/pdfium/LICENSE": "licenses/pdfium-LICENSE.txt",
+      "../../../.natives/onnxruntime/onnxruntime-win-x64-1.31.1/lib/onnxruntime.dll": null,
+      "../../../.natives/onnxruntime/onnxruntime-win-x64-1.31.1/LICENSE": null,
+      "../../../.natives/models/ppocrv5-det/inference.onnx": "models/ppocrv5-det/inference.onnx",
+      "../../../.natives/models/ppocrv5-rec-en/inference.onnx": "models/ppocrv5-rec-en/inference.onnx",
+      "../../../.natives/models/ppocrv5-rec-en/inference.yml": "models/ppocrv5-rec-en/inference.yml",
+      "icons/pdf.ico": null,
+      "../../../.natives/llama-cpp-vulkan/llama-server": "llama-cpp-vulkan/llama-server",
+      "../../../.natives/llama-cpp-vulkan/*.so*": "llama-cpp-vulkan/",
+      "../../../.natives/pdfium/lib/libpdfium.so": "libpdfium.so",
+      "../../../.natives/onnxruntime/onnxruntime-linux-x64-1.31.1/lib/libonnxruntime.so": "libonnxruntime.so",
+      "../../../.natives/onnxruntime/onnxruntime-linux-x64-1.31.1/LICENSE": "licenses/onnxruntime-LICENSE.txt"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ]
+      }
+    }
+  }
+}

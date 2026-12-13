@@ -40,5 +40,8 @@ tokio.workspace = true
 [target.'cfg(windows)'.dependencies]
 ep-os-windows = { path = "../../../foundation/os-windows" }
 
+[target.'cfg(unix)'.dependencies]
+ep-os-unix = { path = "../../../foundation/os-unix" }
+
 [lints]
 workspace = true

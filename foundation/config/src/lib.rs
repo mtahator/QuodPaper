@@ -18,6 +18,19 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Where an installed app keeps its own files (native libraries, models), given the executable's
+/// folder: that folder (Windows installer), and the package's `../lib/<PRODUCT>` (where Linux
+/// `.deb` and `AppImage` bundles put them, plan C11). Only folders that exist are returned.
+#[must_use]
+pub fn installed_dirs(exe_dir: &Path) -> Vec<PathBuf> {
+    let beside = exe_dir.to_path_buf();
+    let lib = exe_dir.parent().map(|u| u.join("lib").join(PRODUCT));
+    std::iter::once(beside)
+        .chain(lib)
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use toml::{Table, Value};
@@ -172,6 +185,17 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_installed_app_s_files_are_beside_it_or_in_its_lib_folder() {
+        let d = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
+        let bin = d.path().join("usr/bin");
+        let lib = d.path().join("usr/lib").join(PRODUCT);
+        std::fs::create_dir_all(&bin).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(installed_dirs(&bin), vec![bin.clone()]);
+        std::fs::create_dir_all(&lib).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(installed_dirs(&bin), vec![bin, lib]);
+    }
     use super::*;
     use serde::Deserialize;
 

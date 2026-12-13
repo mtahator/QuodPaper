@@ -27,6 +27,7 @@ import {
   t,
   textSize,
   theme,
+  primary,
 } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -490,7 +491,7 @@ export function App(): JSX.Element {
   // Ctrl+P is the Reader's print (the paper), never the browser's print of the interface.
   onMount(() => {
     const stopBrowserPrint = (e: KeyboardEvent): void => {
-      if (!((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "p")) return;
+      if (!(primary(e) && !e.shiftKey && e.key.toLowerCase() === "p")) return;
       e.preventDefault();
       e.stopPropagation();
       const p = current().paper;

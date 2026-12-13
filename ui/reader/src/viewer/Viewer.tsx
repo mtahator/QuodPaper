@@ -4,7 +4,7 @@
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@electropaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t } from "@electropaper/kit";
+import { type MenuItem, openMenu, paper, showToast, t, primary } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
@@ -804,9 +804,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const key = e.key;
     if (e.altKey && key === "ArrowLeft") return void (e.preventDefault(), api.back());
     if (e.altKey && key === "ArrowRight") return void (e.preventDefault(), api.forward());
-    if (e.ctrlKey && (key === "=" || key === "+")) return void (e.preventDefault(), api.zoomBy(1.2));
-    if (e.ctrlKey && key === "-") return void (e.preventDefault(), api.zoomBy(1 / 1.2));
-    if (e.ctrlKey && key === "0") return void (e.preventDefault(), api.setZoom({ kind: "fit_width" }));
+    if (primary(e) && (key === "=" || key === "+")) return void (e.preventDefault(), api.zoomBy(1.2));
+    if (primary(e) && key === "-") return void (e.preventDefault(), api.zoomBy(1 / 1.2));
+    if (primary(e) && key === "0") return void (e.preventDefault(), api.setZoom({ kind: "fit_width" }));
     if (!typing()) {
       if (key === "Escape") {
         if (pending()) setPending(null);

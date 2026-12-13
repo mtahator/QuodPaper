@@ -7,6 +7,7 @@
 
 mod blob;
 mod models;
+mod self_test;
 mod shell;
 
 use std::collections::HashSet;
@@ -113,12 +114,9 @@ fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
     Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    Ok(Arc::new(ep_os::RootDirs(home.join(".electropaper"))))
+    Ok(Arc::new(ep_os_unix::XdgDirs::new(ep_config::STORAGE)?))
 }
 
 /// Starts helper processes tied to the app's lifetime (ADR-009).
@@ -127,10 +125,10 @@ fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
     Ok(Arc::new(ep_os_windows::JobSpawner::new()?))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 #[allow(clippy::unnecessary_wraps)] // same signature on every system
 fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os::fake::FakeSpawner::default()))
+    Ok(Arc::new(ep_os_unix::GroupSpawner::new()))
 }
 
 #[allow(clippy::too_many_lines)] // one place wires the whole app
@@ -205,6 +203,8 @@ fn main() -> anyhow::Result<()> {
     }
     #[cfg(windows)]
     inference.use_machine(Arc::new(ep_os_windows::WinMachine));
+    #[cfg(unix)]
+    inference.use_machine(Arc::new(ep_os_unix::UnixMachine));
     // Servers' keys live in Windows Credential Manager; tests keep them in memory instead.
     if std::env::var("EP_KEYSTORE").as_deref() == Ok("memory") {
         inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
@@ -220,6 +220,8 @@ fn main() -> anyhow::Result<()> {
     let knowledge = ep_knowledge::Knowledge::new();
     #[cfg(windows)]
     knowledge.use_machine(Arc::new(ep_os_windows::WinMachine));
+    #[cfg(unix)]
+    knowledge.use_machine(Arc::new(ep_os_unix::UnixMachine));
     // Scholarly sources (M6 KNO.7): asked only when the person allows it in Settings. End-to-end
     // checks answer from recorded replies (`EP_SCHOLAR_REPLAY`) and never reach the network.
     let sources: Arc<dyn ep_knowledge_adapter_scholar::Fetch> =
@@ -240,17 +242,23 @@ fn main() -> anyhow::Result<()> {
     publishing.use_files(Arc::new(move |h: &Hash| files_ws.blob_path(h)));
     publishing.register(&bus)?;
 
+    // `--self-test <pdf>`: prepare a paper and exit, without a window (plan C11).
+    if let Some(pdf) = self_test::arg(&std::env::args().collect::<Vec<_>>()) {
+        let code = tauri::async_runtime::block_on(self_test::run(&bus, &pdf))?;
+        std::process::exit(code);
+    }
+
     #[cfg(windows)]
     let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_windows::WinShell);
-    #[cfg(not(windows))]
-    let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os::fake::Recorder::default());
+    #[cfg(unix)]
+    let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_unix::XdgShell);
     shell::clean_downloads();
     let startup_files = shell::pdf_args(&std::env::args().collect::<Vec<_>>());
     // Which program started the app and with what: a file that opens at launch can be traced
     // to whatever passed it (a shortcut, Explorer, another app).
     #[cfg(windows)]
     let started_by = ep_os_windows::parent_program();
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     let started_by: Option<String> = None;
     tracing::info!(
         started_by = started_by.as_deref().unwrap_or("?"),

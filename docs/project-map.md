@@ -293,6 +293,21 @@ practice: page data
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
+## #linux Linux (C11)
+tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
+connects: #library-files
+practice: engine
+- `foundation/os-unix`: XDG folders (`XdgDirs`), children in their own process group, ended with the app (`GroupSpawner`: `process_group`, `PR_SET_PDEATHSIG`, `killpg`), `xdg-open`/`lp` (`XdgShell`), battery from `/sys/class/power_supply` (`UnixMachine`). The hosts use them on Unix.
+- Installed files: `ep_config::installed_dirs` (beside the executable, or `../lib/<product>` where `.deb`/AppImage bundles put them); PDFium, ONNX Runtime, llama.cpp and the bundled models are looked for there.
+- Bundles: `hosts/reader/src-tauri/tauri.linux.conf.json` (`.deb`, `.AppImage`, PNG icons, Linux libraries). Natives: `natives.toml` entries per `os`; `fetch-natives` takes only this system's, and unpacks zips with `unzip` on Linux.
+- `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI job `linux` runs it under `xvfb-run`.
+- One place maps Ctrl/Cmd: `primary(e)` in `ui/kit/src/keymap.ts`.
+- best: folders follow the XDG rules — `test:folders_follow_the_xdg_rules`
+- best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
+- best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
+check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `electropaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
+- Not yet: PDFium and llama.cpp for Linux are listed but not pinned (their hashes need the archives); the secret store on Linux (keys of model servers) is not wired.
+
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
 connects: #supplementary, #matrix
