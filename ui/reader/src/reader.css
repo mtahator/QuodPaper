@@ -4598,11 +4598,15 @@ body,
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The form, not the <details> itself: a closed <details> styled as flex still takes room. */
 .runs-routes,
-.server-add {
+.server-add-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+.server-add-form {
+  margin-top: var(--space-2);
 }
 .server-add > summary {
   cursor: pointer;
@@ -4857,13 +4861,6 @@ body,
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-}
-.matrix-sheet {
-  min-width: 0;
-  max-width: 100%;
-}
-.matrix-sheet .table-scroll {
-  max-width: 100%;
 }
 .matrix-table td.matrix-cell {
   min-width: 160px;

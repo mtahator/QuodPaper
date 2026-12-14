@@ -207,17 +207,16 @@ if (llm) {
     await s.shot("matrix.png");
     const cells = await s.js(`(async () => {
       const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
-      const titles = [...document.querySelectorAll(".matrix-table tbody th")].map((e) => e.textContent);
-      const papers = (await bus("workspace.list_papers", {})).filter((p) => titles.includes(p.title ?? p.original_name));
-      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+      const papers = await bus("workspace.list_papers", {});
+      const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
       const out = [];
       for (const td of document.querySelectorAll(".matrix-table td.matrix-cell")) {
         const status = td.dataset.status;
         if (status !== "stated") { out.push({ status }); continue; }
         const quote = td.querySelector("q")?.textContent ?? "";
-        const page = Number((td.querySelector(".loc-chip")?.textContent ?? "").replace(/\D/g, ""));
-        const row = td.parentElement.querySelector("th").textContent;
-        const paper = papers.find((p) => (p.title ?? p.original_name) === row);
+        const page = Number((td.querySelector(".loc-chip")?.textContent ?? "").replace(/\\D/g, ""));
+        const row = td.parentElement.querySelector("th").dataset.paper;
+        const paper = papers.find((p) => p.id === row);
         // A passage may run on to the next page.
         const text = paper && page ? (await bus("document.text", { file: paper.file, page })).text + " " + (await bus("document.text", { file: paper.file, page: page + 1 }).then((t) => t.text, () => "")) : "";
         out.push({ status, stands: squash(text).includes(squash(quote)), quote: quote.slice(0, 80) });

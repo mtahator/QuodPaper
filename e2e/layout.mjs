@@ -85,8 +85,8 @@ const PARTS = {
     close: escape,
   },
   ai_outline: {
-    open: async () => (await s.js(`document.querySelector('.side.left .ep-panel-tabs [aria-label="Contents"]')?.click()`), await click(".outline-switch .chip", "AI outline"), has(".ai-outline .quick-ask", 6000)),
-    close: () => click(".outline-switch .chip", "Section outline"),
+    open: async () => (await s.js(`(() => { window.__sideOpened = !document.querySelector(".side.left"); if (window.__sideOpened) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`), await has('.side.left .ep-panel-tabs [aria-label="Contents"]'), await s.js(`document.querySelector('.side.left .ep-panel-tabs [aria-label="Contents"]')?.click()`), await has(".outline-switch .chip"), await click(".outline-switch .chip", "AI outline"), has(".ai-outline .quick-ask", 6000)),
+    close: async () => (await click(".outline-switch .chip", "Section outline"), s.js(`window.__sideOpened && document.querySelector('.topbar [aria-label^="Side panel"]').click()`)),
   },
   explain: {
     open: async () => {
@@ -225,8 +225,9 @@ const AUDIT = `(() => {
     const r = d.getBoundingClientRect();
     if (r.top < 0 || r.bottom > innerHeight) off.push("dialog vertical " + Math.round(r.top) + ".." + Math.round(r.bottom));
     for (const b of d.querySelectorAll(".ep-dialog-actions button")) { const x = b.getBoundingClientRect(); if (x.bottom > r.bottom || x.right > r.right) cut.push("dialog button " + name(b)); }
-    const cs = [...d.querySelectorAll(".ep-dialog-body select, .ep-dialog-body button, .ep-dialog-body .model-row")].filter((e) => !e.parentElement.closest(".model-row, table")).map((e) => e.getBoundingClientRect());
-    for (let i = 1; i < cs.length; i++) { const gap = cs[i].top - cs[i - 1].bottom; if (gap < 7.5 && cs[i].top > cs[i - 1].top + 4) touching.push(gap.toFixed(1)); }
+    const cs = [...d.querySelectorAll(".ep-dialog-body select, .ep-dialog-body button, .ep-dialog-body .model-row")].filter((e) => !e.parentElement.closest(".model-row, table"));
+    const rs = cs.map((e) => e.getBoundingClientRect());
+    for (let i = 1; i < rs.length; i++) { const gap = rs[i].top - rs[i - 1].bottom; if (gap < 7.5 && rs[i].top > rs[i - 1].top + 4) touching.push(gap.toFixed(1) + " " + name(cs[i - 1]) + " / " + name(cs[i])); }
   }
   const u = (a) => [...new Set(a)].slice(0, 6);
   const panes = document.querySelector(".panes")?.getBoundingClientRect().width ?? null;

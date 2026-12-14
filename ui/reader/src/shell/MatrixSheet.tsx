@@ -140,7 +140,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
         <p class="muted small" role="status">
           {t("matrix.progress", { done: done(), all: all() })} · {t("matrix.facts")}
         </p>
-        <div class="table-scroll">
+        <div class="table-scroll scroll-x">
           <table class="data-table matrix-table">
             <thead>
               <tr>
@@ -152,7 +152,9 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
               <For each={props.papers}>
                 {(p) => (
                   <tr>
-                    <th scope="row">{titleOf(p)}</th>
+                    <th scope="row" data-paper={p.id}>
+                      {titleOf(p)}
+                    </th>
                     <For each={columns()}>
                       {(_, c) => {
                         const cell = (): Cell | undefined => cells().get(cellKey(p.id, c()));

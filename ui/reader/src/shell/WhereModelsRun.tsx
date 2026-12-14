@@ -90,6 +90,7 @@ function Servers(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => 
       </Show>
       <details class="server-add">
         <summary>{t("server.add")}</summary>
+        <div class="server-add-form">
         <Choice label={t("server.kind")} value={kind()} options={SERVER_KINDS.map((k) => [k, t(`server.kind.${k}` as MessageKey)] as const)} onChange={(k) => setKind(k as LlmServerKind)} />
         <label class="settings-row">
           <span>{t("server.name")}</span>
@@ -108,6 +109,7 @@ function Servers(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => 
         <Button icon="plus" disabled={p.busy || !address().trim()} onClick={add}>
           {t("server.add")}
         </Button>
+        </div>
       </details>
     </div>
   );
