@@ -4813,7 +4813,9 @@ body,
   color: var(--fg-muted);
 }
 
-/* The pin pane (plan C4): pinned cards at the side of the page; the page scrolls under it. */
+/* The pin pane (plan C4, changed 2026-12-14): pinned cards at the side of the page, glass — the
+   theme's panel colour, partly see-through, the page blurred under it — so it reads in light and
+   dark themes. Minimized, it slides into the side and leaves a tab. */
 .pin-pane {
   position: absolute;
   top: var(--space-2);
@@ -4827,12 +4829,27 @@ body,
   width: min(340px, max(40%, 220px), calc(100% - 2 * var(--space-2)));
   padding: var(--space-2);
   overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: var(--radius);
   box-shadow: var(--shadow-2);
   resize: horizontal;
   direction: rtl;
+  animation: pin-in 160ms ease-out;
+}
+@keyframes pin-in {
+  from {
+    transform: translateX(calc(100% + var(--space-2)));
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-pane {
+    animation: none;
+  }
 }
 .pin-pane > * {
   direction: ltr;
@@ -4854,6 +4871,7 @@ body,
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-2);
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
 }
 .pin-fold {
   display: flex;
@@ -4874,8 +4892,24 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pin-from {
+  margin: 0 0 var(--space-1) 22px;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pin-go {
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.pin-go:hover {
+  outline: 2px solid var(--accent-soft);
+}
 .pin-picture {
   overflow-x: auto;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--page-bg);
 }
 .pin-picture img {
   display: block;
@@ -4885,6 +4919,30 @@ body,
   margin: var(--space-1) 0 0;
   font-size: 0.9em;
   white-space: pre-wrap;
+}
+/* Minimized: a tab at the side of the page; a click slides the pane out again. */
+.pin-drawer-tab {
+  position: absolute;
+  top: 40%;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-2) 4px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+}
+.pin-drawer-tab:hover {
+  color: var(--accent);
 }
 
 /* A symbol the paper defines, on hover (plan C5). */

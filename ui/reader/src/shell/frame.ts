@@ -95,6 +95,16 @@ export function goToPlace(paper: string, page: number, y: number, annotation?: s
   navigate(paper, page, y, annotation);
 }
 
+/** Go to a place in a paper, opening the paper first when it is closed (set by the shell): a
+ *  pinned card goes back to where it was pinned from. */
+let place: (paper: string, page: number, y: number) => void = () => {};
+export function onOpenPlace(f: (paper: string, page: number, y: number) => void): void {
+  place = f;
+}
+export function openPlace(paper: string, page: number, y: number): void {
+  place(paper, page, y);
+}
+
 /** Bring the Assistant (chat) panel up (set by the shell): the history opens a chat there. */
 let assistant: () => void = () => {};
 

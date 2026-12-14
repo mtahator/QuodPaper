@@ -1014,7 +1014,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
       <Show when={translating()} keyed>
         {(tr) => <TranslateCard paper={props.paper.id} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
       </Show>
-      <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
+      <Show when={props.active}>
+        <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
+      </Show>
       <Show when={props.active}>
         <PeekHost paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
         <ExplainHost

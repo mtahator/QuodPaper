@@ -14,7 +14,9 @@ import { WorkView } from "../references/WorkView";
 import { copyImage, kindOf, nameOf } from "./objects";
 import { MentionPeek } from "./MentionPeek";
 import { undoOverride } from "./review";
-import { pin } from "./pins";
+import { titleOf } from "../library";
+import { openPapers } from "../shell/session";
+import { pin as pinTo } from "./pins";
 import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
@@ -45,6 +47,9 @@ function plainReferences(file: BlobRef): Promise<Reference[]> {
   }
   return p;
 }
+
+/** Pin a card with the title of the paper it is from (pins are seen in every paper). */
+const pin = (paper: string, p: Parameters<typeof pinTo>[1]): void => pinTo(paper, p, titleOf(openPapers().find((x) => x.id === paper)) || undefined);
 
 export function PeekHost(props: { paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
   let box: HTMLDivElement | undefined;

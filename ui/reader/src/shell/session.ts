@@ -64,6 +64,18 @@ export function splitSame(): void {
   persist();
 }
 
+/** The paper of a tab opened in the other pane too (split first when there is one pane). */
+export function showInOther(pane: number, id: string): void {
+  const tab = session.panes[pane]?.tabs.find((t) => t.id === id);
+  if (!tab) return;
+  if (session.panes.length === 1) {
+    activate(pane, id);
+    toggleSplit();
+    return;
+  }
+  openTab(tab.paper, pane === 0 ? 1 : 0);
+}
+
 /** Open a paper in the focused pane (or switch to its tab if already open there). */
 export function openTab(paper: Paper, pane = session.focused): void {
   setSession(
@@ -138,15 +150,17 @@ export function moveTab(from: number, id: string, to: number): void {
   persist();
 }
 
-/** Split into two panes or join back into one. With several tabs the active one moves to the new
- *  pane; with one, the same paper opens again beside it, with its own scroll (plan C4). */
+/** Split into two panes or join back into one. Split, the paper being read opens again beside it
+ *  — one PDF in both panes, each with its own scroll, its annotations shared (plan C4, changed
+ *  2026-12-14); another paper is opened or dragged into either pane. Joined, a paper open in both
+ *  is one tab again. */
 export function toggleSplit(): void {
   setSession(
     produce((s) => {
       if (s.panes.length === 2) {
         const [a, b] = s.panes;
         if (!a || !b) return;
-        a.tabs.push(...b.tabs);
+        a.tabs.push(...b.tabs.filter((t) => !a.tabs.some((x) => x.paper.id === t.paper.id)));
         s.panes = [a];
         s.focused = 0;
         return;
@@ -154,11 +168,7 @@ export function toggleSplit(): void {
       const a = s.panes[0];
       if (!a) return;
       const tab = a.tabs.find((t) => t.id === a.active);
-      if (tab && a.tabs.length > 1) {
-        a.tabs = a.tabs.filter((t) => t.id !== tab.id);
-        a.active = a.tabs[0]?.id ?? null;
-        s.panes.push({ tabs: [tab], active: tab.id });
-      } else if (tab) {
+      if (tab) {
         const again = { id: newId(), paper: tab.paper };
         s.panes.push({ tabs: [again], active: again.id });
       } else {

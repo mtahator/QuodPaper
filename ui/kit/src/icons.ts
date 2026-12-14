@@ -17,6 +17,7 @@ import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import ChevronUp from "lucide-solid/icons/chevron-up";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Circle from "lucide-solid/icons/circle";
 import CircleCheck from "lucide-solid/icons/circle-check";
 import CircleAlert from "lucide-solid/icons/circle-alert";
@@ -96,6 +97,7 @@ export const ICONS = {
   check: Check,
   "chevron-down": ChevronDown,
   "chevron-up": ChevronUp,
+  "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
   circle: Circle,
   "circle-check": CircleCheck,

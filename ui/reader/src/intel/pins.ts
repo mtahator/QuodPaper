@@ -1,6 +1,7 @@
-// Pinned cards (plan 2026-12-12 C4): a figure, table, equation, region, reference or term card
-// kept in a pane at the side of the page, per paper, while the paper is open. The list logic is
-// pure (tested without the app); the store below holds it for the open papers.
+// Pinned cards (plan 2026-12-12 C4, changed 2026-12-14): a figure, table, equation, region,
+// reference or term card kept in a pane at the side of the page. One list for the whole reader,
+// kept between sessions: a figure pinned in one paper is there while another is read. The list
+// logic is pure (tested without the app); the store below holds and keeps it.
 
 import type { BlobRef } from "@electropaper/bindings";
 import { createSignal } from "solid-js";
@@ -16,6 +17,9 @@ export interface PinRect {
 /** One pinned card. */
 export interface Pin {
   id: string;
+  /** The paper it was pinned from, and its title for the card. */
+  paper: string;
+  paperTitle?: string;
   title: string;
   /** Icon name of the card it came from. */
   icon: string;
@@ -33,7 +37,7 @@ export interface Pin {
 /** The same thing pinned twice is one pin. */
 export function sameThing(a: Omit<Pin, "id">, b: Omit<Pin, "id">): boolean {
   if (a.rect && b.rect) return a.file?.hash === b.file?.hash && a.rect.page === b.rect.page && Math.abs(a.rect.x0 - b.rect.x0) < 1 && Math.abs(a.rect.y0 - b.rect.y0) < 1;
-  return !a.rect && !b.rect && a.title === b.title && (a.text ?? "") === (b.text ?? "");
+  return !a.rect && !b.rect && a.paper === b.paper && a.title === b.title && (a.text ?? "") === (b.text ?? "");
 }
 
 /** The list with `pin` added at the end, unless it is there already. */
@@ -56,24 +60,49 @@ export function drawWidth(paneWidth: number, zoom: number, ratio: number): numbe
   return Math.min(2400, Math.ceil(want / 200) * 200);
 }
 
-const [all, setAll] = createSignal<Record<string, Pin[]>>({});
-let next = 1;
-
-export const pinsOf = (paper: string): Pin[] => all()[paper] ?? [];
-
-export function pin(paper: string, p: Omit<Pin, "id">): void {
-  setAll((m) => ({ ...m, [paper]: added(m[paper] ?? [], { ...p, id: `pin${next++}` }) }));
+/** Pins read back from what was kept; anything not a pin is left out. */
+export function readPins(kept: string | null): Pin[] {
+  try {
+    const list: unknown = JSON.parse(kept ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.filter((p): p is Pin => !!p && typeof p.id === "string" && typeof p.paper === "string" && typeof p.title === "string" && typeof p.page === "number");
+  } catch {
+    return [];
+  }
 }
 
-export function unpin(paper: string, id: string): void {
-  setAll((m) => ({ ...m, [paper]: removed(m[paper] ?? [], id) }));
+const KEPT = "ep.pins";
+const HIDDEN = "ep.pins.hidden";
+const store = (): Storage | null => (typeof localStorage === "undefined" ? null : localStorage);
+
+const [all, setAll] = createSignal<Pin[]>(readPins(store()?.getItem(KEPT) ?? null));
+const [hidden, setHiddenSignal] = createSignal(store()?.getItem(HIDDEN) === "1");
+let next = Date.now();
+
+function keep(list: Pin[]): void {
+  setAll(list);
+  store()?.setItem(KEPT, JSON.stringify(list));
 }
 
-export function togglePin(paper: string, id: string): void {
-  setAll((m) => ({ ...m, [paper]: toggled(m[paper] ?? [], id) }));
+/** Every pin, from every paper, oldest first. */
+export const pins = (): Pin[] => all();
+
+export function pin(paper: string, p: Omit<Pin, "id" | "paper">, paperTitle?: string): void {
+  keep(added(all(), { ...p, paper, ...(paperTitle ? { paperTitle } : {}), id: `pin${next++}` }));
+  setPinsHidden(false);
 }
 
-/** Pins are kept while their paper is open: those of closed papers go. */
-export function keepPinsOf(open: readonly string[]): void {
-  setAll((m) => Object.fromEntries(Object.entries(m).filter(([k]) => open.includes(k))));
+export function unpin(id: string): void {
+  keep(removed(all(), id));
+}
+
+export function togglePin(id: string): void {
+  keep(toggled(all(), id));
+}
+
+/** The pane slid into the side of the page (a drawer), or out. */
+export const pinsHidden = (): boolean => hidden();
+export function setPinsHidden(on: boolean): void {
+  setHiddenSignal(on);
+  store()?.setItem(HIDDEN, on ? "1" : "0");
 }

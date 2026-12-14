@@ -60,7 +60,7 @@ if (models) {
     const t0 = Date.now();
     const done = await s.until(
       `window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
-        .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.preparation", input: { file: p[0].file }, deadlineMs: null, approved: [] }))
+        .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.preparation", input: { file: (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file }, deadlineMs: null, approved: [] }))
         .then((r) => r.stages.find((x) => x.stage === "objects").status === "done" ? r.stages.find((x) => x.stage === "objects").total : null)`,
       90000,
     );
@@ -108,23 +108,69 @@ if (models) {
     const sharper = await s.until(`(() => { const i = document.querySelector(".pin-pane .pin-card img"); return i && i.complete && i.naturalWidth > ${pinned ?? 0} ? i.naturalWidth : null; })()`, 15000).catch(() => null);
     await s.shot("c4-pin-pane.png");
     check("pin_stays_while_scrolling", !!pinned && !!away && stays === 1 && !!sharper, { pinned, away, stays, sharper });
+
+    // Pins minimize into a drawer at the side of the page and come back (changed 2026-12-14).
+    await s.js(`document.querySelector('.pin-pane [aria-label^="Minimize"]').click()`);
+    const drawer = await s.until(`!document.querySelector(".pin-pane") && document.querySelector(".pin-drawer-tab")?.textContent.trim() === "1" ? true : null`, 3000).catch(() => null);
+    const glass = await s.js(`(() => { const t = getComputedStyle(document.querySelector(".pin-drawer-tab")); return (t.backdropFilter || t.webkitBackdropFilter || "").includes("blur"); })()`);
+    await s.js(`document.querySelector(".pin-drawer-tab").click()`);
+    const back = await s.until(`document.querySelector(".pin-pane .pin-card") ? true : null`, 3000).catch(() => null);
+    check("pins_minimize_into_a_drawer", !!drawer && glass && !!back, { drawer, glass, back });
+
+    // The pin is seen in another paper, says where it is from, and a click goes back to its place.
+    const pinPage = await s.js(`(() => { const l = document.querySelector('.pin-pane [aria-label^="Go to page"]').getAttribute("aria-label"); return Number(l.replace(/\\D/g, "")); })()`);
+    const other = await s.js(`(async () => {
+      const call = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
+      const added = await call("workspace.add_file", { path: ${JSON.stringify(join(root, ".fixtures/papers/arxiv-2311.07440v2.pdf"))} });
+      return { id: added.paper.id, name: added.paper.title ?? added.paper.original_name };
+    })()`).then((x) => x.name);
+    await s.js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
+    await s.until(`document.querySelector(".library-view .paper-open") ? true : null`, 8000);
+    await s.js(`[...document.querySelectorAll(".library-view .paper-open")].find((b) => b.querySelector(".paper-title")?.textContent === ${JSON.stringify(other)})?.click()`);
+    const there = await s.until(`(() => { const c = document.querySelector(".pane.focused .pin-pane .pin-card.elsewhere .pin-from"); return document.querySelector(".tab.active")?.textContent.includes(${JSON.stringify(other.slice(0, 12))}) && c ? c.textContent : null; })()`, 20000).catch(() => null);
+    await s.shot("pin-in-another-paper.png");
+    check("pin_seen_in_another_paper", !!there && /^From /.test(there), { other, there });
+    await s.js(`document.querySelector(".pin-pane .pin-go").click()`);
+    const returned = await s.until(`(() => { const c = document.querySelector(".pane.focused .pin-pane .pin-card"); return c && !c.classList.contains("elsewhere") && Number(document.querySelector(".page-box").value) === ${pinPage} ? true : null; })()`, 15000).catch(() => null);
+    check("pin_click_goes_to_its_place", !!returned, { pinPage, page: await page(s) });
+    // The second paper's tab is closed; the steps below read the fixture paper by its name.
+    await s.js(`[...document.querySelectorAll(".tab")].find((t) => t.querySelector(".tab-title")?.textContent === ${JSON.stringify(other)})?.querySelector(".tab-close").click()`);
     await s.js(`document.querySelector('.pin-pane [aria-label="Unpin"]').click()`);
     const unpinned = await s.until(`document.querySelector(".pin-pane") ? null : true`, 3000).catch(() => null);
     check("unpin", !!unpinned, {});
 
-    // Split (plan C4): one paper side by side, each view with its own scroll.
+    // Split (plan C4, changed 2026-12-14): with two papers open, the one being read is in both
+    // panes, each with its own scroll; a highlight made in one view is in the other.
     await s.js(`document.querySelector('.topbar [aria-label="Split view"]')?.click()`);
-    const both = await s.until(`document.querySelectorAll(".pane img.page-canvas").length > 0 && document.querySelectorAll(".pane").length === 2 && [...document.querySelectorAll(".pane .tab-title")].map((x) => x.textContent).every((x, _, a) => x === a[0]) ? true : null`, 15000).catch(() => null);
+    const active = `[...document.querySelectorAll(".pane")].map((p) => p.querySelector(".tab.active .tab-title")?.textContent)`;
+    const both = await s.until(`(() => { const a = ${active}; return document.querySelectorAll(".pane").length === 2 && a[0] && a[0] === a[1] && document.querySelectorAll(".pane img.page-canvas").length > 1 ? a : null; })()`, 15000).catch(() => null);
     await s.shot("c4-split-one-paper.png");
+    await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "1"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+    await s.until(`document.querySelectorAll(".pane.focused .page[data-page='1'] .text-layer span[data-page]").length > 50 ? true : null`, 15000).catch(() => null);
+    const highlights = `document.querySelectorAll(".pane.focused .annot-layer g[data-kind='highlight']").length`;
+    await s.js(`(() => { const w = [...document.querySelectorAll(".pane.focused .page[data-page='1'] .text-layer span[data-page]")].filter((e) => e.textContent.trim().length > 3).slice(10, 14);
+      const r = document.createRange(); r.setStartBefore(w[0]); r.setEndAfter(w.at(-1)); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
+      document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); })()`);
+    await s.until(`document.querySelector(".selection-bar") ? true : null`, 4000).catch(() => null);
+    await s.js(`document.querySelectorAll(".selection-bar .ep-swatch")[0]?.click()`);
+    const made = await s.until(`${highlights} > 0 ? ${highlights} : null`, 5000).catch(() => null);
+    await s.js("getSelection().removeAllRanges()");
+    // The other view of the same paper: focused, at page 1, the highlight is there.
+    await s.js(`(() => { const p = [...document.querySelectorAll(".pane")].find((x) => !x.classList.contains("focused")); p.querySelector(".pane-body").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); })()`);
+    await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "1"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+    const seen = await s.until(`${highlights} >= ${made ?? 1} ? ${highlights} : null`, 8000).catch(() => null);
+    await s.shot("c4-split-works-in-both.png");
+    check("split_one_paper", !!both, { both });
+    check("split_one_paper_works_in_both", !!made && !!seen, { made, seen });
+    // Joined again, the paper open in both is one tab.
+    const tabsBefore = await s.js(`new Set([...document.querySelectorAll(".tab .tab-title")].map((x) => x.textContent)).size`);
     await s.js(`document.querySelector('.topbar [aria-label="Single view"]')?.click()`);
-    // Joined again, the second view of the paper is closed.
-    await s.js(`[...document.querySelectorAll(".tab .tab-close")].at(-1)?.click()`);
-    await s.until(`document.querySelectorAll(".tab").length === 1 ? true : null`, 5000).catch(() => null);
-    check("split_one_paper", !!both, {});
+    const joined = await s.until(`document.querySelectorAll(".pane").length === 1 && document.querySelectorAll(".tab").length === ${tabsBefore} ? true : null`, 5000).catch(() => null);
+    check("split_joined_one_tab_each", !!joined, { tabsBefore });
 
     // A symbol the paper defines opens its card on hover (plan C5).
     const symbols = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
-      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "understanding.math_words", input: { file: p[0].file }, deadlineMs: null, approved: [] }))
+      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "understanding.math_words", input: { file: (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file }, deadlineMs: null, approved: [] }))
       .then((r) => r.paper.map((x) => ({ printed: x.printed.trim(), page: x.page })))`);
     const hoverable = (symbols ?? []).filter((x) => x.printed.length > 1 || !/^[aAIO]$/.test(x.printed));
     if (hoverable.length === 0) {
@@ -145,12 +191,12 @@ if (models) {
     // The methods card (plan C8) on the golden paper: every line's quote stands in its text.
     const methods = await s.js(`(async () => {
       const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
-      const [paper] = await bus("workspace.list_papers", {});
+      const paper = ((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]))(await bus("workspace.list_papers", {}));
       const card = await bus("understanding.methods", { file: paper.file, ask_model: false });
       const info = await bus("document.info", { file: paper.file });
       let all = "";
-      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\n";
-      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
+      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\\n";
+      const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ");
       const text = squash(all);
       return { lines: card.lines.length, missing: card.lines.filter((l) => !text.includes(squash(l.quote)) || !l.quote.includes(l.value)).map((l) => l.value), fields: [...new Set(card.lines.map((l) => l.field))] };
     })()`);
@@ -158,7 +204,7 @@ if (models) {
     // The glossary (P1.M7.UND.2): each abbreviation's words stand in the paper right before or after it.
     const gloss = await s.js(`(async () => {
       const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
-      const [paper] = await bus("workspace.list_papers", {});
+      const paper = ((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]))(await bus("workspace.list_papers", {}));
       const g = await bus("understanding.glossary", { file: paper.file });
       const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
       const bad = [];
@@ -173,11 +219,11 @@ if (models) {
     // The AI outline and Quick Read (P1.M7.UND.4–5): every bullet and point quotes the paper.
     const reading = await s.js(`(async () => {
       const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
-      const paper = (await bus("workspace.list_papers", {}))[0];
+      const paper = ((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]))(await bus("workspace.list_papers", {}));
       const info = await bus("document.info", { file: paper.file });
       let all = "";
-      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\n";
-      const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+      for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\\n";
+      const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
       const text = squash(all);
       const outline = await bus("knowledge.outline", { paper: paper.id, fresh: true });
       const bullets = outline.sections.flatMap((x) => x.bullets);
@@ -207,10 +253,10 @@ if (models) {
 
     // Ctrl+click on a figure picks it; a table opens as cells.
     const figs = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
-      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.contents", input: { file: p[0].file }, deadlineMs: null, approved: [] }))`);
+      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.contents", input: { file: (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file }, deadlineMs: null, approved: [] }))`);
     // Page width in points from the document info, to convert the object's centre to the screen.
     const info = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
-      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.info", input: { file: p[0].file }, deadlineMs: null, approved: [] }))`);
+      .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "document.info", input: { file: (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file }, deadlineMs: null, approved: [] }))`);
     const ctrlClick = async (o) => {
       await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "${o.rect.page}"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
       await s.until(`document.querySelector(".pane.focused .page[data-page='${o.rect.page}'] .region-host")`);
@@ -298,19 +344,19 @@ if (scanned) {
     async (s) => {
       const call = (command, input) =>
         `window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] })
-          .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "${command}", input: { file: p[0].file, ...${JSON.stringify(input)} }, deadlineMs: null, approved: [] }))`;
+          .then((p) => window.__TAURI_INTERNALS__.invoke("bus_call", { command: "${command}", input: { file: (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file, ...${JSON.stringify(input)} }, deadlineMs: null, approved: [] }))`;
       const t0 = Date.now();
       const ocr = await s.until(`${call("document.preparation", {})}.then((r) => { const o = r.stages.find((x) => x.stage === "ocr"); return o.status === "done" ? r.image_only_pages : null; })`, 120000);
       const seconds = Math.round((Date.now() - t0) / 1000);
       const text = await s.js(`${call("document.text", { page: 1 })}.then((t) => t.text.length)`);
       check("scanned_page_recognised", Array.isArray(ocr) && ocr.length === 1 && text > 1000, { image_only: ocr, chars: text, seconds });
-      const before = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => p[0].file.hash)`);
+      const before = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file.hash)`);
       await s.js(`document.querySelector('.topbar [aria-label="More"]').click()`);
       const item = await s.until(`[...document.querySelectorAll(".ep-menu [role=menuitem]")].find((b) => b.textContent.includes("Add recognised text"))?.textContent || null`, 5000);
       await s.shot("m4-scanned-menu.png");
       await s.js(`[...document.querySelectorAll(".ep-menu [role=menuitem]")].find((b) => b.textContent.includes("Add recognised text")).click()`);
       const note = await s.until(`[...document.querySelectorAll(".ep-status .ep-status-item")].find((b) => b.textContent.includes("Recognised text added"))?.textContent || null`, 60000);
-      const after = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => p[0].file.hash)`);
+      const after = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]).file.hash)`);
       check("text_layer_added", !!item && !!note && after !== before, { item, note, changed: after !== before });
     },
     scanned,

@@ -448,14 +448,18 @@ practice: dialog
 check: `node --test ui/reader/tests/symbol-hover.test.mjs` · `node e2e/intel.mjs …` (step `symbol_hover_card`)
 
 ## #pins Pin and split (C4)
-tags: pin, pinned, pin pane, side by side, split, two places, same paper twice, zoom pinned figure
+tags: pin, pinned, pin pane, side by side, split, two places, same paper twice, zoom pinned figure, pins across papers, glass, blur, minimize pins, drawer, go to pinned
 connects: #servers
 practice: dialog
-- `ui/reader/src/intel/pins.ts` (pins per paper while it is open; pure list logic and `drawWidth`), `intel/PinPane.tsx` (stack at the side of the page: fold, ×, go to; pictures drawn again at the pane's width × zoom × screen ratio), *Pin* on the figure/table/equation/region card and the citation card (`intel/Peek.tsx`).
-- Split: `shell/session.ts` — with one tab, *Split view* (Ctrl+\\) opens the same paper beside it with its own scroll; command *Show this paper side by side* (`splitSame`).
+- `ui/reader/src/intel/pins.ts` (one list for every paper, kept in `localStorage` `ep.pins`, each pin with its paper; pure list logic and `drawWidth`; minimized state `ep.pins.hidden`), `intel/PinPane.tsx` (glass stack at the side of the focused pane: fold, ×, minimize into a drawer tab; a click on a picture or text goes to its place through `openPlace` in `shell/frame.ts`, which opens the paper when closed; pictures drawn again at the pane's width × zoom × screen ratio), *Pin* on the figure/table/equation/region card and the citation card (`intel/Peek.tsx`).
+- Split: `shell/session.ts` — *Split view* (Ctrl+\\) always opens the paper being read beside it with its own scroll, annotations shared; a tab's right-click menu in `App.tsx` has *Show in the other pane too* (`showInOther`) and *Move to the other pane*; joined, a paper in both is one tab (`toggleSplit`); command *Show this paper side by side* (`splitSame`).
 - best: the same thing pinned twice is one pin; pins fold and close one by one — `test:the same thing pinned twice is one pin`
+- best: pins belong to the reader, not a paper — kept and read back, each with its paper — `test:pins are kept for every paper and read back`
+- best: a pin pinned in one paper is seen in another, goes back to its place on a click, and minimizes into a drawer — `test:pin_seen_in_another_paper` `test:pin_click_goes_to_its_place` `test:pins_minimize_into_a_drawer`
 - best: a pinned picture is drawn again, sharper, when the pane is zoomed — `test:a pinned picture is drawn again, sharper, when the pane is zoomed`
-- best: one paper split shows it twice, each in its own tab — `test:one paper split shows it twice, each in its own tab`
+- best: one paper split shows it twice, each in its own tab; joined it is one tab — `test:one paper split shows it twice, each in its own tab`
+- best: split with several papers open shows the one being read in both panes, and a tab opens in the other pane too — `test:split with several papers open shows the one being read in both panes`
+- best: a highlight made in one view of a split paper is in the other — `test:split_one_paper_works_in_both`
 check: `node --test ui/reader/tests/pins.test.mjs ui/reader/tests/session.test.mjs` · `node e2e/intel.mjs …` (steps `pin_stays_while_scrolling`, `unpin`, `split_one_paper`) · `e2e/layout.mjs` part `pin_pane`
 
 ## #servers Where models run, servers and the air-gap (C3)

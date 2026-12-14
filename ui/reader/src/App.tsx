@@ -46,11 +46,13 @@ import { registerActions } from "./shell/actions";
 import {
   type LeftTab,
   focusMode,
+  goToPlace,
   leftPanel,
   leftWidth,
   marginView,
   onNavigate,
   onOpenAssistant,
+  onOpenPlace,
   rightPanel,
   rightWidth,
   setFocusMode,
@@ -64,8 +66,7 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
-import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, splitSame, toggleSplit, updatePaper } from "./shell/session";
-import { keepPinsOf } from "./intel/pins";
+import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, session, setShowLibrary, showInOther, splitSame, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
 import { SheetView } from "./intel/SheetView";
@@ -137,7 +138,6 @@ export function App(): JSX.Element {
   };
   const [split, setSplit] = createSignal(readSplit());
   // Pins are kept while their paper is open (plan C4).
-  createEffect(() => keepPinsOf(openPapers().map((p) => p.id)));
   const saveSplit = (v: number): void => {
     setSplit(v);
     try {
@@ -303,6 +303,22 @@ export function App(): JSX.Element {
       if (annotation) setPicked({ paper, id: annotation, edit: true });
       else api?.flash(page, y);
     });
+  });
+
+  // A pinned card goes back to its place: the paper comes forward, or is opened at the place.
+  onOpenPlace((paper, page, y) => {
+    // Shown in a pane: that view scrolls there.
+    if (session.panes.some((pane) => pane.tabs.some((tb) => tb.id === pane.active && tb.paper.id === paper))) return goToPlace(paper, page, y);
+    // Open in a tab behind another: its view is made again when the tab comes forward, so the
+    // place waits for the new view (the old one is gone) instead of its last place being kept.
+    const behind = openPapers().find((p) => p.id === paper);
+    if (behind) {
+      for (const pane of session.panes) for (const tb of pane.tabs) if (tb.paper.id === paper) apis.delete(tb.id);
+      return openAt(behind, page, y);
+    }
+    void bus("workspace.get_paper", { id: paper })
+      .then((p) => openAt(p, page, y))
+      .catch((e: unknown) => showToast((e as Error).message ?? String(e)));
   });
 
   // A paper named by id (a reference in the library, or a copy just added) opens in a tab.
@@ -785,6 +801,23 @@ export function App(): JSX.Element {
                           draggable={true}
                           onDragStart={(e) => e.dataTransfer?.setData("application/x-ep-tab", JSON.stringify({ pane: pi(), id: tab.id }))}
                           onClick={() => activate(pi(), tab.id)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            const close = (): void => {
+                              apis.delete(tab.id);
+                              closeTab(pi(), tab.id);
+                            };
+                            openMenu(
+                              tab.paper.title ?? tab.paper.original_name ?? "",
+                              [
+                                { label: t("tabs.show_in_other"), icon: "columns-2", run: () => showInOther(pi(), tab.id) },
+                                ...(session.panes.length > 1 ? [{ label: t("tabs.move_to_other"), icon: "arrow-right" as const, run: () => moveTab(pi(), tab.id, pi() === 0 ? 1 : 0) }] : []),
+                                { separator: true as const },
+                                { label: t("tabs.close"), icon: "x", run: close },
+                              ],
+                              { x: e.clientX, y: e.clientY },
+                            );
+                          }}
                           data-tip={tab.paper.title ?? tab.paper.original_name}
                         >
                           <span class="tab-title">{tab.paper.title ?? tab.paper.original_name}</span>
