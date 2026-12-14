@@ -317,7 +317,7 @@ check: `cargo test -p ep-understanding-core translate` · `cargo test -p ep-unde
 
 ## #ai-outline AI outline and Quick Read (C12, P1.M7.UND.4–5, UI.3)
 tags: ai outline, extended contents, bullets per section, quick read, question, answers, approach, considerations, quotes
-connects: #matrix, #methods-card
+connects: #matrix #methods-card
 practice: command panel
 - `knowledge.outline` and `knowledge.quick_read` (`engines/knowledge/facade/src/reading.rs`; knowledge contract 0.11.0). In the Knowledge engine (not Understanding, as the M7 table names it) because the paper's passages, their sections and the search live there.
 - Outline: the paper's passages by section, back matter left out, at most 7 key sections; per section the model gives up to 4 bullets, each naming its passage and a quote; a bullet whose quote does not stand in that passage is dropped. Kept by paper file until *Make again* (made on request, not during background preparation).
@@ -358,7 +358,7 @@ check: `cargo test -p ep-publishing-core notes` · `cargo test -p ep-publishing 
 
 ## #glossary Glossary of a paper (C12, P1.M7.UND.2)
 tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions
-connects: #methods-card, #hover
+connects: #methods-card #hover
 practice: engine
 - Code only: `engines/understanding/core/src/glossary.rs` (abbreviations by `abbreviations::defined`, "X is defined as", "we define X as"), `engines/understanding/facade/src/glossary.rs` (`understanding.glossary`, with the paper's symbols from `math_words`; understanding contract 0.8.0).
 - UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/SummarySheet.tsx`), each entry with its page.
@@ -383,7 +383,7 @@ check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clipp
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
-connects: #supplementary, #matrix
+connects: #supplementary #matrix
 practice: engine
 - Engine: `engines/publishing/facade/src/library.rs` (`publishing.export_library`: unsaved annotations saved into the paper's PDF first, as Save into PDF does; then the PDFs, notes, marks and `.bib` written under names from BibTeX keys), the text files in `engines/publishing/core/src/library.rs` (publishing contract 0.2.0). The host gives the engine the stored files' paths (`Publishing::use_files`).
 - UI: *Export the library as files…* in the library tools, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
@@ -393,7 +393,7 @@ check: `cargo test -p ep-publishing --test library` · `cargo test -p ep-publish
 
 ## #matrix Cross-paper matrix (C9)
 tags: matrix, compare papers, datasets, metrics, baselines, hyperparameters, PICO, population, intervention, outcome, not stated
-connects: #methods-card, #tables-exact
+connects: #methods-card #tables-exact
 practice: engine
 - Engine: `engines/knowledge/facade/src/matrix.rs` (`knowledge.matrix_cell`, task `matrix.cell`: that paper's nearest passages only; kept only with a quote that stands in the passage it names, else *Not stated*), contract `engines/knowledge/contract/src/matrix.rs` (knowledge contract 0.10.0).
 - UI: `ui/reader/src/shell/MatrixSheet.tsx` (from the library selection: *Compare in a matrix*; columns, your own question, fill one cell at a time, stop, copy Markdown, save CSV), `intel/matrix.ts` (the table to export).
@@ -413,7 +413,7 @@ check: `cargo test -p ep-understanding-core methods` · `cargo test -p ep-unders
 
 ## #supplementary Supplementary files of a paper (C7)
 tags: supplementary, SI, supporting information, attach, attachment, csv, tsv, sheet, grid, Table S2, Supplementary Data
-connects: #tables-exact, #hover
+connects: #tables-exact #hover
 practice: engine
 - Engine: `engines/workspace/facade/src/attachments.rs` (`workspace.attach`, `attachments`, `detach`; an SI PDF is stored as a paper of the library, sheets as they are; migration 10), contract `engines/workspace/contract/src/attachments.rs` (workspace contract 0.12.0, *Supplementary files*).
 - UI: `ui/reader/src/intel/attachments.ts` (state, *Attach supplementary files…*), `intel/SheetView.tsx` (virtualised grid beside the paper: search, a filter per column, sort), `intel/sheet.ts` (CSV/TSV reading, the view, which file a mention names, labels in an SI PDF); the library lists files under their paper (`shell/LibraryView.tsx`); a "Table S2" mention offers *Open in …* (`intel/MentionPeek.tsx`), an SI PDF opening at that label (`App.tsx` `supplements.open`).
