@@ -87,7 +87,9 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
   - `local` (default): every task runs on the local model; no server is asked.
   - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded.
-  - `hybrid`: each kind of work goes where its route says; by default `chat` goes to the first server model and `explain`, `links`, `digest`, `notes`, `sorting` stay local.
+  - `hybrid`: each kind of work goes where its route says; by default `chat` and `reading` go to the first server model and `explain`, `links`, `digest`, `notes`, `sorting`, `translate` stay local.
+  - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`).
+  - *Add a server* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`), switching *Local only* to *Hybrid*. A model name need not be listed by the server (OpenRouter and others list hundreds).
   - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
 

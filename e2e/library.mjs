@@ -143,8 +143,27 @@ try {
   await typeInto("Name", "University");
   await typeInto("Address", "https://gpu.example.org");
   await typeInto("Key", "e2e-secret-key");
+  // The models to use, each with its work: one reads and chats, the other explains.
+  const model = (i, text) =>
+    s.js(`(() => { const e = document.querySelectorAll('.server-model-row input[aria-label="Model name"]')[${i}]; e.value = ${JSON.stringify(text)}; e.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+  const work = (i, kind) => s.js(`[...document.querySelectorAll(".server-model-row")][${i}].querySelectorAll(".server-model-kinds label").forEach((l) => l.textContent.startsWith(${JSON.stringify(kind)}) && l.querySelector("input").click())`);
+  await model(0, "moonshotai/kimi-k2");
+  await work(0, "Reading");
+  await work(0, "Chat answers");
+  await s.js(`[...document.querySelectorAll(".server-model-rows button")].find((b) => b.textContent.includes("Another model")).click()`);
+  await s.until(`document.querySelectorAll(".server-model-row").length === 2 ? true : null`, 3000);
+  await model(1, "anthropic/claude-opus-5.5");
+  await work(1, "Explanations");
   await s.js(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).click()`);
   const added = await s.until(`document.querySelector(".server-row")?.textContent ?? null`, 5000).catch(() => null);
+  const routed = await s.until(`document.querySelector(".runs-routes") ? true : null`, 5000).catch(() => null);
+  const first = await call("inference.models", null);
+  const sid = first.servers?.[0]?.id;
+  check("server_models_and_their_work", !!routed && first.runs === "hybrid" && JSON.stringify(first.servers?.[0]?.models) === JSON.stringify(["moonshotai/kimi-k2", "anthropic/claude-opus-5.5"]) && first.routes?.reading === `${sid}/moonshotai/kimi-k2` && first.routes?.chat === `${sid}/moonshotai/kimi-k2` && first.routes?.explain === `${sid}/anthropic/claude-opus-5.5` && !first.routes?.notes, {
+    runs: first.runs,
+    models: first.servers?.[0]?.models,
+    routes: first.routes,
+  });
   await s.js(`document.querySelector('.runs-option input[value="hybrid"]').click()`);
   const hybrid = await s.until(`document.querySelector('.runs-option.chosen input[value="hybrid"]') ? true : null`, 5000).catch(() => null);
   const models = await call("inference.models", null);

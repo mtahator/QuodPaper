@@ -4616,6 +4616,45 @@ body,
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
 }
+/* Add a server: the models to use and the work each does (founder request 2026-12-14). */
+.server-model-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.server-model-rows .settings-label {
+  font-weight: 600;
+}
+.server-model-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.server-model-row .row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.server-model-row .ep-input {
+  flex: 1;
+  min-width: 0;
+}
+.server-model-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.chip-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .block {
   display: block;
 }

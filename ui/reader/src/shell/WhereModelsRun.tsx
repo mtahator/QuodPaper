@@ -1,6 +1,7 @@
 // Settings → Language model, at the top (plan 2026-12-12 C3): where models run — Local only, API
 // only or Hybrid — the air-gap switch, the servers the person adds (keys in Windows Credential
-// Manager), and, in Hybrid, which model does each kind of work.
+// Manager) with the models each is to use and the work each model does, and, in API only and
+// Hybrid, which model does each kind of work.
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@electropaper/bindings";
 import { Button, IconButton, type MessageKey, t } from "@electropaper/kit";
@@ -9,7 +10,7 @@ import { For, type JSX, Show, createSignal } from "solid-js";
 import { addServer, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
 import { Choice } from "./Settings";
-import { KINDS, routeOf, serverModels, withRoute } from "./where-models";
+import { KINDS, type ModelRow, routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
 
 const RUNS: LlmRuns[] = ["local", "api", "hybrid"];
 const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
@@ -48,7 +49,7 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
         </span>
         <input type="checkbox" checked={network().air_gapped} onChange={(e) => void p.run(() => setNetwork({ air_gapped: e.currentTarget.checked }))} />
       </label>
-      <Show when={runs() === "hybrid" && offered().length > 0}>
+      <Show when={runs() !== "local" && offered().length > 0}>
         <h4>{t("runs.routes")}</h4>
         <div class="runs-routes">
           <For each={KINDS}>
@@ -56,29 +57,42 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
               <Choice
                 label={t(`runs.kind.${kind}` as MessageKey)}
                 value={routeOf(kind, runs(), routes(), servers())}
-                options={[["local", t("runs.here")] as const, ...offered()]}
+                options={runs() === "api" ? offered() : [["local", t("runs.here")] as const, ...offered()]}
                 onChange={(to) => void p.run(() => chooseModels({ routes: withRoute(kind, to, runs(), routes(), servers()) }))}
               />
             )}
           </For>
         </div>
       </Show>
-      <Servers servers={servers()} run={p.run} busy={p.busy} />
+      <Servers servers={servers()} runs={runs()} routes={routes()} run={p.run} busy={p.busy} />
     </div>
   );
 }
 
-function Servers(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string, string>; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
   const [kind, setKind] = createSignal<LlmServerKind>("openai");
   const [name, setName] = createSignal("");
   const [address, setAddress] = createSignal("");
   const [key, setKey] = createSignal("");
+  const empty = (): ModelRow => ({ model: "", kinds: [] });
+  const [rows, setRows] = createSignal<ModelRow[]>([empty()]);
+  const setModel = (at: number, model: string): void => {
+    setRows(rows().map((r, i) => (i === at ? { ...r, model } : r)));
+  };
   const add = (): void =>
     void p.run(async () => {
-      await addServer({ kind: kind(), name: name().trim() || address().trim(), address: address(), key: key() || undefined });
+      const server = await addServer({ kind: kind(), name: name().trim() || address().trim(), address: address(), key: key() || undefined });
+      const models = rowModels(rows());
+      if (models.length > 0) {
+        await offerServerModels(server.id, models);
+        const routes = routesFromRows(server.id, rows(), p.routes);
+        // Work routed to the server needs a switch that lets it leave this computer.
+        await chooseModels({ runs: p.runs === "local" ? "hybrid" : p.runs, routes });
+      }
       setName("");
       setAddress("");
       setKey("");
+      setRows([empty()]);
     });
   return (
     <div class="servers">
@@ -106,6 +120,41 @@ function Servers(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => 
             <input class="ep-input" type="password" autocomplete="off" value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
           </label>
         </Show>
+        <div class="server-model-rows">
+          <span class="settings-label">{t("server.models")}</span>
+          <span class="muted small">{t("server.models_note")}</span>
+          <For each={rows()}>
+            {(r, i) => (
+              <div class="server-model-row">
+                <div class="row">
+                  <input
+                    class="ep-input"
+                    aria-label={t("server.model")}
+                    placeholder={kind() === "anthropic" ? "claude-opus-5-5" : kind() === "ollama" ? "qwen3:8b" : "anthropic/claude-opus-5.5"}
+                    value={r.model}
+                    onInput={(e) => setModel(i(), e.currentTarget.value)}
+                  />
+                  <Show when={rows().length > 1}>
+                    <IconButton icon="x" size="sm" label={t("server.remove_model")} onClick={() => setRows(rows().filter((_, j) => j !== i()))} />
+                  </Show>
+                </div>
+                <div class="server-model-kinds" role="group" aria-label={t("server.model_work")}>
+                  <For each={KINDS}>
+                    {(k) => (
+                      <label class="chip-check">
+                        <input type="checkbox" checked={r.kinds.includes(k)} onChange={(e) => setRows(tickKind(rows(), i(), k, e.currentTarget.checked))} />
+                        {t(`runs.kind.${k}` as MessageKey)}
+                      </label>
+                    )}
+                  </For>
+                </div>
+              </div>
+            )}
+          </For>
+          <Button variant="quiet" icon="plus" onClick={() => setRows([...rows(), empty()])}>
+            {t("server.another_model")}
+          </Button>
+        </div>
         <Button icon="plus" disabled={p.busy || !address().trim()} onClick={add}>
           {t("server.add")}
         </Button>

@@ -23,14 +23,17 @@ use super::{Inference, failed};
 pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend> + Send + Sync>;
 
 /// Kinds of work that go to a server in *Hybrid* unless the person chose otherwise.
-const SERVED_IN_HYBRID: [&str; 3] = ["chat", "matrix", "methods"];
+const SERVED_IN_HYBRID: [&str; 2] = ["chat", "reading"];
 
-/// The kind of work of a task: its first part (`chat.answer` → `chat`).
+/// The kind of work of a task, the key of its route: from its first part (`chat.answer` →
+/// `chat`). The kinds are those Settings shows (see CONTRACT.md).
 #[must_use]
 pub fn kind_of(task: &str) -> &str {
     match task.split('.').next().unwrap_or(task) {
         "find" | "judge" | "judges" => "digest",
         "refs" => "links",
+        "sort" => "sorting",
+        "outline" | "quick_read" | "matrix" | "methods" | "table" => "reading",
         k => k,
     }
 }
@@ -222,5 +225,12 @@ mod tests {
         assert_eq!(kind_of("find.quick"), "digest");
         assert_eq!(kind_of("refs.parse"), "links");
         assert_eq!(kind_of("notes"), "notes");
+        assert_eq!(kind_of("sort.assign"), "sorting");
+        assert_eq!(kind_of("quick_read"), "reading");
+        assert_eq!(kind_of("outline.section"), "reading");
+        assert_eq!(kind_of("matrix.cell"), "reading");
+        assert_eq!(kind_of("methods.card"), "reading");
+        assert_eq!(kind_of("table.plan"), "reading");
+        assert_eq!(kind_of("translate.selection"), "translate");
     }
 }

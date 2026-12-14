@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { routeOf, serverModels, withRoute } from "../src/shell/where-models.ts";
+import { routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -29,4 +29,35 @@ test("a route equal to the default is not kept", () => {
   assert.deepEqual(withRoute("chat", "s1/big", "hybrid", {}, servers), {});
   assert.deepEqual(withRoute("chat", "local", "hybrid", {}, servers), { chat: "local" });
   assert.deepEqual(withRoute("explain", "s1/small", "hybrid", { chat: "local" }, servers), { chat: "local", explain: "s1/small" });
+});
+
+test("models named when a server is added get the kinds of work ticked for them", () => {
+  const rows = [
+    { model: " moonshotai/kimi-k2 ", kinds: ["reading", "chat"] },
+    { model: "anthropic/claude-opus-5.5", kinds: ["explain"] },
+    { model: "", kinds: ["notes"] },
+    { model: "moonshotai/kimi-k2", kinds: [] },
+  ];
+  assert.deepEqual(rowModels(rows), ["moonshotai/kimi-k2", "anthropic/claude-opus-5.5"]);
+  assert.deepEqual(routesFromRows("s3", rows, { links: "local" }), {
+    links: "local",
+    reading: "s3/moonshotai/kimi-k2",
+    chat: "s3/moonshotai/kimi-k2",
+    explain: "s3/anthropic/claude-opus-5.5",
+  });
+});
+
+test("a kind of work ticked in one row leaves the others", () => {
+  const rows = [
+    { model: "a", kinds: ["chat"] },
+    { model: "b", kinds: [] },
+  ];
+  assert.deepEqual(tickKind(rows, 1, "chat", true), [
+    { model: "a", kinds: [] },
+    { model: "b", kinds: ["chat"] },
+  ]);
+  assert.deepEqual(tickKind(rows, 0, "chat", false), [
+    { model: "a", kinds: [] },
+    { model: "b", kinds: [] },
+  ]);
 });
