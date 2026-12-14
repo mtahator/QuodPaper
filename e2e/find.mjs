@@ -191,8 +191,9 @@ if (llm) {
     check("making_summaries_can_be_stopped", gone === true);
 
     // The cross-paper matrix (plan C9) on three papers: every filled cell has a quote that stands
-    // in its paper; the rest say Not stated.
-    await s.key("Escape");
+    // in its paper; the rest say Not stated. The summary sheet is closed first: it covers the list.
+    await click(withText(".ep-dialog-actions button", "Close"));
+    await s.until(`document.querySelector(".summary-sheet") ? null : true`, 4000);
     await sleep(300);
     await s.js(`[...document.querySelectorAll(".paper-item .paper-check")].slice(0, 3).forEach((c) => c.click())`);
     await click(withText(".library-selection button", "Compare in a matrix"));

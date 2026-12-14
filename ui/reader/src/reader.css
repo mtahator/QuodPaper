@@ -4576,7 +4576,7 @@ body,
 }
 .runs-choice {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: var(--space-2);
 }
 .runs-option {
@@ -4595,6 +4595,8 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .runs-routes,
 .server-add {
@@ -4629,7 +4631,8 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: min(340px, 40%);
+  /* Never narrower than its controls, never wider than the pane it is in. */
+  width: min(340px, max(40%, 220px), calc(100% - 2 * var(--space-2)));
   padding: var(--space-2);
   overflow: auto;
   background: var(--surface);
@@ -4647,6 +4650,13 @@ body,
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
+}
+.pin-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pin-card {
   border: 1px solid var(--border);
@@ -4667,6 +4677,7 @@ body,
   cursor: pointer;
 }
 .pin-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4846,6 +4857,13 @@ body,
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+.matrix-sheet {
+  min-width: 0;
+  max-width: 100%;
+}
+.matrix-sheet .table-scroll {
+  max-width: 100%;
 }
 .matrix-table td.matrix-cell {
   min-width: 160px;

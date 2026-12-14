@@ -69,7 +69,7 @@ try {
   // Left out, and taken in again.
   await s.js(`document.querySelectorAll('.llm-order [aria-label^="Leave out"]')[1].click()`);
   const one = await s.until(`document.querySelectorAll(".llm-order .model-row").length === 1 && !document.querySelector(".llm-searching") ? true : null`, 8000);
-  await s.js(`(() => { const e = document.querySelector(".llm select"); e.value = e.options[1].value; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await s.js(`(() => { const e = [...document.querySelectorAll(".llm .settings-row")].find((x) => /Another model to try/.test(x.textContent)).querySelector("select"); e.value = e.options[1].value; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   const two = await s.until(`document.querySelectorAll(".llm-order .model-row").length === 2 && !document.querySelector(".llm-searching") ? true : null`, 8000);
   check("a_model_can_be_left_out_and_added", one === true && two === true);
   // Not kept ready: made-up models would not start anyway.

@@ -80,6 +80,14 @@ const PARTS = {
   theme_menu: { open: async () => (await bar("Theme"), has(".ep-menu")), close: escape },
   commands: { open: async () => (await bar("Commands"), has(".palette")), close: escape },
   selection_bar: { open: async () => (await selectWords(), has(".selection-bar")), close: () => s.js("getSelection().removeAllRanges()") },
+  translate_card: {
+    open: async () => (await selectWords(), await has(".selection-bar"), await click('.selection-bar [aria-label="Translate to English"]'), has(".translate-card", 6000)),
+    close: escape,
+  },
+  ai_outline: {
+    open: async () => (await s.js(`document.querySelector('.side.left .ep-panel-tabs [aria-label="Contents"]')?.click()`), await click(".outline-switch .chip", "AI outline"), has(".ai-outline .quick-ask", 6000)),
+    close: () => click(".outline-switch .chip", "Section outline"),
+  },
   explain: {
     open: async () => {
       await selectWords();
@@ -160,16 +168,8 @@ const PARTS = {
     close: escape,
   },
   cite_sheet: {
-    open: async () => (await click(".library-view .row-action"), await click(".ep-menu [role=menuitem]", "Cite"), has(".ep-dialog .cite-entry", 8000)),
+    open: async () => (await click(".library-main .paper-item .row-action"), await click(".ep-menu [role=menuitem]", "Cite"), has(".ep-dialog .cite-entry", 8000)),
     close: escape,
-  },
-  translate_card: {
-    open: async () => (await selectWords(), await has(".selection-bar"), await click('.selection-bar [aria-label="Translate to English"]'), has(".translate-card", 6000)),
-    close: escape,
-  },
-  ai_outline: {
-    open: async () => (await s.js(`document.querySelector('.side.left .ep-panel-tabs [aria-label="Contents"]')?.click()`), await click(".outline-switch .chip", "AI outline"), has(".ai-outline .quick-ask", 6000)),
-    close: () => click(".outline-switch .chip", "Section outline"),
   },
   project_sheet: {
     open: async () => {
