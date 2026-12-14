@@ -109,13 +109,33 @@ if (models) {
     await s.shot("c4-pin-pane.png");
     check("pin_stays_while_scrolling", !!pinned && !!away && stays === 1 && !!sharper, { pinned, away, stays, sharper });
 
-    // Pins minimize into a drawer at the side of the page and come back (changed 2026-12-14).
+    // The pin window (changed 2026-12-14): clear of the scroll bars, moved by its head, resized
+    // from its left edge; it folds into its top bar button and unfolds from it.
+    const winBox = `(() => { const p = document.querySelector(".pane.focused .pin-pane").getBoundingClientRect(); return { x: Math.round(p.left), y: Math.round(p.top), w: Math.round(p.width), h: Math.round(p.height) }; })()`;
+    const winClear = await s.js(`(() => { const p = document.querySelector(".pane.focused .pin-pane").getBoundingClientRect(); const sc = document.querySelector(".pane.focused .scroller"); const r = sc.getBoundingClientRect();
+      return p.right <= r.left + sc.clientWidth && p.bottom <= r.top + sc.clientHeight && sc.offsetWidth > sc.clientWidth; })()`);
+    const winDrag = (sel, dx, dy) => s.js(`(() => { const el = document.querySelector(".pane.focused .pin-pane ${sel}"); const r = el.getBoundingClientRect(); const x = r.left + Math.min(40, r.width / 2), y = r.top + r.height / 2;
+      const ev = (type, cx, cy) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: cx, clientY: cy }));
+      ev("pointerdown", x, y); ev("pointermove", x + ${dx}, y + ${dy}); ev("pointerup", x + ${dx}, y + ${dy}); })()`);
+    const winFirst = await s.js(winBox);
+    // Shorter from the top edge, wider from the left edge, then moved by the head.
+    await winDrag(".pin-grip[data-edge=n]", 0, 200);
+    const winShorter = await s.js(winBox);
+    await winDrag(".pin-grip[data-edge=w]", -80, 0);
+    const winWider = await s.js(winBox);
+    await winDrag(".pin-head", -150, -60);
+    const winMoved = await s.js(winBox);
+    const winGlass = await s.js(`(() => { const t = getComputedStyle(document.querySelector(".pin-pane")); return (t.backdropFilter || t.webkitBackdropFilter || "").includes("blur"); })()`);
+    await s.shot("pin-window-moved.png");
+    check("pin_window_moves_resizes_and_clears_scroll_bars", winClear && winShorter.y === winFirst.y + 200 && winShorter.h === winFirst.h - 200 && winWider.w === winFirst.w + 80 && winWider.x === winFirst.x - 80 && winMoved.x === winWider.x - 150 && winMoved.y === winShorter.y - 60 && winMoved.w === winWider.w && winGlass, { winClear, winFirst, winShorter, winWider, winMoved, winGlass });
     await s.js(`document.querySelector('.pin-pane [aria-label^="Minimize"]').click()`);
-    const drawer = await s.until(`!document.querySelector(".pin-pane") && document.querySelector(".pin-drawer-tab")?.textContent.trim() === "1" ? true : null`, 3000).catch(() => null);
-    const glass = await s.js(`(() => { const t = getComputedStyle(document.querySelector(".pin-drawer-tab")); return (t.backdropFilter || t.webkitBackdropFilter || "").includes("blur"); })()`);
-    await s.js(`document.querySelector(".pin-drawer-tab").click()`);
-    const back = await s.until(`document.querySelector(".pin-pane .pin-card") ? true : null`, 3000).catch(() => null);
-    check("pins_minimize_into_a_drawer", !!drawer && glass && !!back, { drawer, glass, back });
+    const winFolded = await s.until(`!document.querySelector(".pin-pane") && document.querySelector("[data-pins-button]")?.getAttribute("aria-pressed") === "false" && document.querySelector(".pins-count")?.textContent === "1" ? true : null`, 3000).catch(() => null);
+    await s.js(`document.querySelector("[data-pins-button]").click()`);
+    // Unfolded from the button, it comes back where it was put.
+    const winBack = await s.until(`(() => { const b = document.querySelector(".pin-pane .pin-card") && ${winBox}; return b && b.w === ${winMoved.w} ? b : null; })()`, 3000).catch(() => null);
+    check("pins_fold_into_the_top_bar_button", !!winFolded && winBack?.x === winMoved.x && winBack?.y === winMoved.y, { winFolded, winBack, winMoved });
+    // Docked again for the steps below (a double click on the head).
+    await s.js(`document.querySelector(".pane.focused .pin-pane .pin-head").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
 
     // The pin is seen in another paper, says where it is from, and a click goes back to its place.
     const pinPage = await s.js(`(() => { const l = document.querySelector('.pin-pane [aria-label^="Go to page"]').getAttribute("aria-label"); return Number(l.replace(/\\D/g, "")); })()`);

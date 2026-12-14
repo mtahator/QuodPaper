@@ -71,6 +71,69 @@ export function readPins(kept: string | null): Pin[] {
   }
 }
 
+/** The pin window, floating over the page like a sticky note (px from the view's top left). */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** Where the window may be: the page's area without its scroll bars. */
+export interface Area {
+  w: number;
+  h: number;
+}
+export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw" | "move";
+
+const GAP = 8;
+export const MIN_W = 220;
+export const MIN_H = 160;
+
+/** The window where it was put, kept inside the area and clear of the scroll bars; with none put,
+ *  at the right of the page from top to bottom. */
+export function placed(box: Box | null, area: Area): Box {
+  const maxW = Math.max(MIN_W, area.w - 2 * GAP);
+  const maxH = Math.max(MIN_H, area.h - 2 * GAP);
+  if (!box) {
+    const w = Math.min(340, Math.max(area.w * 0.4, MIN_W), maxW);
+    return { x: Math.max(GAP, area.w - GAP - w), y: GAP, w, h: maxH };
+  }
+  const w = Math.min(Math.max(box.w, MIN_W), maxW);
+  const h = Math.min(Math.max(box.h, MIN_H), maxH);
+  const x = Math.min(Math.max(box.x, GAP), Math.max(GAP, area.w - GAP - w));
+  const y = Math.min(Math.max(box.y, GAP), Math.max(GAP, area.h - GAP - h));
+  return { x, y, w, h };
+}
+
+/** The window moved by its head, or resized from an edge or corner, by (dx, dy). */
+export function dragged(from: Box, edge: Edge, dx: number, dy: number, area: Area): Box {
+  if (edge === "move") return placed({ ...from, x: from.x + dx, y: from.y + dy }, area);
+  let { x, y, w, h } = from;
+  const right = x + w;
+  const bottom = y + h;
+  if (edge.includes("e")) w = Math.min(Math.max(MIN_W, w + dx), area.w - GAP - x);
+  if (edge.includes("s")) h = Math.min(Math.max(MIN_H, h + dy), area.h - GAP - y);
+  if (edge.includes("w")) {
+    x = Math.min(Math.max(GAP, x + dx), right - MIN_W);
+    w = right - x;
+  }
+  if (edge.includes("n")) {
+    y = Math.min(Math.max(GAP, y + dy), bottom - MIN_H);
+    h = bottom - y;
+  }
+  return { x, y, w, h };
+}
+
+/** A kept window, or none (docked at the right) when it is not one. */
+export function readBox(kept: string | null): Box | null {
+  try {
+    const b = JSON.parse(kept ?? "null") as Box | null;
+    return b && [b.x, b.y, b.w, b.h].every((n) => typeof n === "number" && Number.isFinite(n)) ? b : null;
+  } catch {
+    return null;
+  }
+}
+
 const KEPT = "ep.pins";
 const HIDDEN = "ep.pins.hidden";
 const store = (): Storage | null => (typeof localStorage === "undefined" ? null : localStorage);
@@ -100,7 +163,17 @@ export function togglePin(id: string): void {
   keep(toggled(all(), id));
 }
 
-/** The pane slid into the side of the page (a drawer), or out. */
+const BOX = "ep.pins.box";
+const [box, setBoxSignal] = createSignal<Box | null>(readBox(store()?.getItem(BOX) ?? null));
+/** Where the window was put (none: docked at the right). */
+export const pinBox = (): Box | null => box();
+export function setPinBox(b: Box | null): void {
+  setBoxSignal(b);
+  if (b) store()?.setItem(BOX, JSON.stringify(b));
+  else store()?.removeItem(BOX);
+}
+
+/** The window folded into its button in the top bar, or open. */
 export const pinsHidden = (): boolean => hidden();
 export function setPinsHidden(on: boolean): void {
   setHiddenSignal(on);

@@ -70,6 +70,8 @@ import { activate, activeTab, closeTab, moveTab, openPapers, openTab, restore, s
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
 import { SheetView } from "./intel/SheetView";
+import { togglePins } from "./intel/PinPane";
+import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
@@ -705,6 +707,15 @@ export function App(): JSX.Element {
             <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
             <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
             <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => setRightPanel(rightPanel() ? null : "notes")} />
+            <Show when={pins().length > 0}>
+              {/* The pin window unfolds from here and folds back into it. */}
+              <span class="pins-button">
+                <IconButton icon="pin" label={t("pin.toggle", { n: pins().length })} pressed={!pinsHidden()} data-pins-button onClick={togglePins} />
+                <span class="pins-count" aria-hidden="true">
+                  {pins().length}
+                </span>
+              </span>
+            </Show>
             <span class="bar-sep" />
           </Show>
           <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
