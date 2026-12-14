@@ -11,6 +11,7 @@ import CloudOff from "lucide-solid/icons/cloud-off";
 import FileText from "lucide-solid/icons/file-text";
 import FlaskConical from "lucide-solid/icons/flask-conical";
 import Languages from "lucide-solid/icons/languages";
+import Zap from "lucide-solid/icons/zap";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
@@ -114,6 +115,7 @@ export const ICONS = {
   highlighter: Highlighter,
   languages: Languages,
   "flask-conical": FlaskConical,
+  zap: Zap,
   image: ImageIcon,
   history: History,
   keyboard: Keyboard,

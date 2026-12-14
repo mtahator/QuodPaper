@@ -119,7 +119,7 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
               <Choice
                 label={t("settings.answer_from")}
                 value={mode()}
-                options={[["facts", t("chat.mode_facts")] as const, ["understanding", t("chat.mode_understanding")] as const]}
+                options={[["facts", t("chat.mode_facts")] as const, ["understanding", t("chat.mode_understanding")] as const, ["quick_read", t("chat.mode_quick")] as const]}
                 onChange={(v) => setMode(v as ChatMode)}
               />
               <label class="settings-row">

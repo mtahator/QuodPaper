@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.11.0      Stability: experimental      Tier: T1
+Version: 0.12.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -168,9 +168,10 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.12.0 (2026-12-14): `kept_outline { paper }` → `AiOutline?` (read): the outline kept with the paper, nothing made; outlines are kept with the paper (`workspace.save_outline`, by file hash) and survive a restart. Chat mode `quick_read`: one paper, answered as Quick read (overview, Answers, Approach, Considerations, each point cited `[n]` with its quote); more than one paper is answered in Understanding. Founder request 2026-12-14.
 - 0.11.0 (2026-12-13): `outline` (AI outline: bullets per key section, each with a quote that stands in its passage; kept by paper file) and `quick_read` (Answers, Approach, Considerations with quotes, or not addressed) — P1.M7.UND.4–5, plan C12.
 
-`knowledge.outline`: `OutlineRequest { paper, fresh? }` → `AiOutline { paper, sections: [{ title, page, bullets: [QuotedPoint] }], model, kept }` (read). `QuotedPoint { text, details?, quote, page, quads }`; a point is returned only when its quote stands in the passage it names.
+`knowledge.outline`: `OutlineRequest { paper, fresh? }` → `AiOutline { paper, sections: [{ title, page, bullets: [QuotedPoint] }], model, kept }` (read); kept with the paper (`outlines/<paper id>.json`, with the file hash: a changed file makes a new one). `knowledge.kept_outline`: `{ paper }` → `AiOutline?` (read): the kept one, never made. `QuotedPoint { text, details?, quote, page, quads }`; a point is returned only when its quote stands in the passage it names.
 
 `knowledge.quick_read`: `QuickReadRequest { paper, question }` → `QuickRead { paper, question, addressed, overview, answers, approach, considerations, model }` (read); `nothing_to_find` for an empty question.
 - 0.10.0 (2026-12-13): `matrix_cell` — the cross-paper matrix, one cell from one paper with a located quote (plan 2026-12-12 C9).

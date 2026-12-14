@@ -303,6 +303,16 @@ async fn chats_and_references_are_kept_with_the_library() {
     .await;
     let refs = l.ok("workspace.get_references", json!({})).await;
     assert_eq!(refs[0]["paper"], json!(p[0]));
+    l.ok(
+        "workspace.save_outline",
+        json!({ "paper": p[1], "data": { "hash": "h", "outline": { "sections": [] } } }),
+    )
+    .await;
+    let outlines = l
+        .ok("workspace.get_outlines", json!({ "papers": [p[1]] }))
+        .await;
+    assert_eq!(outlines[0]["paper"], json!(p[1]));
+    assert_eq!(outlines[0]["data"]["hash"], json!("h"));
     for (id, papers) in [("c-1", json!([p[0]])), ("c-2", json!([p[0], p[1]]))] {
         l.ok(
             "workspace.save_chat",

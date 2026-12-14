@@ -341,7 +341,7 @@ export interface ChatInfo {
 }
 
 /** What an answer may stand on (Knowledge contract, *Chatting* item 8). */
-export type ChatMode = "facts" | "understanding";
+export type ChatMode = "facts" | "understanding" | "quick_read";
 
 /** Input of `knowledge.chat` and `knowledge.remove_chat`. */
 export interface ChatRef {
@@ -1383,6 +1383,12 @@ export interface KeptChat {
   id: string;
   /** The papers it is about. */
   papers: PaperId[];
+}
+
+/** Input of `knowledge.kept_outline`. */
+export interface KeptOutlineRequest {
+  /** The paper. */
+  paper: PaperId;
 }
 
 /** What kind of work an item is. */

@@ -8,9 +8,8 @@ import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createRes
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
 import { bus, onBusEvent, renderUrl } from "../host";
-import { AiOutlineView, QuickReadSheet } from "../intel/AiOutline";
+import { AiOutlineView } from "../intel/AiOutline";
 import { ObjectPicture } from "../intel/ObjectPicture";
-import { asksSomething } from "../intel/reading";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { ReferencesPanel } from "../references/ReferencesPanel";
 import { type FindOptions, find, pickHit, setFind, showFindMarks, stepFind } from "../viewer/find";
@@ -68,7 +67,16 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
 
 /** The section outline, or the AI outline (P1.M7.UI.3). */
 function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
-  const [ai, setAi] = createSignal(false);
+  // Which one was chosen last is kept, so the AI outline is there when the panel opens again.
+  const [ai, setAiSignal] = createSignal(globalThis.localStorage?.getItem("ep.outline-ai") === "1");
+  const setAi = (on: boolean): void => {
+    setAiSignal(on);
+    try {
+      globalThis.localStorage?.setItem("ep.outline-ai", on ? "1" : "0");
+    } catch {
+      // A convenience.
+    }
+  };
   return (
     <>
       <div class="outline-switch" role="group" aria-label={t("panel.outline")}>
@@ -242,7 +250,6 @@ function Thumbnails(props: { paper: Paper; pages: number; current: number; onGoT
 
 function Find(props: { openPapers: Paper[]; focus: number; paper: Paper | null }): JSX.Element {
   let input!: HTMLInputElement;
-  const [quick, setQuick] = createSignal<string | null>(null);
   createEffect(on(() => props.focus, () => queueMicrotask(() => input?.select())));
   onMount(showFindMarks);
   const paperName = (hash: string): string => {
@@ -265,14 +272,6 @@ function Find(props: { openPapers: Paper[]; focus: number; paper: Paper | null }
           }
         }}
       />
-      <Show when={props.paper && asksSomething(find.query)}>
-        <Button icon="sparkles" class="quick-offer" onClick={() => setQuick(find.query.trim())}>
-          {t("quick.offer")}
-        </Button>
-      </Show>
-      <Show when={props.paper && quick()} keyed>
-        {(q) => <QuickReadSheet paper={props.paper as Paper} question={q} onClose={() => setQuick(null)} onError={(e) => showToast(e instanceof BusError ? e.message : String(e))} />}
-      </Show>
       <div class="find-options">
         <label class="field">
           {t("find.mode")}

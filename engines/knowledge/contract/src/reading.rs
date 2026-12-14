@@ -32,6 +32,13 @@ pub struct OutlineRequest {
     pub fresh: bool,
 }
 
+/// Input of `knowledge.kept_outline`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeptOutlineRequest {
+    /// The paper.
+    pub paper: PaperId,
+}
+
 /// A key section of the AI outline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct OutlineSection {

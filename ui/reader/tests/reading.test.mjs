@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { asksSomething, topOf } from "../src/intel/reading.ts";
+import { topOf } from "../src/intel/reading.ts";
 
 test("a quoted point goes to the top of its passage on its page", () => {
   const quads = [
@@ -13,10 +13,3 @@ test("a quoted point goes to the top of its passage on its page", () => {
   assert.equal(topOf(quads, 5), 0);
 });
 
-test("quick read is offered for questions, not for words", () => {
-  assert.equal(asksSomething("dropout"), false);
-  assert.equal(asksSomething("  "), false);
-  assert.equal(asksSomething("Which datasets"), true);
-  assert.equal(asksSomething("effect of swirl on flames"), true);
-  assert.equal(asksSomething("swirl flames?"), true);
-});

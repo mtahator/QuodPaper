@@ -52,6 +52,7 @@
     "knowledge.find",
     "knowledge.matrix_cell",
     "knowledge.outline",
+    "knowledge.kept_outline",
     "knowledge.quick_read",
     "knowledge.get_digest",
     "knowledge.index_paper",

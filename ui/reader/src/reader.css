@@ -4989,21 +4989,10 @@ body,
 .outline-switch .chip[aria-pressed="true"] {
   border-color: var(--accent);
 }
-.quick-ask {
-  display: flex;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2);
-}
-.quick-ask .ep-input {
-  flex: 1;
-  min-width: 0;
-}
-.ai-outline-section h4,
-.quick-read h4 {
+.ai-outline-section h4 {
   margin: var(--space-2) 0 var(--space-1);
 }
-.ai-outline ul,
-.quick-read ul {
+.ai-outline ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -5033,9 +5022,6 @@ body,
 .quoted-point q {
   display: block;
   padding-inline-start: var(--space-1);
-}
-.quick-offer {
-  margin: var(--space-1) 0;
 }
 
 /* A selection in English (P1.M7.UI.2). */

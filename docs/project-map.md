@@ -316,17 +316,18 @@ practice: command panel
 check: `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
 
 ## #ai-outline AI outline and Quick Read (C12, P1.M7.UND.4–5, UI.3)
-tags: ai outline, extended contents, bullets per section, quick read, question, answers, approach, considerations, quotes
-connects: #matrix #methods-card
+tags: ai outline, extended contents, bullets per section, kept outline, quick read, chat mode, question, answers, approach, considerations, quotes
+connects: #matrix #methods-card #chat
 practice: command panel
 - `knowledge.outline` and `knowledge.quick_read` (`engines/knowledge/facade/src/reading.rs`; knowledge contract 0.11.0). In the Knowledge engine (not Understanding, as the M7 table names it) because the paper's passages, their sections and the search live there.
 - Outline: the paper's passages by section, back matter left out, at most 7 key sections; per section the model gives up to 4 bullets, each naming its passage and a quote; a bullet whose quote does not stand in that passage is dropped. Kept by paper file until *Make again* (made on request, not during background preparation).
 - Quick Read: the passages found for the question; overview, Answers (with details), Approach, Considerations, each point with a checked quote; *The paper does not address this* when nothing is found or no answer stands.
-- UI: Contents panel *Section outline / AI outline* switch with a question box (`ui/reader/src/intel/AiOutline.tsx`); the Find panel offers *Quick read in this paper* when the search reads as a question; a click on a point goes to the passage and flashes it.
+- UI: Contents panel *Section outline / AI outline* switch, the choice kept (`ui/reader/src/intel/AiOutline.tsx`); the outline is kept with the paper (`workspace.save_outline`, `outlines/<paper id>.json` with the file hash) and shown again at once (`knowledge.kept_outline`). Quick Read is the third chat mode (`ChatMode::QuickRead`, `quick_turn` in `reading.rs`): one paper, its points cited `[n]`; several papers are answered as Understanding. A click on a point goes to the passage and flashes it.
 - best: key sections leave out back matter and keep reading order — `test:key_sections_leave_out_back_matter_and_keep_reading_order`
 - best: points stand only on their own passage — `test:points_stand_only_on_their_own_passage`
-- best: outline and quick read rest on quotes — `test:outline_and_quick_read_rest_on_quotes`
-check: `cargo test -p ep-knowledge --lib reading` · `cargo test -p ep-knowledge --test reading` · `node --test ui/reader/tests/reading.test.mjs` · `node e2e/intel.mjs …` (steps `outline_and_quick_read_quote_the_paper`, `ai_outline_panel`) · `node e2e/layout.mjs …` (part `ai_outline`)
+- best: outline and quick read rest on quotes; the outline is kept with the paper and given back unmade; Quick read in the chat is a cited turn — `test:outline_and_quick_read_rest_on_quotes`
+- best: a Quick read becomes a chat answer whose points cite their quotes — `test:quick_read_becomes_an_answer_with_its_quotes_as_cites`
+check: `cargo test -p ep-knowledge --lib reading` · `cargo test -p ep-knowledge --test reading` · `node --test ui/reader/tests/reading.test.mjs` · `node e2e/intel.mjs …` (steps `outline_and_quick_read_quote_the_paper`, `ai_outline_panel`) · `node e2e/chat.mjs …` (step `quick_read_is_a_chat_mode`) · `node e2e/layout.mjs …` (part `ai_outline`)
 
 ## #add-to-project Add papers to a project (C12, P1.M7.BRG.1)
 tags: add to project, copy papers, another library, project folder, tags, add to collection

@@ -72,6 +72,11 @@
             "const": "understanding",
             "description": "The paper as a whole: passages and its understanding (summaries of the paper and its\nsections); conclusions the paper supports are allowed and said to be such.",
             "type": "string"
+          },
+          {
+            "const": "quick_read",
+            "description": "Quick Read (one paper): an overview, then Answers, Approach and Considerations, each point\ncited with its quote. With more than one paper, Understanding.",
+            "type": "string"
           }
         ]
       },

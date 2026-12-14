@@ -117,6 +117,18 @@ async fn outline_and_quick_read_rest_on_quotes() {
     assert!(again.kept);
     assert_eq!(again.sections, o.sections);
     assert_eq!(calls.load(Ordering::SeqCst), before);
+    // Kept with the paper (outlines/), and given back without making one.
+    let kept = l
+        .ok("workspace.get_outlines", json!({ "papers": [paper] }))
+        .await;
+    assert_eq!(kept[0]["data"]["hash"], p["file"]["hash"]);
+    let shown: Option<AiOutline> = serde_json::from_value(
+        l.ok("knowledge.kept_outline", json!({ "paper": paper }))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(shown.map(|o| o.sections), Some(o.sections.clone()));
+    assert_eq!(calls.load(Ordering::SeqCst), before);
 
     // Quick Read: answers and approach with quotes; the made-up consideration is gone.
     let q: QuickRead = serde_json::from_value(
@@ -144,4 +156,21 @@ async fn outline_and_quick_read_rest_on_quotes() {
     .unwrap();
     assert!(!no.addressed);
     assert!(no.answers.is_empty() && no.overview.is_empty());
+
+    // Quick Read in the chat: a turn whose points cite their quotes.
+    let turn = l
+        .ok(
+            "knowledge.paper_chat",
+            json!({ "scope": { "papers": [paper] }, "question": "How is the grinder cleaned?", "mode": "quick_read" }),
+        )
+        .await;
+    assert_eq!(turn["mode"], json!("quick_read"));
+    assert_eq!(turn["status"], json!("supported"), "{turn}");
+    assert_eq!(turn["cites"].as_array().map(Vec::len), Some(2));
+    assert!(
+        turn["answer"]
+            .as_str()
+            .unwrap_or("")
+            .contains("**Answers**")
+    );
 }

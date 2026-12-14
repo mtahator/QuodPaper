@@ -1,9 +1,10 @@
-// The AI outline (P1.M7.UND.4, UI.3) and Quick Read (UND.5): short points, each with the paper's
-// own words; a click goes to the passage and flashes it.
+// The AI outline (P1.M7.UND.4, UI.3): short points for each key section, each with the paper's own
+// words; a click goes to the passage and flashes it. The outline is kept with the paper and shown
+// again when the panel or the app opens. Quick Read (UND.5) is a chat mode.
 
-import type { AiOutline, Paper, QuickRead, QuotedPoint } from "@electropaper/bindings";
-import { Button, Dialog, Skeleton, t } from "@electropaper/kit";
-import { For, type JSX, Show, createSignal } from "solid-js";
+import type { AiOutline, Paper, QuotedPoint } from "@electropaper/bindings";
+import { Button, Skeleton, t } from "@electropaper/kit";
+import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { bus } from "../host";
 import { goToPlace } from "../shell/frame";
@@ -32,8 +33,14 @@ function Point(props: { paper: Paper; point: QuotedPoint; onGo?: () => void }): 
 export function AiOutlineView(props: { paper: Paper; onError: (e: unknown) => void }): JSX.Element {
   const [outline, setOutline] = createSignal<AiOutline | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const [question, setQuestion] = createSignal("");
-  const [asking, setAsking] = createSignal<string | null>(null);
+  const [looked, setLooked] = createSignal(false);
+  // The outline kept with the paper, if one was made: shown at once, nothing is asked.
+  onMount(() => {
+    void bus("knowledge.kept_outline", { paper: props.paper.id })
+      .then((o) => o && setOutline(o))
+      .catch(() => undefined)
+      .finally(() => setLooked(true));
+  });
   const make = async (fresh: boolean): Promise<void> => {
     setBusy(true);
     try {
@@ -46,22 +53,10 @@ export function AiOutlineView(props: { paper: Paper; onError: (e: unknown) => vo
   };
   return (
     <div class="ai-outline">
-      <form
-        class="quick-ask"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (question().trim()) setAsking(question().trim());
-        }}
-      >
-        <input class="ep-input" type="search" aria-label={t("quick.ask")} placeholder={t("quick.ask")} value={question()} onInput={(e) => setQuestion(e.currentTarget.value)} />
-        <Button type="submit" disabled={!question().trim()}>
-          {t("quick.title")}
-        </Button>
-      </form>
       <Show
         when={outline()}
         fallback={
-          <Show when={!busy()} fallback={<Skeleton lines={5} />}>
+          <Show when={!busy() && looked()} fallback={<Skeleton lines={5} />}>
             <p class="muted small">{t("ai_outline.about")}</p>
             <Button variant="primary" icon="sparkles" onClick={() => void make(false)}>
               {t("ai_outline.make")}
@@ -92,45 +87,6 @@ export function AiOutlineView(props: { paper: Paper; onError: (e: unknown) => vo
           </>
         )}
       </Show>
-      <Show when={asking()} keyed>
-        {(q) => <QuickReadSheet paper={props.paper} question={q} onClose={() => setAsking(null)} onError={props.onError} />}
-      </Show>
     </div>
-  );
-}
-
-/** Quick Read of one paper for a question. */
-export function QuickReadSheet(props: { paper: Paper; question: string; onClose: () => void; onError: (e: unknown) => void }): JSX.Element {
-  const [read, setRead] = createSignal<QuickRead | null>(null);
-  void bus("knowledge.quick_read", { paper: props.paper.id, question: props.question })
-    .then(setRead)
-    .catch((e) => (props.onError(e), props.onClose()));
-  const List = (q: { title: string; points: QuotedPoint[] }): JSX.Element => (
-    <Show when={q.points.length > 0}>
-      <h4>{q.title}</h4>
-      <ul>
-        <For each={q.points}>{(p) => <Point paper={props.paper} point={p} onGo={props.onClose} />}</For>
-      </ul>
-    </Show>
-  );
-  return (
-    <Dialog title={t("quick.title")} onCancel={props.onClose} actions={<Button onClick={props.onClose}>{t("common.close")}</Button>}>
-      <div class="quick-read" aria-busy={!read()}>
-        <p>
-          <strong>{props.question}</strong>
-        </p>
-        <Show when={read()} fallback={<Skeleton lines={5} />}>
-          {(r) => (
-            <Show when={r().addressed} fallback={<p class="muted">{t("quick.not_addressed")}</p>}>
-              <p>{r().overview}</p>
-              <List title={t("quick.answers")} points={r().answers ?? []} />
-              <List title={t("quick.approach")} points={r().approach ?? []} />
-              <List title={t("quick.considerations")} points={r().considerations ?? []} />
-              <p class="muted small">{t("ai_outline.by", { model: r().model ?? "" })}</p>
-            </Show>
-          )}
-        </Show>
-      </div>
-    </Dialog>
   );
 }

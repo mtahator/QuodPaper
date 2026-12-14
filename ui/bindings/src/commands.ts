@@ -133,6 +133,8 @@ export interface Commands {
   "knowledge.index_status": { input: T.DigestPapers; output: T.IndexInfo[] };
   /** Ask a narrow yes/no judge (answers the question, supports the claim, defines the term) */
   "knowledge.judge": { input: T.JudgeRequest; output: T.Verdict };
+  /** The AI outline kept with a paper, if there is one; nothing is made */
+  "knowledge.kept_outline": { input: T.KeptOutlineRequest; output: T.AiOutline | null };
   /** The exact place of a quote on the page */
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
   /** One cell of the cross-paper matrix, from its paper, with a located quote */
@@ -251,6 +253,8 @@ export interface Commands {
   "workspace.get_figures": { input: T.GetDigests; output: T.PaperDigest[] };
   /** The notebook of a paper */
   "workspace.get_notes": { input: T.PaperInput; output: T.PaperNotes };
+  /** The AI outlines kept with papers */
+  "workspace.get_outlines": { input: T.GetDigests; output: T.PaperDigest[] };
   /** One paper */
   "workspace.get_paper": { input: T.GetPaper; output: T.Paper };
   /** Where the reader was in a paper, its zoom, layout and bookmarks */
@@ -305,6 +309,8 @@ export interface Commands {
   "workspace.save_figures": { input: T.PaperDigest; output: null };
   /** Save the notebook of a paper (a new version; earlier ones stay in the history) */
   "workspace.save_notes": { input: T.SaveNotes; output: T.PaperNotes };
+  /** Keep a paper's AI outline with it */
+  "workspace.save_outline": { input: T.PaperDigest; output: null };
   /** Remember where the reader is in a paper */
   "workspace.save_reading_state": { input: T.SaveReadingState; output: null };
   /** Keep what is known of a paper's reference list with it */

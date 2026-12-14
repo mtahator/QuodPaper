@@ -22,11 +22,11 @@ use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, S
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
-    DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest, Level,
-    LocateRequest, MatrixCellRequest, NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId,
-    PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat, ResolveReference,
-    ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting, WorkRequest,
-    commands as cmd, events,
+    DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest,
+    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, NetworkLogRequest, NetworkSetting,
+    OutlineRequest, PaperId, PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat,
+    ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting,
+    WorkRequest, commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -617,6 +617,12 @@ impl Knowledge {
                 let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
                 me.outline(&cx, i).await
             }
+        );
+        reg!(
+            cmd::KEPT_OUTLINE,
+            "The AI outline kept with a paper, if there is one; nothing is made",
+            Permission::read(),
+            |me, cx, i: KeptOutlineRequest| me.kept_outline(&cx, i).await
         );
         reg!(
             cmd::QUICK_READ,

@@ -174,7 +174,7 @@ delete process.env.EP_LLM_DIR;
     await s.shot("chat-mode.png");
     await click(s, '.chat-mode-option:nth-child(1)');
     const facts = await s.until(`localStorage.getItem("ep.chat-mode") === "facts" ? true : null`, 3000);
-    check("answer_mode_switch_apart_from_web_and_kept", startMode?.join() === "true,false" && !!understood && webStill === "false" && facts === true, { startMode, understood, webStill });
+    check("answer_mode_switch_apart_from_web_and_kept", startMode?.join() === "true,false,false" && !!understood && webStill === "false" && facts === true, { startMode, understood, webStill });
   } finally {
     s.app.kill();
   }
@@ -223,6 +223,12 @@ if (llm) {
     await ask(s, "What was the goal?");
     const goal = await s.until(`(() => { if (document.querySelector(".chat-panel .spinner")) return null; const a = [...document.querySelectorAll(".chat-turn .chat-answer")].at(-1); return a ? { status: a.dataset.status, label: a.querySelector(".chat-mode-label")?.textContent ?? null, text: a.textContent.slice(0, 300), chips: a.querySelectorAll(".loc-chip").length } : null; })()`, 180000);
     await s.shot("chat-understanding.png");
+    // Quick read is a chat mode (founder request 2026-12-14): the answer comes in its parts, each
+    // point with a page chip.
+    await click(s, '.chat-mode-option:nth-child(3)');
+    await ask(s, "How was the model trained?");
+    const quick = await s.until(`(() => { if (document.querySelector(".chat-panel .spinner")) return null; const a = [...document.querySelectorAll(".chat-turn .chat-answer")].at(-1); return a ? { status: a.dataset.status, label: a.querySelector(".chat-mode-label")?.textContent ?? "", text: a.textContent.slice(0, 300), chips: a.querySelectorAll(".loc-chip").length } : null; })()`, 300000).catch(() => null);
+    await s.shot("chat-quick-read.png");
     await click(s, '.chat-mode-option:nth-child(1)');
     // The model button: "Model" with a dot for where it runs; a click lists the models.
     await click(s, ".chat-ask .chat-model");
@@ -230,6 +236,7 @@ if (llm) {
     await s.shot("chat-models.png");
     await click(s, ".chat-ask .chat-model");
     check("model_button_shows_where_it_runs_and_lists_models", menu?.label === "Model" && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.models[0][1] === "true" && menu.settings, { menu });
+    check("quick_read_is_a_chat_mode", quick && /Quick read/.test(quick.label) && (quick.status === "cannot_answer" || (quick.status === "supported" && quick.chips > 0)), { quick });
     check("understanding_answers_what_was_the_goal", goal && goal.status !== "cannot_answer" && /understanding/i.test(goal.label ?? "") && goal.chips > 0, { goal });
     check("web_answer_formatted_and_cites_the_web_apart", wiki && ["supported", "partly", "outside"].includes(webbed?.status) && webbed.web.some((w) => /Wikipedia/.test(w)) && !webbed.raw && (!webbed.colours || webbed.colours[0] !== webbed.colours[1]),
       { wiki, webbed },

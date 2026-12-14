@@ -241,6 +241,12 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     };
     return (
       <div class="chat-answer ai-text" data-status={p.turn.status}>
+        <Show when={p.turn.mode === "quick_read" && p.turn.status !== "outside"}>
+          <p class="chat-mode-label" data-tip={t("chat.mode_quick_tip")}>
+            <Icon name="zap" size={14} />
+            {t("chat.from_quick")}
+          </p>
+        </Show>
         <Show when={p.turn.mode === "understanding" && p.turn.status !== "outside"}>
           <p class="chat-mode-label" data-tip={t("chat.mode_understanding_tip")}>
             <Icon name="brain" size={14} />
@@ -437,6 +443,10 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "understanding"} data-tip={t("chat.mode_understanding_tip")} onClick={() => setMode("understanding")}>
                 <Icon name="brain" size={14} />
                 <span>{t("chat.mode_understanding")}</span>
+              </button>
+              <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "quick_read"} data-tip={t("chat.mode_quick_tip")} onClick={() => setMode("quick_read")}>
+                <Icon name="zap" size={14} />
+                <span>{t("chat.mode_quick")}</span>
               </button>
             </div>
             <div class="chat-toggles" role="group">

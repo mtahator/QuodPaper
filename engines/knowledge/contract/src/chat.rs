@@ -16,6 +16,9 @@ pub enum ChatMode {
     /// The paper as a whole: passages and its understanding (summaries of the paper and its
     /// sections); conclusions the paper supports are allowed and said to be such.
     Understanding,
+    /// Quick Read (one paper): an overview, then Answers, Approach and Considerations, each point
+    /// cited with its quote. With more than one paper, Understanding.
+    QuickRead,
 }
 
 /// Input of `knowledge.paper_chat`.

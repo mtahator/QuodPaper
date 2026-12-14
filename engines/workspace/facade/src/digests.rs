@@ -20,11 +20,17 @@ pub(crate) enum Kept {
     Digests,
     Figures,
     References,
+    Outlines,
 }
 
 impl Kept {
     /// Both, for what is done to all of them.
-    pub(crate) const ALL: [Self; 3] = [Self::Digests, Self::Figures, Self::References];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Digests,
+        Self::Figures,
+        Self::References,
+        Self::Outlines,
+    ];
 
     /// Folder in the library.
     pub(crate) fn folder(self) -> &'static str {
@@ -32,6 +38,7 @@ impl Kept {
             Self::Digests => "digests",
             Self::Figures => "figures",
             Self::References => "references",
+            Self::Outlines => "outlines",
         }
     }
 }
@@ -73,6 +80,22 @@ impl Workspace {
         i: GetDigests,
     ) -> Result<Vec<PaperDigest>, CommandError> {
         self.kept(Kept::Figures, i).await
+    }
+
+    pub(crate) async fn save_outline(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: PaperDigest,
+    ) -> Result<(), CommandError> {
+        self.keep(Kept::Outlines, i).await
+    }
+
+    pub(crate) async fn get_outlines(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: GetDigests,
+    ) -> Result<Vec<PaperDigest>, CommandError> {
+        self.kept(Kept::Outlines, i).await
     }
 
     pub(crate) async fn save_references(

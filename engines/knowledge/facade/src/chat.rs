@@ -9,8 +9,8 @@ use ep_document_contract::SearchResult as DocResult;
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role as Who, Stream as LlmStream};
 use ep_knowledge_contract::{
     Chat, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite, OutsideSource,
-    PaperId, Passage, PassageSearch, Role, ScholarName, ScholarSearch, Scope, SearchPlan, Step,
-    Tool, TurnStatus, WebSource, Work, errors, events,
+    PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName, ScholarSearch, Scope,
+    SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
 };
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
@@ -628,9 +628,52 @@ impl Knowledge {
         };
         let stream = i.stream.as_ref().map(|s| s.id.clone());
         let sid = stream.as_deref();
-        let understand = i.mode == ChatMode::Understanding;
+        // Quick Read of more than one paper is answered as Understanding.
+        let understand = matches!(i.mode, ChatMode::Understanding | ChatMode::QuickRead);
         let papers = self.scope_papers(cx, &chat.scope).await?;
         let _mark = self.mark(cx, papers.clone(), vec![]).await;
+        // Quick Read of one paper: its answer, approach and caveats, each point cited.
+        if i.mode == ChatMode::QuickRead
+            && let Some([paper]) = papers.as_deref()
+        {
+            self.say_detail(
+                cx,
+                sid,
+                &chat.id,
+                ChatStep::Reading,
+                Some("Quick read".to_string()),
+            );
+            let q = self
+                .quick_read(
+                    cx,
+                    QuickReadRequest {
+                        paper: *paper,
+                        question: question.clone(),
+                    },
+                )
+                .await?;
+            let (answer, cites) = crate::reading::quick_turn(&q);
+            let addressed = q.addressed && !cites.is_empty();
+            let turn = ChatTurn {
+                question,
+                answer: if answer.is_empty() {
+                    "The paper does not address this.".to_string()
+                } else {
+                    answer
+                },
+                status: if addressed {
+                    TurnStatus::Supported
+                } else {
+                    TurnStatus::CannotAnswer
+                },
+                cites,
+                mode: ChatMode::QuickRead,
+                model: Some(q.model),
+                asked_ms: asked,
+                ..ChatTurn::default()
+            };
+            return self.finish(cx, sid, chat, turn, papers.clone()).await;
+        }
         let mut items = vec![];
         let mut turn_steps: Vec<Step> = vec![];
         if let Some(ps) = &papers {

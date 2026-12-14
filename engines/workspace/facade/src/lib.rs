@@ -614,6 +614,18 @@ impl Workspace {
             get_figures
         );
         reg!(
+            cmd::SAVE_OUTLINE,
+            "Keep a paper's AI outline with it",
+            Permission::create(),
+            save_outline
+        );
+        reg!(
+            cmd::GET_OUTLINES,
+            "The AI outlines kept with papers",
+            Permission::read(),
+            get_outlines
+        );
+        reg!(
             cmd::SAVE_REFERENCES,
             "Keep what is known of a paper's reference list with it",
             Permission::create(),

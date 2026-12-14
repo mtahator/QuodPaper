@@ -38,10 +38,12 @@ function readWeb(): boolean {
 const [web, setWebSignal] = createSignal(readWeb());
 
 /** What an answer may stand on (design §17.19): a way of working, kept between windows. */
-export type ChatMode = "facts" | "understanding";
+export type ChatMode = "facts" | "understanding" | "quick_read";
+const MODES: readonly ChatMode[] = ["facts", "understanding", "quick_read"];
 function readMode(): ChatMode {
   try {
-    return globalThis.localStorage?.getItem("ep.chat-mode") === "understanding" ? "understanding" : "facts";
+    const kept = globalThis.localStorage?.getItem("ep.chat-mode") as ChatMode | null;
+    return kept && MODES.includes(kept) ? kept : "facts";
   } catch {
     return "facts";
   }

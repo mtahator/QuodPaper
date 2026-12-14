@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message};
 use ep_knowledge_contract::{
-    AiOutline, OutlineRequest, OutlineSection, Passage, PassageSearch, QuickRead, QuickReadRequest,
-    QuotedPoint, Role, Scope, errors,
+    AiOutline, Cite, KeptOutlineRequest, OutlineRequest, OutlineSection, Passage, PassageSearch,
+    QuickRead, QuickReadRequest, QuotedPoint, Role, Scope, errors,
 };
+use ep_types::PaperId;
 use serde_json::{Value, json};
 
 use crate::matrix::stands_in;
@@ -175,13 +176,9 @@ impl Knowledge {
     pub async fn outline(&self, cx: &Cx, i: OutlineRequest) -> Result<AiOutline, CommandError> {
         let hash = self.item(cx, i.paper).await?.file.hash.to_string();
         if !i.fresh
-            && let Some(kept) = self.outlines.lock().get(&hash).cloned()
+            && let Some(kept) = self.kept(cx, i.paper, &hash).await
         {
-            return Ok(AiOutline {
-                paper: i.paper,
-                kept: true,
-                ..kept
-            });
+            return Ok(kept);
         }
         let passages = self.passages_of(cx, i.paper).await?;
         let sections = key_sections(&passages);
@@ -228,8 +225,59 @@ impl Knowledge {
             model,
             kept: false,
         };
-        self.outlines.lock().insert(hash, made.clone());
+        self.outlines.lock().insert(hash.clone(), made.clone());
+        // Kept with the paper, so it is there after a restart; an outline not kept is still shown.
+        let kept: Result<(), CommandError> = self
+            .call(
+                cx,
+                "workspace.save_outline",
+                json!({ "paper": i.paper, "data": { "hash": hash, "outline": made } }),
+            )
+            .await;
+        if let Err(e) = kept {
+            tracing::warn!(%e, "the outline was not kept with the paper");
+        }
         Ok(made)
+    }
+
+    /// The outline kept for this file of the paper: made since the app started, else kept with
+    /// the paper (a changed file has none).
+    async fn kept(&self, cx: &Cx, paper: PaperId, hash: &str) -> Option<AiOutline> {
+        let found = self.outlines.lock().get(hash).cloned();
+        let found = match found {
+            Some(o) => o,
+            None => {
+                let kept: Vec<Value> = self
+                    .call(cx, "workspace.get_outlines", json!({ "papers": [paper] }))
+                    .await
+                    .ok()?;
+                let data = &kept.first()?["data"];
+                if data["hash"].as_str() != Some(hash) {
+                    return None;
+                }
+                let o: AiOutline = serde_json::from_value(data["outline"].clone()).ok()?;
+                self.outlines.lock().insert(hash.to_string(), o.clone());
+                o
+            }
+        };
+        Some(AiOutline {
+            paper,
+            kept: true,
+            ..found
+        })
+    }
+
+    /// The AI outline kept with a paper, if there is one; nothing is made.
+    ///
+    /// # Errors
+    /// No such paper.
+    pub async fn kept_outline(
+        &self,
+        cx: &Cx,
+        i: KeptOutlineRequest,
+    ) -> Result<Option<AiOutline>, CommandError> {
+        let hash = self.item(cx, i.paper).await?.file.hash.to_string();
+        Ok(self.kept(cx, i.paper, &hash).await)
     }
 
     /// Quick Read: what one paper says about a question, with quotes.
@@ -314,10 +362,87 @@ impl Knowledge {
     }
 }
 
+/// A Quick Read as a chat answer: the overview, then Answers, Approach and Considerations as
+/// lists, each point with `[n]` for its quote; and those quotes as cites.
+pub(crate) fn quick_turn(q: &QuickRead) -> (String, Vec<Cite>) {
+    let mut text = q.overview.trim().to_string();
+    let mut cites: Vec<Cite> = vec![];
+    for (title, points) in [
+        ("Answers", &q.answers),
+        ("Approach", &q.approach),
+        ("Considerations", &q.considerations),
+    ] {
+        if points.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str("**");
+        text.push_str(title);
+        text.push_str("**\n");
+        for p in points {
+            let n = u32::try_from(cites.len() + 1).unwrap_or(u32::MAX);
+            cites.push(Cite {
+                n,
+                passage: None,
+                paper: q.paper,
+                page: p.page,
+                quads: p.quads.clone(),
+                quote: p.quote.clone(),
+                numbers_ok: true,
+            });
+            text.push_str(&format!("\n- {} [{n}]", p.text.trim()));
+            if !p.details.trim().is_empty() {
+                text.push_str(" — ");
+                text.push_str(p.details.trim());
+            }
+        }
+    }
+    (text, cites)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ep_knowledge_contract::PassageKind;
+
+    #[test]
+    fn quick_read_becomes_an_answer_with_its_quotes_as_cites() {
+        let paper = PaperId::from_uuid(uuid::Uuid::nil());
+        let point = |text: &str, quote: &str, page: u32| QuotedPoint {
+            text: text.into(),
+            details: String::new(),
+            quote: quote.into(),
+            page,
+            quads: vec![],
+        };
+        let q = QuickRead {
+            paper,
+            question: "How was it measured?".into(),
+            addressed: true,
+            overview: "With loggers.".into(),
+            answers: vec![point(
+                "Loggers at two depths",
+                "loggers at 10 cm and 50 cm",
+                2,
+            )],
+            approach: vec![],
+            considerations: vec![point("One summer only", "from June to August", 3)],
+            model: "m".into(),
+        };
+        let (text, cites) = quick_turn(&q);
+        assert_eq!(
+            text,
+            "With loggers.\n\n**Answers**\n\n- Loggers at two depths [1]\n\n**Considerations**\n\n- One summer only [2]"
+        );
+        assert_eq!(cites.len(), 2);
+        assert_eq!(
+            (cites[1].n, cites[1].page, cites[1].quote.as_str()),
+            (2, 3, "from June to August")
+        );
+        assert!(cites.iter().all(|c| c.paper == paper));
+    }
 
     fn passage(section: &str, title: &str, role: Role, page: u32, text: &str) -> Passage {
         Passage {

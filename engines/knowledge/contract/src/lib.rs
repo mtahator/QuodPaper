@@ -22,7 +22,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.0";
+pub const VERSION: &str = "0.12.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -47,6 +47,8 @@ pub mod commands {
     pub const MATRIX_CELL: &str = "knowledge.matrix_cell";
     /// The AI outline of a paper: bullets per key section, each with a located quote.
     pub const OUTLINE: &str = "knowledge.outline";
+    /// The AI outline kept with a paper, if there is one; nothing is made.
+    pub const KEPT_OUTLINE: &str = "knowledge.kept_outline";
     /// Quick Read: for a question, what the paper answers, how, and its caveats, with quotes.
     pub const QUICK_READ: &str = "knowledge.quick_read";
     /// Make the passages of a paper and index them.
