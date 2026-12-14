@@ -4635,7 +4635,7 @@ body,
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-2, 0 4px 16px rgb(0 0 0 / 15%));
+  box-shadow: var(--shadow-2);
   resize: horizontal;
   direction: rtl;
 }
@@ -4761,7 +4761,7 @@ body,
   padding: var(--space-3);
   background: var(--surface);
   border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-2, -4px 0 16px rgb(0 0 0 / 12%));
+  box-shadow: var(--shadow-2);
 }
 .sheet-name {
   overflow: hidden;
