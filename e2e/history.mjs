@@ -57,10 +57,10 @@ try {
   await s.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`);
   await s.until(`document.querySelector('.side.left [role="tab"][aria-label^="History"]') ? true : null`, 4000);
   await click('.side.left [role="tab"][aria-label^="History"]');
-  const rows = `[...document.querySelectorAll(".history-step")].map((e) => ({ state: e.dataset.state, title: e.querySelector(".history-step-title")?.textContent ?? "" }))`;
+  const rows = `[...document.querySelectorAll(".history-step")].map((e) => ({ state: e.dataset.state, title: e.querySelector(".history-step-title")?.textContent ?? "", meta: e.querySelector(".history-step-text > .muted:last-child")?.textContent ?? "" }))`;
   const listed = await s.until(`(() => { const r = ${rows}; return r.length >= 3 ? r : null; })()`, 15000);
   await s.shot("history-steps.png");
-  check("edits_are_steps_oldest_first", listed?.length === 3 && /Opened/.test(listed[0].title) && /Highlight added · p\. 1/.test(listed[1].title) && listed[2].state === "current" && listed[1].state === "done", { listed });
+  check("edits_are_steps_oldest_first", listed?.length === 3 && /Opened/.test(listed[0].title) && listed[1].title === "Highlight added" && /p\. 1 ·/.test(listed[1].meta) && listed[2].state === "current" && listed[1].state === "done", { listed });
 
   // A click on a step shows its highlight.
   const firstId = (await s.call("document.annotations_history", { paper: p.id })).steps[0].id;
