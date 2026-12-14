@@ -619,15 +619,18 @@ practice: command engine ai page
 check: `cargo test -p ep-knowledge --test terms --test judges` · `EP_LLM_DIR=… cargo test -p ep-knowledge --test judges -- --ignored --nocapture` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
 
 ## #provenance History of a paper: what AI said and what changed (M6)
-tags: provenance, history, memory, forget, delete history, correct, correction, edit memory, what ai said, model, assets, prompts, sources, annotation changes, audit
+tags: provenance, history, history panel, steps, branch, branches, marks, back to here, go back, version tree, photoshop history, git-like, memory, forget, delete history, correct, correction, edit memory, what ai said, model, assets, prompts, sources, annotation changes, audit
 connects: #chat #explain #annotations #knowledge #library
 practice: command engine ai page
 - Contracts: `engines/knowledge/CONTRACT.md` (*Provenance*), `engines/workspace/CONTRACT.md` (`workspace.add_provenance` …). Store: `engines/workspace/facade/src/provenance.rs` (`provenance/<id>.json` in the library folder). Recording: `engines/knowledge/facade/src/provenance.rs` (chat turns from `finish` in `chat.rs`; `understanding.explained` and `document.annotations_changed` with `changes`, listened to from `register`).
-- Reader: `ui/reader/src/history/HistoryPanel.tsx` (left panel *History*, design §17.17); deleting asks through the confirm dialog (`ask` in `App.tsx`, with its own detail text).
+- Reader: `ui/reader/src/history/HistoryPanel.tsx` (left panel *History*; design `docs/design/history-2026-12-14.md`): *Edits* — the annotation history as steps, oldest first, the state highlighted, undone steps dimmed; a click shows the annotation (`goToPlace`), *Back to here* (`goToStep` in `annotations/state.ts`), marks, other branches (`history/tree.ts`: `lineOf`, `rowsOf`, `branchesAt`). *AI* — what AI said; a question or answer opens its chat (`openChat`, `openAssistant` in `shell/frame.ts`), an explanation or summary its page; corrected, never deleted from the panel (`knowledge.forget` stays for privacy).
+- Annotation tree: Document engine `engines/document/facade/src/annotations.rs` (migration 2: `annotation_step`, `annotation_head`, `annotation_left`, `annotation_mark`; `move_to` undoes up to the common ancestor and redoes down); `document.annotations_history`, `annotations_goto`, `annotations_mark` (document contract 0.7.0).
 - best: every AI output and annotation change is kept with model, prompts and sources, and can be corrected and deleted — `test:every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted`
 - best: the store lists newest first, keeps a correction beside the original, deletes only after approval — `test:provenance_is_kept_listed_newest_first_corrected_and_forgotten`
-- best: the person sees, corrects and deletes the history of a paper — `test:question_and_highlight_listed_newest_first` `test:correction_kept_beside_the_original` `test:entry_deleted_after_confirming`
-check: `cargo test -p ep-knowledge --test provenance` · `cargo test -p ep-workspace --test folders` · `node e2e/history.mjs <reader.exe> <scratch> <out>`
+- best: edits are a tree — going back and editing starts a branch, any step can be the state, Undo and Redo follow the branch left, steps can be marked, an older line migrates — `test:history_is_a_tree_with_branches_and_marks` · `test:an_older_history_becomes_a_line`
+- best: the line through the state and its branch points, pure — `test:the line runs from the paper as opened through the state to the end of its branch` · `test:rows say what is done, the state and what was undone, and where it branches` · `test:the other branches are listed by their end`
+- best: the person sees steps, goes back, branches, marks, and opens what AI said — `test:edits_are_steps_oldest_first` `test:a_step_shows_its_annotation` `test:back_then_on_makes_a_branch_and_nothing_is_lost` `test:a_step_is_marked` `test:ai_entries_apart_corrected_never_deleted` `test:a_question_opens_its_chat`
+check: `cargo test -p ep-knowledge --test provenance` · `cargo test -p ep-workspace --test folders` · `cargo test -p ep-document --test annotations` · `node --test ui/reader/tests/history-tree.test.mjs` · `node e2e/history.mjs <reader.exe> <scratch> <out>`
 
 ## #inference Language models (M5)
 tags: inference, llm, model folder, search models, suggestion, order, first choice, second choice, fallback, memory full, vram, keep ready, slow, gguf, llama.cpp, sidecar, qwen, replay, schema, vulkan, cuda

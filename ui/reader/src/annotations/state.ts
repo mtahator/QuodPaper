@@ -127,6 +127,19 @@ export async function undo(paper: string): Promise<void> {
   }
 }
 
+/** Make a step of the paper's history its state (design history-2026-12-14); an edit after it
+ *  starts a branch. */
+export async function goToStep(paper: string, step: number): Promise<boolean> {
+  try {
+    put(await bus("document.annotations_goto", { paper, step }));
+    setSavedAt(Date.now());
+    return true;
+  } catch (e) {
+    report(e);
+    return false;
+  }
+}
+
 export async function redo(paper: string): Promise<void> {
   try {
     put(await bus("document.annotations_redo", { paper }));

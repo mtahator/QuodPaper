@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.7.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -401,6 +401,12 @@ pub mod commands {
     pub const ANNOTATIONS_UNDO: &str = "document.annotations_undo";
     /// Redo the last undone annotation edit of a paper.
     pub const ANNOTATIONS_REDO: &str = "document.annotations_redo";
+    /// Every step of a paper's annotation history (a tree), where it is now, and the marks.
+    pub const ANNOTATIONS_HISTORY: &str = "document.annotations_history";
+    /// Make a step of a paper's annotation history its state (undo up, redo down).
+    pub const ANNOTATIONS_GOTO: &str = "document.annotations_goto";
+    /// Name a step of a paper's annotation history, or take its name off.
+    pub const ANNOTATIONS_MARK: &str = "document.annotations_mark";
     /// Write a paper's annotations into a new version of its PDF (incremental update).
     pub const ANNOTATE: &str = "document.annotate";
     /// Prepare a file in the background (text, outline, objects, OCR, links); streams progress.

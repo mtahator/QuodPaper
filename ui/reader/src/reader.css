@@ -4092,6 +4092,158 @@ body,
   gap: var(--space-1);
 }
 
+/* Edits as steps, like an image editor's History panel (design history-2026-12-14). */
+.history-parts,
+.history-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.history-parts .chip[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.history-subhead {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+.history-marks,
+.history-steps,
+.history-branches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.history-mark,
+.history-branch,
+.history-open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.history-open {
+  width: auto;
+  flex: 1;
+  padding-inline: var(--space-1);
+}
+.history-branch {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.history-mark:hover,
+.history-branch:hover,
+.history-open:hover,
+.history-step-main:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.history-mark.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+.history-step {
+  border-left: 2px solid transparent;
+}
+.history-step[data-state="current"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+.history-step[data-state="after"] {
+  opacity: 0.5;
+}
+.history-step-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.history-step-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.history-step-main:disabled {
+  cursor: default;
+}
+.history-step-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.history-step-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.history-step-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-step-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+}
+.history-step-time {
+  flex: none;
+}
+.history-step-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+}
+.history-step:hover .history-step-actions,
+.history-step:focus-within .history-step-actions,
+.history-step[data-state="current"] .history-step-actions {
+  opacity: 1;
+}
+.history-name {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+}
+.history-name .ep-input {
+  flex: 1;
+  min-width: 0;
+}
+.history-branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 var(--space-1) calc(var(--space-2) + 24px);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.history-branches {
+  margin: 0 0 var(--space-1) calc(var(--space-2) + 24px);
+  border-left: 2px solid var(--border);
+}
+
 .history-kinds {
   display: flex;
   flex-wrap: wrap;

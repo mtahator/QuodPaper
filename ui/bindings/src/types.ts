@@ -135,6 +135,23 @@ export type Annotation = {
   width?: number;
 };
 
+/**
+ * Output of `document.annotations_history`: every step (a tree: a step's parent may have other
+ * children, the branches), where the paper is now, and the marks.
+ */
+export type AnnotationHistory = {
+  /** The step the annotations are at now (0: as first opened). */
+  head: number;
+  /** Marks, oldest first. */
+  marks: StepMark[];
+  /** The paper. */
+  paper: PaperId;
+  /** The step Redo goes to, if any. */
+  redo?: number | null;
+  /** Every step, oldest first. */
+  steps: HistoryStep[];
+};
+
 /** What an annotation is. Each maps to one standard PDF subtype (ADR-006). */
 export type AnnotationKind = "highlight" | "underline" | "strike_out" | "squiggly" | "note" | "free_text" | "ink" | "rectangle" | "ellipse" | "line" | "arrow";
 
@@ -1277,8 +1294,38 @@ export interface GlossaryRequest {
   file: BlobRef;
 }
 
+/** Input of `document.annotations_goto`: make a step of the paper's history its state. */
+export interface GoToStep {
+  /** The paper. */
+  paper: PaperId;
+  /** The step (0: the paper as it was first opened). */
+  step: number;
+}
+
 /** BLAKE3 content hash (hex) */
 export type Hash = string;
+
+/** One step of a paper's history: one edit. */
+export type HistoryStep = {
+  /** What it did. */
+  action: StepAction;
+  /** When. */
+  at_ms: number;
+  /** Annotations it changed. */
+  changes: number;
+  /** The annotation to go to. */
+  id?: string | null;
+  /** The kind of its first annotation. */
+  kind?: AnnotationKind | null;
+  /** Its page. */
+  page?: number | null;
+  /** The step it was made on (0: the paper as it was first opened). */
+  parent: number;
+  /** Its number (from 1). */
+  step: number;
+  /** Its words: the marked text, else the note (at most 160 characters). */
+  text: string;
+};
 
 /** One occurrence of a term. */
 export type Hit = {
@@ -1901,6 +1948,16 @@ export type LookAtFigures = {
   paper: string;
   /** Send progress. */
   stream?: ExplainStream | null;
+};
+
+/** Input of `document.annotations_mark`: name a step, or take its name off. */
+export type MarkStep = {
+  /** The name (at most 80 characters); missing or empty takes the mark off. */
+  name?: string | null;
+  /** The paper. */
+  paper: PaperId;
+  /** The step (0: the paper as it was first opened). */
+  step: number;
 };
 
 /** How a citation is printed. */
@@ -3401,6 +3458,19 @@ export interface Step {
   input: string;
   /** Which. */
   tool: Tool;
+}
+
+/** What a step did. */
+export type StepAction = "added" | "removed" | "changed" | "several";
+
+/** A name given to a step. */
+export interface StepMark {
+  /** When it was given. */
+  at_ms: number;
+  /** Its name. */
+  name: string;
+  /** The step. */
+  step: number;
 }
 
 /** A citation style. */

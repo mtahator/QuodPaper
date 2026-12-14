@@ -94,3 +94,14 @@ export function onNavigate(f: Navigate): void {
 export function goToPlace(paper: string, page: number, y: number, annotation?: string): void {
   navigate(paper, page, y, annotation);
 }
+
+/** Bring the Assistant (chat) panel up (set by the shell): the history opens a chat there. */
+let assistant: () => void = () => {};
+
+export function onOpenAssistant(f: () => void): void {
+  assistant = f;
+}
+
+export function openAssistant(): void {
+  assistant();
+}

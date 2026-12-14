@@ -667,3 +667,187 @@ async fn without_a_project_the_commands_say_so() {
         "{e:?}"
     );
 }
+
+async fn history(bus: &Bus, paper: PaperId) -> ep_document_contract::AnnotationHistory {
+    call(
+        bus,
+        "document.annotations_history",
+        json!({ "paper": paper }),
+    )
+    .await
+    .unwrap()
+}
+
+async fn goto(bus: &Bus, paper: PaperId, step: u32) -> Result<AnnotationSet, CommandError> {
+    call(
+        bus,
+        "document.annotations_goto",
+        json!({ "paper": paper, "step": step }),
+    )
+    .await
+}
+
+fn ids(set: &AnnotationSet) -> Vec<String> {
+    let mut v: Vec<String> = set.annotations.iter().map(|a| a.id.clone()).collect();
+    v.sort();
+    v
+}
+
+/// Design history-2026-12-14: going back and editing starts a branch, nothing is lost; any step
+/// can be made the state; Undo and Redo follow the branch left; steps can be marked.
+#[tokio::test]
+async fn history_is_a_tree_with_branches_and_marks() {
+    let (Some(env), Some(src)) = (setup(), fixture("arxiv-2311.07440v2.pdf")) else {
+        return;
+    };
+    let bus = &env.bus;
+    let paper = new_paper();
+    let file = add(&src, &env.lib);
+    list(bus, paper, &file).await;
+    for (id, kind) in [
+        ("ep-a", AnnotationKind::Highlight),
+        ("ep-b", AnnotationKind::Note),
+        ("ep-c", AnnotationKind::Underline),
+    ] {
+        apply(
+            bus,
+            paper,
+            json!([{ "op": "add", "annotation": ann(id, 1, kind) }]),
+        )
+        .await
+        .unwrap();
+    }
+    let undo =
+        || call::<AnnotationSet>(bus, "document.annotations_undo", json!({ "paper": paper }));
+    let redo =
+        || call::<AnnotationSet>(bus, "document.annotations_redo", json!({ "paper": paper }));
+    undo().await.unwrap();
+    let back = undo().await.unwrap();
+    assert_eq!(ids(&back), ["ep-a"]);
+    // A new edit after going back: a branch; b and c are not lost.
+    let d = apply(
+        bus,
+        paper,
+        json!([{ "op": "add", "annotation": ann("ep-d", 1, AnnotationKind::Note) }]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids(&d), ["ep-a", "ep-d"]);
+    assert!(!d.can_redo);
+    let h = history(bus, paper).await;
+    let parents: Vec<(u32, u32)> = h.steps.iter().map(|s| (s.step, s.parent)).collect();
+    assert_eq!(parents, [(1, 0), (2, 1), (3, 2), (4, 1)]);
+    assert_eq!(h.head, 4);
+    let first = &h.steps[0];
+    assert_eq!(
+        (
+            first.action,
+            first.kind,
+            first.page,
+            first.id.as_deref(),
+            first.changes
+        ),
+        (
+            ep_document_contract::StepAction::Added,
+            Some(AnnotationKind::Highlight),
+            Some(1),
+            Some("ep-a"),
+            1
+        )
+    );
+    // Between the two tips, and to the start.
+    assert_eq!(
+        ids(&goto(bus, paper, 3).await.unwrap()),
+        ["ep-a", "ep-b", "ep-c"]
+    );
+    assert_eq!(ids(&goto(bus, paper, 4).await.unwrap()), ["ep-a", "ep-d"]);
+    let start = goto(bus, paper, 0).await.unwrap();
+    assert!(start.annotations.is_empty() && !start.can_undo && start.can_redo);
+    // Redo goes back the way it came: step 1, then the d branch it was left by.
+    assert_eq!(ids(&redo().await.unwrap()), ["ep-a"]);
+    assert_eq!(ids(&redo().await.unwrap()), ["ep-a", "ep-d"]);
+    assert_eq!(history(bus, paper).await.head, 4);
+    // A step that is not there changes nothing.
+    let err = goto(bus, paper, 99).await.unwrap_err();
+    assert!(
+        matches!(err, CommandError::Failed { ref kind, .. } if kind == "invalid_annotation"),
+        "{err:?}"
+    );
+    assert_eq!(ids(&list(bus, paper, &file).await), ["ep-a", "ep-d"]);
+    // Marks: named, renamed, taken off.
+    let mark = |step: u32, name: &str| {
+        call::<ep_document_contract::AnnotationHistory>(
+            bus,
+            "document.annotations_mark",
+            json!({ "paper": paper, "step": step, "name": name }),
+        )
+    };
+    mark(3, "Before d").await.unwrap();
+    let h = mark(3, "  Three marks  ").await.unwrap();
+    assert_eq!(
+        h.marks
+            .iter()
+            .map(|m| (m.step, m.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(3, "Three marks")]
+    );
+    assert_eq!(mark(3, "").await.unwrap().marks, vec![]);
+}
+
+/// Edits kept by an older app (one line, the last ones undone) become a line of steps.
+#[tokio::test]
+async fn an_older_history_becomes_a_line() {
+    let (Some(_), Some(src)) = (pdfium_dir(), fixture("arxiv-2311.07440v2.pdf")) else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let paper = new_paper();
+    {
+        let c = ep_store::rusqlite::Connection::open(tmp.path().join("document.sqlite")).unwrap();
+        c.execute_batch(
+            "CREATE TABLE annotation (paper TEXT NOT NULL, id TEXT NOT NULL, page INTEGER NOT NULL,
+                 data TEXT NOT NULL, PRIMARY KEY (paper, id)) WITHOUT ROWID;
+             CREATE TABLE annotation_edit (paper TEXT NOT NULL, step INTEGER NOT NULL, seq INTEGER NOT NULL,
+                 id TEXT NOT NULL, before TEXT, after TEXT, undone INTEGER NOT NULL DEFAULT 0,
+                 at_ms INTEGER NOT NULL, PRIMARY KEY (paper, step, seq)) WITHOUT ROWID;
+             CREATE TABLE annotation_seen (paper TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (paper, id)) WITHOUT ROWID;
+             CREATE TABLE annotation_file (paper TEXT NOT NULL, hash TEXT NOT NULL, at_ms INTEGER NOT NULL,
+                 PRIMARY KEY (paper, hash)) WITHOUT ROWID;
+             CREATE TABLE annotation_paper (paper TEXT PRIMARY KEY, unsaved INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        let p = paper.to_string();
+        for (step, id, undone) in [(1, "ep-a", 0), (2, "ep-b", 0), (3, "ep-c", 1)] {
+            let a = serde_json::to_string(&ann(id, 1, AnnotationKind::Highlight)).unwrap();
+            c.execute(
+                "INSERT INTO annotation_edit (paper, step, seq, id, before, after, undone, at_ms) VALUES (?1, ?2, 0, ?3, NULL, ?4, ?5, ?2)",
+                ep_store::rusqlite::params![p, step, id, a, undone],
+            )
+            .unwrap();
+            if undone == 0 {
+                c.execute(
+                    "INSERT INTO annotation (paper, id, page, data) VALUES (?1, ?2, 1, ?3)",
+                    ep_store::rusqlite::params![p, id, a],
+                )
+                .unwrap();
+            }
+        }
+    }
+    let (bus, lib) = engine(tmp.path());
+    let file = add(&src, &lib);
+    list(&bus, paper, &file).await;
+    let h = history(&bus, paper).await;
+    assert_eq!(
+        h.steps
+            .iter()
+            .map(|s| (s.step, s.parent))
+            .collect::<Vec<_>>(),
+        [(1, 0), (2, 1), (3, 2)]
+    );
+    assert_eq!((h.head, h.redo), (2, Some(3)));
+    let set: AnnotationSet = call(&bus, "document.annotations_redo", json!({ "paper": paper }))
+        .await
+        .unwrap();
+    assert_eq!(ids(&set), ["ep-a", "ep-b", "ep-c"]);
+}

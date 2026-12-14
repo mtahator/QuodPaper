@@ -9,6 +9,12 @@ export interface Commands {
   "document.annotations": { input: T.PaperFile; output: T.AnnotationSet };
   /** Add, change or remove annotations as one undoable edit */
   "document.annotations_apply": { input: T.ApplyAnnotations; output: T.AnnotationSet };
+  /** Make a step of a paper's annotation history its state */
+  "document.annotations_goto": { input: T.GoToStep; output: T.AnnotationSet };
+  /** Every step of a paper's annotation history (a tree), where it is now, and the marks */
+  "document.annotations_history": { input: T.AnnotationsOf; output: T.AnnotationHistory };
+  /** Name a step of a paper's annotation history, or take its name off */
+  "document.annotations_mark": { input: T.MarkStep; output: T.AnnotationHistory };
   /** Redo the last undone annotation edit of a paper */
   "document.annotations_redo": { input: T.AnnotationsOf; output: T.AnnotationSet };
   /** Undo the last annotation edit of a paper */

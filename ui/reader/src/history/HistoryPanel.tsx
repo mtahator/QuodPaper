@@ -1,14 +1,193 @@
-// History of a paper (P1.M6.PRV.2, design §17.17): what AI said about it — questions, answers,
-// explanations — and how its annotations changed, newest first, each with its model, prompts and
-// the places it stands on. The person corrects an entry (kept beside the original) or deletes it.
+// History of a paper (design history-2026-12-14; was design §17.17). Two parts:
+// - Edits: the annotation history as steps, oldest first, like an image editor's History panel —
+//   the state highlighted, undone steps dimmed. A click shows the step's annotation; *Back to
+//   here* makes the step the state, and an edit after it starts a branch (nothing is lost, as in
+//   git). Steps can be marked; a step where the line branches lists the other branches.
+// - AI: what AI said about the paper, newest first. A click opens what it is about: a question or
+//   answer its chat, an explanation or summary its page. An entry can be corrected; nothing is
+//   deleted here.
 
-import type { Paper, Provenance, ProvenanceKind } from "@electropaper/bindings";
-import { Button, IconButton, Skeleton, t } from "@electropaper/kit";
+import type { AnnotationHistory, AnnotationKind, HistoryStep, Paper, Provenance, ProvenanceKind } from "@electropaper/bindings";
+import { Button, Icon, IconButton, type IconName, type MessageKey, Skeleton, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
-import { BusError } from "@electropaper/bindings";
-
+import { find, goToStep, savedAt } from "../annotations/state";
+import { openChat } from "../assistant/chat";
 import { bus } from "../host";
+import { goToPlace, openAssistant } from "../shell/frame";
+import { type Row, branchesAt, rowsOf } from "./tree";
+
+const when = (ms: number): string => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const KIND_ICON: Record<AnnotationKind, IconName> = {
+  highlight: "highlighter",
+  underline: "underline",
+  strike_out: "strikethrough",
+  squiggly: "spline",
+  note: "sticky-note",
+  free_text: "type",
+  ink: "pen-line",
+  rectangle: "square",
+  ellipse: "circle",
+  line: "minus",
+  arrow: "move-up-right",
+};
+
+/** *Highlight added*, *Note removed*, *3 changes*. */
+function titleOf(s: HistoryStep): string {
+  if (s.action === "several" || !s.kind) return t("history.step.several", { n: s.changes });
+  const kind = t(`annot.kind.${s.kind}` as MessageKey);
+  const many = s.changes > 1 ? ` (${s.changes})` : "";
+  return t(`history.step.${s.action}` as MessageKey, { kind }) + many;
+}
+
+export function HistoryPanel(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+  const [part, setPart] = createSignal<"edits" | "ai">("edits");
+  return (
+    <div class="history-panel">
+      <div class="history-parts" role="tablist" aria-label={t("history.parts")}>
+        <button type="button" role="tab" class="chip" aria-selected={part() === "edits"} aria-pressed={part() === "edits"} onClick={() => setPart("edits")}>
+          {t("history.edits")}
+        </button>
+        <button type="button" role="tab" class="chip" aria-selected={part() === "ai"} aria-pressed={part() === "ai"} onClick={() => setPart("ai")}>
+          {t("history.ai")}
+        </button>
+      </div>
+      <Show when={part() === "edits"} fallback={<AiLog paper={props.paper} onGoTo={props.onGoTo} />}>
+        <Edits paper={props.paper} onGoTo={props.onGoTo} />
+      </Show>
+    </div>
+  );
+}
+
+function Edits(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+  // Read again after every edit, undo, redo or step (they all set `savedAt`).
+  const [tree, { mutate }] = createResource(
+    () => [props.paper.id, savedAt()] as const,
+    ([paper]) => bus("document.annotations_history", { paper }).catch((): AnnotationHistory | null => null),
+  );
+  const [naming, setNaming] = createSignal<number | null>(null);
+  const [draft, setDraft] = createSignal("");
+  const [open, setOpen] = createSignal<number | null>(null);
+  const rows = (): Row<HistoryStep>[] => {
+    const h = tree();
+    return h ? rowsOf({ head: h.head, redo: h.redo, steps: h.steps }) : [];
+  };
+  const markOf = (step: number): string | undefined => tree()?.marks.find((m) => m.step === step)?.name;
+
+  /** Show what the step is about: its annotation (flashed), else its page. */
+  const show = (s: HistoryStep | null): void => {
+    if (!s?.page) return;
+    const a = s.id ? find(props.paper.id, s.id) : undefined;
+    if (a) goToPlace(props.paper.id, a.page, Math.min(a.rect.y0, a.rect.y1), a.id);
+    else props.onGoTo(s.page, null);
+  };
+  const back = async (step: number): Promise<void> => {
+    if (await goToStep(props.paper.id, step)) setOpen(null);
+  };
+  const mark = async (step: number): Promise<void> => {
+    try {
+      mutate(await bus("document.annotations_mark", { paper: props.paper.id, step, name: draft() }));
+      setNaming(null);
+    } catch (e) {
+      showToast((e as Error).message ?? String(e));
+    }
+  };
+
+  return (
+    <Show when={tree.state !== "pending" || tree()} fallback={<Skeleton lines={4} />}>
+      <Show when={(tree()?.marks.length ?? 0) > 0}>
+        <h4 class="history-subhead">{t("history.marks")}</h4>
+        <ul class="history-marks">
+          <For each={tree()?.marks ?? []}>
+            {(m) => (
+              <li>
+                <button type="button" class="history-mark" classList={{ current: m.step === tree()?.head }} onClick={() => void back(m.step)} data-tip={t("history.back_here")}>
+                  <Icon name="bookmark" size={14} />
+                  <span>{m.name}</span>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={rows().length > 1} fallback={<p class="muted">{t("history.no_edits")}</p>}>
+        <ul class="history-steps" aria-label={t("history.edits")}>
+          <For each={rows()}>
+            {(r) => (
+              <li class="history-step" data-state={r.state} aria-current={r.state === "current" ? "step" : undefined}>
+                <div class="history-step-row">
+                  <button type="button" class="history-step-main" onClick={() => show(r.of)} disabled={!r.of?.page}>
+                    <Icon name={r.of?.kind ? KIND_ICON[r.of.kind] : "book-open"} size={16} />
+                    <span class="history-step-text">
+                      <span class="history-step-title">
+                        {r.of ? titleOf(r.of) : t("history.opened")}
+                        <Show when={r.of?.page}>{(p) => <span class="muted small"> · {t("terms.page", { page: p() })}</span>}</Show>
+                      </span>
+                      <Show when={r.of?.text}>
+                        <span class="history-step-words muted small">{r.of?.text}</span>
+                      </Show>
+                      <Show when={markOf(r.step)}>
+                        {(n) => (
+                          <span class="history-step-mark small">
+                            <Icon name="bookmark" size={12} /> {n()}
+                          </span>
+                        )}
+                      </Show>
+                    </span>
+                    <Show when={r.of}>{(s) => <span class="muted small history-step-time">{when(s().at_ms)}</span>}</Show>
+                  </button>
+                  <span class="history-step-actions">
+                    <Show when={r.state !== "current"}>
+                      <IconButton icon="undo-2" size="sm" label={t("history.back_here")} onClick={() => void back(r.step)} />
+                    </Show>
+                    <IconButton icon="bookmark-plus" size="sm" label={t("history.mark")} onClick={() => (setDraft(markOf(r.step) ?? ""), setNaming(naming() === r.step ? null : r.step))} />
+                  </span>
+                </div>
+                <Show when={naming() === r.step}>
+                  <form
+                    class="history-name row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void mark(r.step);
+                    }}
+                  >
+                    <input class="ep-input" maxLength={80} aria-label={t("history.mark_name")} placeholder={t("history.mark_name")} value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />
+                    <Button type="submit" variant="primary">
+                      {draft().trim() ? t("common.save") : t("history.unmark")}
+                    </Button>
+                  </form>
+                </Show>
+                <Show when={r.branches > 0}>
+                  <button type="button" class="history-branch-chip small" aria-expanded={open() === r.step} onClick={() => setOpen(open() === r.step ? null : r.step)}>
+                    <Icon name="network" size={12} />
+                    {r.branches === 1 ? t("history.branch_one") : t("history.branches", { n: r.branches })}
+                  </button>
+                  <Show when={open() === r.step}>
+                    <ul class="history-branches">
+                      <For each={(() => { const h = tree(); return h ? branchesAt({ head: h.head, redo: h.redo, steps: h.steps }, r.step) : []; })()}>
+                        {(b) => (
+                          <li>
+                            <button type="button" class="history-branch" onClick={() => void back(b.tip)}>
+                              <span>{titleOf(b.last)}</span>
+                              <span class="muted small">
+                                {b.steps === 1 ? t("history.steps_one") : t("history.steps", { n: b.steps })} · {when(b.last.at_ms)}
+                              </span>
+                            </button>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </Show>
+  );
+}
 
 /** An entry with every list and number filled in (the bindings leave defaults optional). */
 type Entry = Omit<Provenance, "assets" | "sources"> & { assets: string[]; sources: { paper?: string | null; page: number; quote: string }[] };
@@ -18,75 +197,64 @@ const whole = (e: Provenance): Entry => ({
   sources: (e.sources ?? []).map((s) => ({ ...s, page: s.page ?? 0 })),
 });
 
-const KINDS: ProvenanceKind[] = ["question", "answer", "explanation", "summary", "annotation"];
+/** What AI said; annotation changes are the Edits. */
+const AI_KINDS: ProvenanceKind[] = ["question", "answer", "explanation", "summary"];
 
-/** Delete entries: the policy asks first, the person confirms. */
-async function forget(ids: string[], confirm: (message: string, detail: string) => Promise<boolean>): Promise<boolean> {
-  const message = ids.length === 1 ? t("history.forget_one") : t("history.forget_n", { n: ids.length });
-  try {
-    await bus("knowledge.forget", { ids });
-    return true;
-  } catch (e) {
-    if (!(e instanceof BusError) || e.error.code !== "needs_approval") throw e;
-    if (!(await confirm(message, t("history.forget_detail")))) return false;
-    await bus("knowledge.forget", { ids }, { approved: [e.error.rule] });
-    return true;
+/** The kept chat a question or answer belongs to: the one with that question (or answer). */
+async function chatOf(paper: string, e: Entry): Promise<string | null> {
+  const chats = await bus("knowledge.chats", { scope: { papers: [paper] } }).catch(() => []);
+  const same = (a: string, b: string): boolean => a.trim().slice(0, 200) === b.trim().slice(0, 200);
+  for (const info of chats) {
+    const c = await bus("knowledge.chat", { id: info.id }).catch(() => null);
+    if (c?.turns.some((turn) => (e.kind === "question" ? same(turn.question, e.text) : same(turn.answer, e.text) || same(turn.question, e.text)))) return info.id;
   }
+  return null;
 }
 
-const when = (ms: number): string =>
-  new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-export function HistoryPanel(props: {
-  paper: Paper;
-  onGoTo: (page: number, y: number | null) => void;
-  confirm: (message: string, detail: string) => Promise<boolean>;
-}): JSX.Element {
+function AiLog(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
   const [only, setOnly] = createSignal<ProvenanceKind | null>(null);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal("");
-  const [failure, setFailure] = createSignal<string | null>(null);
   const [entries] = createResource(
     () => [props.paper.id, version()] as const,
-    ([paper]) => bus("knowledge.history", { paper, limit: 500 })
-      .then((l) => l.map(whole))
-      .catch((): Entry[] => []),
+    ([paper]) =>
+      bus("knowledge.history", { paper, limit: 500 })
+        .then((l) => l.map(whole).filter((e) => AI_KINDS.includes(e.kind)))
+        .catch((): Entry[] => []),
   );
   const shown = (): Entry[] => (entries() ?? []).filter((e) => !only() || e.kind === only());
-  const reload = (): void => void setVersion((v) => v + 1);
-  const save = async (e: Provenance): Promise<void> => {
+  const save = async (e: Entry): Promise<void> => {
     try {
       await bus("knowledge.edit_memory", { id: e.id, text: draft() });
       setEditing(null);
-      reload();
+      setVersion((v) => v + 1);
     } catch (x) {
-      setFailure((x as Error).message ?? String(x));
+      showToast((x as Error).message ?? String(x));
     }
   };
-  const remove = async (ids: string[]): Promise<void> => {
-    try {
-      if (await forget(ids, props.confirm)) reload();
-    } catch (x) {
-      setFailure((x as Error).message ?? String(x));
+  /** Open what the entry is about. */
+  const open = async (e: Entry): Promise<void> => {
+    if (e.kind === "question" || e.kind === "answer") {
+      const id = await chatOf(props.paper.id, e);
+      if (id) {
+        await openChat(id);
+        openAssistant();
+        return;
+      }
     }
+    const first = e.sources.find((s) => s.page > 0 && (!s.paper || s.paper === props.paper.id));
+    if (first) props.onGoTo(first.page, null);
+    else showToast(t("history.nothing_to_open"));
   };
 
   return (
-    <div class="history-panel">
-      <div class="history-head">
-        <p class="muted small">{(entries()?.length ?? 0) === 1 ? t("history.count_one") : t("history.count", { n: entries()?.length ?? 0 })}</p>
-        <Show when={shown().length > 0}>
-          <Button variant="quiet" icon="trash" onClick={() => void remove(shown().map((e) => e.id))}>
-            {only() ? t("history.forget_shown") : t("history.forget_all")}
-          </Button>
-        </Show>
-      </div>
+    <>
       <div class="history-kinds" role="group" aria-label={t("history.kinds")}>
         <button type="button" class="chip" aria-pressed={only() === null} onClick={() => setOnly(null)}>
           {t("history.all")}
         </button>
-        <For each={KINDS.filter((k) => (entries() ?? []).some((e) => e.kind === k))}>
+        <For each={AI_KINDS.filter((k) => (entries() ?? []).some((e) => e.kind === k))}>
           {(k) => (
             <button type="button" class="chip" aria-pressed={only() === k} onClick={() => setOnly(only() === k ? null : k)}>
               {t(`history.kind.${k}`)}
@@ -94,7 +262,6 @@ export function HistoryPanel(props: {
           )}
         </For>
       </div>
-      <Show when={failure()}>{(f) => <p class="error small">{f()}</p>}</Show>
       <Show when={!entries.loading} fallback={<Skeleton lines={4} />}>
         <Show when={shown().length > 0} fallback={<p class="muted">{t("history.none")}</p>}>
           <ul class="history-list">
@@ -102,13 +269,13 @@ export function HistoryPanel(props: {
               {(e) => (
                 <li class="history-entry" data-kind={e.kind}>
                   <div class="history-row">
-                    <span class="history-kind">{t(`history.kind.${e.kind}`)}</span>
-                    <span class="muted small">{when(e.at_ms)}</span>
+                    <button type="button" class="history-open" onClick={() => void open(e)} data-tip={t(e.kind === "question" || e.kind === "answer" ? "history.open_chat" : "history.open_page")}>
+                      <Icon name={e.kind === "question" ? "message-circle" : e.kind === "answer" ? "sparkles" : e.kind === "summary" ? "file-text" : "brain"} size={14} />
+                      <span class="history-kind">{t(`history.kind.${e.kind}`)}</span>
+                      <span class="muted small">{when(e.at_ms)}</span>
+                    </button>
                     <span class="history-actions">
-                      <Show when={e.kind !== "annotation"}>
-                        <IconButton icon="pencil" size="sm" label={t("history.correct")} onClick={() => (setDraft(e.edited ?? e.text), setEditing(e.id))} />
-                      </Show>
-                      <IconButton icon="trash" size="sm" label={t("history.delete")} onClick={() => void remove([e.id])} />
+                      <IconButton icon="pencil" size="sm" label={t("history.correct")} onClick={() => (setDraft(e.edited ?? e.text), setEditing(e.id))} />
                     </span>
                   </div>
                   <Show
@@ -138,23 +305,8 @@ export function HistoryPanel(props: {
                       </Button>
                     </div>
                   </Show>
-                  <Show when={e.sources.length > 0}>
-                    <div class="history-sources">
-                      <For each={e.sources.slice(0, 6)}>
-                        {(s) => (
-                          <Show when={s.page > 0 && (!s.paper || s.paper === props.paper.id)} fallback={<span class="muted small">{s.quote.slice(0, 60)}</span>}>
-                            <button type="button" class="loc-chip" data-tip={s.quote} onClick={() => props.onGoTo(s.page, null)}>
-                              {t("terms.page", { page: s.page })}
-                            </button>
-                          </Show>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={e.model || e.assets.length > 0}>
-                    <p class="muted small history-meta">
-                      {[e.model ? t("history.model", { model: e.model }) : "", e.assets.join(", ")].filter(Boolean).join(" · ")}
-                    </p>
+                  <Show when={e.model}>
+                    <p class="muted small history-meta">{t("history.model", { model: e.model ?? "" })}</p>
                   </Show>
                 </li>
               )}
@@ -162,6 +314,6 @@ export function HistoryPanel(props: {
           </ul>
         </Show>
       </Show>
-    </div>
+    </>
   );
 }

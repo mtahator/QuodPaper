@@ -50,6 +50,7 @@ import {
   leftWidth,
   marginView,
   onNavigate,
+  onOpenAssistant,
   rightPanel,
   rightWidth,
   setFocusMode,
@@ -283,6 +284,8 @@ export function App(): JSX.Element {
     }
   };
 
+  // The history opens a chat in the Assistant panel.
+  onOpenAssistant(() => setRightPanel("assistant"));
   // Location chips in notes go back to the place: the paper's tab comes forward, the passage
   // flashes once, a quoted mark opens its card.
   onNavigate((paper, page, y, annotation) => {

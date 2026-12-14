@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.6.0      Stability: experimental      Tier: T1
+Version: 0.7.0      Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -53,11 +53,16 @@ The store is the truth; a PDF is an export. Annotations belong to a **paper** (`
 |---|---|---|
 | `document.annotations` | `{ paper, file }` → `AnnotationSet` (the first time a file is seen for the paper, the annotations already in it are imported; ids the paper has used before are never imported again) | create |
 | `document.annotations_apply` | `{ paper, ops: [add { annotation } \| change { annotation } \| remove { id }] }` → `AnnotationSet` (one undoable edit; removing a note removes its replies) | create |
-| `document.annotations_undo` / `_redo` | `{ paper }` → `AnnotationSet` | create |
+| `document.annotations_undo` / `_redo` | `{ paper }` → `AnnotationSet` (undo: to the parent step; redo: to the child last left, else the newest) | create |
+| `document.annotations_history` | `{ paper }` → `AnnotationHistory { paper, head, redo?, steps: [HistoryStep { step, parent, at_ms, changes, action: added \| removed \| changed \| several, kind?, page?, id?, text }], marks: [{ step, name, at_ms }] }` (oldest first) | read |
+| `document.annotations_goto` | `{ paper, step }` → `AnnotationSet` (step 0: as first opened; undo up to the common ancestor, redo down; one write) | create |
+| `document.annotations_mark` | `{ paper, step, name? }` → `AnnotationHistory` (no name or empty: the mark is taken off; at most 80 characters) | create |
 | `document.annotate` | `{ paper, file }` → `Annotated { file, written, kept }`: a new file in the library's blob store = the given file's bytes + an incremental update with every annotation | create |
 
 `Annotation { id, page, kind, rect, quads, paths, line?, color "#rrggbb", opacity, width, font_size?, category?, body, text?, author?, parent?, resolved, created_ms, modified_ms, pristine }`; kinds `highlight | underline | strike_out | squiggly | note | free_text | ink | rectangle | ellipse | line | arrow`; categories `definition | method | result | question | to_check`.
 `AnnotationSet { paper, annotations, can_undo, can_redo, unsaved }` (`unsaved`: changes not yet written into the PDF).
+
+**History is a tree** (design `docs/design/history-2026-12-14.md`): every edit is a step whose parent is the step the paper was at; an edit made after going back starts a branch and nothing is discarded. Steps are kept with their inverse and are not trimmed. Databases from 0.6.0 and before become one line (the head: the last step not undone).
 
 Writing (ADR-006): standard subtypes with appearance streams; our id in `/NM`, category in `/Subj`, author in `/T`; notes get a closed `/Popup`; replies are `/Text` with `/IRT`; a resolved thread adds a `Review`/`Completed` state annotation. Unchanged imported annotations keep their original object; changed or deleted ones are dropped from `/Annots` (their popups and review states with them); kinds the Reader does not edit are never touched. Free text that is not Latin-1 has no appearance yet (P1.M3.PDF.5).
 
@@ -157,6 +162,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.7.0 (2026-12-14): the annotation history is a tree — `annotations_history`, `annotations_goto`, `annotations_mark`; an edit after Undo keeps the undone steps as a branch (founder request 2026-12-14).
 - 0.6.0 (2026-12-13): tables exactly (plan 2026-12-12 C6): `Cell.span`, `Cell.stars`, `Cell.found`; `Table.kinds`, `Table.notes`, `Table.regression`; model numbers are a header.
 - 0.5.1 (2026-12-13): `reference_fixes` / `set_reference_fixes` — fields of entries read by the language model (plan 2026-12-12 A6 c).
 - 0.5.0 (2026-12-13): `document.furniture`; mentions name every number (`targets`, panels, supplementary and not-in-paper); markers have a `style` (superscript, author–year, narrative, PDF links) and a `confidence`; references end at end matter and know `year_suffix` and `aliases`; objects have `parts` and `panels`, and kind `statement`; corrections of links (`link_overrides`, `set_link_overrides`, `clear_link_override`) (plan 2026-12-12 A1–A6).

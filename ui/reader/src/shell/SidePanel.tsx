@@ -55,7 +55,7 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
           <ReferencesPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} />
         </Match>
         <Match when={props.kind === "history"}>
-          <HistoryPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} confirm={props.confirm} />
+          <HistoryPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} />
         </Match>
         <Match when={props.kind === "bookmarks"}>
           <Bookmarks paper={props.paper as Paper} current={props.current} onGoTo={props.onGoTo} />

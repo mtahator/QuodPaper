@@ -3,6 +3,7 @@
 //! in the passage it names.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message};
@@ -244,21 +245,20 @@ impl Knowledge {
     /// the paper (a changed file has none).
     async fn kept(&self, cx: &Cx, paper: PaperId, hash: &str) -> Option<AiOutline> {
         let found = self.outlines.lock().get(hash).cloned();
-        let found = match found {
-            Some(o) => o,
-            None => {
-                let kept: Vec<Value> = self
-                    .call(cx, "workspace.get_outlines", json!({ "papers": [paper] }))
-                    .await
-                    .ok()?;
-                let data = &kept.first()?["data"];
-                if data["hash"].as_str() != Some(hash) {
-                    return None;
-                }
-                let o: AiOutline = serde_json::from_value(data["outline"].clone()).ok()?;
-                self.outlines.lock().insert(hash.to_string(), o.clone());
-                o
+        let found = if let Some(o) = found {
+            o
+        } else {
+            let kept: Vec<Value> = self
+                .call(cx, "workspace.get_outlines", json!({ "papers": [paper] }))
+                .await
+                .ok()?;
+            let data = &kept.first()?["data"];
+            if data["hash"].as_str() != Some(hash) {
+                return None;
             }
+            let o: AiOutline = serde_json::from_value(data["outline"].clone()).ok()?;
+            self.outlines.lock().insert(hash.to_string(), o.clone());
+            o
         };
         Some(AiOutline {
             paper,
@@ -392,7 +392,7 @@ pub(crate) fn quick_turn(q: &QuickRead) -> (String, Vec<Cite>) {
                 quote: p.quote.clone(),
                 numbers_ok: true,
             });
-            text.push_str(&format!("\n- {} [{n}]", p.text.trim()));
+            let _ = write!(text, "\n- {} [{n}]", p.text.trim());
             if !p.details.trim().is_empty() {
                 text.push_str(" — ");
                 text.push_str(p.details.trim());

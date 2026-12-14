@@ -220,6 +220,95 @@ pub struct AnnotationSet {
     pub unsaved: bool,
 }
 
+/// Input of `document.annotations_goto`: make a step of the paper's history its state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GoToStep {
+    /// The paper.
+    pub paper: PaperId,
+    /// The step (0: the paper as it was first opened).
+    pub step: u32,
+}
+
+/// Input of `document.annotations_mark`: name a step, or take its name off.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MarkStep {
+    /// The paper.
+    pub paper: PaperId,
+    /// The step (0: the paper as it was first opened).
+    pub step: u32,
+    /// The name (at most 80 characters); missing or empty takes the mark off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// What a step did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepAction {
+    /// One or more annotations were added.
+    Added,
+    /// One or more were removed.
+    Removed,
+    /// One or more were changed.
+    Changed,
+    /// Some of each.
+    Several,
+}
+
+/// One step of a paper's history: one edit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HistoryStep {
+    /// Its number (from 1).
+    pub step: u32,
+    /// The step it was made on (0: the paper as it was first opened).
+    pub parent: u32,
+    /// When.
+    pub at_ms: i64,
+    /// Annotations it changed.
+    pub changes: u32,
+    /// What it did.
+    pub action: StepAction,
+    /// The kind of its first annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AnnotationKind>,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// The annotation to go to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Its words: the marked text, else the note (at most 160 characters).
+    pub text: String,
+}
+
+/// A name given to a step.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StepMark {
+    /// The step.
+    pub step: u32,
+    /// Its name.
+    pub name: String,
+    /// When it was given.
+    pub at_ms: i64,
+}
+
+/// Output of `document.annotations_history`: every step (a tree: a step's parent may have other
+/// children, the branches), where the paper is now, and the marks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AnnotationHistory {
+    /// The paper.
+    pub paper: PaperId,
+    /// The step the annotations are at now (0: as first opened).
+    pub head: u32,
+    /// The step Redo goes to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redo: Option<u32>,
+    /// Every step, oldest first.
+    pub steps: Vec<HistoryStep>,
+    /// Marks, oldest first.
+    pub marks: Vec<StepMark>,
+}
+
 /// Output of `document.annotate`: the new version of the file, with every annotation written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Annotated {

@@ -411,6 +411,24 @@ impl Document {
             Permission::create()
         );
         reg!(
+            commands::ANNOTATIONS_HISTORY,
+            "Every step of a paper's annotation history (a tree), where it is now, and the marks",
+            annotations_history,
+            Permission::read()
+        );
+        reg!(
+            commands::ANNOTATIONS_GOTO,
+            "Make a step of a paper's annotation history its state",
+            annotations_goto,
+            Permission::create()
+        );
+        reg!(
+            commands::ANNOTATIONS_MARK,
+            "Name a step of a paper's annotation history, or take its name off",
+            annotations_mark,
+            Permission::create()
+        );
+        reg!(
             commands::PREPARATION,
             "How far preparation of a file has come",
             preparation
