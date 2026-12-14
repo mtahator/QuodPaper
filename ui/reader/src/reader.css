@@ -4204,9 +4204,6 @@ body,
   gap: 2px;
   color: var(--accent);
 }
-.history-step-time {
-  flex: none;
-}
 .history-step-actions {
   display: flex;
   flex: none;

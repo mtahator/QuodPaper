@@ -120,12 +120,17 @@ function Edits(props: { paper: Paper; onGoTo: (page: number, y: number | null) =
                   <button type="button" class="history-step-main" onClick={() => show(r.of)} disabled={!r.of?.page}>
                     <Icon name={r.of?.kind ? KIND_ICON[r.of.kind] : "book-open"} size={16} />
                     <span class="history-step-text">
-                      <span class="history-step-title">
-                        {r.of ? titleOf(r.of) : t("history.opened")}
-                        <Show when={r.of?.page}>{(p) => <span class="muted small"> · {t("terms.page", { page: p() })}</span>}</Show>
-                      </span>
+                      <span class="history-step-title">{r.of ? titleOf(r.of) : t("history.opened")}</span>
                       <Show when={r.of?.text}>
                         <span class="history-step-words muted small">{r.of?.text}</span>
+                      </Show>
+                      <Show when={r.of}>
+                        {(s) => (
+                          <span class="muted small">
+                            {s().page ? `${t("terms.page", { page: s().page ?? 0 })} · ` : ""}
+                            {when(s().at_ms)}
+                          </span>
+                        )}
                       </Show>
                       <Show when={markOf(r.step)}>
                         {(n) => (
@@ -135,7 +140,6 @@ function Edits(props: { paper: Paper; onGoTo: (page: number, y: number | null) =
                         )}
                       </Show>
                     </span>
-                    <Show when={r.of}>{(s) => <span class="muted small history-step-time">{when(s().at_ms)}</span>}</Show>
                   </button>
                   <span class="history-step-actions">
                     <Show when={r.state !== "current"}>
