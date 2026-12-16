@@ -560,6 +560,10 @@ this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
   - A page whose title, class and short description all miss is lost even if its first sentence
     would have named a method. The short description is written to say what a page is, so the
     loss is expected to be small; it is measured on the trial's 45 pages.
+  - **Measured on the trial (2026-12-16):** 23 of 44 pages passed stage A, so half the texts
+    were fetched. 20 pages are kept; the 2 lost against one stage are the two borderline pages
+    named above (*Calderón projector*, *Chebyshev nodes*). The hard cases of the trial
+    (differential-algebraic equations, adaptive step size, Boole's rule) are still kept.
 - **Not done before the download.** The pack in Settings, its §4.1 download and the engine's use
   of packs (resolving methods, §8) stay in E6 and later steps. The embedding model is still open
   (§14.1): the pack records its model, so Core can be rebuilt from the cache with another one
