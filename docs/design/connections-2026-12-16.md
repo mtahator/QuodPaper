@@ -503,6 +503,25 @@ this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
   paragraphs of Core take about an hour, as §9.6 estimated. Every page found its own paragraph
   first, and the nearest other page was the expected one: heat ↔ Laplace, PCA ↔ POD, BEM →
   Laplace.
+- **First trial download (2026-12-16, with the founder's yes).** `select --network --limit 50`:
+  4 requests, the first 50 titles of *Numerical analysis*. 7 titles were redirects (5 to pages
+  already listed), 1 was left out by title, 44 pages were read: 27 kept (14 by class, 13 by
+  formulas), 17 left out. Built with `e5-small-v2`: 417 paragraphs (about 15 a page, 24,505
+  words), 1,166 formulas, 601 links (13 with a relation sentence), 0.7 MB, embedding 11.8 s
+  (28 ms a paragraph). Every hash and page checked.
+  - One paragraph was 667 tokens, longer than the model's 512 even after the 1,500-character
+    cut, which is too generous for formulas. The builder now cuts only that paragraph, by the
+    share the server reports, and counts it in the report (1 here). A longer paragraph is
+    embedded by its beginning, as the app's search does.
+  - At this rate the whole Core is about 5,000 × 15 = 75,000 paragraphs, about 35 minutes of
+    embedding and about 130 MB, below the §9.2 estimate.
+  - Only 50 formulas were signed. Most of the rest are definitions and algebra, which have no
+    family. Some are lost to markup the E2 reader does not read yet (`\begin{align}`, `\left`,
+    `\,`, `\displaystyle`); that is E2 work, not the builder's.
+  - The rules left out pages a person would keep: *Differential-algebraic system of equations*
+    (42 formulas) and *Condition number* (58) have no section the roles call a formulation or an
+    algorithm, and *Boole's rule* has the class *Newton–Cotes formula*. These are tuned in the
+    scope file before the full run (§14.4).
 - **Not done before the download.** The pack in Settings, its §4.1 download and the engine's use
   of packs (resolving methods, §8) stay in E6 and later steps. The embedding model is still open
   (§14.1): the pack records its model, so Core can be rebuilt from the cache with another one

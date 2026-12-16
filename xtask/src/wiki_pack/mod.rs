@@ -295,7 +295,7 @@ fn build_and_check(
     )?;
     let total: u64 = r.bytes.values().sum();
     say(&format!(
-        "wrote {}: {} pages, {} paragraphs, {} formulas ({} signed), {} links; {} dims by {}; {:.1} MB; embedding {:.1} s",
+        "wrote {}: {} pages, {} paragraphs, {} formulas ({} signed), {} links; {} dims by {}; {:.1} MB; embedding {:.1} s ({} paragraphs cut to fit the model)",
         out.display(),
         m.pages,
         m.paragraphs,
@@ -305,7 +305,8 @@ fn build_and_check(
         m.dims,
         m.embedder,
         bytes_mb(total),
-        r.embed_seconds
+        r.embed_seconds,
+        r.shortened
     ));
     check(out)
 }

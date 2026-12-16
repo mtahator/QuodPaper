@@ -382,3 +382,16 @@ fn wiki_pack_reads_http_heads_and_encodes_values() {
         "{now}"
     );
 }
+
+#[test]
+fn wiki_pack_cuts_a_too_long_paragraph_on_a_word() {
+    let text = "one two three four five six seven eight nine ten";
+    assert_eq!(embed::shorten(text, 0.5), "one two three four five");
+    assert_eq!(embed::shorten(text, 1.0), text);
+    assert_eq!(embed::shorten(text, 0.0), "");
+    assert_eq!(
+        embed::shorten("abcdefghij", 0.5),
+        "abcde",
+        "no space: cut in the word"
+    );
+}

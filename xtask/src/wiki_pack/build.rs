@@ -30,6 +30,8 @@ pub struct Report {
     pub relations: usize,
     pub dims: usize,
     pub embed_seconds: f64,
+    /// Paragraphs whose vector is of their beginning only (too long for the model).
+    pub shortened: usize,
     pub bytes: BTreeMap<String, u64>,
 }
 
@@ -180,6 +182,7 @@ pub fn build(
         }
     }
     r.embed_seconds = started.elapsed().as_secs_f64();
+    r.shortened = embedder.shortened();
     if r.dims == 0 {
         r.dims = 1; // an empty pack still has a vector length
     }
