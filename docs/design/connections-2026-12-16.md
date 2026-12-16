@@ -742,6 +742,36 @@ that download anything (packs, models, crates, live pages) are started only with
    - It is measured on the golden pairs before the Core pack is built: are PCA/POD and BEM/MoM
      near each other?
    - This is a download, so the founder is asked first.
+   - **First measurement, offline (2026-12-16), local `e5-small-v2` (384 dims).** On the 23
+     fixture papers (text by `pdftotext`, first four pages) and the golden sets of §12:
+
+     | Text compared | Related pairs | Must-not pairs | Other pairs | Separates related from must-not | Partner in a paper's top 3 |
+     |---|---|---|---|---|---|
+     | Abstract | 0.88 (min 0.84) | 0.76 (max 0.79) | 0.82 (max 0.89) | always (AUC 1.0); 0.92 against other pairs | 19 of 22 |
+     | Mean of all paragraphs | 0.95 | 0.88 | 0.91 | AUC 0.98; 0.87 against other pairs | 13 of 22 |
+     | Closest two paragraphs | 0.90 | 0.82 | 0.86 | AUC 1.0; 0.83 against other pairs | — |
+     | Method names alone (§12 methods) | 0.85 | — | 0.81 | AUC 0.74 | — |
+
+     What it shows:
+     - **Same field, same method: dependable as a finder.** A paper's abstract finds its
+       related fixture paper first or within the top 3 in 19 of 22 cases, and every must-not
+       pair scores below every related pair.
+     - **Scores are bunched** (0.76–0.98 for any two papers), so a fixed threshold such as 0.8
+       means nothing. Nearness is used as a **rank within a paper's candidates** (or a score
+       against that paper's own mean), never as an absolute number.
+     - **Averaging a whole paper blurs it** (13 of 22): a paper is compared by its abstract, its
+       method section and its closest paragraphs, not by one mean vector.
+     - **Other names across fields: not by meaning.** By name alone PCA–POD scores 0.81 and
+       kriging–Gaussian process regression 0.76, at or below the mean of unrelated method names
+       (0.81). This is the case the engine exists for, so it rests on the other channels:
+       signatures (§5), names and relation sentences (§7), the pack's definitions and the model's
+       section-by-section verdict (§8). Meaning alone gives *same family* at most, as §7 says.
+     - Limits: 11 related and 4 must-not pairs, mostly from machine learning and PDEs; "other
+       pairs" are unlabelled and include some related ones.
+   - **Next measurement (needs a yes).** The same check on definitions rather than names: the
+     Wikipedia leads of the 32 methods of `methods.toml` (one or two requests through
+     `wiki-pack`), with e5-small and with one larger model (a download). The model whose
+     definitions put the golden pairs in each other's top 3 is the one Core is built with.
 2. **The model that makes cards in the app.** The local Qwen3-4B is measured on 50 sections
    first; when it is weak, the *connections* route goes to the API in *Hybrid* (C3).
 3. **Graph drawing.** The app's own code, or a library (a download; the founder is asked first).
