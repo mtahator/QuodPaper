@@ -1416,6 +1416,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-connections-adapter-pack"
+version = "0.1.0"
+dependencies = [
+ "ep-connections-contract",
+ "half",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "ep-connections-adapter-store"
 version = "0.1.0"
 dependencies = [
@@ -7084,10 +7098,16 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cargo_metadata",
+ "ep-connections-adapter-pack",
+ "ep-connections-contract",
+ "ep-connections-core",
  "ep-document",
+ "ep-inference-contract",
+ "ep-inference-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "toml 0.8.2",
 ]
 

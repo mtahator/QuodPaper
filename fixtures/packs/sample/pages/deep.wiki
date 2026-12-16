@@ -1,0 +1,1 @@
+This page sits in a category below the depth of the sample scope, so the builder never reaches it even though its class is an algorithm.

@@ -1,0 +1,10 @@
+'''Principal component analysis''' ('''PCA''') is a [[statistical method]] that finds the directions along which a set of observations varies most. The data are described in new coordinates, the principal components, ordered by the share of the variance each one explains.
+
+== Computation ==
+The observations are centred by subtracting their mean, and the covariance matrix of the centred data is formed. Its eigenvectors are the principal directions, and its eigenvalues are the variances along them; in practice the [[singular value decomposition]] of the data matrix gives both at once.
+
+== Relation to other methods ==
+In fluid dynamics and in the study of turbulence the same computation is known by another name. Applied to snapshots of a flow field, it is equivalent to [[proper orthogonal decomposition]], and in signal processing it appears as the discrete form of the [[Karhunen–Loève theorem|Karhunen–Loève transform]].
+
+* Short list item.
+* Another short list item that would be long enough to pass the paragraph length rule if lists were kept.

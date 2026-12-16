@@ -1,7 +1,7 @@
 # Connections engine — contract
 
 Version: 0.1.0      Stability: experimental      Tier: T1
-Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: graph queries, equation signatures, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections` (facade)
+Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: graph queries, equation signatures, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections-adapter-pack` (writes and reads one pack), `ep-connections` (facade)
 Design: `docs/design/connections-2026-12-16.md` · Plan: `docs/design/plan-2026-12-12-m6-m8.md` §8b (Stage E)
 
 ## Purpose
@@ -81,5 +81,31 @@ only. Not in version 1: boundary conditions near the equation (with E3, from the
 integrals and sums (`\int`, `\sum`: refused as not understood), primes (`u'`), the Maxwell,
 elasticity and Fredholm families, and `∂T/∂t` written with a slash.
 
+## Knowledge packs (format 1)
+A pack is one read-only folder (design §9.1, §9.8); the types are in `ep_connections_contract::pack`.
+
+| File | Holds |
+|---|---|
+| `manifest.toml` | `PackManifest { format, id, name, version, scope, pages, paragraphs, formulas, links, built_at, source, embedder, dims, signature_table, licence, attribution, files }`; `files` maps every other file to its SHA-256 |
+| `pages.jsonl` | `PackPage { title, page_id, revision, url, wikidata?, sections: [PackSection { title, level, role, kept }], redirects, aliases, reason }` |
+| `paragraphs.jsonl` | `PackParagraph { page, section, order, text }`; line *n* is vector *n* |
+| `vectors.f16` | one vector of `dims` per paragraph, unit length, f16 little endian |
+| `formulas.jsonl` | `PackFormula { page, section, latex, normal?, hash?, family? }` (signatures of §5) |
+| `links.jsonl` | `PackLink { from, to, to_page?, relation?, sentence? }`; a relation always comes with its sentence, word for word |
+
+Section roles: `lead`, `formulation`, `algorithm`, `uses`, `relations`, `other`, `skipped`.
+
+Promises:
+- The manifest is written last, after every other file; a pack opens only when every hash
+  matches and the counts are the manifest's. A newer `format` is refused, never guessed.
+- `Pack::nearest(query, k)` is exact (cosine over every vector), nearest first, ties by index.
+- `ep_connections_core::pack::cut(wikitext, min_chars)` is pure: the builder and the personal
+  pack (§9.4) cut pages the same way. Paragraphs are prose only (no lists, tables, captions,
+  templates or references), at least `min_chars` long, from sections not skipped.
+
+Packs are built by `cargo xtask wiki-pack` (design §9.8); only its `select --network` step
+downloads.
+
 ## Changelog
+- 0.2.0 (2026-12-16) — the knowledge pack format 1 (`pack` types, `PACK_FORMAT`), the page cutter in the core and the pack adapter, built ahead of E3–E5 so the Core download can start once allowed.
 - 0.1.0 (2026-12-16) — first version (E1): read commands over the engine's tables and the pack shelf; the `Tables` and `PackShelf` ports with fakes and conformance tests; the SQLite tables of design §11.2.

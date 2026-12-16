@@ -1,0 +1,53 @@
+[page."Laplace's equation"]
+file = "laplace.wiki"
+page_id = 101
+revision = 9001
+wikidata = "Q901"
+redirects = ["Laplace equation"]
+
+[page."Heat equation"]
+file = "heat.wiki"
+page_id = 102
+revision = 9002
+wikidata = "Q902"
+
+[page."Principal component analysis"]
+file = "pca.wiki"
+page_id = 103
+revision = 9003
+wikidata = "Q903"
+redirects = ["PCA"]
+
+[page."Kriging"]
+file = "kriging.wiki"
+page_id = 104
+revision = 9004
+wikidata = "Q904"
+
+[page."Boundary element method"]
+file = "bem.wiki"
+page_id = 105
+revision = 9005
+
+[page."Proper orthogonal decomposition"]
+file = "pod.wiki"
+page_id = 106
+revision = 9006
+wikidata = "Q906"
+
+[page."List of sample methods"]
+file = "list.wiki"
+page_id = 107
+revision = 9007
+
+[page."History of sample computing"]
+file = "history.wiki"
+page_id = 108
+revision = 9008
+wikidata = "Q908"
+
+[page."Too deep method"]
+file = "deep.wiki"
+page_id = 109
+revision = 9009
+wikidata = "Q909"

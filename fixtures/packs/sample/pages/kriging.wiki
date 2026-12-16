@@ -1,0 +1,7 @@
+'''Kriging''' is a method of interpolation in which the value at a new place is predicted as a weighted sum of the values measured nearby, with weights that follow from a model of how the values vary with distance.
+
+== Method ==
+A variogram is fitted to the measurements, and the weights are found by solving a linear system that makes the prediction unbiased and its variance as small as possible. In machine learning the same predictor is also known as [[Gaussian process regression]].
+
+== Uses ==
+It is used in mining to estimate the grade of ore between boreholes, in hydrology for rainfall maps, and in engineering to replace expensive simulations by cheap surrogate models.

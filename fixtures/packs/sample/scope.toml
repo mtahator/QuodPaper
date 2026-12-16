@@ -1,0 +1,11 @@
+id = "sample"
+name = "Sample methods"
+version = "0.1.0"
+scope = "Hand-written sample pages for the builder's tests"
+depth = 2
+target_pages = 6
+min_formulas = 3
+min_paragraph_chars = 120
+class_words = ["algorithm", "method", "equation", "model", "technique", "estimator", "decomposition"]
+skip_title_prefixes = ["List of", "History of"]
+categories = ["Sample methods"]

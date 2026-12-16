@@ -7,13 +7,21 @@ publish.workspace = true
 description = "Repository automation: architecture, schema and native-library checks"
 
 [dependencies]
+ep-connections-adapter-pack = { path = "../engines/connections/adapters/pack" }
+ep-connections-contract = { path = "../engines/connections/contract" }
+ep-connections-core = { path = "../engines/connections/core" }
 ep-document = { path = "../engines/document/facade" }
+ep-inference-contract = { path = "../engines/inference/contract" }
+ep-inference-core = { path = "../engines/inference/core" }
 anyhow.workspace = true
 cargo_metadata.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

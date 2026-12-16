@@ -1,0 +1,27 @@
+[item.Q901]
+classes = ["elliptic partial differential equation"]
+aliases = ["potential equation"]
+
+[item.Q902]
+classes = ["parabolic partial differential equation"]
+aliases = ["diffusion equation"]
+
+[item.Q903]
+classes = ["statistical method", "dimensionality reduction technique"]
+aliases = ["PCA", "Hotelling transform"]
+
+[item.Q904]
+classes = ["interpolation method"]
+aliases = ["Gaussian process regression"]
+
+[item.Q906]
+classes = ["mathematical concept"]
+aliases = ["POD"]
+
+[item.Q908]
+classes = ["aspect of history"]
+aliases = []
+
+[item.Q909]
+classes = ["algorithm"]
+aliases = []

@@ -1,0 +1,24 @@
+{{Short description|Second-order elliptic equation}}
+{{Infobox equation
+| name = Laplace's equation
+| field = {{nowrap|potential theory}}
+}}
+'''Laplace's equation''' is a second-order [[partial differential equation]] for a function whose second derivatives sum to zero at every point of a region.<ref>{{cite book |title=Sample book |year=2001}}</ref> It describes steady potentials, such as the temperature of a body that no longer changes, or the electric potential in a region without charge. It is a special case of [[Poisson's equation]] in which the source term is zero.
+
+== Definition ==
+In three dimensions, with Cartesian coordinates, the unknown function satisfies
+:<math>\frac{\partial^2 u}{\partial x^2} + \frac{\partial^2 u}{\partial y^2} + \frac{\partial^2 u}{\partial z^2} = 0,</math>
+which is written more briefly with the [[Laplace operator]] as <math>\nabla^2 u = 0</math> or as <math>\Delta u = 0</math>. Functions that satisfy it are called harmonic functions, and they are smooth inside the region.
+
+== Solution methods ==
+On simple shapes the equation is solved by separating the variables, which gives series of sines and exponentials. On general shapes it is solved numerically, by the [[finite difference method]], the [[finite element method]] or the [[boundary element method]], which only needs a mesh of the boundary.
+
+== Applications ==
+The equation appears in steady [[heat conduction]], in electrostatics, in the flow of an ideal fluid without vortices and in the slow seepage of water through soil, wherever a quantity is in balance with its neighbours.
+
+== History ==
+The equation is named after a mathematician who studied the attraction of bodies, and it was used long before it got its name. This paragraph is long enough but sits in a skipped section.
+
+== References ==
+{{reflist}}
+[[Category:Sample methods]]

@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 
 pub use ep_types::PaperId;
 
+pub mod pack;
+
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 /// Command names.
 pub mod commands {

@@ -1,0 +1,10 @@
+'''Proper orthogonal decomposition''' ('''POD''') is a way to find a small set of spatial modes that describe most of the energy of a series of snapshots of a field, such as a flow computed or measured at many times.
+
+== Formulation ==
+The snapshots are gathered as the columns of a matrix, and the modes are the eigenvectors of its correlation matrix, ordered by eigenvalue, so that the first modes keep the most energy.
+:<math>C = \frac{1}{m} X X^T</math>
+:<math>C \phi_k = \lambda_k \phi_k</math>
+:<math>u(x,t) \approx \sum_{k=1}^{r} a_k(t) \phi_k(x)</math>
+
+== Use in reduced models ==
+The leading modes are used as a basis on which the governing equations are projected, which gives reduced-order models that run far faster than the full simulation. The method is also known as the [[Karhunen–Loève theorem|Karhunen–Loève expansion]] in the theory of random processes.

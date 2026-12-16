@@ -447,6 +447,67 @@ them**, and kept.
 - **Possible later.** A small set of ready cards for the most common methods (a few hundred),
   shipped with a pack. It is added only if measurement shows cold starts are too slow.
 
+### 9.8 The builder before the first download (2026-12-16)
+
+The founder asked for the builder to be ready and tested before the Core pages are downloaded. So
+this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
+
+- **Where the parts live.**
+  - The pack format (manifest, page, paragraph, formula and link records) is in the contract, as
+    `PACK_FORMAT` 1.
+  - Cutting a page is in the core (`pack`): sections with their roles (§6), paragraphs, formulas
+    and relation sentences. It is pure, so the personal pack (§9.4) uses the same code in the app.
+  - Writing and reading a pack folder is the adapter `ep-connections-adapter-pack`. The reader
+    checks every SHA-256 of the manifest and finds the nearest paragraphs by an exact scan.
+  - Selecting and fetching pages, and embedding, are in `cargo xtask wiki-pack`.
+- **The scope is a file.** `engines/connections/packs/core.toml` holds the category trees, the
+  depth, the words that mark a method class in Wikidata, the formula and section rules and the
+  target page count. The rules are tuned there, not in code (§14.4).
+- **Wikidata classes by their labels.** A page is a method when the English label of one of its
+  *instance of* classes contains a scope word (algorithm, method, equation, model, …). Labels are
+  used rather than a list of Q-ids, so subclasses such as *iterative method* count too.
+- **Steps of the tool.**
+
+  | Step | What it does | Network |
+  |---|---|---|
+  | `plan` | Shows the scope and estimates the requests and time. | no |
+  | `select` | Walks the category trees, fetches the page texts and their Wikidata classes, keeps the pages the rules keep and writes `selected.jsonl` with each page's reason, then a report. | only with `--network` |
+  | `build` | Cuts, signs the formulas (§5), embeds the paragraphs, links the pages and writes the pack. | no |
+  | `sample` | `select` and `build` on the hand-written pages in `fixtures/packs/sample/`. | no |
+  | `check` | Opens a pack, checks every hash and the counts, and asks each page for its own nearest paragraph. | no |
+
+  Without `--network`, `select` answers only from its cache and stops at the first request it has
+  not seen. So a download always needs the flag, given after the founder's yes.
+- **Being polite to Wikipedia.** One request at a time, at least 1.5 s apart, a generic client
+  name, `maxlag=5`, and every `continue` followed. HTTP 429 and `maxlag` answers wait for
+  `Retry-After` (else 30 s, doubled up to 5 minutes) and go on. Every answer is cached by its
+  URL, so a stopped run starts again where it stopped.
+- **Embedding.** The tool starts the pinned `llama-server` (`.natives/llama-cpp-cpu`) with
+  `--embedding` on 127.0.0.1 with a key, sends batches of 32 paragraphs (with the model family's
+  passage words, as the app does), and stores unit-length vectors as f16. `--embedder fake` gives
+  repeatable vectors from the text, for tests.
+- **Two differences from §9.1, until decided.**
+  - Paragraphs are `paragraphs.jsonl`, not zstd: the `zstd` crate is a download, waiting for a
+    yes. At about 125,000 paragraphs this is about 60 MB instead of 20 MB.
+  - Formulas are `formulas.jsonl` (LaTeX, normal form, hash, family), not `signatures.bin`. They
+    are small, and the text form can be read and checked by hand.
+- **Tests.** Cutting, roles and relation sentences on hand-written wikitext; the selection rules;
+  the API answers and the 429 wait with a fake transport (no network); a pack written, reopened,
+  searched and refused when a byte changes; and the whole `sample` run with the fake embedder.
+  The sample pages are written for these tests, not copied from Wikipedia.
+- **Measured on the sample (2026-12-16).** 8 titles in 4 categories (one below the depth, not
+  reached): 6 pages kept (4 by Wikidata class, 2 by formulas), 2 left out by title. 19
+  paragraphs (758 words), 12 formulas (6 signed: 4 Laplace, 1 diffusion, 1 eigenproblem), 19
+  links (5 with a relation sentence). With the local `e5-small-v2` (384 dims) through
+  `llama-server` on the processor, the 19 paragraphs took 0.5 s; at that rate the ~125,000
+  paragraphs of Core take about an hour, as §9.6 estimated. Every page found its own paragraph
+  first, and the nearest other page was the expected one: heat ↔ Laplace, PCA ↔ POD, BEM →
+  Laplace.
+- **Not done before the download.** The pack in Settings, its §4.1 download and the engine's use
+  of packs (resolving methods, §8) stay in E6 and later steps. The embedding model is still open
+  (§14.1): the pack records its model, so Core can be rebuilt from the cache with another one
+  without downloading again.
+
 ## 10. Finding, typing and explaining connections
 
 ### 10.1 Channels (candidate finders)
@@ -631,6 +692,8 @@ that download anything (packs, models, crates, live pages) are started only with
 
 - E2 needs only Document and Understanding.
 - E6 needs the embedding model decided (§14).
+- The pack builder, format and reader (§9.8) were built ahead of E3–E5 on 2026-12-16, at the
+  founder's request, so the Core download can start once it is allowed.
 - E7 shares the arXiv source download with D3.
 
 ## 14. Decisions still open

@@ -1,0 +1,20 @@
+[category."Sample methods"]
+pages = ["Laplace's equation", "Heat equation", "List of sample methods", "History of sample computing"]
+subcats = ["Sample statistics", "Sample boundary methods"]
+
+[category."Sample statistics"]
+pages = ["Principal component analysis", "Kriging"]
+subcats = ["Sample deep statistics"]
+
+[category."Sample boundary methods"]
+pages = ["Boundary element method", "Proper orthogonal decomposition", "Heat equation"]
+subcats = []
+
+[category."Sample deep statistics"]
+pages = []
+subcats = ["Sample deepest statistics"]
+
+# Depth 3: below the sample scope's depth of 2, so never reached.
+[category."Sample deepest statistics"]
+pages = ["Too deep method"]
+subcats = []

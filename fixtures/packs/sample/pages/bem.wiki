@@ -1,0 +1,8 @@
+The '''boundary element method''' ('''BEM''') solves linear [[partial differential equation]]s that have been written as integral equations on the boundary of a region, so that only the boundary needs a mesh.
+
+== Formulation ==
+For Laplace's equation <math>\nabla^2 u = 0</math> in a region, Green's identity turns the problem into an integral over the boundary, with the fundamental solution <math>G(x,y) = \frac{1}{4\pi |x-y|}</math> as kernel. The unknowns are the values of the function and of its normal derivative on the boundary.
+:<math>c(x) u(x) + \int_\Gamma u \frac{\partial G}{\partial n} \, d\Gamma = \int_\Gamma G \frac{\partial u}{\partial n} \, d\Gamma</math>
+
+== Discretisation ==
+The boundary is cut into elements, the integral equation is collocated at their nodes, and a dense linear system is solved. In electromagnetics a close relative is known as the [[method of moments]], and it is a variant of the [[Galerkin method]] when weighted residuals are used.

@@ -1,0 +1,384 @@
+#![allow(clippy::unwrap_used)]
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use ep_connections_adapter_pack::Pack;
+use ep_connections_contract::Relation;
+
+use super::api::{Api, Reply, Transport, enc, retry_after_of, status_of};
+use super::source::{Folder, Source};
+use super::*;
+
+fn sample_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/packs/sample")
+}
+
+fn sample_scope() -> Scope {
+    Scope::load(&sample_dir().join("scope.toml")).unwrap()
+}
+
+fn sample(scope: &Scope, limit: Option<usize>) -> select::Selection {
+    let mut src = Folder::open(&sample_dir()).unwrap();
+    select::select(&mut src, scope, limit, &mut |_| {}).unwrap()
+}
+
+#[test]
+fn the_core_scope_reads() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let s = Scope::load(&root.join("engines/connections/packs/core.toml")).unwrap();
+    assert_eq!((s.id.as_str(), s.depth, s.target_pages), ("core", 3, 5000));
+    assert_eq!(s.categories.len(), 18);
+    assert!(s.class_words.iter().any(|w| w == "algorithm"));
+}
+
+#[test]
+fn wiki_pack_keeps_method_pages_and_says_why() {
+    let sel = sample(&sample_scope(), None);
+    let kept: Vec<(&str, &str)> = sel
+        .kept
+        .iter()
+        .map(|c| (c.page.title.as_str(), c.reason.as_str()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (
+                "Boundary element method",
+                "formulas: 3, section: Formulation"
+            ),
+            (
+                "Heat equation",
+                "class: parabolic partial differential equation"
+            ),
+            ("Kriging", "class: interpolation method"),
+            (
+                "Laplace's equation",
+                "class: elliptic partial differential equation"
+            ),
+            ("Principal component analysis", "class: statistical method"),
+            (
+                "Proper orthogonal decomposition",
+                "formulas: 3, section: Formulation"
+            ),
+        ]
+    );
+    let dropped: Vec<&str> = sel.dropped.iter().map(|d| d.0.as_str()).collect();
+    assert_eq!(
+        dropped,
+        ["History of sample computing", "List of sample methods"]
+    );
+    // "Heat equation" sits in two categories and is met once; "Too deep method" is below the depth.
+    assert_eq!((sel.categories, sel.titles), (4, 8));
+    assert_eq!(sel.kept[1].category, "Sample methods");
+}
+
+#[test]
+fn wiki_pack_rules_follow_the_scope() {
+    let mut scope = sample_scope();
+    scope.depth = 0;
+    let sel = sample(&scope, None);
+    assert_eq!(
+        sel.kept
+            .iter()
+            .map(|c| c.page.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Heat equation", "Laplace's equation"]
+    );
+
+    let mut scope = sample_scope();
+    scope.min_formulas = 4;
+    scope.class_words = vec!["statistical".into()];
+    let sel = sample(&scope, None);
+    let kept: Vec<&str> = sel.kept.iter().map(|c| c.page.title.as_str()).collect();
+    assert_eq!(
+        kept,
+        ["Principal component analysis"],
+        "no other page has 4 formulas"
+    );
+    let why = &sel.dropped.iter().find(|d| d.0 == "Kriging").unwrap().1;
+    assert_eq!(why, "no method class (interpolation method), 0 formulas");
+
+    let sel = sample(&sample_scope(), Some(3));
+    let fetched = sel.kept.len() + sel.dropped.iter().filter(|d| d.1 != "title").count();
+    assert_eq!(fetched, 3, "a trial run stops the walk at the limit");
+}
+
+#[test]
+fn wiki_pack_builds_the_sample_pack() {
+    let d = tempfile::tempdir().unwrap();
+    let scope = sample_scope();
+    let sel = sample(&scope, None);
+    let (m, r) = build::build(
+        &sel,
+        &scope,
+        "sample",
+        &mut embed::Fake,
+        d.path(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        (m.pages, m.dims, m.embedder.as_str()),
+        (6, 64, "fake-words-64")
+    );
+    assert_eq!(m.licence, "CC BY-SA 4.0");
+    assert!(r.paragraphs >= 15, "{r:?}");
+    assert!(
+        r.families.get("Laplace").copied().unwrap_or(0) >= 2,
+        "{:?}",
+        r.families
+    );
+    assert_eq!(r.families.get("Diffusion"), Some(&1), "{:?}", r.families);
+
+    let pack = Pack::open(d.path()).unwrap();
+    let page =
+        |t: &str| u32::try_from(pack.pages.iter().position(|p| p.title == t).unwrap()).unwrap();
+    let (heat, laplace, pca, pod) = (
+        page("Heat equation"),
+        page("Laplace's equation"),
+        page("Principal component analysis"),
+        page("Proper orthogonal decomposition"),
+    );
+    // Through the redirect "Laplace equation".
+    let l = pack
+        .links
+        .iter()
+        .find(|l| l.from == heat && l.to_page == Some(laplace))
+        .unwrap();
+    assert_eq!(l.relation, Some(Relation::GeneralisationOf));
+    let l = pack
+        .links
+        .iter()
+        .find(|l| l.from == pca && l.to_page == Some(pod))
+        .unwrap();
+    assert_eq!(l.relation, Some(Relation::Equivalent));
+    let quote = l.sentence.as_deref().unwrap();
+    assert!(
+        pack.paragraphs
+            .iter()
+            .any(|p| p.page == pca && p.text.contains(quote)),
+        "quotes exist word for word"
+    );
+
+    assert!(
+        pack.paragraphs
+            .iter()
+            .all(|p| !p.text.contains("skipped section") && !p.text.contains("cell text"))
+    );
+    let lap = &pack.pages[laplace as usize];
+    assert_eq!(lap.url, "https://en.wikipedia.org/wiki/Laplace's_equation");
+    assert_eq!(
+        (lap.redirects.clone(), lap.aliases.clone()),
+        (
+            vec!["Laplace equation".to_owned()],
+            vec!["potential equation".to_owned()]
+        )
+    );
+    assert!(
+        pack.formulas
+            .iter()
+            .any(|f| f.page == heat && f.family.as_deref() == Some("Diffusion"))
+    );
+    check(d.path()).unwrap();
+}
+
+type Shared<T> = Rc<RefCell<Vec<T>>>;
+type Answer = Box<dyn FnMut(&str, usize) -> Reply>;
+
+/// Answers from a script, keeping every URL asked.
+struct Script {
+    asked: Shared<String>,
+    answer: Answer,
+}
+
+impl Transport for Script {
+    fn get(&mut self, url: &str) -> anyhow::Result<Reply> {
+        let n = self.asked.borrow().len();
+        self.asked.borrow_mut().push(url.to_owned());
+        Ok((self.answer)(url, n))
+    }
+}
+
+fn ok(body: &str) -> Reply {
+    Reply {
+        status: 200,
+        retry_after: None,
+        body: body.into(),
+    }
+}
+
+fn api(
+    dir: &std::path::Path,
+    network: bool,
+    answer: impl FnMut(&str, usize) -> Reply + 'static,
+) -> (Api, Shared<String>, Shared<Duration>) {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let waits = Rc::new(RefCell::new(Vec::new()));
+    let w = waits.clone();
+    let t = Script {
+        asked: asked.clone(),
+        answer: Box::new(answer),
+    };
+    let api = Api::new(Box::new(t), &dir.join("cache"), network, Duration::ZERO)
+        .with_sleep(Box::new(move |d| w.borrow_mut().push(d)));
+    (api, asked, waits)
+}
+
+#[test]
+fn wiki_pack_api_follows_continue_and_reads_members() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut a, asked, _) = api(d.path(), true, |url, _| {
+        if url.contains("cmcontinue") {
+            ok(r#"{"query":{"categorymembers":[{"ns":14,"title":"Category:Sub"}]}}"#)
+        } else {
+            ok(
+                r#"{"continue":{"cmcontinue":"page|X","continue":"-||"},"query":{"categorymembers":[{"ns":0,"title":"Heat equation"},{"ns":2,"title":"User:x"}]}}"#,
+            )
+        }
+    });
+    let m = a.members("Heat transfer").unwrap();
+    assert_eq!(
+        (m.pages, m.subcats),
+        (vec!["Heat equation".to_owned()], vec!["Sub".to_owned()])
+    );
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[0].starts_with("https://en.wikipedia.org/w/api.php?action=query"));
+    assert!(
+        asked[0].contains("cmtitle=Category%3AHeat%20transfer") && asked[0].contains("maxlag=5")
+    );
+    assert!(asked[1].contains("cmcontinue=page%7CX"));
+}
+
+#[test]
+fn wiki_pack_api_merges_pages_and_reads_items() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut a, _, _) = api(d.path(), true, |url, _| {
+        if url.contains("wikidata") && url.contains("labels") {
+            ok(
+                r#"{"entities":{"Q1":{"labels":{"en":{"value":"partial differential equation"}}},"Q2":{"labels":{}}}}"#,
+            )
+        } else if url.contains("wikidata") {
+            ok(
+                r#"{"entities":{"Q9":{"claims":{"P31":[{"mainsnak":{"datavalue":{"value":{"id":"Q1"}}}},{"mainsnak":{"datavalue":{"value":{"id":"Q2"}}}}]},"aliases":{"en":[{"value":"diffusion equation"}]}}}}"#,
+            )
+        } else if url.contains("rdcontinue") {
+            ok(
+                r#"{"query":{"pages":[{"pageid":5,"title":"Heat equation","redirects":[{"title":"Heat diffusion"}]}]}}"#,
+            )
+        } else {
+            ok(
+                r#"{"continue":{"rdcontinue":"5|1"},"query":{"pages":[{"pageid":5,"title":"Heat equation","revisions":[{"revid":77,"slots":{"main":{"content":"Text."}}}],"pageprops":{"wikibase_item":"Q9"},"redirects":[{"title":"Heat eq"}]},{"title":"Nothing","missing":true}]}}"#,
+            )
+        }
+    });
+    let pages = a
+        .pages(&["Heat equation".into(), "Nothing".into()])
+        .unwrap();
+    assert_eq!(pages.len(), 1);
+    let p = &pages[0];
+    assert_eq!(
+        (
+            p.page_id,
+            p.revision,
+            p.wikitext.as_str(),
+            p.wikidata.as_deref()
+        ),
+        (5, 77, "Text.", Some("Q9"))
+    );
+    assert_eq!(p.redirects, ["Heat eq", "Heat diffusion"]);
+    let items = a.items(&["Q9".into()]).unwrap();
+    assert_eq!(items["Q9"].classes, ["partial differential equation", "Q2"]);
+    assert_eq!(items["Q9"].aliases, ["diffusion equation"]);
+}
+
+#[test]
+fn wiki_pack_api_waits_when_asked_and_caches_answers() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut a, asked, waits) = api(d.path(), true, |_, n| match n {
+        0 => Reply {
+            status: 429,
+            retry_after: Some(7),
+            body: String::new(),
+        },
+        1 => Reply {
+            status: 429,
+            retry_after: None,
+            body: String::new(),
+        },
+        2 => ok(r#"{"error":{"code":"maxlag","info":"lagged"}}"#),
+        _ => ok(r#"{"query":{}}"#),
+    });
+    a.get("https://en.wikipedia.org/w/api.php?x=1").unwrap();
+    assert_eq!(
+        *waits.borrow(),
+        [
+            Duration::from_secs(7),
+            Duration::from_secs(60),
+            Duration::from_secs(120)
+        ]
+    );
+    assert_eq!(asked.borrow().len(), 4);
+    // The second time comes from the cache.
+    a.get("https://en.wikipedia.org/w/api.php?x=1").unwrap();
+    assert_eq!(asked.borrow().len(), 4);
+    assert_eq!(a.cached(), 1);
+
+    let (mut a, _, _) = api(d.path(), true, |_, _| Reply {
+        status: 404,
+        retry_after: None,
+        body: String::new(),
+    });
+    assert!(
+        a.get("https://en.wikipedia.org/w/api.php?x=2")
+            .unwrap_err()
+            .to_string()
+            .contains("HTTP 404")
+    );
+    let (mut a, _, _) = api(d.path(), true, |_, _| {
+        ok(r#"{"error":{"code":"badvalue","info":"no"}}"#)
+    });
+    assert!(a.get("https://en.wikipedia.org/w/api.php?x=3").is_err());
+    assert_eq!(a.cached(), 1, "errors are not cached");
+}
+
+#[test]
+fn wiki_pack_never_downloads_without_the_flag() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut a, asked, _) = api(d.path(), false, |_, _| ok("{}"));
+    let e = a.members("Heat transfer").unwrap_err().to_string();
+    assert!(
+        e.contains("not in the cache") && e.contains("--network"),
+        "{e}"
+    );
+    assert!(asked.borrow().is_empty());
+}
+
+#[test]
+fn wiki_pack_reads_http_heads_and_encodes_values() {
+    let head = "HTTP/1.1 301 Moved\r\nLocation: x\r\n\r\nHTTP/2 429\r\nretry-after: 12\r\n\r\n";
+    assert_eq!(
+        (status_of(head), retry_after_of(head)),
+        (Some(429), Some(12))
+    );
+    assert_eq!(
+        retry_after_of("HTTP/2 429\r\nRetry-After: Wed, 21 Oct 2026 07:28:00 GMT\r\n"),
+        None
+    );
+    assert_eq!(
+        enc("Category:Heat transfer|Kármán"),
+        "Category%3AHeat%20transfer%7CK%C3%A1rm%C3%A1n"
+    );
+    assert_eq!(
+        build::page_url("Karhunen–Loève theorem"),
+        "https://en.wikipedia.org/wiki/Karhunen%E2%80%93Lo%C3%A8ve_theorem"
+    );
+    let now = build::now_utc();
+    assert!(
+        now.len() == 20 && now.ends_with('Z') && now.as_bytes()[10] == b'T',
+        "{now}"
+    );
+}

@@ -1,0 +1,44 @@
+# Scope of the Core knowledge pack (design docs/design/connections-2026-12-16.md §9.2, §9.8).
+# Read by `cargo xtask wiki-pack`. The rules are tuned here, not in code (§14.4).
+
+id = "core"
+name = "Core methods"
+version = "0.1.0"
+scope = "English Wikipedia pages that are a method, an algorithm, an equation or a model"
+# Category trees are walked to this depth (the tree's own category is depth 0).
+depth = 3
+# The count the rules are tuned toward; the builder reports how far it is.
+target_pages = 5000
+# Second rule: at least this many formulas and a formulation- or algorithm-like section.
+min_formulas = 3
+# Paragraphs shorter than this are left out.
+min_paragraph_chars = 120
+# A page is a method when the English label of one of its Wikidata "instance of" classes
+# contains one of these words (so "iterative method" and "partial differential equation" count).
+class_words = [
+    "algorithm", "method", "equation", "model", "technique", "estimator", "filter",
+    "transform", "decomposition", "numerical scheme", "statistical test",
+]
+# Titles that start with these are never kept.
+skip_title_prefixes = ["List of", "Outline of", "Timeline of", "Glossary of", "History of", "Index of"]
+
+categories = [
+    "Numerical analysis",
+    "Numerical differential equations",
+    "Partial differential equations",
+    "Equations of physics",
+    "Optimization algorithms and methods",
+    "Statistical methods",
+    "Machine learning algorithms",
+    "Algorithms",
+    "Signal processing",
+    "Computational fluid dynamics",
+    "Finite element method",
+    "Integral transforms",
+    "Numerical linear algebra",
+    "Stochastic processes",
+    "Estimation theory",
+    "Control theory",
+    "Heat transfer",
+    "Electromagnetism",
+]

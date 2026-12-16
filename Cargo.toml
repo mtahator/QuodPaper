@@ -48,6 +48,7 @@ members = [
     "engines/connections/contract",
     "engines/connections/core",
     "engines/connections/adapters/store",
+    "engines/connections/adapters/pack",
     "engines/connections/facade",
 ]
 

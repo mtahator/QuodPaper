@@ -1,0 +1,3 @@
+This is a list of methods used in the sample pages, which only exists to test that lists of pages are never kept by the pack builder.
+* [[Laplace's equation]]
+* [[Heat equation]]

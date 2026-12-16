@@ -1,0 +1,23 @@
+{{Short description|Equation of diffusion of heat}}
+The '''heat equation''' is a [[parabolic partial differential equation]] that describes how temperature spreads through a body over time. It was first written for heat in solids, and the same form describes the diffusion of a substance in a fluid.
+
+== Statement ==
+For a temperature <math>u(x,t)</math> in a body with thermal diffusivity <math>\alpha</math>, the equation reads
+:<math>\frac{\partial u}{\partial t} = \alpha \nabla^2 u</math>
+and it needs an initial temperature and conditions on the boundary of the body to have a single solution.
+
+== Steady state ==
+When the temperature no longer changes, the time derivative is zero. In the steady state the heat equation reduces to [[Laplace equation|Laplace's equation]], so steady conduction problems are potential problems.
+
+== Numerical solution ==
+The equation is solved numerically by stepping in time: the explicit method is simple but needs small steps, while the [[Crank–Nicolson method]] is stable for any step and second-order accurate.
+
+{| class="wikitable"
+|-
+! Scheme !! Order
+|-
+| Explicit Euler with a long enough cell text to pass the length rule if it were kept || 1
+|}
+
+== See also ==
+* [[Diffusion equation]]
