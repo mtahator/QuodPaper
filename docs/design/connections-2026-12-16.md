@@ -1,0 +1,637 @@
+# Connections between papers: methods, equations and their sources
+
+Date: 2026-12-16 · Status: approved by the founder's request of 2026-12-16 (design talk of
+2026-12-15/16) · New engine: **Connections** (`ep-connections-*`) · Plan: Stage E of
+`docs/design/plan-2026-12-12-m6-m8.md` (§8b).
+
+## 1. What the founder asked
+
+- An engine that finds **connections between PDFs**, from two papers up to any number. Every
+  connection says **what it is for**, and hovering over an edge explains it.
+- The engine is **independent** (its own contract, core, adapters and facade). It may use what the
+  other engines already make: embeddings, the summaries of a paper, shared words, and the AI
+  reading both paragraphs that share them.
+- The connection that matters most is the one words do not show. A paper on the **boundary
+  element method for Laplace's equation** must connect to a paper on **heat conduction** because
+  of the equation: the steady heat equation *is* Laplace's equation.
+- **Methods, not only equations, are abstracted.** One method has different names in different
+  fields (PCA in statistics, POD in fluids, Karhunen–Loève in signal processing, EOF in climate
+  science). The engine says that the method is the same, and names it in both.
+- Many papers only **name** a method. So the engine **goes back through the references** (and
+  arXiv `.tex` when there is one) to the sources that explain it, and reads them the same way, until
+  it reaches the idea and its abstraction.
+- **Wikipedia is the first step**: a fast, reliable source for what a method does. The pages are
+  not looked up only by "also known as". The engine understands what each page's method solves,
+  compares pages with each other and with papers, and does this **section by section and paragraph
+  by paragraph**. History, references and similar parts are left out.
+- **Sources are always read as well**, whether Wikipedia found a match or not, for accuracy.
+- The Wikipedia part comes as **knowledge packs**: a first pack of about **5,000 pages**, then about
+  **30,000**. Packs are downloaded **in the app when needed**.
+- Later, but not now: the citation graph between papers ("connected papers" style: who cites whom,
+  shared references). For now, **methods, equations and what a paper can do** are what makes the
+  engine worth having.
+
+## 2. Goals and non-goals
+
+**Goals**
+1. A typed, explained edge between two papers whenever they share an equation, a method (whatever
+   it is called), a problem, a dataset or a source, with the evidence on both sides.
+2. Cross-field links: the same mathematics or the same method under other names is found and
+   named.
+3. Works for 2 papers or a whole library, incrementally: a new paper is compared with what is
+   indexed, never all against all.
+4. Every claim on an edge stands on quotes that exist word for word (in a paper, a Wikipedia
+   paragraph or a source). If a quote does not exist, the claim is not shown.
+5. Works offline with the packs installed and the local model. The network (sources, live
+   Wikipedia) is used only when the person allows it, and never for an air-gapped paper.
+
+**Non-goals (now)**
+- A citation-graph explorer in the "connected papers" style (later: §13, E11).
+- Agreement and contradiction between claims (later).
+- Writing anything to Wikipedia, Zotero or any outside service.
+
+## 3. Words used here
+
+| Word | Meaning |
+|---|---|
+| **Unit** | A section of a paper or a Wikipedia page, with its role. |
+| **Paragraph** | The unit of embedding: one prose paragraph (about 70 words on Wikipedia), never a heading, list, table, caption or formula. |
+| **Equation signature** | The normal form of an equation, without names or constants, plus its class (§5). |
+| **Method card** | A field-neutral description of a method: input, output, objective, computational core, assumptions and steps. Each line has a quote (§6). |
+| **Method node** | One method in the **method registry**: a canonical name, all its names, its card, its core equations, its sources and its relations (§7). |
+| **Knowledge pack** | A downloadable bundle of Wikipedia pages. It holds paragraphs, vectors, cards, signatures and links (§9). |
+| **Source** | A work cited where a method is named, read to understand the method (§8). |
+| **Shadow paper** | A source read by the engine but not added to the person's library. |
+| **Edge** | A typed connection between two papers (or between a paper and a method node) with evidence and an explanation (§10). |
+
+## 4. The engine
+
+### 4.1 Place and crates
+
+- `ep-connections-contract`: the types and commands.
+- `ep-connections-core` (pure, no I/O), with these modules:
+  - `signature` (equations)
+  - `card` (method cards: section map, reduce, quote checks)
+  - `registry` (method nodes and their merging)
+  - `channels/*` (candidate finders)
+  - `fuse` (scores, calibration, edge types)
+  - `explain` (verifier input and output, quote checks)
+  - `pack` (pack reading and validation)
+  - `graph` (edges, incremental updates)
+- `ep-connections-adapter-store`: the engine's tables (through the workspace store conventions)
+  and the pack files on disk (memory-mapped vectors).
+- `ep-connections`: the facade (bus commands, background work).
+
+It sits **above** Document, Understanding, Knowledge, Inference and Workspace in the engine order
+(`cargo xtask arch-check`), and talks to them **only through their contracts over the bus**:
+
+| It needs | From | Contract |
+|---|---|---|
+| Sections with roles, and passages with their place on the page | Knowledge | `knowledge.passages`, `knowledge.index_paper` |
+| Formulas as LaTeX/MathML, with page and box | Document | the intel formula and object commands |
+| Reference entries with DOIs, and citation markers linked to entries (A2, A3) | Document | the intel references and mentions commands |
+| Symbols, glossary, units and the methods card (C8) | Understanding | `understanding.*` |
+| Embeddings and model calls (with the Local / API / Hybrid routes, C3) | Inference | `inference.embed`, `inference.chat` |
+| Open scholarly metadata, abstracts, open-access text, arXiv source, Wikipedia pages | Knowledge (scholar adapter: one HTTP client, rate limits, cache, network gate, Replay) | new commands (§8.4) |
+| Storage of shadow papers' files | Workspace | `workspace.*` |
+
+All network access goes through the knowledge engine's one HTTP client. So the network switch,
+the air-gap switch (C3) and recorded-response tests stay in one place.
+
+### 4.2 The pipeline
+
+```
+paper ─► 1 profile ─► 2 resolve methods ─► 3 candidates (channels) ─► 4 fuse & type
+          (units,        (registry → pack →      (equation, method,        (calibrated,
+           paragraphs,    sources, always)        meaning, words, refs,     mutual top-k)
+           equations,                             quantities, data)              │
+           cards)                                                                ▼
+                                                     6 store graph ◄── 5 verify & explain
+                                                     (incremental)      (section by section,
+                                                                         quotes checked)
+```
+
+## 5. Equation signatures (deterministic)
+
+**Input.** The formulas of a paper (Document intel, LaTeX and MathML) and the `<math>` LaTeX of
+Wikipedia pages. These are parsed with the Understanding parsers (`latex.rs`, `mathml.rs`).
+
+**Normal form.**
+1. **Names out.** The unknown field becomes `f`, coordinates become `x_i`, time becomes `t`,
+   parameters become `c_k` (by role: what is differentiated, what it is differentiated by, what is
+   constant). `T`, `u`, `φ`, `ψ` and `p` in the same role give the same form.
+2. **Operators named.** The forms `∂²/∂x²+∂²/∂y²(+∂²/∂z²)`, `∇²` and `Δ` become `Lap`.
+   Likewise `∇·` → `Div`, `∇` → `Grad`, `∂/∂t` → `Dt`, `∂²/∂t²` → `Dtt`, `∫_∂Ω … dS` →
+   `BoundaryInt`, `Σ` → `Sum`, `A v = λ v` → `Eig`, `min ‖·‖²` → `LeastSq`, and so on. The table of
+   forms is versioned in the core.
+3. **Constants folded.** Positive constant factors become `c`, and the sides are ordered: `ρc_p
+   ∂T/∂t = k∇²T + q` → `Dt f = c·Lap f + s`.
+4. **Special cases recorded.** "Steady" (`Dt f = 0`, or no `t`), "no source" (`s = 0`) and
+   "linear" each give a reduced form. The steady heat equation reduces to `Lap f = 0`, which is
+   also Laplace's equation. Both forms are kept, so the match is found and explained ("steady state
+   of the heat equation").
+
+**Class.**
+- Order and linearity.
+- Type: elliptic, parabolic or hyperbolic.
+- Steady or transient.
+- Boundary conditions, when written nearby: Dirichlet, Neumann or Robin.
+- **Family**, a versioned list: Laplace, Poisson, Helmholtz, diffusion/heat, wave,
+  advection–diffusion, Navier–Stokes, Stokes, Maxwell, Schrödinger, elasticity, eigenproblem, least
+  squares, linear system, ODE IVP, integral equation (Fredholm), … with unknown kept as unknown.
+
+**Comparison.**
+- The exact normal form gives a hash, for an index lookup.
+- Close forms are compared by **tree edit distance** on the operator trees, normalised by size.
+- The family and the reduced forms give matches across steady/transient and source/no-source
+  variants, with the reason named.
+
+**Done when:** unit tests per family. For example: heat (transient, steady) → Laplace. Poisson
+with `s=0` → Laplace. Helmholtz `k=0` → Laplace. `T`/`u`/`φ` give the same form. `∇²`, `Δ` and the
+sum of second derivatives give the same form. Two unrelated equations are not matched.
+
+## 6. Method cards (section by section)
+
+**Fields.** Every field is a short sentence in neutral words, and every field carries a quote and
+the paragraph it comes from:
+
+- **Problem:** what is solved (for example, "steady linear elliptic PDE on a 2-D domain").
+- **Input** and **Output**.
+- **Objective:** what is minimised or maximised, or what condition is met.
+- **Computational core:** the key operation, such as an eigen-decomposition of a covariance, a
+  boundary integral with a Green's function, or a recursive Bayesian update.
+- **Core equations:** their signatures (§5).
+- **Assumptions:** linear, stationary, Gaussian, homogeneous, …
+- **Steps:** an algorithm as steps with fixed verbs: discretise, project, assemble, solve, update,
+  iterate until, sample, decompose.
+- **Names:** what this text calls the method, and other names it gives.
+- **Fields of use:** where the text says it is used.
+
+**Built by sections, never a whole text at once.**
+1. **Section roles.**
+   - Papers already have roles (`knowledge/split.rs`).
+   - Wikipedia headings are mapped: lead → problem/purpose; *Definition / Formulation / Theory /
+     Derivation* → objective, core equations, assumptions; *Algorithm / Method / Procedure /
+     Computation* → steps, input, output; *Applications / Uses* → fields of use, names; *Relation
+     to … / Variants / Generalizations / Special cases* → relations (§7).
+   - *History, References, External links, Further reading, Notes, Bibliography, Software,
+     Implementations* are skipped.
+2. **Map.** The model reads **one section** (long sections in overlapping windows; formulas kept as
+   LaTeX) and fills only the fields that section can fill, each with a quote from that section.
+3. **Reduce.** Partial cards are merged deterministically (a field keeps its strongest quote and
+   its alternatives are listed). One short model call is made only when two sections disagree.
+4. **Check.** Every quote must exist word for word in its section. A field whose quote does not
+   exist is dropped, never shown.
+
+**One way for every kind of text.** Papers, Wikipedia pages and sources all go through the same
+section → partial card → card steps.
+
+**Done when:** Replay tests of map and reduce. A golden set of 30 method sections (papers and
+Wikipedia) where every shown field's quote exists, and the fields agree with the hand-made labels
+at ≥ 0.8.
+
+## 7. The method registry
+
+A **method node** holds:
+- a canonical name;
+- all names, each with the field it is used in and where that name was seen;
+- the merged card;
+- the core signatures;
+- the sources (pack pages, shadow papers, the person's papers);
+- its relations to other nodes: **equivalent**, **special case of**, **generalisation of**,
+  **variant of**, **same family**.
+
+- **How nodes are found and merged.** A method mentioned in a paper becomes a candidate. It is
+  joined to a node when enough **independent** signals agree (§10.2):
+  - card meaning (embedding of the neutral card);
+  - core equation signature;
+  - step skeleton;
+  - names (aliases, redirects, "also known as", `abbreviations.rs`, `glossary.rs`);
+  - the model's section-by-section verdict.
+
+  If only the meaning agrees, the relation is *same family*, never *equivalent*.
+- **Names learnt from texts.** Phrases like "also known as", "a.k.a.", "equivalent to", "in the …
+  literature called" and "referred to as" add a name to a node, with the quote. Wikipedia redirects
+  and Wikidata aliases are names too. Wikidata `P279` (subclass of) suggests *special case of*. Its
+  `P460` (said to be the same as) is used when present; it is rare (§14).
+- **The registry is shared.** One node serves every paper, so each method is resolved once. It
+  grows with every paper and every pack.
+- **One node, many papers.** Papers connect to method nodes, and two papers on one node (or on two
+  *equivalent* nodes) get a *same method* edge. The graph stays readable with thousands of papers.
+
+## 8. Resolving a method: the pack first, the sources always
+
+For every method a paper uses or names (from its method section, its methods card C8 and its
+citation markers at method names):
+
+### 8.1 The ladder
+
+| Step | What | Network |
+|---|---|---|
+| 0 | **Registry and library.** The method is already a node, or another paper of the library explains it. | no |
+| 1 | **Knowledge packs (Wikipedia).** The paper's method paragraphs and card are embedded. The nearest **paragraphs** of the installed packs are found (by meaning), together with the nearest **cards** and **signatures**. For the best one or two pages, the model reads the paper's paragraph against **one page section at a time**, in order of nearness, and writes a short note for each section (*agrees because …*, *differs because …*, *unrelated*), each with a quote. It stops early when two strong sections (formulation and algorithm) agree. The notes give the relation to the page's node. | no |
+| 1b | **Live Wikipedia**, when no pack page matches and the network is allowed: the page is fetched, cut into sections and paragraphs, embedded on this computer and added to the **personal pack** (§9.4). | yes |
+| 2 | **Sources, always.** The work cited **at the place the method is named** (A3 links the marker to its reference entry) is read: first its metadata and abstract (OpenAlex, Crossref, Semantic Scholar, by DOI), then, if that is not enough for the card, its open-access text (arXiv `.tex` first, then an open PDF via Unpaywall, Europe PMC or Semantic Scholar). Only its method sections are read (§6). | yes |
+| 3 | **Back to the origin.** If that source only names the method too, its own citation at that name is followed, up to **depth 2** by default (3 at most). The walk stops at the **origin**: the work that introduces the method ("we propose", "we introduce", "in this paper a new …"), usually the oldest and most cited one on the path. | yes |
+| 4 | **Search, when nothing is cited.** The method's names (never the paper's text) are searched in Wikipedia, arXiv and Semantic Scholar. The best hits go through steps 1b and 2. | yes |
+
+**The pack and the sources together.**
+- Wikipedia gives the fast general picture. Sources give the method as this paper means it.
+- If they agree, the node's confidence rises, and the edge shows both as evidence.
+- If the source shows a **variant** or a **special case** of the Wikipedia method, the relation
+  says so.
+- If they disagree, the source wins for this paper, and the difference is noted on the node.
+
+**Without the network,** steps 0 and 1 still work. The edge then says *from Wikipedia (pack)
+only*.
+
+### 8.2 Rules that keep it feasible
+
+- **Targeted, never the whole bibliography.** Only the reference at a method's name is followed,
+  not all 30–50 references of a paper.
+- **Once per method.** A source read for a method is kept as a shadow paper with its card. Every
+  later paper naming the method reuses it.
+- **Limits.**
+  - At most 3 sources per method per step.
+  - Depth 2 by default.
+  - A daily download budget, 300 MB by default, set in Settings.
+  - The rate limits of the scholar client: arXiv one request in 3 s, Semantic Scholar one per
+    second, the others about eight per second.
+- **Checks.**
+  - A source is used only if the method's name (or one of its names) occurs in it, or its card
+    matches the mention's context.
+  - A DOI that resolves to a different title (similarity < 0.8) is dropped.
+- **Paywalled works** give only their abstract. **Books** (no open text) rely on the pack and on
+  other sources that cite them.
+- **Background.** All of this runs in the §4.2 queue, gives way to a person, and survives a
+  restart.
+
+### 8.3 Shadow papers
+
+- They are stored apart from the library: in the workspace, in their own folder, not listed in the
+  library.
+- Each one keeps its metadata, the open file, its sections, its card and **why it was read**: which
+  method, from which paper, at which citation.
+- The person can see them in a method node, open them, and *Add to library*.
+
+### 8.4 New knowledge commands (scholar adapter)
+
+| Command | What it returns |
+|---|---|
+| `knowledge.scholar_work { doi \| arxiv \| title }` | `Work` with the abstract |
+| `knowledge.open_text { work }` | `{ kind: tex \| pdf, file }`, or `not_open_access` |
+| `knowledge.wiki_page { title \| query }` | sections, paragraphs and `<math>` of a page, its revision id and its redirects |
+| `knowledge.wiki_entity { qid }` | aliases, `P279`, `P460`, `P2534` |
+
+All of them are network-gated, cached, and tested with recorded responses. The arXiv source
+download is the same mechanism as D3. The two steps share it, so D3's parsing of the source is
+reused.
+
+## 9. Knowledge packs
+
+### 9.1 What a pack holds
+
+One folder per pack, versioned, read only:
+
+```
+manifest.toml   id, name, version, scope (categories and rules), page count, paragraph count,
+                built_at, wikipedia dump/revision date, embedder id and dims, card model id,
+                signature table version, licence (CC BY-SA 4.0) and attribution text, SHA-256 of each file
+pages.jsonl     title, page id, revision id, URL, Wikidata id, sections (title, role, kept/skipped),
+                redirects, aliases
+paragraphs.zst  paragraph text (zstd), with page, section and order
+vectors.f16     one vector per paragraph (f16, memory-mapped; ADR-008: int8 lost recall)
+cards.jsonl     method card per page (and per method section when a page has several)
+signatures.bin  equation signatures of the page formulas, with page and section
+links.jsonl     links between pack pages and relation sentences ("is a special case of", "is equivalently …")
+```
+
+### 9.2 The first pack: Core, about 5,000 pages
+
+- **Scope.** English Wikipedia pages that **are** a method, an algorithm, an equation or a model.
+  They are taken from the category trees below (depth ≤ 3) and kept only when at least one of these
+  holds:
+  - the Wikidata *instance of* is an algorithm, method, equation, model, numerical method,
+    statistical method or partial differential equation (and their subclasses);
+  - the page has ≥ 3 `<math>` formulas and a *Formulation*-, *Algorithm*- or *Method*-like section.
+
+  Category trees: *Numerical analysis*, *Numerical differential equations*, *Partial differential
+  equations*, *Equations of physics*, *Optimization algorithms and methods*, *Statistical methods*,
+  *Machine learning algorithms*, *Algorithms* (mathematical parts), *Signal processing*,
+  *Computational fluid dynamics*, *Finite element method*, *Integral transforms*, *Linear
+  algebra* (numerical parts), *Stochastic processes*, *Estimation theory*, *Control theory*,
+  *Heat transfer*, *Electromagnetism* (equations and methods).
+
+  The exact count is measured by the pack builder. The target is about 5,000 pages.
+- **Paragraphs.** History, References, See also, External links, Further reading, Notes,
+  Bibliography, Software and Implementations are skipped. So are paragraphs under 120 characters,
+  lists, tables, captions and templates. Formulas are not embedded: they go to `signatures.bin`.
+- **Measured on 10 method pages (2026-12-16)**, after the skips:
+
+  | Page | Paragraphs | Words |
+  |---|---|---|
+  | Proper orthogonal decomposition | 7 | 345 |
+  | Boundary element method | 10 | 1,341 |
+  | Simulated annealing | 28 | 3,040 |
+  | Kriging | 47 | 3,612 |
+  | Laplace's equation | 65 | 3,485 |
+  | Finite element method | 69 | 5,242 |
+  | Backpropagation | 75 | 4,996 |
+  | Heat equation | 89 | 6,110 |
+  | Principal component analysis | 120 | 10,954 |
+  | Kalman filter | 178 | 9,975 |
+
+  The mean paragraph is about 71 words. The famous pages are long; the long tail is short (7–10
+  paragraphs). So about **25 paragraphs per page** is assumed for the whole pack: about **125,000
+  paragraphs** for 5,000 pages.
+- **Size (estimate, to be measured).**
+
+  | Part | Core (5,000 pages) |
+  |---|---|
+  | vectors, 384 dims, f16 | ~96 MB |
+  | vectors, 768 dims, f16 | ~192 MB |
+  | paragraphs (zstd) | ~20 MB |
+  | cards, signatures, links | ~10 MB |
+  | **total** | **~130–220 MB**, depending on the embedding model |
+
+  The exact scan over 125,000 vectors is a few milliseconds (ADR-008: 6 ms for 100,000 × 384).
+  No approximate index is needed.
+
+### 9.3 Later: about 30,000 pages, as packs by field
+
+- Rather than one large pack, the second stage adds **field packs**, each a few thousand pages:
+  *Fluids and CFD*, *Heat and mass transfer*, *Solid mechanics*, *Electromagnetics and waves*,
+  *Statistics*, *Machine learning*, *Signal and image processing*, *Control and estimation*,
+  *Optimisation*, *Quantum and statistical physics*, *Chemistry and kinetics*, *Biology models*,
+  ….
+- Together with Core they cover about 30,000 pages: roughly 0.8–1.3 GB at f16, depending on the
+  embedding model. Nobody needs them all.
+- Packs may overlap. A page found in two packs is read once (by page id and revision).
+- Above about 1 million vectors, the approximate adapter of ADR-008 is used. 30,000 pages are
+  about 750,000 vectors, so the exact scan still holds.
+
+### 9.4 The personal pack
+
+Pages fetched live (step 1b) are cut, embedded and carded **on this computer**. They are stored as
+a personal pack of the same format. So the coverage grows with what the person reads, without
+large downloads.
+
+### 9.5 In the app
+
+- **Settings → Knowledge packs.** The list shows each pack: name, fields, pages, size, version,
+  state (installed / available / downloading %), *Download*, *Remove*, *Update*.
+- **Optional components.** Packs are optional components (plan §4.1): a pinned SHA-256, a disk
+  check first, pause and resume, and a clean-up on failure.
+- **Asked when needed.** The first time the engine meets a method that no installed pack covers,
+  and a field pack covers it, a §4.1 pop-up offers that pack. *Not now* keeps the engine working
+  with sources and the personal pack.
+- **Updates** download only the changed pages (by revision id). Cards and vectors are rebuilt only
+  for paragraphs whose text hash changed.
+- **Attribution.** Every Wikipedia quote shown in the app names its page and links to it (CC BY-SA
+  4.0). The manifest carries the licence.
+
+### 9.6 Building packs: `cargo xtask wiki-pack`
+
+This is a developer tool, not run in the app.
+
+1. **Select.**
+   - Category trees through the Wikipedia API, with Wikidata classes.
+   - Rate-limited, with a generic client name.
+   - It retries after HTTP 429. A sample run on 2026-12-16 met the rate limit after 10 pages, so
+     the builder waits as asked and runs over hours.
+2. **Fetch.** The wikitext with revision ids. The cache is kept between runs.
+3. **Cut.** Into sections and paragraphs, and extract the `<math>` formulas.
+4. **Embed** the paragraphs with the chosen embedding model.
+5. **Card** each page section by section (§6) with the chosen model. This is the costly part: about
+   30,000 section calls for Core.
+   - It is cheap enough with an API model (roughly 40 million input tokens; the price is not
+     checked yet).
+   - It is many hours with the local model.
+   - Cards are therefore **built once by us and shipped**.
+6. **Sign** the formulas (§5).
+7. **Link** the pages, and extract relation sentences.
+8. **Write** the files, the manifest and the checksums.
+
+Every run of steps 1–2 is a download, and is started only with the founder's yes.
+
+## 10. Finding, typing and explaining connections
+
+### 10.1 Channels (candidate finders)
+
+Each channel works on its own, gives a score and **a reason with evidence**:
+
+| Channel | Finds | Evidence |
+|---|---|---|
+| **Equation** | the same or a close signature, or the same family through a reduction (steady → Laplace) | the two formulas, with their places |
+| **Method** | the same method node (or equivalent nodes), whatever each paper calls it | the two method paragraphs, the node, its names, the pack page and sources |
+| **Meaning** | close paragraphs of the same role (method ↔ method, problem ↔ problem) | the two paragraphs |
+| **Abstract** | close **method cards** (field-neutral), the cross-field analogy | the two cards' lines with their quotes |
+| **Words** | shared rare terms (IDF over the library and the packs), and symbols with the same meaning (glossary) | the terms, with their uses |
+| **Quantities** | the same physical quantities and dimensions (`units.rs`): temperature, potential, flux, … | the symbols and units |
+| **Data and tools** | the same dataset, software, benchmark or reference genome (C8 methods card) | the lines of both cards |
+| **Sources** | the same source behind a method, or one paper cites the other | the reference entries |
+
+### 10.2 Fusion
+
+- **Calibrated scores.** Each channel's score is calibrated on the golden pairs (§12) and
+  normalised **per paper** (a z-score against that paper's other candidates). Papers that would
+  connect to everything are damped this way.
+- **Mutual top-k.** A pair is kept only when each paper is in the other's top *k*, with *k* = 10
+  by default.
+- **Independent signals.** The confidence counts how many independent channels agree. Meaning
+  alone never gives more than *related*.
+
+### 10.3 Edge types
+
+| Type | When |
+|---|---|
+| **Same equation** | signatures match, or match after a named reduction |
+| **Same method, other names** | one method node or equivalent nodes, with different names in the two papers |
+| **Same method** | one node, same name |
+| **Special case / generalisation** | node relation |
+| **Method applied to the problem of** | A's method node ≈ B's problem's method; for example, A develops BEM for Laplace and B solves steady conduction |
+| **Same problem** | the problem fields of the cards match |
+| **Cross-field analogy** | cards close, the fields of use differ, and no stronger type applies |
+| **Shared data or tools** | data and tools channel |
+| **Shared source / cites** | sources channel |
+| **Related** | only meaning or words |
+
+### 10.4 Verification and the hover explanation
+
+1. **Check.** Before an edge is shown (in the background, or on first hover), the model reads the
+   evidence **pair by pair and section by section**: a paragraph of A with a paragraph of B, the
+   pack page section, or the source section. It returns `{ relation, one sentence, confidence }`
+   or *unrelated*. This uses the narrow-judge mechanism (`knowledge/judges`, A6).
+2. **Quotes.** The sentence may use only the quotes it was given, and every quote is checked word
+   for word. An edge whose explanation fails the check keeps its type but shows the evidence
+   without a sentence.
+3. **Hover card.** It shows:
+   - the type, with the colour of its type;
+   - the one sentence, for example: *"Both solve Laplace's equation: A with boundary elements, B
+     as the steady state of heat conduction."*;
+   - the two quotes, each with **Go** (opens the paper at the place);
+   - the method node, with its names in each paper;
+   - the evidence sources, with badges (Wikipedia pack, source paper, the paper itself);
+   - the strength of each channel.
+4. **Cache.** Explanations are cached by the evidence, the model and the prompt version.
+
+### 10.5 Scale
+
+- Each channel has an index: vectors (exact scan, ADR-008), signature hashes and families, node
+  ids, terms and DOIs. A new paper is looked up in the indexes, never compared with all papers.
+- The cost is about linear in the number of new papers. Verification is lazy (on hover, or in
+  the background for the strongest edges first).
+- **Rebuilds.** A change of the embedding model rebuilds the vectors only. A change of the card
+  model or the prompt rebuilds the cards only (by section hash). A change of the signature table
+  rebuilds the signatures only.
+
+## 11. Commands, storage and interface
+
+### 11.1 Commands (sketch for `engines/connections/CONTRACT.md`)
+
+| Command | Input → Output | Permission |
+|---|---|---|
+| `connections.profile_paper` | `{ paper, force }` → `Profile { units, paragraphs, equations, methods, made_ms }` | create |
+| `connections.status` | `{ papers? }` → progress of profiles, resolving and verifying | read |
+| `connections.graph` | `{ papers?, collection?, kinds?, min_confidence? }` → `{ nodes, edges }` | read |
+| `connections.related` | `{ paper, limit? }` → `[Edge]`, the strongest first | read |
+| `connections.edge` | `{ id }` → `Edge` with its evidence and explanation (verified now if needed) | read |
+| `connections.methods` | `{ paper }` → `[MethodUse { node, name_here, place, sources }]` | read |
+| `connections.method` | `{ node }` → `MethodNode` (names, card, equations, relations, sources, papers) | read |
+| `connections.trace` | `{ node \| method_use }` → starts or continues the source ladder (§8) for it | create · network |
+| `connections.packs` | `null` → `[PackInfo]` | read |
+| `connections.pack_install` / `pack_remove` / `pack_update` | `{ id }` → `PackInfo` (through the §4.1 downloader) | create · network |
+
+Error kinds: `no_profile`, `no_pack` (and nothing else to resolve with), `network_off`,
+`air_gapped`, `not_open_access`, `source_failed`, and those of the engines used.
+
+### 11.2 Storage
+
+- **The engine's own tables** (ADR-010 project folder):
+  - `profile` (paper, version, made)
+  - `unit` / `paragraph` (paper or pack page, role, text hash, vector ref)
+  - `equation` (paper, page, box, signature, family)
+  - `method_use` (paper, place, name, node)
+  - `method_node`, `node_name`, `node_relation`
+  - `shadow_paper` (why read)
+  - `edge` (a, b, type, confidence, channel scores)
+  - `evidence` (edge, side, place, quote)
+  - `explanation` (edge, model, prompt version, text)
+- **Packs** live in the app's data folder, outside the project, shared by all projects.
+- **Export and privacy.** Nothing about the person's papers goes into a pack, and packs are never
+  uploaded.
+
+### 11.3 Interface
+
+These follow the design language: Light and Dark, the `e2e/layout.mjs` parts, and English only.
+
+- **Connections view.** Opened from the library selection, a collection, or *Connections* in the
+  paper menu.
+  - Papers are nodes. Method and equation nodes can be shown on request.
+  - Edges are coloured by type.
+  - Filters: types, a minimum confidence, papers only or with methods.
+  - Hover gives the card of §10.4. A click on a node opens the paper; a click on a method node
+    opens its card.
+  - The graph drawing is the app's own (SVG/canvas, force layout in a worker) unless a dependency
+    is chosen. A dependency is a download, so the founder is asked first.
+- **Reader side panel: *Connected*.** It lists the open paper's strongest edges (type, the other
+  paper, the one sentence, Go), and *Methods in this paper*: each method with its canonical name,
+  its names elsewhere, and its sources.
+- **Settings.**
+  - *Knowledge packs* (§9.5).
+  - *Read sources online for methods*: off by default; with a depth and a daily budget.
+  - The model route for the kind of work *connections* (C3 Hybrid).
+
+## 12. Tests and golden sets
+
+- **Signatures:** unit tests per family and per reduction (§5), and a snapshot of the operator
+  table.
+- **Golden method pairs** (`fixtures/golden/connections/methods.toml`): equivalent names across
+  fields, as each method's names with the expected relation.
+  - PCA ≡ POD ≡ Karhunen–Loève ≡ EOF
+  - Kriging ≡ Gaussian process regression
+  - BEM ≈ method of moments (EM) ≈ panel method
+  - Backpropagation ≡ reverse-mode AD ≈ adjoint method
+  - Kalman filter ⊂ Bayesian filtering, and ≈ recursive least squares
+  - Simulated annealing ⊃ Metropolis sampling step
+  - FEM ⊃ Galerkin method
+  - Finite volume ≈ control-volume method
+  - EM algorithm ≈ Baum–Welch (HMM case)
+  - Lattice Boltzmann ⊂ kinetic methods
+
+  The scorer prints precision and recall of the relations, and whether every quote shown exists.
+- **Golden paper pairs** (`fixtures/golden/connections/pairs.toml`): open-access fixtures with
+  expected edge types, among them **BEM for Laplace ↔ steady heat conduction** (same equation;
+  method applied to the problem of), a POD paper ↔ a PCA paper (same method, other names), and
+  pairs that must **not** connect. Measured: precision@5 per paper, and the edge type accuracy.
+- **Pack builder:** tests on recorded API pages (`fixtures/replay/wiki/`). Cutting, skipping,
+  paragraph rules and the manifest are snapshot-tested. A pack's checksums are verified.
+- **Ladder:** recorded responses for metadata, open text and arXiv source. Depth and budget limits
+  hold. A DOI with a wrong title is dropped. Air-gap stops it.
+- **Verifier:** Replay of the model. An explanation with a quote that does not exist is not shown.
+- **e2e** (`e2e/connections.mjs`, with the model): two fixtures give the expected edge, and hover
+  shows the sentence and both quotes, with Go landing on the page. The Connected panel lists the
+  edge. Settings lists packs. Parts are added to `e2e/layout.mjs`.
+
+## 13. Steps (Stage E)
+
+Each step is done when its tests pass, the project map is updated, and it is committed. Steps
+that download anything (packs, models, crates, live pages) are started only with the founder's yes.
+
+| Step | What | Done when |
+|---|---|---|
+| **E0** | Golden sets: method pairs and paper pairs (§12); the scorer `cargo xtask connections-score` | the sets and the scorer run (no engine yet: all misses) |
+| **E1** | Engine skeleton: contract, core, store adapter, facade, arch-check order, `CONTRACT.md` | `cargo xtask arch-check`, conformance tests |
+| **E2** | Equation signatures (§5), for papers' formulas | unit tests per family and reduction |
+| **E3** | Paper profile: units, paragraphs, embeddings by paragraph, equations, method mentions with their citation markers | engine tests on fixtures |
+| **E4** | Method cards, section by section (§6) | Replay tests; the golden 30 sections |
+| **E5** | Method registry and names (§7) | the golden method pairs from papers alone (recall measured) |
+| **E6** | Knowledge packs: format, reader, `cargo xtask wiki-pack`, **Core pack (~5,000 pages)** built, Settings → Knowledge packs, §4.1 download | pack tests; the Core pack measured (pages, paragraphs, size); golden method pairs with the pack |
+| **E7** | Source ladder (§8): knowledge commands §8.4, shadow papers, depth and budget, always run with the pack | recorded-response tests; golden pairs with sources |
+| **E8** | Channels and fusion (§10.1–10.3) | the golden paper pairs (precision@5 measured, BEM ↔ heat conduction found) |
+| **E9** | Verification and hover explanation (§10.4) | Replay tests; quotes exist |
+| **E10** | Interface: Connections view, the Connected panel, method card | `e2e/connections.mjs`, layout parts, Light and Dark screenshots |
+| **E11** | Field packs toward ~30,000 pages (§9.3), and the personal pack (§9.4) | each pack measured and tested |
+| **E12** (later) | Citation graph between papers ("connected papers" style): co-citation and bibliographic coupling, on top of E7's sources | its own design note |
+
+**Order:** E0 → E1 → E2 → E3 → E4 → E5 → E6 → E7 → E8 → E9 → E10, then E11 and E12.
+
+- E2 needs only Document and Understanding.
+- E6 needs the embedding model decided (§14).
+- E7 shares the arXiv source download with D3.
+
+## 14. Decisions still open
+
+1. **Embedding model.**
+   - `multilingual-e5-small` (384 dims, already in B1) is weak on mathematical text.
+   - Candidates are a larger general model (768 dims) and a scientific one.
+   - It is measured on the golden pairs before the Core pack is built: are PCA/POD and BEM/MoM
+     near each other?
+   - This is a download, so the founder is asked first.
+2. **The model that builds pack cards.** An API model is suggested (one-off, about 30,000 section
+   calls). The local Qwen3-4B is measured on 50 sections first.
+3. **Graph drawing.** The app's own code, or a library (a download; the founder is asked first).
+4. **Exact Core scope.** The builder measures the category trees. The rules of §9.2 are tuned to
+   reach about 5,000 pages with few non-method pages.
+5. **Wikidata.** Its names and classes are useful, but in the 2026-12-16 check *Proper orthogonal
+   decomposition* had no alias and no link to PCA, and no `P460` was set on the methods looked at.
+   So Wikidata only helps, and never decides.
+
+## 15. What the check of 2026-12-16 showed
+
+- **Wikipedia summaries.** The REST summaries give a one-line description that is already
+  field-neutral, for example *Boundary element method*: "Method of solving linear partial
+  differential equations". *Kriging* states "also known as Gaussian process regression".
+- **The text links methods that are the same.**
+  - *Proper orthogonal decomposition* mentions principal components and Karhunen–Loève.
+  - *Boundary element method* names the method of moments 5 times, and *Method of moments
+    (electromagnetics)* names the boundary element method 8 times.
+  - *Heat equation* states that a steady-state solution "is equivalently a solution of Laplace's
+    equation".
+- **Formulas.** They are in `<math>` LaTeX: 227 on *Heat equation*, 18 on *Method of moments*,
+  4 on *POD*, and none on *Boundary element method*. So signatures come from pages where they can,
+  and from sources otherwise.
+- **Category sizes** (direct pages, without subcategories): *Numerical analysis* 244, *Partial
+  differential equations* 221, *Optimization algorithms and methods* 177, *Numerical differential
+  equations* 169, *Algorithms* 150, *Machine learning algorithms* 109, *Equations of physics* 74.
+  Subcategories multiply these; the builder measures the trees.
