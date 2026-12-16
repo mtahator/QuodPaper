@@ -7,6 +7,13 @@ version = "0.1.0"
 scope = "English Wikipedia pages that are a method, an algorithm, an equation or a model"
 # Category trees are walked to this depth (the tree's own category is depth 0).
 depth = 3
+# Trees too broad for that depth (the first full walk met 55,598 titles at depth 3 and was not
+# done): they go `broad_depth` deep. The report lists the titles each tree brings (design §9.8).
+broad = [
+    "Algorithms", "Electromagnetism", "Signal processing", "Control theory",
+    "Stochastic processes", "Statistical methods", "Heat transfer", "Machine learning algorithms",
+]
+broad_depth = 2
 # The count the rules are tuned toward; the builder reports how far it is.
 target_pages = 5000
 # Second rule: at least this many formulas, and the title or what the first sentence says the

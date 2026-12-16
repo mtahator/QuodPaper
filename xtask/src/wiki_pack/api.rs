@@ -11,7 +11,7 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::source::{BATCH, Item, Members, RawPage, Source};
+use super::source::{BATCH, Head, Item, Members, RawPage, Source};
 
 pub const WIKIPEDIA: &str = "https://en.wikipedia.org/w/api.php";
 pub const WIKIDATA: &str = "https://www.wikidata.org/w/api.php";
@@ -298,6 +298,49 @@ impl Source for Api {
             }
         }
         Ok(m)
+    }
+
+    fn heads(&mut self, titles: &[String]) -> anyhow::Result<Vec<Head>> {
+        anyhow::ensure!(titles.len() <= BATCH, "at most {BATCH} titles at once");
+        if titles.is_empty() {
+            return Ok(Vec::new());
+        }
+        let joined = titles.join("|");
+        let answers = self.query_all(
+            WIKIPEDIA,
+            &base(&[
+                ("prop", "pageprops|redirects"),
+                ("ppprop", "wikibase_item|wikibase-shortdesc"),
+                ("rdlimit", "max"),
+                ("redirects", "1"),
+                ("titles", &joined),
+            ]),
+        )?;
+        let mut by_id: BTreeMap<u64, Head> = BTreeMap::new();
+        for a in &answers {
+            for p in a["query"]["pages"].as_array().into_iter().flatten() {
+                let (Some(id), Some(title)) = (p["pageid"].as_u64(), p["title"].as_str()) else {
+                    continue;
+                };
+                let h = by_id.entry(id).or_insert_with(|| Head {
+                    title: title.to_owned(),
+                    page_id: id,
+                    ..Head::default()
+                });
+                if let Some(q) = p["pageprops"]["wikibase_item"].as_str() {
+                    h.wikidata = Some(q.to_owned());
+                }
+                if let Some(d) = p["pageprops"]["wikibase-shortdesc"].as_str() {
+                    h.description = Some(d.to_owned());
+                }
+                for r in p["redirects"].as_array().into_iter().flatten() {
+                    if let Some(t) = r["title"].as_str() {
+                        h.redirects.push(t.to_owned());
+                    }
+                }
+            }
+        }
+        Ok(by_id.into_values().collect())
     }
 
     fn pages(&mut self, titles: &[String]) -> anyhow::Result<Vec<RawPage>> {

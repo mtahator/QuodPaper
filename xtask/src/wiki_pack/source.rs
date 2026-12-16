@@ -17,6 +17,17 @@ pub struct RawPage {
     pub redirects: Vec<String>,
 }
 
+/// What stage A knows of a page, without its text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Head {
+    pub title: String,
+    pub page_id: u64,
+    pub wikidata: Option<String>,
+    /// The page's short description, such as "Numerical method for ...".
+    pub description: Option<String>,
+    pub redirects: Vec<String>,
+}
+
 /// What Wikidata says about an item: the English labels of its *instance of* classes, and its
 /// English aliases.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -42,6 +53,9 @@ pub const BATCH: usize = 50;
 pub trait Source {
     /// The members of `category` (its name without `Category:`).
     fn members(&mut self, category: &str) -> anyhow::Result<Members>;
+    /// Ids, items and short descriptions of these titles (at most [`BATCH`]), no text; missing
+    /// ones are left out, a redirect gives its target.
+    fn heads(&mut self, titles: &[String]) -> anyhow::Result<Vec<Head>>;
     /// The pages with these titles (at most [`BATCH`]); missing ones are left out. A redirect
     /// title gives its target page.
     fn pages(&mut self, titles: &[String]) -> anyhow::Result<Vec<RawPage>>;
@@ -69,6 +83,7 @@ struct PageEntry {
     wikidata: Option<String>,
     #[serde(default)]
     redirects: Vec<String>,
+    description: Option<String>,
 }
 
 fn table<T: serde::de::DeserializeOwned>(
@@ -95,6 +110,27 @@ impl Folder {
 }
 
 impl Source for Folder {
+    fn heads(&mut self, titles: &[String]) -> anyhow::Result<Vec<Head>> {
+        let mut out: Vec<Head> = Vec::new();
+        for t in titles {
+            let found = self
+                .pages
+                .iter()
+                .find(|(title, e)| *title == t || e.redirects.contains(t));
+            let Some((title, e)) = found else { continue };
+            if out.iter().all(|h| &h.title != title) {
+                out.push(Head {
+                    title: title.clone(),
+                    page_id: e.page_id,
+                    wikidata: e.wikidata.clone(),
+                    description: e.description.clone(),
+                    redirects: e.redirects.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
     fn members(&mut self, category: &str) -> anyhow::Result<Members> {
         Ok(self.categories.get(category).cloned().unwrap_or_default())
     }

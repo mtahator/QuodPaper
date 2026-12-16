@@ -7,6 +7,6 @@ redirects and relation sentences.
 
 - `scope.toml`: a scope like `engines/connections/packs/core.toml`, over one small tree.
 - `categories.toml`: the category tree (pages and subcategories of each category).
-- `pages.toml`: each page's id, revision, Wikidata item, redirects and file.
+- `pages.toml`: each page's id, revision, Wikidata item, short description, redirects and file.
 - `wikidata.toml`: the English labels of each item's *instance of* classes, and its aliases.
 - `pages/*.wiki`: the page texts.

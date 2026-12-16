@@ -1,4 +1,5 @@
 [page."Laplace's equation"]
+description = "Second-order partial differential equation"
 file = "laplace.wiki"
 page_id = 101
 revision = 9001
@@ -6,12 +7,14 @@ wikidata = "Q901"
 redirects = ["Laplace equation"]
 
 [page."Heat equation"]
+description = "Partial differential equation describing the diffusion of heat"
 file = "heat.wiki"
 page_id = 102
 revision = 9002
 wikidata = "Q902"
 
 [page."Principal component analysis"]
+description = "Method of data analysis"
 file = "pca.wiki"
 page_id = 103
 revision = 9003
@@ -19,17 +22,20 @@ wikidata = "Q903"
 redirects = ["PCA"]
 
 [page."Kriging"]
+description = "Method of interpolation"
 file = "kriging.wiki"
 page_id = 104
 revision = 9004
 wikidata = "Q904"
 
 [page."Boundary element method"]
+description = "Numerical method for partial differential equations"
 file = "bem.wiki"
 page_id = 105
 revision = 9005
 
 [page."Proper orthogonal decomposition"]
+description = "Way to find the dominant modes of a field"
 file = "pod.wiki"
 page_id = 106
 revision = 9006
@@ -41,6 +47,7 @@ page_id = 107
 revision = 9007
 
 [page."History of sample computing"]
+description = "Aspect of history"
 file = "history.wiki"
 page_id = 108
 revision = 9008
@@ -51,3 +58,10 @@ file = "deep.wiki"
 page_id = 109
 revision = 9009
 wikidata = "Q909"
+
+[page."Sample conditioning"]
+file = "conditioning.wiki"
+page_id = 110
+revision = 9010
+wikidata = "Q910"
+description = "Measure of how sensitive a function is to its input"

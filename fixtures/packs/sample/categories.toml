@@ -3,7 +3,7 @@ pages = ["Laplace's equation", "Heat equation", "List of sample methods", "Histo
 subcats = ["Sample statistics", "Sample boundary methods"]
 
 [category."Sample statistics"]
-pages = ["Principal component analysis", "Kriging"]
+pages = ["Principal component analysis", "Kriging", "Sample conditioning"]
 subcats = ["Sample deep statistics"]
 
 [category."Sample boundary methods"]

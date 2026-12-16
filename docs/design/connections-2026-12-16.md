@@ -471,7 +471,7 @@ this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
   | Step | What it does | Network |
   |---|---|---|
   | `plan` | Shows the scope and estimates the requests and time. | no |
-  | `select` | Walks the category trees, fetches the page texts and their Wikidata classes, keeps the pages the rules keep and writes `selected.jsonl` with each page's reason, then a report. | only with `--network` |
+  | `select` | Walks the category trees, then in two stages (below): the Wikidata class and short description of every title, and the full text only of the candidates. Keeps the pages the rules keep and writes `selected.jsonl` with each page's reason, `dropped.tsv` and a report with the titles of each tree. | only with `--network` |
   | `build` | Cuts, signs the formulas (§5), embeds the paragraphs, links the pages and writes the pack. | no |
   | `sample` | `select` and `build` on the hand-written pages in `fixtures/packs/sample/`. | no |
   | `check` | Opens a pack, checks every hash and the counts, and asks each page for its own nearest paragraph. | no |
@@ -541,6 +541,25 @@ this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
     followed them on the line; the cutter now reads such text whole.
   - The rules are tested with these cases in words written for the test, so a later change of
     the scope file that breaks them fails `cargo test -p xtask`.
+- **The first full walk (2026-12-16) and two stages.** The walk at depth 3 had met 55,598 titles
+  in 1,550 categories when a name lookup failed (`en.wikipedia.org` not resolved), and it was not
+  finished: more than ten times the target, from broad trees such as *Algorithms* and
+  *Electromagnetism*. Fetching the text of every title would have been over 1,100 large requests
+  (about 800 MB) before any rule ran. With the founder's choice:
+  - **Broad trees go two levels deep.** The scope's `broad` trees use `broad_depth` (2); the
+    others keep `depth` (3). The report gives the titles met in each tree, so the next tuning
+    can see which tree brings what.
+  - **Stage A, cheap, for every title:** the page id, its Wikidata item and its short
+    description (`pageprops`, 50 titles a request, no text), then the items' classes. A title is
+    a **candidate** when a class names a method kind (rule 1), or when its title or short
+    description names a method kind from `lead_words` and the description does not make it a
+    field.
+  - **Stage B, only for candidates:** the full text, cut, and the rules of the trial (§9.8 above)
+    decide as before. Titles left out in stage A are listed in `dropped.tsv` with
+    `stage A: …`.
+  - A page whose title, class and short description all miss is lost even if its first sentence
+    would have named a method. The short description is written to say what a page is, so the
+    loss is expected to be small; it is measured on the trial's 45 pages.
 - **Not done before the download.** The pack in Settings, its §4.1 download and the engine's use
   of packs (resolving methods, §8) stay in E6 and later steps. The embedding model is still open
   (§14.1): the pack records its model, so Core can be rebuilt from the cache with another one

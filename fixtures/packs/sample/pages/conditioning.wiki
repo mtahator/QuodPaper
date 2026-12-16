@@ -1,0 +1,6 @@
+The '''sample conditioning''' of a function says how much its output can change for a small change of its input. It has many formulas but is a measure, not a method, so stage A of the pack builder leaves it out without fetching its text.
+
+== Definition ==
+:<math>\kappa = \frac{\|\delta f\| / \|f\|}{\|\delta x\| / \|x\|}</math>
+:<math>\kappa(A) = \|A\| \|A^{-1}\|</math>
+:<math>\kappa \ge 1</math>

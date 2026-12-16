@@ -36,6 +36,11 @@ pub struct Scope {
     #[serde(rename = "scope")]
     pub about: String,
     pub depth: u32,
+    /// Trees too broad for `depth`: they go `broad_depth` deep (design §9.8).
+    #[serde(default)]
+    pub broad: Vec<String>,
+    #[serde(default)]
+    pub broad_depth: Option<u32>,
     pub target_pages: usize,
     pub min_formulas: usize,
     pub min_paragraph_chars: usize,
@@ -197,9 +202,11 @@ fn plan(a: &Args) -> anyhow::Result<()> {
         scope.id, scope.name, scope.version
     ));
     say(&format!(
-        "  {} category trees, depth {}:",
+        "  {} category trees, depth {} ({} broad ones: depth {}):",
         scope.categories.len(),
-        scope.depth
+        scope.depth,
+        scope.broad.len(),
+        scope.broad_depth.unwrap_or(scope.depth)
     ));
     for c in &scope.categories {
         say(&format!("    {c}"));

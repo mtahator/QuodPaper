@@ -65,10 +65,20 @@ fn wiki_pack_keeps_method_pages_and_says_why() {
     let dropped: Vec<&str> = sel.dropped.iter().map(|d| d.0.as_str()).collect();
     assert_eq!(
         dropped,
-        ["History of sample computing", "List of sample methods"]
+        [
+            "History of sample computing",
+            "List of sample methods",
+            "Sample conditioning"
+        ]
+    );
+    assert!(
+        sel.dropped[2]
+            .1
+            .starts_with("stage A: no method class (mathematical concept)")
     );
     // "Heat equation" sits in two categories and is met once; "Too deep method" is below the depth.
-    assert_eq!((sel.categories, sel.titles), (4, 8));
+    assert_eq!((sel.categories, sel.titles, sel.candidates), (4, 9, 6));
+    assert_eq!(sel.trees.get("Sample methods"), Some(&9));
     assert_eq!(sel.kept[1].category, "Sample methods");
 }
 
@@ -516,4 +526,136 @@ fn wiki_pack_reads_what_a_page_says_it_is() {
         "an approach."
     );
     assert_eq!(select::defined_as("No verb here."), "No verb here.");
+}
+
+/// A source that remembers which titles had their full text asked for.
+struct Counting {
+    inner: Folder,
+    texts: Vec<String>,
+}
+
+impl Source for Counting {
+    fn members(&mut self, category: &str) -> anyhow::Result<source::Members> {
+        self.inner.members(category)
+    }
+    fn heads(&mut self, titles: &[String]) -> anyhow::Result<Vec<source::Head>> {
+        self.inner.heads(titles)
+    }
+    fn pages(&mut self, titles: &[String]) -> anyhow::Result<Vec<source::RawPage>> {
+        self.texts.extend(titles.iter().cloned());
+        self.inner.pages(titles)
+    }
+    fn items(
+        &mut self,
+        ids: &[String],
+    ) -> anyhow::Result<std::collections::BTreeMap<String, source::Item>> {
+        self.inner.items(ids)
+    }
+}
+
+#[test]
+fn wiki_pack_fetches_text_only_for_stage_a_candidates() {
+    let mut src = Counting {
+        inner: Folder::open(&sample_dir()).unwrap(),
+        texts: Vec::new(),
+    };
+    let sel = select::select(&mut src, &sample_scope(), None, &mut |_| {}).unwrap();
+    src.texts.sort();
+    assert_eq!(
+        src.texts,
+        [
+            "Boundary element method",
+            "Heat equation",
+            "Kriging",
+            "Laplace's equation",
+            "Principal component analysis",
+            "Proper orthogonal decomposition",
+        ],
+        "no text for titles left out by title or in stage A"
+    );
+    assert_eq!(sel.kept.len(), 6);
+}
+
+#[test]
+fn wiki_pack_stage_a_reads_classes_titles_and_descriptions() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let scope = Scope::load(&root.join("engines/connections/packs/core.toml")).unwrap();
+    let head = |title: &str, desc: Option<&str>| source::Head {
+        title: title.into(),
+        description: desc.map(Into::into),
+        ..source::Head::default()
+    };
+    let none = source::Item::default();
+    let class = source::Item {
+        classes: vec!["iterative method".into()],
+        aliases: vec![],
+    };
+    assert!(select::candidate(&scope, &head("Anything", None), &class).is_ok());
+    assert!(select::candidate(&scope, &head("Boole's rule", None), &none).is_ok());
+    assert!(
+        select::candidate(
+            &scope,
+            &head("Adaptive step size", Some("Numerical method for ODEs")),
+            &none
+        )
+        .is_ok()
+    );
+    let field = select::candidate(
+        &scope,
+        &head(
+            "Numerical analysis",
+            Some("Study of algorithms for continuous mathematics"),
+        ),
+        &none,
+    );
+    assert!(
+        field.unwrap_err().contains("a field"),
+        "the study of, without its article"
+    );
+    let concept = select::candidate(
+        &scope,
+        &head("Condition number", Some("Measure of sensitivity")),
+        &none,
+    );
+    assert!(
+        concept
+            .unwrap_err()
+            .starts_with("stage A: no method class (none)")
+    );
+}
+
+#[test]
+fn wiki_pack_broad_trees_go_less_deep() {
+    let mut scope = sample_scope();
+    scope.broad = vec!["Sample methods".into()];
+    scope.broad_depth = Some(0);
+    let sel = sample(&scope, None);
+    assert_eq!(sel.categories, 1);
+    assert_eq!(sel.trees.get("Sample methods"), Some(&4));
+}
+
+#[test]
+fn wiki_pack_api_reads_heads_without_text() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut a, asked, _) = api(d.path(), true, |_, _| {
+        ok(
+            r#"{"query":{"pages":[{"pageid":7,"title":"Kriging","pageprops":{"wikibase_item":"Q904","wikibase-shortdesc":"Method of interpolation"},"redirects":[{"title":"Gaussian process regression"}]},{"title":"Nothing","missing":true}]}}"#,
+        )
+    });
+    let h = a.heads(&["Kriging".into(), "Nothing".into()]).unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(
+        (
+            h[0].page_id,
+            h[0].wikidata.as_deref(),
+            h[0].description.as_deref()
+        ),
+        (7, Some("Q904"), Some("Method of interpolation"))
+    );
+    assert_eq!(h[0].redirects, ["Gaussian process regression"]);
+    let url = &asked.borrow()[0];
+    assert!(
+        url.contains("ppprop=wikibase_item%7Cwikibase-shortdesc") && !url.contains("rvprop"),
+        "{url}"
+    );
 }

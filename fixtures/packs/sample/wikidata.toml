@@ -25,3 +25,7 @@ aliases = []
 [item.Q909]
 classes = ["algorithm"]
 aliases = []
+
+[item.Q910]
+classes = ["mathematical concept"]
+aliases = []

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use ep_connections_core::pack::{Cut, cut};
 
 use super::Scope;
-use super::source::{BATCH, Item, RawPage, Source};
+use super::source::{BATCH, Head, Item, RawPage, Source};
 
 /// A kept page.
 #[derive(Debug, Clone)]
@@ -30,6 +30,10 @@ pub struct Selection {
     pub categories: usize,
     /// Titles met in the categories (each once).
     pub titles: usize,
+    /// Titles met in each tree (by its top category).
+    pub trees: BTreeMap<String, usize>,
+    /// Titles that passed stage A and had their text fetched.
+    pub candidates: usize,
 }
 
 impl Selection {
@@ -113,9 +117,52 @@ pub fn rule(scope: &Scope, title: &str, item: &Item, cut: &Cut) -> Result<String
     }
 }
 
-/// Select the pages of `scope` from `source`. With `limit`, the walk stops once that many
-/// titles are met (for a trial run).
-#[allow(clippy::too_many_lines)] // walk, fetch, classify: read best as one
+/// Stage A (design §9.8): whether a title is worth its full text, from its Wikidata classes, its
+/// title and its short description. `Err` says why not.
+pub fn candidate(scope: &Scope, head: &Head, item: &Item) -> Result<(), String> {
+    if item
+        .classes
+        .iter()
+        .any(|c| names_one(c, &scope.class_words).is_some())
+    {
+        return Ok(());
+    }
+    let desc = head.description.as_deref().unwrap_or("");
+    let lower = desc.to_lowercase();
+    if let Some(p) = scope.field_phrases.iter().find(|p| {
+        let p = p.to_lowercase();
+        lower.starts_with(&p)
+            || lower.starts_with(p.trim_start_matches("a ").trim_start_matches("the "))
+    }) {
+        return Err(format!("stage A: a field ({p})"));
+    }
+    if names_one(&head.title, &scope.lead_words).is_some()
+        || names_one(desc, &scope.lead_words).is_some()
+    {
+        return Ok(());
+    }
+    let classes = if item.classes.is_empty() {
+        "none".to_owned()
+    } else {
+        item.classes.join(", ")
+    };
+    Err(format!(
+        "stage A: no method class ({classes}), title and description name no method kind"
+    ))
+}
+
+/// The tree a category was reached from, and how deep that tree goes.
+fn depth_of(scope: &Scope, root: &str) -> u32 {
+    if scope.broad.iter().any(|b| b == root) {
+        scope.broad_depth.unwrap_or(scope.depth)
+    } else {
+        scope.depth
+    }
+}
+
+/// Select the pages of `scope` from `source`, in two stages (design §9.8). With `limit`, the
+/// walk stops once that many titles are met (for a trial run).
+#[allow(clippy::too_many_lines)] // walk, stage A, stage B: read best as one
 pub fn select(
     source: &mut dyn Source,
     scope: &Scope,
@@ -123,13 +170,17 @@ pub fn select(
     log: &mut dyn FnMut(&str),
 ) -> anyhow::Result<Selection> {
     let mut sel = Selection::default();
-    let mut queue: VecDeque<(String, u32)> =
-        scope.categories.iter().map(|c| (c.clone(), 0)).collect();
+    // (category, depth, tree)
+    let mut queue: VecDeque<(String, u32, String)> = scope
+        .categories
+        .iter()
+        .map(|c| (c.clone(), 0, c.clone()))
+        .collect();
     let mut walked: BTreeSet<String> = BTreeSet::new();
     let mut met: BTreeSet<String> = BTreeSet::new();
     let mut titles: Vec<(String, String)> = Vec::new();
     let full = |n: usize| limit.is_some_and(|l| n >= l);
-    while let Some((cat, depth)) = queue.pop_front() {
+    while let Some((cat, depth, tree)) = queue.pop_front() {
         if full(titles.len()) {
             break;
         }
@@ -144,6 +195,7 @@ pub fn select(
             if !met.insert(t.clone()) {
                 continue;
             }
+            *sel.trees.entry(tree.clone()).or_default() += 1;
             if scope
                 .skip_title_prefixes
                 .iter()
@@ -154,8 +206,8 @@ pub fn select(
                 titles.push((t, cat.clone()));
             }
         }
-        if depth < scope.depth {
-            queue.extend(m.subcats.into_iter().map(|s| (s, depth + 1)));
+        if depth < depth_of(scope, &tree) {
+            queue.extend(m.subcats.into_iter().map(|s| (s, depth + 1, tree.clone())));
         }
         if walked.len().is_multiple_of(50) {
             log(&format!(
@@ -174,43 +226,101 @@ pub fn select(
         titles.len(),
         sel.dropped.len()
     ));
+    for (tree, n) in &sel.trees {
+        log(&format!("  {n:>6} titles from {tree}"));
+    }
 
+    // Stage A: ids, items and short descriptions of every title; no text.
     let category: BTreeMap<&str, &str> = titles
         .iter()
         .map(|(t, c)| (t.as_str(), c.as_str()))
         .collect();
     let mut seen_ids: BTreeSet<u64> = BTreeSet::new();
-    let mut pages: Vec<(RawPage, String)> = Vec::new();
+    let mut heads: Vec<(Head, String)> = Vec::new();
     for (i, chunk) in titles.chunks(BATCH).enumerate() {
         let names: Vec<String> = chunk.iter().map(|(t, _)| t.clone()).collect();
-        let got = source.pages(&names)?;
-        for p in got {
-            if !seen_ids.insert(p.page_id) {
+        for h in source.heads(&names)? {
+            if !seen_ids.insert(h.page_id) {
                 continue;
             }
             let cat = category
-                .get(p.title.as_str())
-                .or_else(|| p.redirects.iter().find_map(|r| category.get(r.as_str())))
+                .get(h.title.as_str())
+                .or_else(|| h.redirects.iter().find_map(|r| category.get(r.as_str())))
                 .map_or_else(|| chunk[0].1.clone(), |c| (*c).to_owned());
-            pages.push((p, cat));
+            heads.push((h, cat));
         }
+        if (i + 1) % 50 == 0 {
+            log(&format!(
+                "  stage A: {} titles read, {} requests",
+                heads.len(),
+                source.requests()
+            ));
+        }
+    }
+    let ids: Vec<String> = heads
+        .iter()
+        .filter_map(|(h, _)| h.wikidata.clone())
+        .collect();
+    let mut items: BTreeMap<String, Item> = BTreeMap::new();
+    for (i, chunk) in ids.chunks(BATCH).enumerate() {
+        items.extend(source.items(chunk)?);
+        if (i + 1) % 50 == 0 {
+            log(&format!(
+                "  stage A: {} items read, {} requests",
+                items.len(),
+                source.requests()
+            ));
+        }
+    }
+    let item_of = |h: &Head| {
+        h.wikidata
+            .as_ref()
+            .and_then(|q| items.get(q))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let mut candidates: Vec<(Head, String)> = Vec::new();
+    for (h, cat) in heads {
+        match candidate(scope, &h, &item_of(&h)) {
+            Ok(()) => candidates.push((h, cat)),
+            Err(why) => sel.dropped.push((h.title, why)),
+        }
+    }
+    sel.candidates = candidates.len();
+    log(&format!(
+        "stage A: {} candidates of {} pages; {} requests",
+        candidates.len(),
+        sel.candidates
+            + sel
+                .dropped
+                .iter()
+                .filter(|d| d.1.starts_with("stage A"))
+                .count(),
+        source.requests()
+    ));
+
+    // Stage B: the full text of the candidates only, and the rules.
+    let category_of: BTreeMap<String, String> = candidates
+        .iter()
+        .map(|(h, c)| (h.title.clone(), c.clone()))
+        .collect();
+    let names: Vec<String> = candidates.iter().map(|(h, _)| h.title.clone()).collect();
+    let mut pages: Vec<RawPage> = Vec::new();
+    for (i, chunk) in names.chunks(BATCH).enumerate() {
+        pages.extend(source.pages(chunk)?);
         if (i + 1) % 10 == 0 {
             log(&format!(
-                "  {} pages fetched, {} requests",
+                "  stage B: {} pages fetched, {} requests",
                 pages.len(),
                 source.requests()
             ));
         }
     }
-    let ids: Vec<String> = pages
-        .iter()
-        .filter_map(|(p, _)| p.wikidata.clone())
-        .collect();
-    let mut items: BTreeMap<String, Item> = BTreeMap::new();
-    for chunk in ids.chunks(BATCH) {
-        items.extend(source.items(chunk)?);
-    }
-    for (page, category) in pages {
+    let mut kept_ids: BTreeSet<u64> = BTreeSet::new();
+    for page in pages {
+        if !kept_ids.insert(page.page_id) {
+            continue;
+        }
         let item = page
             .wikidata
             .as_ref()
@@ -218,6 +328,7 @@ pub fn select(
             .cloned()
             .unwrap_or_default();
         let c = cut(&page.wikitext, scope.min_paragraph_chars);
+        let category = category_of.get(&page.title).cloned().unwrap_or_default();
         match rule(scope, &page.title, &item, &c) {
             Ok(reason) => sel.kept.push(Chosen {
                 page,
