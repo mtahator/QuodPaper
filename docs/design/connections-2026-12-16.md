@@ -229,7 +229,7 @@ citation markers at method names):
 | Step | What | Network |
 |---|---|---|
 | 0 | **Registry and library.** The method is already a node, or another paper of the library explains it. | no |
-| 1 | **Knowledge packs (Wikipedia).** The paper's method paragraphs and card are embedded. The nearest **paragraphs** of the installed packs are found (by meaning), together with the nearest **cards** and **signatures**. For the best one or two pages, the model reads the paper's paragraph against **one page section at a time**, in order of nearness, and writes a short note for each section (*agrees because …*, *differs because …*, *unrelated*), each with a quote. It stops early when two strong sections (formulation and algorithm) agree. The notes give the relation to the page's node. | no |
+| 1 | **Knowledge packs (Wikipedia).** The paper's method paragraphs and card are embedded. The nearest **paragraphs** of the installed packs are found (by meaning), together with the nearest **signatures**, names and **cards already made** (§9.7). For the best one or two pages, the model reads the paper's paragraph against **one page section at a time**, in order of nearness, and writes a short note for each section (*agrees because …*, *differs because …*, *unrelated*), each with a quote. It stops early when two strong sections (formulation and algorithm) agree. The notes give the relation to the page's node. | no |
 | 1b | **Live Wikipedia**, when no pack page matches and the network is allowed: the page is fetched, cut into sections and paragraphs, embedded on this computer and added to the **personal pack** (§9.4). | yes |
 | 2 | **Sources, always.** The work cited **at the place the method is named** (A3 links the marker to its reference entry) is read: first its metadata and abstract (OpenAlex, Crossref, Semantic Scholar, by DOI), then, if that is not enough for the card, its open-access text (arXiv `.tex` first, then an open PDF via Unpaywall, Europe PMC or Semantic Scholar). Only its method sections are read (§6). | yes |
 | 3 | **Back to the origin.** If that source only names the method too, its own citation at that name is followed, up to **depth 2** by default (3 at most). The walk stops at the **origin**: the work that introduces the method ("we propose", "we introduce", "in this paper a new …"), usually the oldest and most cited one on the path. | yes |
@@ -301,7 +301,6 @@ pages.jsonl     title, page id, revision id, URL, Wikidata id, sections (title, 
                 redirects, aliases
 paragraphs.zst  paragraph text (zstd), with page, section and order
 vectors.f16     one vector per paragraph (f16, memory-mapped; ADR-008: int8 lost recall)
-cards.jsonl     method card per page (and per method section when a page has several)
 signatures.bin  equation signatures of the page formulas, with page and section
 links.jsonl     links between pack pages and relation sentences ("is a special case of", "is equivalently …")
 ```
@@ -351,8 +350,8 @@ links.jsonl     links between pack pages and relation sentences ("is a special c
   | vectors, 384 dims, f16 | ~96 MB |
   | vectors, 768 dims, f16 | ~192 MB |
   | paragraphs (zstd) | ~20 MB |
-  | cards, signatures, links | ~10 MB |
-  | **total** | **~130–220 MB**, depending on the embedding model |
+  | signatures, links | ~5 MB |
+  | **total** | **~120–220 MB**, depending on the embedding model |
 
   The exact scan over 125,000 vectors is a few milliseconds (ADR-008: 6 ms for 100,000 × 384).
   No approximate index is needed.
@@ -397,22 +396,50 @@ This is a developer tool, not run in the app.
 1. **Select.**
    - Category trees through the Wikipedia API, with Wikidata classes.
    - Rate-limited, with a generic client name.
-   - It retries after HTTP 429. A sample run on 2026-12-16 met the rate limit after 10 pages, so
-     the builder waits as asked and runs over hours.
+   - Batched: up to 500 category members, 50 page texts and 50 Wikidata entities per request, so
+     Core needs about 500–1,000 requests: 15–60 minutes at one request every 1–3 s (estimate).
+   - It retries after HTTP 429. A sample run on 2026-12-16, one page per request, met the rate
+     limit after 10 pages, so the builder waits as asked and goes on where it stopped.
 2. **Fetch.** The wikitext with revision ids. The cache is kept between runs.
 3. **Cut.** Into sections and paragraphs, and extract the `<math>` formulas.
 4. **Embed** the paragraphs with the chosen embedding model.
-5. **Card** each page section by section (§6) with the chosen model. This is the costly part: about
-   30,000 section calls for Core.
-   - It is cheap enough with an API model (roughly 40 million input tokens; the price is not
-     checked yet).
-   - It is many hours with the local model.
-   - Cards are therefore **built once by us and shipped**.
+5. **No cards.** Method cards are not built when the pack is built: they are made in the app when
+   needed (§9.7). The builder needs no language model, and a pack is ready in about 1–2 hours
+   (download, then embedding on a processor).
 6. **Sign** the formulas (§5).
 7. **Link** the pages, and extract relation sentences.
 8. **Write** the files, the manifest and the checksums.
 
 Every run of steps 1–2 is a download, and is started only with the founder's yes.
+
+### 9.7 Method cards: made when needed, kept (decided 2026-12-16)
+
+Cards are **not** built ahead for every pack page. They are made **in the app, when a paper needs
+them**, and kept.
+
+- **What finds candidates without cards.** The pack carries paragraph vectors, equation
+  signatures, names (titles, redirects, aliases) and links between pages. None of them needs a
+  language model. These are enough to find the few pages that may be a paper's method.
+- **When a card is made.** Only for those few pages (about 2–5 per method) and for the paper's own
+  method sections, section by section (§6). The card is stored in the engine's tables, keyed by
+  (page id, revision id, card model, prompt version) or (paper, section text hash, model, prompt
+  version).
+- **Reused.** A card made for one paper serves every later paper that meets the same method, so
+  the cost falls as the library grows. The method registry (§7) merges cards from pack pages,
+  sources and papers into one node.
+- **Kept up to date.**
+  - A new source or paper adds to a node's card, and the node is merged again.
+  - A pack update changes a page's revision, so only that page's card is made again, the next
+    time it is needed.
+  - A new card model or prompt makes cards again only when they are next used.
+- **Cost.** A few model calls per new method, in the §4.2 background queue. They are never
+  30,000 at once.
+- **Warming (optional).** When the computer is idle and on power, the engine may make cards for
+  the pages next to methods already in the registry (their links and nearest pages). This lets the
+  *Abstract* channel (§10.1) find analogies between pages that no paper has reached yet. It is off
+  on battery, and it stops when a person works.
+- **Possible later.** A small set of ready cards for the most common methods (a few hundred),
+  shipped with a pack. It is added only if measurement shows cold starts are too slow.
 
 ## 10. Finding, typing and explaining connections
 
@@ -586,7 +613,7 @@ that download anything (packs, models, crates, live pages) are started only with
 | **E3** | Paper profile: units, paragraphs, embeddings by paragraph, equations, method mentions with their citation markers | engine tests on fixtures |
 | **E4** | Method cards, section by section (§6) | Replay tests; the golden 30 sections |
 | **E5** | Method registry and names (§7) | the golden method pairs from papers alone (recall measured) |
-| **E6** | Knowledge packs: format, reader, `cargo xtask wiki-pack`, **Core pack (~5,000 pages)** built, Settings → Knowledge packs, §4.1 download | pack tests; the Core pack measured (pages, paragraphs, size); golden method pairs with the pack |
+| **E6** | Knowledge packs: format, reader, `cargo xtask wiki-pack` (no cards; §9.7), **Core pack (~5,000 pages)** built, cards made when needed and kept, Settings → Knowledge packs, §4.1 download | pack tests; the Core pack measured (pages, paragraphs, size); golden method pairs with the pack |
 | **E7** | Source ladder (§8): knowledge commands §8.4, shadow papers, depth and budget, always run with the pack | recorded-response tests; golden pairs with sources |
 | **E8** | Channels and fusion (§10.1–10.3) | the golden paper pairs (precision@5 measured, BEM ↔ heat conduction found) |
 | **E9** | Verification and hover explanation (§10.4) | Replay tests; quotes exist |
@@ -608,8 +635,8 @@ that download anything (packs, models, crates, live pages) are started only with
    - It is measured on the golden pairs before the Core pack is built: are PCA/POD and BEM/MoM
      near each other?
    - This is a download, so the founder is asked first.
-2. **The model that builds pack cards.** An API model is suggested (one-off, about 30,000 section
-   calls). The local Qwen3-4B is measured on 50 sections first.
+2. **The model that makes cards in the app.** The local Qwen3-4B is measured on 50 sections
+   first; when it is weak, the *connections* route goes to the API in *Hybrid* (C3).
 3. **Graph drawing.** The app's own code, or a library (a download; the founder is asked first).
 4. **Exact Core scope.** The builder measures the category trees. The rules of §9.2 are tuned to
    reach about 5,000 pages with few non-method pages.
