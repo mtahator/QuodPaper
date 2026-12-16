@@ -3894,9 +3894,18 @@ body,
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
+  background: transparent;
+  color: inherit;
   font-size: var(--text-xs);
   line-height: 1.6;
   white-space: nowrap;
+}
+
+/* A chosen chip (outline, history parts) reads as chosen in every theme, not by its border alone. */
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .chip.ok {
@@ -4098,9 +4107,6 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-}
-.history-parts .chip[aria-pressed="true"] {
-  border-color: var(--accent);
 }
 .history-subhead {
   margin: var(--space-1) 0 0;
@@ -5172,6 +5178,8 @@ body,
   vertical-align: top;
 }
 .matrix-table th[scope="row"] {
+  /* A paper title is read across, not one word a line. */
+  min-width: 160px;
   max-width: 220px;
   text-align: start;
 }
@@ -5203,6 +5211,10 @@ body,
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-2);
+}
+/* The search takes the room left, so its words are not cut. */
+.highlights-tools input[type="search"] {
+  flex: 1 1 16em;
 }
 .highlights-tools h2 {
   margin: 0 var(--space-2) 0 0;
@@ -5251,9 +5263,6 @@ body,
   display: flex;
   gap: var(--space-1);
   margin-bottom: var(--space-2);
-}
-.outline-switch .chip[aria-pressed="true"] {
-  border-color: var(--accent);
 }
 .ai-outline-section h4 {
   margin: var(--space-2) 0 var(--space-1);
