@@ -9,9 +9,11 @@
 //! cargo xtask fetch-fixtures  download pinned fixture papers and verify their hashes
 //! cargo xtask fetch-models [--all]  download the pinned page models (bundled ones; --all: every one)
 //! cargo xtask intel-score [--review] [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
+//! cargo xtask connections-score [--methods <json>] [--pairs <json>]  score method relations and paper edges against fixtures/golden/connections
 //! ```
 
 mod arch;
+mod connections_score;
 mod download;
 mod fixtures;
 mod intel_score;
@@ -47,9 +49,10 @@ fn main() -> ExitCode {
         Some("fetch-fixtures") => fixtures::fetch(&root),
         Some("fetch-models") => models::fetch(&root, &args[1..]),
         Some("intel-score") => intel_score::run(&root, &args[1..]),
+        Some("connections-score") => connections_score::run(&root, &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | fetch-fixtures | fetch-models | intel-score>"
+                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | fetch-fixtures | fetch-models | intel-score | connections-score>"
             );
             return ExitCode::from(2);
         }

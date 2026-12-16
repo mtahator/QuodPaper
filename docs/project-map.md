@@ -126,14 +126,16 @@ practice: fact
 check: `cargo test -p ep-document-core intel`
 
 ## #golden Measuring references, citations, mentions and boxes
-tags: golden, labels, intel-score, precision, recall, citation styles, fixtures
+tags: golden, labels, intel-score, connections-score, precision, recall, citation styles, fixtures
 connects: #text #labels #references #objects
 practice: fact test data
 - Hand-checked labels for four papers of four citation styles (numeric brackets, superscripts, author–year with year suffixes and corporate authors, the PDF's own links): `fixtures/golden/intel/*.toml`, papers listed in `fixtures/papers.toml`; two publishers refuse scripted downloads, so those two are copied by hand (`manual = true`).
 - `cargo xtask intel-score [--paper <name>]` runs `engines/document/facade/tests/intel_score.rs` and writes `target/intel-score.json`; set `EP_MODELS_DIR` for the layout model. Baseline and how the labels were made: `docs/design/review-2026-12-12-intel.md`.
 - Rule: a change to references, citation markers, mentions or figure/table boxes reports the score before and after (plan-2026-12-12-m6-m8.md §4.3).
 - best: the scorer counts hits, misses and extras the same way for every measure — `test:the_scorer_counts_hits_misses_and_extras`
-check: `cargo test -p ep-document --test intel_score` · `cargo xtask intel-score`
+- Connections (Stage E0): `fixtures/golden/connections/methods.toml` (one method under its names in other fields, with the relation: equivalent, special case, generalisation, variant) and `pairs.toml` (fixture papers with the expected edge type, pairs that must not connect, and two cross-field pairs `pending` a download). `cargo xtask connections-score` (`xtask/src/connections_score.rs`) reads the engine's `target/connections-methods.json` and `target/connections-pairs.json`; without them every golden item is a miss. Writes `target/connections-score.json`.
+- best: the connections golden sets name only known relations, edge types and fixture papers, and score as all misses without an engine — `test:connections_golden_sets_are_consistent` `test:connections_score_without_an_engine_is_all_misses` `test:connections_score_counts_relations_in_either_order` `test:connections_score_takes_the_strongest_edge_and_the_top_five`
+check: `cargo test -p ep-document --test intel_score` · `cargo xtask intel-score` · `cargo xtask connections-score`
 
 ## #links Citation markers, mentions and page furniture
 tags: citation marker, superscript, author year, et al, 2020a, corporate author, pdf link, mention, figure 3b, supplementary, extended data, appendix, theorem, running head, page number, furniture

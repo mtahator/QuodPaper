@@ -1,0 +1,103 @@
+# Golden method pairs for the Connections engine (connections-2026-12-16.md §12, plan §8b E0).
+#
+# One method under its names in other fields, and the methods it is a case or a variant of.
+# Every pair says how `a` stands to `b`:
+#   equivalent         the same method under another name (≡)
+#   special_case_of    a is a special case of b (⊂)
+#   generalisation_of  a generalises b (⊃)
+#   variant_of         a close method that differs in a named way (≈)
+# `field` is where the name is used. `cargo xtask connections-score` reads this file and compares
+# it with `target/connections-methods.json`, the relations the engine found between the names.
+# A relation counts when the engine gives the same relation for the same two names in either
+# order (special_case_of read backwards is generalisation_of).
+
+# PCA ≡ POD ≡ Karhunen–Loève ≡ EOF
+[[pair]]
+a = { name = "principal component analysis", field = "statistics" }
+b = { name = "proper orthogonal decomposition", field = "fluid dynamics" }
+relation = "equivalent"
+
+[[pair]]
+a = { name = "principal component analysis", field = "statistics" }
+b = { name = "Karhunen–Loève transform", field = "signal processing" }
+relation = "equivalent"
+
+[[pair]]
+a = { name = "principal component analysis", field = "statistics" }
+b = { name = "empirical orthogonal functions", field = "climate science" }
+relation = "equivalent"
+
+[[pair]]
+a = { name = "proper orthogonal decomposition", field = "fluid dynamics" }
+b = { name = "empirical orthogonal functions", field = "climate science" }
+relation = "equivalent"
+
+# Kriging ≡ Gaussian process regression
+[[pair]]
+a = { name = "kriging", field = "geostatistics" }
+b = { name = "Gaussian process regression", field = "machine learning" }
+relation = "equivalent"
+
+# BEM ≈ method of moments (EM) ≈ panel method
+[[pair]]
+a = { name = "boundary element method", field = "engineering mechanics" }
+b = { name = "method of moments", field = "electromagnetics" }
+relation = "variant_of"
+
+[[pair]]
+a = { name = "panel method", field = "aerodynamics" }
+b = { name = "boundary element method", field = "engineering mechanics" }
+relation = "variant_of"
+
+# Backpropagation ≡ reverse-mode AD ≈ adjoint method
+[[pair]]
+a = { name = "backpropagation", field = "machine learning" }
+b = { name = "reverse-mode automatic differentiation", field = "numerical computing" }
+relation = "equivalent"
+
+[[pair]]
+a = { name = "reverse-mode automatic differentiation", field = "numerical computing" }
+b = { name = "adjoint method", field = "optimal control" }
+relation = "variant_of"
+
+# Kalman filter ⊂ Bayesian filtering, and ≈ recursive least squares
+[[pair]]
+a = { name = "Kalman filter", field = "control and estimation" }
+b = { name = "Bayesian filtering", field = "statistics" }
+relation = "special_case_of"
+
+[[pair]]
+a = { name = "Kalman filter", field = "control and estimation" }
+b = { name = "recursive least squares", field = "signal processing" }
+relation = "variant_of"
+
+# Simulated annealing ⊃ Metropolis sampling step (annealing runs Metropolis steps while it cools)
+[[pair]]
+a = { name = "simulated annealing", field = "optimisation" }
+b = { name = "Metropolis algorithm", field = "statistical physics" }
+relation = "generalisation_of"
+
+# FEM ⊃ Galerkin method in the design's list: the finite element method is the Galerkin method
+# with piecewise polynomial bases, so FEM is the special case.
+[[pair]]
+a = { name = "finite element method", field = "engineering mechanics" }
+b = { name = "Galerkin method", field = "numerical analysis" }
+relation = "special_case_of"
+
+# Finite volume ≈ control-volume method
+[[pair]]
+a = { name = "finite volume method", field = "computational fluid dynamics" }
+b = { name = "control-volume method", field = "heat transfer" }
+relation = "variant_of"
+
+# EM algorithm ≈ Baum–Welch (the HMM case)
+[[pair]]
+a = { name = "Baum–Welch algorithm", field = "speech and sequence models" }
+b = { name = "expectation–maximization algorithm", field = "statistics" }
+relation = "special_case_of"
+
+# Lattice Boltzmann ⊂ kinetic methods
+[[pair]]
+a = { name = "lattice Boltzmann method", field = "computational fluid dynamics" }
+b = { name = "kinetic methods", field = "statistical physics" }
+relation = "special_case_of"

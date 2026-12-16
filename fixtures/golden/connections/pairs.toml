@@ -1,0 +1,132 @@
+# Golden paper pairs for the Connections engine (connections-2026-12-16.md §12, plan §8b E0).
+#
+# Pairs of open-access fixture papers (`fixtures/papers.toml`, fetched by
+# `cargo xtask fetch-fixtures`) with the edge expected between them, and pairs that must not
+# connect (`expect = "none"`). `also` lists other types that are right as well; the engine's
+# strongest type must be `expect` or one of `also`.
+#
+# Edge types (§10.3): same_equation, same_method_other_names, same_method, special_case,
+# method_applied_to_problem, same_problem, cross_field_analogy, shared_data, shared_source,
+# related, and none.
+#
+# `cargo xtask connections-score` compares these with `target/connections-pairs.json` (the
+# engine's edges) and prints precision@5 per paper and the edge type accuracy. A pair with
+# `pending` names papers that are not fixtures yet: adding them is a download, asked first; the
+# scorer counts them apart and does not score them.
+#
+# `why` says what the two papers share, checked on their text (2026-12-16).
+
+[[pair]]
+a = "arxiv-2106.03711v2.pdf"
+b = "arxiv-2310.09367v1.pdf"
+expect = "same_method"
+also = ["same_problem", "same_equation"]
+why = "Both close the filtered Navier–Stokes equations of turbulent flow with an eddy viscosity (large-eddy simulation)."
+
+[[pair]]
+a = "arxiv-2402.12652v3.pdf"
+b = "arxiv-2407.06664v2.pdf"
+expect = "same_method"
+also = ["same_problem"]
+why = "PDEformer and PDEformer-1: one foundation model for one-dimensional PDEs, the second a sequel of the first."
+
+[[pair]]
+a = "arxiv-2203.12634v2.pdf"
+b = "arxiv-2410.21481v1.pdf"
+expect = "same_method"
+why = "Both are about neural operators: one applies physics-informed neural operators, the other analyses neural operators."
+
+[[pair]]
+a = "arxiv-2203.12634v2.pdf"
+b = "arxiv-2305.08757v3.pdf"
+expect = "same_equation"
+also = ["same_problem", "same_method"]
+why = "Both learn solutions of Burgers' equation with neural operators and compare with the Fourier neural operator."
+
+[[pair]]
+a = "arxiv-2111.07691v2.pdf"
+b = "arxiv-2311.07440v2.pdf"
+expect = "same_method"
+also = ["same_equation"]
+why = "Both analyse finite element approximations of elliptic problems (Poisson and Laplace)."
+
+[[pair]]
+a = "arxiv-2111.07691v2.pdf"
+b = "arxiv-2511.21915v1.pdf"
+expect = "same_method"
+also = ["same_method_other_names"]
+why = "The statistical finite element method puts a Gaussian process prior on the solution; the thesis builds fast Gaussian process regression."
+
+[[pair]]
+a = "arxiv-2406.19831v2.pdf"
+b = "plos-pone-0232683.pdf"
+expect = "same_method"
+also = ["special_case"]
+why = "Both train physics-informed neural networks with a Galerkin (weak, variational) form of the PDE."
+
+[[pair]]
+a = "arxiv-2304.11247v3.pdf"
+b = "arxiv-2211.08985v1.pdf"
+expect = "same_method"
+why = "Both solve PDEs with physics-informed neural networks (a hybrid quantum PINN for flow, SCPINN for the nonlinear Schrödinger equation)."
+
+[[pair]]
+a = "arxiv-2111.12066v2.pdf"
+b = "arxiv-2406.19831v2.pdf"
+expect = "same_method"
+why = "Both use physics-informed neural networks, for building thermal models and for PDEs."
+
+[[pair]]
+a = "natcomm-s41467-020-19578-z.pdf"
+b = "gcbb-13013.pdf"
+expect = "same_problem"
+also = ["shared_source"]
+why = "Both assess forests and the carbon they hold as a way to mitigate climate change."
+
+[[pair]]
+a = "gcbb-13013.pdf"
+b = "jclepro-S0959652623026458.pdf"
+expect = "same_problem"
+also = ["shared_source"]
+why = "Both assess the carbon of forest biomass and wood products used in place of other materials."
+
+# Pairs that must not connect: different fields, methods and problems.
+[[pair]]
+a = "arxiv-2510.08338v3.pdf"
+b = "arxiv-2311.07440v2.pdf"
+expect = "none"
+why = "Language models for survey answers against finite element analysis."
+
+[[pair]]
+a = "gcbb-13013.pdf"
+b = "arxiv-2207.11567v1.pdf"
+expect = "none"
+why = "Forest biomass markets against lattice Boltzmann combustion."
+
+[[pair]]
+a = "arxiv-2601.12341v1.pdf"
+b = "naca-report-1135.pdf"
+expect = "none"
+why = "Affective patterns in language models against tables for compressible flow."
+
+[[pair]]
+a = "natcomm-s41467-020-19578-z.pdf"
+b = "arxiv-2211.08985v1.pdf"
+expect = "none"
+why = "Forest economics against optical solitons."
+
+# The design's two cross-field pairs need papers that are not fixtures yet (a download: asked first).
+[[pair]]
+a = "bem-laplace"
+b = "steady-heat-conduction"
+expect = "same_equation"
+also = ["method_applied_to_problem"]
+pending = "an open-access paper on the boundary element method for Laplace's equation, and one on steady heat conduction"
+why = "The steady heat equation is Laplace's equation."
+
+[[pair]]
+a = "pod-flow"
+b = "pca-statistics"
+expect = "same_method_other_names"
+pending = "an open-access paper using proper orthogonal decomposition in fluids, and one using principal component analysis in statistics"
+why = "Proper orthogonal decomposition is principal component analysis."
