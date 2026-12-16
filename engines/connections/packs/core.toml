@@ -9,15 +9,28 @@ scope = "English Wikipedia pages that are a method, an algorithm, an equation or
 depth = 3
 # The count the rules are tuned toward; the builder reports how far it is.
 target_pages = 5000
-# Second rule: at least this many formulas and a formulation- or algorithm-like section.
+# Second rule: at least this many formulas, and the title or what the first sentence says the
+# page is ("X is a numerical method for ...") names a method kind from `lead_words`, unless that
+# sentence makes the page a field (`field_phrases`). Tuned on the first trial (design §9.8).
 min_formulas = 3
 # Paragraphs shorter than this are left out.
 min_paragraph_chars = 120
-# A page is a method when the English label of one of its Wikidata "instance of" classes
-# contains one of these words (so "iterative method" and "partial differential equation" count).
+# A page is a method when the English label of one of its Wikidata "instance of" classes holds
+# one of these words, plurals too (so "iterative method", "partial differential equation" and
+# "Newton–Cotes formula" count).
 class_words = [
     "algorithm", "method", "equation", "model", "technique", "estimator", "filter",
-    "transform", "decomposition", "numerical scheme", "statistical test",
+    "transform", "decomposition", "numerical scheme", "statistical test", "rule", "formula",
+    "quadrature",
+]
+lead_words = [
+    "method", "algorithm", "equation", "model", "technique", "scheme", "procedure", "rule",
+    "formula", "solver", "estimator", "filter", "transform", "decomposition", "quadrature",
+    "interpolation", "iteration", "integrator", "test",
+]
+field_phrases = [
+    "the study of", "a branch of", "a field of", "the field of", "an area of", "a subfield of",
+    "concerned with", "a discipline",
 ]
 # Titles that start with these are never kept.
 skip_title_prefixes = ["List of", "Outline of", "Timeline of", "Glossary of", "History of", "Index of"]

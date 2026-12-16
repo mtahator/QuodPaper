@@ -26,6 +26,8 @@ pub struct Cut {
     pub formulas: Vec<CutFormula>,
     /// Links from kept prose, each title once, with the relation a sentence states.
     pub links: Vec<CutLink>,
+    /// The first sentence of the lead, whatever its paragraph's length: what the page says it is.
+    pub first_sentence: Option<String>,
 }
 
 /// A prose paragraph.
@@ -375,6 +377,9 @@ fn paragraph(
                 sentence: None,
             });
         }
+    }
+    if section == 0 && out.first_sentence.is_none() {
+        out.first_sentence = sentences(&text).first().map(|(_, s)| (*s).to_owned());
     }
     if text.chars().count() >= min_chars {
         out.paragraphs.push(CutParagraph {

@@ -247,10 +247,12 @@ pub(crate) fn plain(line: &str, formulas: &[String]) -> (String, Vec<Link>, Vec<
                 rest = body;
             }
         } else {
-            let next = rest
-                .find(['[', '<', '&', FORMULA_OPEN])
-                .filter(|&n| n > 0)
-                .unwrap_or_else(|| rest.chars().next().map_or(rest.len(), char::len_utf8));
+            // Up to the next mark, or the end; a mark that was not taken above is one character.
+            let next = match rest.find(['[', '<', '&', FORMULA_OPEN]) {
+                Some(0) => rest.chars().next().map_or(rest.len(), char::len_utf8),
+                Some(n) => n,
+                None => rest.len(),
+            };
             out.push_str(&strip_quotes(&rest[..next]));
             rest = &rest[next..];
         }

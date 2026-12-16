@@ -45,10 +45,7 @@ fn wiki_pack_keeps_method_pages_and_says_why() {
     assert_eq!(
         kept,
         [
-            (
-                "Boundary element method",
-                "formulas: 3, section: Formulation"
-            ),
+            ("Boundary element method", "formulas: 3, title: method"),
             (
                 "Heat equation",
                 "class: parabolic partial differential equation"
@@ -61,7 +58,7 @@ fn wiki_pack_keeps_method_pages_and_says_why() {
             ("Principal component analysis", "class: statistical method"),
             (
                 "Proper orthogonal decomposition",
-                "formulas: 3, section: Formulation"
+                "formulas: 3, title: decomposition"
             ),
         ]
     );
@@ -394,4 +391,129 @@ fn wiki_pack_cuts_a_too_long_paragraph_on_a_word() {
         "abcde",
         "no space: cut in the word"
     );
+}
+
+/// A page as the rule sees it: its first sentence and how many formulas it has.
+fn page_cut(first: &str, formulas: usize) -> ep_connections_core::pack::Cut {
+    use ep_connections_core::pack::{Cut, CutFormula, CutParagraph};
+    Cut {
+        paragraphs: vec![CutParagraph {
+            section: 0,
+            order: 0,
+            text: first.into(),
+        }],
+        formulas: vec![
+            CutFormula {
+                section: 0,
+                latex: "x = 1".into()
+            };
+            formulas
+        ],
+        first_sentence: Some(first.into()),
+        ..Cut::default()
+    }
+}
+
+#[test]
+fn wiki_pack_rules_keep_what_a_person_keeps() {
+    // Cases from the first trial (design §9.8), in words written for this test.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let scope = Scope::load(&root.join("engines/connections/packs/core.toml")).unwrap();
+    let none = source::Item::default();
+    let judge = |title: &str, first: &str, n: usize| {
+        select::rule(&scope, title, &none, &page_cut(first, n))
+    };
+    let keep = [
+        (
+            "Differential-algebraic system of equations",
+            "A DAE is a system of equations that mixes derivatives and constraints.",
+            42,
+            "formulas: 42, title: equation",
+        ),
+        (
+            "Adaptive step size",
+            "In numerical analysis, adaptive step size is used in some methods for differential equations.",
+            37,
+            "formulas: 37, defined as: method",
+        ),
+        (
+            "Boole's rule",
+            "Boole's rule is a way to integrate a function from five values.",
+            6,
+            "formulas: 6, title: rule",
+        ),
+        (
+            "Chebyshev nodes",
+            "Chebyshev nodes are points used for polynomial interpolation.",
+            26,
+            "formulas: 26, defined as: interpolation",
+        ),
+    ];
+    for (title, first, n, why) in keep {
+        assert_eq!(judge(title, first, n).as_deref(), Ok(why), "{title}");
+    }
+    let drop = [
+        (
+            "Numerical analysis",
+            "Numerical analysis is the study of algorithms for continuous problems.",
+            7,
+        ),
+        (
+            "Approximation theory",
+            "In mathematics, approximation theory is concerned with how functions are best approximated by methods.",
+            43,
+        ),
+        (
+            "Catastrophic cancellation",
+            "In numerical analysis, catastrophic cancellation is the phenomenon that subtracting close numbers loses digits.",
+            102,
+        ),
+        (
+            "Bernstein's constant",
+            "Bernstein's constant is a mathematical constant from approximation.",
+            3,
+        ),
+        (
+            "Gradient method",
+            "A gradient method is a method that follows the slope.",
+            2,
+        ),
+    ];
+    for (title, first, n) in drop {
+        assert!(
+            judge(title, first, n).is_err(),
+            "{title}: {:?}",
+            judge(title, first, n)
+        );
+    }
+    // A class keeps a page whatever its first sentence; classes are words too.
+    let class = source::Item {
+        classes: vec!["Newton–Cotes formula".into()],
+        aliases: vec![],
+    };
+    assert_eq!(
+        select::rule(&scope, "X", &class, &page_cut("X is a thing.", 0)).as_deref(),
+        Ok("class: Newton–Cotes formula")
+    );
+    let class = source::Item {
+        classes: vec!["methodology".into()],
+        aliases: vec![],
+    };
+    assert!(
+        select::rule(&scope, "X", &class, &page_cut("X is a thing.", 0)).is_err(),
+        "a word, not a part of one"
+    );
+}
+
+#[test]
+fn wiki_pack_reads_what_a_page_says_it_is() {
+    assert_eq!(
+        select::defined_as("In numerical analysis, a Bernstein polynomial is a polynomial."),
+        "a polynomial."
+    );
+    assert_eq!(
+        select::defined_as("Composite methods are an approach."),
+        "an approach."
+    );
+    assert_eq!(select::defined_as("No verb here."), "No verb here.");
 }

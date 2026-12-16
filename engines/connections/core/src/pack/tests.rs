@@ -64,6 +64,12 @@ fn a_page_is_cut_into_roles_paragraphs_and_formulas() {
         ]
     );
     assert!(c.has_method_section());
+    assert_eq!(
+        c.first_sentence.as_deref(),
+        Some(
+            "In mathematics, the Example equation is a second-order partial differential equation for an unknown function u that is used for steady fields."
+        )
+    );
 
     let texts: Vec<&str> = c.paragraphs.iter().map(|p| p.text.as_str()).collect();
     assert_eq!(texts.len(), 4, "{texts:#?}");
@@ -224,4 +230,14 @@ fn broken_markup_does_not_stop_the_cut() {
     assert!(c.paragraphs[0].text.starts_with("Text with an"));
     let c = cut("", MIN_PARAGRAPH_CHARS);
     assert!(c.paragraphs.is_empty() && c.formulas.is_empty() && c.sections.len() == 1);
+}
+
+#[test]
+fn bold_and_italic_marks_never_stay_in_the_text() {
+    let page = "In numerical mathematics, the '''boundary knot method (BKM)''' is proposed as an alternative to [[affine combination]]s ('''affine forms''') of the pair (''X'',''Y'') in a long enough sentence.";
+    let c = cut(page, 10);
+    assert_eq!(
+        c.paragraphs[0].text,
+        "In numerical mathematics, the boundary knot method (BKM) is proposed as an alternative to affine combinations (affine forms) of the pair (X,Y) in a long enough sentence."
+    );
 }

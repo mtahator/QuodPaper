@@ -40,6 +40,12 @@ pub struct Scope {
     pub min_formulas: usize,
     pub min_paragraph_chars: usize,
     pub class_words: Vec<String>,
+    /// Words that name a method kind in a title or in what the first sentence says a page is.
+    #[serde(default)]
+    pub lead_words: Vec<String>,
+    /// A first sentence that says one of these makes a page a field, never a method.
+    #[serde(default)]
+    pub field_phrases: Vec<String>,
     #[serde(default)]
     pub skip_title_prefixes: Vec<String>,
     pub categories: Vec<String>,
@@ -199,9 +205,11 @@ fn plan(a: &Args) -> anyhow::Result<()> {
         say(&format!("    {c}"));
     }
     say(&format!(
-        "  kept: a Wikidata class with one of [{}], or >= {} formulas with a formulation or algorithm section",
+        "  kept: a Wikidata class with one of [{}], or >= {} formulas and a title or first sentence naming one of [{}] (not a field: [{}])",
         scope.class_words.join(", "),
-        scope.min_formulas
+        scope.min_formulas,
+        scope.lead_words.join(", "),
+        scope.field_phrases.join(", ")
     ));
     say(&format!(
         "  target about {} pages; paragraphs of >= {} characters",

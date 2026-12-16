@@ -7,5 +7,7 @@ target_pages = 6
 min_formulas = 3
 min_paragraph_chars = 120
 class_words = ["algorithm", "method", "equation", "model", "technique", "estimator", "decomposition"]
+lead_words = ["method", "algorithm", "equation", "model", "technique", "decomposition"]
+field_phrases = ["the study of", "a branch of"]
 skip_title_prefixes = ["List of", "History of"]
 categories = ["Sample methods"]

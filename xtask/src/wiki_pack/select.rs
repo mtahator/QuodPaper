@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use ep_connections_contract::pack::SectionRole;
 use ep_connections_core::pack::{Cut, cut};
 
 use super::Scope;
@@ -42,44 +41,74 @@ impl Selection {
     }
 }
 
-/// Why a page is kept, or why not.
-pub fn rule(scope: &Scope, item: &Item, cut: &Cut) -> Result<String, String> {
+/// Whether `text` holds one of `words` as a word (plurals too: method, methods, equations).
+fn names_one(text: &str, words: &[String]) -> Option<String> {
+    let t = text.to_lowercase();
+    let tokens: Vec<&str> = t
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().find_map(|w| {
+        let w = w.to_lowercase();
+        let parts: Vec<&str> = w.split(' ').collect();
+        let hit = tokens.windows(parts.len()).any(|win| {
+            win.iter().zip(&parts).enumerate().all(|(k, (a, b))| {
+                let last = k + 1 == parts.len();
+                *a == *b
+                    || (last && (a.strip_suffix('s') == Some(b) || a.strip_suffix("es") == Some(b)))
+            })
+        });
+        hit.then_some(w)
+    })
+}
+
+/// What the first sentence says the page is: the words after its first " is ", " are " or
+/// " refers to " (so "In numerical analysis, X is a polynomial" gives "a polynomial").
+pub fn defined_as(sentence: &str) -> &str {
+    [" is ", " are ", " refers to ", " was "]
+        .iter()
+        .filter_map(|v| sentence.find(v).map(|i| i + v.len()))
+        .min()
+        .map_or(sentence, |i| &sentence[i..])
+}
+
+/// Why a page is kept, or why not (design §9.2, tuned on the first trial, §9.8):
+/// 1. a Wikidata class names a method kind; or
+/// 2. enough formulas, and the title or what the first sentence says the page is names a
+///    method kind, unless that sentence makes it a field ("is the study of").
+pub fn rule(scope: &Scope, title: &str, item: &Item, cut: &Cut) -> Result<String, String> {
     if cut.paragraphs.is_empty() {
         return Err("no paragraph kept".into());
     }
-    let class = item.classes.iter().find(|c| {
-        let c = c.to_lowercase();
-        scope
-            .class_words
-            .iter()
-            .any(|w| c.contains(&w.to_lowercase()))
-    });
+    let class = item
+        .classes
+        .iter()
+        .find(|c| names_one(c, &scope.class_words).is_some());
     if let Some(c) = class {
         return Ok(format!("class: {c}"));
     }
-    let section = cut
-        .sections
+    let sentence = cut.first_sentence.as_deref().unwrap_or("");
+    let definition = defined_as(sentence);
+    let lower = definition.to_lowercase();
+    let field = scope
+        .field_phrases
         .iter()
-        .find(|s| s.kept && matches!(s.role, SectionRole::Formulation | SectionRole::Algorithm));
-    match section {
-        Some(s) if cut.formulas.len() >= scope.min_formulas => Ok(format!(
-            "formulas: {}, section: {}",
-            cut.formulas.len(),
-            s.title
-        )),
-        _ => Err(format!(
-            "no method class ({}), {} formulas{}",
-            if item.classes.is_empty() {
-                "none".to_owned()
-            } else {
-                item.classes.join(", ")
-            },
-            cut.formulas.len(),
-            if section.is_none() {
-                ", no formulation or algorithm section"
-            } else {
-                ""
-            }
+        .find(|p| lower.starts_with(&p.to_lowercase()));
+    let named = names_one(title, &scope.lead_words)
+        .map(|w| format!("title: {w}"))
+        .or_else(|| names_one(definition, &scope.lead_words).map(|w| format!("defined as: {w}")));
+    let classes = if item.classes.is_empty() {
+        "none".to_owned()
+    } else {
+        item.classes.join(", ")
+    };
+    let n = cut.formulas.len();
+    match (named, field) {
+        (_, Some(p)) => Err(format!("a field ({p}), class {classes}, {n} formulas")),
+        (Some(why), None) if n >= scope.min_formulas => Ok(format!("formulas: {n}, {why}")),
+        (Some(_), None) => Err(format!("no method class ({classes}), {n} formulas")),
+        (None, None) => Err(format!(
+            "no method class ({classes}), {n} formulas, names no method kind"
         )),
     }
 }
@@ -189,7 +218,7 @@ pub fn select(
             .cloned()
             .unwrap_or_default();
         let c = cut(&page.wikitext, scope.min_paragraph_chars);
-        match rule(scope, &item, &c) {
+        match rule(scope, &page.title, &item, &c) {
             Ok(reason) => sel.kept.push(Chosen {
                 page,
                 item,

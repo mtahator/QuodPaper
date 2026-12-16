@@ -522,6 +522,25 @@ this part of E6 is built ahead of E3–E5. It downloads nothing by itself.
     (42 formulas) and *Condition number* (58) have no section the roles call a formulation or an
     algorithm, and *Boole's rule* has the class *Newton–Cotes formula*. These are tuned in the
     scope file before the full run (§14.4).
+- **Rules tuned on the trial (2026-12-16).** The 45 pages read were judged by hand. The
+  formulation-or-algorithm-section rule kept six pages that are no method (*Numerical
+  analysis*, *Approximation theory*, *Catastrophic cancellation*, *Bernstein's constant*,
+  *Butcher group*, *Approximation error*) and missed three. It is replaced:
+  1. a Wikidata class names a method kind, **as a word** (plurals too), now with *rule*,
+     *formula* and *quadrature*; or
+  2. at least `min_formulas` formulas, **and** the title or what the first sentence says the
+     page is ("X is a numerical method for …", the words after its first *is* or *are*) names a
+     method kind from `lead_words`, **unless** that sentence makes it a field (`field_phrases`:
+     *the study of*, *concerned with*, …).
+
+  On the same 45 pages the tuned rules keep 22 (15 by class, 7 by formulas) and agree with the
+  hand judgement on every page; borderline pages kept are *Calderón projector* (an operator of
+  boundary element methods) and *Chebyshev nodes* (interpolation points). Rebuilt: 314
+  paragraphs, 952 formulas, 418 links, 0.5 MB, 9.2 s of embedding.
+  - The trial also showed bold and italic marks left in 63 paragraphs when no other markup
+    followed them on the line; the cutter now reads such text whole.
+  - The rules are tested with these cases in words written for the test, so a later change of
+    the scope file that breaks them fails `cargo test -p xtask`.
 - **Not done before the download.** The pack in Settings, its §4.1 download and the engine's use
   of packs (resolving methods, §8) stay in E6 and later steps. The embedding model is still open
   (§14.1): the pack records its model, so Core can be rebuilt from the cache with another one
