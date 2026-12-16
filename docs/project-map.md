@@ -25,7 +25,7 @@ practice: command engine bug
 - Layers: `foundation/` → `engines/<name>/{contract,core,adapters,facade}` → `hosts/` → `ui/`. Engines know each other only through contracts, over the bus (`cargo xtask arch-check`).
 - UI rules are binding: `docs/design/design-language.md`. Interface language is English only until Phase 3.
 - Done: M1, M2, M3, MD, M4 (open M4 items in the plan). Running: M5 (#inference, #explain); from M6 already there: #knowledge (first slice).
-- Planned, Stage E (founder request 2026-12-16): the **Connections** engine — papers linked by equations (normal forms and reductions), methods under other names in other fields, problems, data and sources, each edge typed and explained on hover, from Wikipedia knowledge packs (Core ~5,000 pages, then field packs) and always the cited sources; design `docs/design/connections-2026-12-16.md`, steps E0–E12 in `docs/design/plan-2026-12-12-m6-m8.md` §8b. Its own topic `#connections` comes with E1 (the engine skeleton and its first tests).
+- Planned, Stage E (founder request 2026-12-16): the **Connections** engine — papers linked by equations (normal forms and reductions), methods under other names in other fields, problems, data and sources, each edge typed and explained on hover, from Wikipedia knowledge packs (Core ~5,000 pages, then field packs) and always the cited sources; design `docs/design/connections-2026-12-16.md`, steps E0–E12 in `docs/design/plan-2026-12-12-m6-m8.md` §8b. Its topic is `#connections`.
 - best: layers are checked by a tool, not by review — `test:clean_graph_passes` `test:breaking_the_engine_order_fails`
 check: `cargo xtask arch-check`
 
@@ -710,6 +710,21 @@ practice: ai popup command
 - best: the menu is about what is under the pointer, short, and without AI rows when there is no model — `test:the_menu_is_about_what_is_under_the_pointer` `test:short_menus_at_once` `test:no_ai_rows_without_a_model`
 - best: simpler and deeper answer in the same card — `test:simpler_and_deeper_in_the_same_card` `test:simpler_and_deeper_add_to_what_the_model_is_told`
 check: `cargo test -p ep-understanding-core -p ep-understanding` · `node e2e/objects.mjs <reader.exe> <scratch> <out>`
+
+## #connections Connections between papers (Stage E)
+tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures
+connects: #golden #knowledge #references #equations #inference
+practice: engine command data
+- Design `docs/design/connections-2026-12-16.md`; plan §8b of `docs/design/plan-2026-12-12-m6-m8.md` (steps E0–E12). Contract `engines/connections/CONTRACT.md`.
+- Crates under `engines/connections/`: `contract` (types and command names), `core` (pure: `ports.rs`, `fake.rs`, `conformance.rs`, `graph.rs`), `adapters/store` (the engine's SQLite tables and the pack folder), `facade` (read commands on the bus). Not on the hosts' buses until E3.
+- It sits above Document, Understanding, Knowledge, Inference and Workspace (`xtask/src/layout.rs`): it reads them through their contracts, and none of them may use it.
+- Every port has a fake in `core/src/fake.rs`, and one conformance suite (`core/src/conformance.rs`) runs against the fake and the real adapter.
+- best: the engine sits above the engines it reads, and none of them may use it — `test:connections_sits_above_the_engines_it_reads`
+- best: fakes and real adapters keep the same promises — `test:memory_tables_keep_the_tables_promises` `test:store_tables_keep_the_tables_promises` `test:fixed_packs_keep_the_shelf_promises` `test:the_pack_folder_lists_packs_by_their_manifests`
+- best: the engine's tables survive a restart — `test:store_tables_survive_a_reopen`
+- best: edges come strongest first, ties by id, filtered as asked; an empty engine answers empty — `test:related_edges_are_the_strongest_of_that_paper_first` `test:equal_confidence_is_ordered_by_edge_id` `test:the_graph_keeps_only_what_the_filters_allow` `test:an_empty_engine_answers_empty` `test:kept_edges_come_back_strongest_first_and_filtered`
+- best: errors follow the contract, through the bus, with fakes and with the store — `test:errors_follow_the_contract` `test:a_method_node_comes_back_with_its_names`
+check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections` · `cargo xtask arch-check` · `cargo xtask connections-score`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha

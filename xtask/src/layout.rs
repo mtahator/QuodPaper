@@ -70,6 +70,7 @@ pub fn allowed_engines(engine: &str) -> Option<&'static [&'static str]> {
         "validation",
         "provenance-memory",
         "publishing",
+        "connections",
     ];
     Some(match engine {
         "inference" | "document" | "workspace" | "provenance-memory" => &[],
@@ -80,6 +81,14 @@ pub fn allowed_engines(engine: &str) -> Option<&'static [&'static str]> {
         "understanding" => &["document", "knowledge", "inference"],
         "realization" => &["understanding", "feasibility", "knowledge", "inference"],
         "publishing" => &["provenance-memory", "validation", "workspace", "document"],
+        // Above the engines it reads (connections-2026-12-16.md §4.1); none of them may use it.
+        "connections" => &[
+            "document",
+            "understanding",
+            "knowledge",
+            "inference",
+            "workspace",
+        ],
         "orchestration" => ALL,
         _ => return None,
     })

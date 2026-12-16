@@ -1,0 +1,22 @@
+[package]
+name = "ep-connections"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Connections engine facade: connection commands on the bus (see CONTRACT.md)"
+
+[dependencies]
+ep-connections-contract = { path = "../contract" }
+ep-connections-core = { path = "../core" }
+ep-bus = { path = "../../../foundation/bus" }
+
+[dev-dependencies]
+ep-connections-adapter-store = { path = "../adapters/store" }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

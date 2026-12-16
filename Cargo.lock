@@ -1402,6 +1402,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-connections"
+version = "0.1.0"
+dependencies = [
+ "ep-bus",
+ "ep-connections-adapter-store",
+ "ep-connections-contract",
+ "ep-connections-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ep-connections-adapter-store"
+version = "0.1.0"
+dependencies = [
+ "ep-connections-contract",
+ "ep-connections-core",
+ "ep-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.2",
+]
+
+[[package]]
+name = "ep-connections-contract"
+version = "0.1.0"
+dependencies = [
+ "ep-types",
+ "schemars 1.2.3",
+ "serde",
+]
+
+[[package]]
+name = "ep-connections-core"
+version = "0.1.0"
+dependencies = [
+ "ep-connections-contract",
+ "parking_lot 0.13.0",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "ep-document"
 version = "0.1.0"
 dependencies = [

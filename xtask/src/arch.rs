@@ -263,6 +263,33 @@ mod tests {
     }
 
     #[test]
+    fn connections_sits_above_the_engines_it_reads() {
+        // Connections may read Knowledge and Document through their contracts …
+        let v = with(engine(
+            "ep-connections",
+            "connections",
+            Role::Facade,
+            &["ep-knowledge-contract", "ep-document-contract"],
+        ));
+        assert_eq!(v, Vec::<String>::new());
+        // … and none of them may use Connections.
+        let mut g = base();
+        g.push(engine(
+            "ep-connections-contract",
+            "connections",
+            Role::Contract,
+            &["ep-types"],
+        ));
+        g.push(engine(
+            "ep-knowledge-x",
+            "knowledge",
+            Role::Facade,
+            &["ep-connections-contract"],
+        ));
+        assert_eq!(check_nodes(&g).len(), 1, "{:?}", check_nodes(&g));
+    }
+
+    #[test]
     fn impure_core_fails() {
         let v = with(engine(
             "ep-knowledge-core",

@@ -1,0 +1,15 @@
+[package]
+name = "ep-connections-contract"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Connections engine contract: typed, explained links between papers (see CONTRACT.md)"
+
+[dependencies]
+ep-types = { path = "../../../foundation/types" }
+serde.workspace = true
+schemars.workspace = true
+
+[lints]
+workspace = true
