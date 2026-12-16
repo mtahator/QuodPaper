@@ -6,9 +6,11 @@
 //! - [`conformance`]: the promises every implementation of a port keeps, run against the fakes
 //!   here and against the real adapters in their own crates.
 //! - [`graph`]: the queries over edges (strongest first, a paper's related edges, filters).
+//! - [`signature`]: equation signatures (normal form, class, family, reductions, comparison).
 #![deny(missing_docs)]
 
 pub mod conformance;
 pub mod fake;
 pub mod graph;
 pub mod ports;
+pub mod signature;

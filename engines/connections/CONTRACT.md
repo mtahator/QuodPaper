@@ -1,7 +1,7 @@
 # Connections engine — contract
 
 Version: 0.1.0      Stability: experimental      Tier: T1
-Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: graph queries, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections` (facade)
+Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: graph queries, equation signatures, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections` (facade)
 Design: `docs/design/connections-2026-12-16.md` · Plan: `docs/design/plan-2026-12-12-m6-m8.md` §8b (Stage E)
 
 ## Purpose
@@ -53,6 +53,33 @@ Error kinds: `not_found` (no edge or node with that id), `bad_input` (a limit of
 
 Not on the hosts' buses yet: the Reader and the CLI register the engine with E3 (the first command
 that fills it), and the window's commands come with E10 (`allowed-commands.json`, bindings).
+
+## Equation signatures (core, E2)
+`ep_connections_core::signature::sign(latex)` turns an equation (LaTeX, or the Unicode signs a
+PDF gives: `∂`, `∇`, `Δ`, `²`) into a `Signature` (design §5):
+- `normal`: the normal form without names or constants, as text, e.g. `Dt(f) - c*Lap(f) + s = 0`.
+  The unknown is `f` (`g`, `h` for a second and third: the one with a time derivative first, then
+  the one under the highest operator); coordinates are what it is differentiated by; every other
+  symbol is a constant. Constants fold to `c`, the first term has none and is positive, terms
+  without the unknown are one source `s`, `i` stays `I`.
+- `hash`: FNV-1a (64 bits, hex) of `normal`, stable across builds, for an index lookup.
+- `class`: order, linear, type (elliptic, parabolic, hyperbolic, none), transient, dimensions
+  written out.
+- `family`: Laplace, Poisson, Helmholtz, diffusion (heat), wave, advection–diffusion, Burgers,
+  Navier–Stokes, Stokes, Schrödinger, ODE initial value problem, eigenproblem, linear system,
+  least squares, or unknown.
+- `reduced`: the forms reached by the special cases that apply — steady (no time derivative), no
+  source (`s = 0`), no zeroth-order term (`k = 0`, in space only) — alone and together, each with
+  its family and the cases taken.
+
+`compare(a, b)` says how two equations match: `Exact` (same hash), `Reduced { a, b }` (the
+fewest special cases that give one form, named for the explanation) or `Family`; `None` when they
+do not. `distance(a, b)` is the tree edit distance of the normal forms over the larger tree (0–1).
+
+Table of operator forms: version 1 (`signature::TABLE_VERSION`); a change rebuilds the signatures
+only. Not in version 1: boundary conditions near the equation (with E3, from the text around it),
+integrals and sums (`\int`, `\sum`: refused as not understood), primes (`u'`), the Maxwell,
+elasticity and Fredholm families, and `∂T/∂t` written with a slash.
 
 ## Changelog
 - 0.1.0 (2026-12-16) — first version (E1): read commands over the engine's tables and the pack shelf; the `Tables` and `PackShelf` ports with fakes and conformance tests; the SQLite tables of design §11.2.

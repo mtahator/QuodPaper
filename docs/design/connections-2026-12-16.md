@@ -150,6 +150,12 @@ Wikipedia pages. These are parsed with the Understanding parsers (`latex.rs`, `m
 with `s=0` → Laplace. Helmholtz `k=0` → Laplace. `T`/`u`/`φ` give the same form. `∇²`, `Δ` and the
 sum of second derivatives give the same form. Two unrelated equations are not matched.
 
+**Built (E2, 2026-12-16).** `engines/connections/core/src/signature/`, table version 1, described
+in the contract (*Equation signatures*). The core reads LaTeX itself: a core may use only its own
+contract, so the Understanding parsers serve the facade (E3), which hands formulas over as LaTeX.
+Constants all fold to `c`, also 1, so a dimensionless form matches a dimensional one. Boundary
+conditions come with E3, from the text around the equation.
+
 ## 6. Method cards (section by section)
 
 **Fields.** Every field is a short sentence in neutral words, and every field carries a quote and

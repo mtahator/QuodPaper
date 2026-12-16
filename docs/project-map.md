@@ -716,7 +716,7 @@ tags: connections, edges, graph, related papers, methods, equations, other names
 connects: #golden #knowledge #references #equations #inference
 practice: engine command data
 - Design `docs/design/connections-2026-12-16.md`; plan §8b of `docs/design/plan-2026-12-12-m6-m8.md` (steps E0–E12). Contract `engines/connections/CONTRACT.md`.
-- Crates under `engines/connections/`: `contract` (types and command names), `core` (pure: `ports.rs`, `fake.rs`, `conformance.rs`, `graph.rs`), `adapters/store` (the engine's SQLite tables and the pack folder), `facade` (read commands on the bus). Not on the hosts' buses until E3.
+- Crates under `engines/connections/`: `contract` (types and command names), `core` (pure: `ports.rs`, `fake.rs`, `conformance.rs`, `graph.rs`, `signature/`), `adapters/store` (the engine's SQLite tables and the pack folder), `facade` (read commands on the bus). Not on the hosts' buses until E3.
 - It sits above Document, Understanding, Knowledge, Inference and Workspace (`xtask/src/layout.rs`): it reads them through their contracts, and none of them may use it.
 - Every port has a fake in `core/src/fake.rs`, and one conformance suite (`core/src/conformance.rs`) runs against the fake and the real adapter.
 - best: the engine sits above the engines it reads, and none of them may use it — `test:connections_sits_above_the_engines_it_reads`
@@ -724,6 +724,10 @@ practice: engine command data
 - best: the engine's tables survive a restart — `test:store_tables_survive_a_reopen`
 - best: edges come strongest first, ties by id, filtered as asked; an empty engine answers empty — `test:related_edges_are_the_strongest_of_that_paper_first` `test:equal_confidence_is_ordered_by_edge_id` `test:the_graph_keeps_only_what_the_filters_allow` `test:an_empty_engine_answers_empty` `test:kept_edges_come_back_strongest_first_and_filtered`
 - best: errors follow the contract, through the bus, with fakes and with the store — `test:errors_follow_the_contract` `test:a_method_node_comes_back_with_its_names`
+- Equation signatures (E2): `engines/connections/core/src/signature/` — `latex.rs` reads the formula (its own reader: a core uses only its own contract), `mod.rs` gives roles, the normal form, class, family and reduced forms, `tree.rs` the tree edit distance. Contract section *Equation signatures*.
+- best: one equation in any notation has one normal form, and named reductions join families (steady heat → Laplace, Poisson with s = 0 → Laplace, Helmholtz with k = 0 → Laplace) — `test:laplace_from_nabla_delta_and_the_sum_of_second_derivatives` `test:heat_in_other_notations_has_one_form` `test:heat_transient_and_steady_reduce_to_laplace` `test:poisson_without_its_source_is_laplace` `test:helmholtz_with_k_zero_is_laplace`
+- best: every family has its test, and unrelated equations are not matched — `test:wave_is_hyperbolic_and_its_steady_state_is_laplace` `test:advection_diffusion_with_a_velocity_field` `test:burgers_is_nonlinear_in_both_notations` `test:navier_stokes_and_stokes_name_velocity_and_pressure` `test:schrodinger_keeps_its_imaginary_unit` `test:odes_are_initial_value_problems` `test:eigenproblems_linear_systems_and_least_squares` `test:unrelated_equations_are_not_matched` `test:matches_go_through_shared_forms_then_the_family`
+- best: the signature hash is stable across builds; what is no equation is refused — `test:the_hash_is_stable_across_builds` `test:what_is_no_equation_is_refused` `test:tree_edit_distance_counts_the_changed_nodes`
 check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections` · `cargo xtask arch-check` · `cargo xtask connections-score`
 
 ## #pitfalls Things that cost time
