@@ -115,18 +115,16 @@ b = "arxiv-2211.08985v1.pdf"
 expect = "none"
 why = "Forest economics against optical solitons."
 
-# The design's two cross-field pairs need papers that are not fixtures yet (a download: asked first).
+# The design's two cross-field pairs (papers downloaded with the founder's yes, 2026-12-16).
 [[pair]]
-a = "bem-laplace"
-b = "steady-heat-conduction"
+a = "arxiv-2401.11616v1.pdf"
+b = "arxiv-2609.35538v1.pdf"
 expect = "same_equation"
-also = ["method_applied_to_problem"]
-pending = "an open-access paper on the boundary element method for Laplace's equation, and one on steady heat conduction"
-why = "The steady heat equation is Laplace's equation."
+also = ["special_case", "method_applied_to_problem"]
+why = "The BEM paper solves Laplace's equation ∇²u = 0; the heat paper's steady conduction is −Δu = g, which without its source g is the same equation."
 
 [[pair]]
-a = "pod-flow"
-b = "pca-statistics"
+a = "arxiv-1909.13129v1.pdf"
+b = "arxiv-2112.12067v1.pdf"
 expect = "same_method_other_names"
-pending = "an open-access paper using proper orthogonal decomposition in fluids, and one using principal component analysis in statistics"
-why = "Proper orthogonal decomposition is principal component analysis."
+why = "Proper orthogonal decomposition of the wake is the eigen-analysis of the snapshots' correlation; the tutorial's principal component analysis is the eigen-analysis of the data's correlation matrix: one method under two names."

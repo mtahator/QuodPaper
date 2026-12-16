@@ -77,8 +77,8 @@ a = { name = "simulated annealing", field = "optimisation" }
 b = { name = "Metropolis algorithm", field = "statistical physics" }
 relation = "generalisation_of"
 
-# FEM ⊃ Galerkin method in the design's list: the finite element method is the Galerkin method
-# with piecewise polynomial bases, so FEM is the special case.
+# FEM ⊂ Galerkin method (design §12, confirmed by the founder 2026-12-16): the finite element
+# method is the Galerkin method with piecewise polynomial bases, so FEM is the special case.
 [[pair]]
 a = { name = "finite element method", field = "engineering mechanics" }
 b = { name = "Galerkin method", field = "numerical analysis" }

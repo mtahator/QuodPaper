@@ -197,3 +197,37 @@ sha256  = "4f0ddca58d13a3a88d02641b0f52fb30ddb0972c7a4e19aa3c27d4466e678db7"
 licence = "CC BY 4.0"
 source  = "Journal of Cleaner Production 421, 138487 (2023) — Schulte et al., Demand-driven climate change mitigation and trade-offs from wood product substitution"
 covers  = "author–year with year suffixes (2021a, 2021b) and corporate authors (EC, UNEP); running headers"
+
+# Connections golden pairs (design connections-2026-12-16.md §12): the two cross-field pairs,
+# downloaded with the founder's yes on 2026-12-16.
+[[paper]]
+file    = "arxiv-2401.11616v1.pdf"
+url     = "https://arxiv.org/pdf/2401.11616v1"
+sha256  = "2b6e75fba8e23ae995674e1e696e8db95b49f030909888356390f772afb47224"
+licence = "CC BY 4.0"
+source  = "arXiv:2401.11616v1 — Boundary element method for the Dirichlet problem for Laplace's equation on a disk"
+covers  = "boundary element method for Laplace's equation (connections: BEM ↔ steady heat conduction)"
+
+[[paper]]
+file    = "arxiv-2609.35538v1.pdf"
+url     = "https://arxiv.org/pdf/2609.35538v1"
+sha256  = "8d815af194b5db044a2ef652df9c5630c8052a7b08593e55495e46b9833edb7e"
+licence = "CC BY 4.0"
+source  = "arXiv:2609.35538v1 — Finite element approximation of a hemivariational inequality for steady-state heat conduction"
+covers  = "steady heat conduction, −Δu = g (connections: BEM ↔ steady heat conduction)"
+
+[[paper]]
+file    = "arxiv-1909.13129v1.pdf"
+url     = "https://arxiv.org/pdf/1909.13129v1"
+sha256  = "1000aa07d5a37ab2a5ffc4b0535fd58eaf3c9b38a69568dc20558d2a412a1c65"
+licence = "CC BY 4.0"
+source  = "arXiv:1909.13129v1 — Proper orthogonal decomposition analysis and modelling of the wake deviation behind a squareback Ahmed body"
+covers  = "proper orthogonal decomposition of a wake flow (connections: POD ↔ PCA)"
+
+[[paper]]
+file    = "arxiv-2112.12067v1.pdf"
+url     = "https://arxiv.org/pdf/2112.12067v1"
+sha256  = "796d7f9d1668853d8b638d94ce365b14e2ba2c1b26238aba9e2ac12102da0b3b"
+licence = "CC BY 4.0"
+source  = "arXiv:2112.12067v1 — Tutorial on principal component analysis, with applications in R"
+covers  = "principal component analysis in statistics (connections: POD ↔ PCA)"

@@ -686,7 +686,7 @@ These follow the design language: Light and Dark, the `e2e/layout.mjs` parts, an
   - Backpropagation ≡ reverse-mode AD ≈ adjoint method
   - Kalman filter ⊂ Bayesian filtering, and ≈ recursive least squares
   - Simulated annealing ⊃ Metropolis sampling step
-  - FEM ⊃ Galerkin method
+  - FEM ⊂ Galerkin method (FEM is the Galerkin method with piecewise polynomial bases)
   - Finite volume ≈ control-volume method
   - EM algorithm ≈ Baum–Welch (HMM case)
   - Lattice Boltzmann ⊂ kinetic methods
@@ -768,6 +768,12 @@ that download anything (packs, models, crates, live pages) are started only with
        section-by-section verdict (§8). Meaning alone gives *same family* at most, as §7 says.
      - Limits: 11 related and 4 must-not pairs, mostly from machine learning and PDEs; "other
        pairs" are unlabelled and include some related ones.
+     - **With the two cross-field pairs (papers added the same day, 27 fixtures).** By abstract,
+       *BEM for Laplace ↔ steady heat conduction* ranks 2 and 5, but *POD of a wake ↔ PCA
+       tutorial* ranks 22 (of 26) from the POD paper and 9 from the PCA one, and scores 0.79,
+       below most unrelated pairs. Over all 13 pairs, 19 of 26 partners are in the top 3. Paper
+       text alone does not join a method's names across fields, as the names check showed; the
+       pack's definitions (below), signatures and relation sentences have to.
    - **Second measurement: definitions (2026-12-16, with the founder's yes).** The Wikipedia
      leads (plain text) of the 25 method names of `methods.toml` were downloaded (15 requests;
      kept in `target/wiki-pack/golden-methods/`, not in Git).

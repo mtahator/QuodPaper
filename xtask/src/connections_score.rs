@@ -485,7 +485,8 @@ mod tests {
             .filter(|x| x.pending.is_none() && x.expect == "none")
             .count();
         assert_eq!(p.typed_right, none);
-        assert!(p.pending >= 2);
+        let pending = pairs.pair.iter().filter(|x| x.pending.is_some()).count();
+        assert_eq!(p.pending, pending);
     }
 
     #[test]
