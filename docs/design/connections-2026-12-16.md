@@ -768,10 +768,34 @@ that download anything (packs, models, crates, live pages) are started only with
        section-by-section verdict (§8). Meaning alone gives *same family* at most, as §7 says.
      - Limits: 11 related and 4 must-not pairs, mostly from machine learning and PDEs; "other
        pairs" are unlabelled and include some related ones.
-   - **Next measurement (needs a yes).** The same check on definitions rather than names: the
-     Wikipedia leads of the 32 methods of `methods.toml` (one or two requests through
-     `wiki-pack`), with e5-small and with one larger model (a download). The model whose
-     definitions put the golden pairs in each other's top 3 is the one Core is built with.
+   - **Second measurement: definitions (2026-12-16, with the founder's yes).** The Wikipedia
+     leads (plain text) of the 25 method names of `methods.toml` were downloaded (15 requests;
+     kept in `target/wiki-pack/golden-methods/`, not in Git).
+     - Three names have no page of their own (*panel method*, *control-volume method*, *kinetic
+       methods*: the search gave *CFD*, *Volume of fluid*, *Kinetic energy*), so their pairs were
+       left out. *Gaussian process regression* redirects to *Kriging*: Wikipedia itself joins
+       that pair, which the names channel (§7, redirects) takes without any vector. *Method of
+       moments* needed its exact title, *(electromagnetics)*: the plain title is the statistics
+       method of the same name.
+     - 12 pairs were tested among 22 pages (21 candidates for each name):
+
+       | Text compared | Golden pairs | Other pairs | AUC | Partner first | Partner in top 3 |
+       |---|---|---|---|---|---|
+       | Name only | 0.84 | 0.81 | 0.75 | 9 of 24 | 11 of 24 |
+       | First paragraph of the lead | 0.85 | 0.82 | 0.87 | 9 of 24 | 17 of 24 |
+       | Whole lead (up to 1,500 characters) | 0.85 | 0.82 | **0.94** | 9 of 24 | **21 of 24** |
+
+     - In 8 of the 12 pairs neither lead names the other, and the pair is still found: PCA ↔ POD
+       ranks 3 and 4, POD ↔ EOF 1 and 2, Kalman ↔ RLS 2 and 2, FEM ↔ Galerkin 4 and 2. The
+       nearness comes from what the methods do, not from shared names.
+     - **So:** with definitions, e5-small is a good **finder** of other names across fields; it
+       does not **decide** them (the partner is first in only 9 of 24, and the scores stay
+       bunched). The pack's whole-section text is what is compared (§8 step 1), and the type of
+       the relation comes from relation sentences, signatures and the model's verdict.
+     - Not yet known: the same ranks among the ~5,000 Core pages rather than 21. This is E6's
+       "golden method pairs with the pack" check, run once Core is built.
+   - **Next.** One larger model (a download, asked first) on the same two checks; Core is built
+     with e5-small unless the larger model is clearly better on them.
 2. **The model that makes cards in the app.** The local Qwen3-4B is measured on 50 sections
    first; when it is weak, the *connections* route goes to the API in *Hybrid* (C3).
 3. **Graph drawing.** The app's own code, or a library (a download; the founder is asked first).
