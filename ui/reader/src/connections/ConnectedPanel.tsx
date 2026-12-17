@@ -10,6 +10,7 @@ import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount }
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
 import { DiscoverView } from "./DiscoverView";
+import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 
 export function ConnectedPanel(props: { paper: { id: string; title?: string | null; original_name?: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
@@ -108,7 +109,12 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
         {kindLabel(props.edge.kind)} · {strength(props.edge.confidence)}
       </span>
       <Show when={sentence()}>
-        <p class="connected-sentence">{sentence()}</p>
+        {(text) => (
+          <p class="connected-sentence">
+            {/* The model writes "paper A" and "paper B": this paper and the other, by name. */}
+            <For each={nameSides(text(), mine() === "a" ? t("map.this_paper") : shortTitle(title() ?? "", 40), mine() === "b" ? t("map.this_paper") : shortTitle(title() ?? "", 40))}>{(s) => (s.side ? <em>{s.text}</em> : s.text)}</For>
+          </p>
+        )}
       </Show>
       <Show when={open()}>
         <ul class="connected-quotes">

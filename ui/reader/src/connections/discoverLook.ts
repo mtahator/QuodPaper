@@ -37,3 +37,27 @@ export function kindsPresent(d: Discovery): { kind: WorkKind; n: number }[] {
 export function mostCited(d: Discovery): number {
   return d.works.reduce((m, w) => Math.max(m, w.work.cited_by ?? 0), 1);
 }
+
+/** A work's short name on the map: "Surname Year" when both are known, else its title cut short. */
+export function workLabel(w: { title: string; authors?: string[]; year?: number | null }, max = 28): string {
+  const first = (w.authors ?? [])[0]?.trim() ?? "";
+  // "Given Family", "Family, Given" or "G. Family": the family name.
+  const family = first.includes(",") ? (first.split(",")[0] ?? "").trim() : (first.split(/\s+/).pop() ?? "");
+  const usable = /^\p{L}[\p{L}'’-]{1,}$/u.test(family);
+  if (usable && w.year) return `${family}${(w.authors ?? []).length > 1 ? " et al." : ""} ${w.year}`;
+  const s = w.title.replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max * 0.5 ? cut.slice(0, at) : cut).replace(/[\s,:;–-]+$/, "")}…`;
+}
+
+/** The works of a group, the most cited first, then the most alike to the paper. */
+export function byWeight(d: Discovery, ids: readonly number[]): number[] {
+  return [...ids].sort((a, b) => (d.works[b]?.work.cited_by ?? -1) - (d.works[a]?.work.cited_by ?? -1) || (d.works[b]?.similarity ?? 0) - (d.works[a]?.similarity ?? 0) || a - b);
+}
+
+/** A name to read with its first letter written large ("building" → "Building"). */
+export function capital(s: string): string {
+  return s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s;
+}

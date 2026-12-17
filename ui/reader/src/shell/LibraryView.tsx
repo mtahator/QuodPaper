@@ -27,9 +27,10 @@ import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
 import { libraryUndo } from "./undo-slot";
 
-// The library map shown (design connections §17, §18.7): kept outside the view, so going to a
-// paper and back keeps it, and remembered, so it opens again after a restart.
-type MapOf = { ids: string[]; scope: string };
+// The library map shown (design connections §17, §17.5, §18.7): kept outside the view, so going
+// to a paper and back keeps it, and remembered, so it opens again after a restart. `all` is the
+// whole library (from Home, or a list with nothing in it).
+type MapOf = { ids: string[]; scope: string; all?: boolean };
 const readMap = (): MapOf | null => {
   try {
     const v = JSON.parse(globalThis.localStorage?.getItem("ep.library-map") ?? "null") as MapOf | null;
@@ -314,7 +315,11 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const openMap = (chosenOnly: boolean): void => {
     setAskOpen(false);
     setMarksOpen(false);
-    setMapOf(chosenOnly && chosen().length > 0 ? { ids: chosen().map((p) => p.id), scope: t("library.selected", { n: chosen().length }) } : { ids: listed().map((p) => p.id), scope: shownScope() });
+    if (chosenOnly && chosen().length > 0) setMapOf({ ids: chosen().map((p) => p.id), scope: t("library.selected", { n: chosen().length }) });
+    // Home holds only the papers in no folder, and a list may be empty: the map is then of the
+    // whole library, so it never opens on nothing.
+    else if (homeSelected() || listed().length === 0) setMapOf({ ids: [], all: true, scope: t("library.all") });
+    else setMapOf({ ids: listed().map((p) => p.id), scope: shownScope() });
   };
   const show = (f: Parameters<typeof setFilter>[0]): void => {
     setAskOpen(false);
@@ -371,7 +376,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         <HighlightsView onOpenAt={props.onOpenAt} onError={props.onError} />
       </Show>
       <Show when={!askOpen() && !marksOpen() && mapOf()} keyed>
-        {(m) => <MapView ids={m.ids} scope={m.scope} onOpen={props.onOpen} />}
+        {(m) => <MapView ids={m.ids} all={m.all} scope={m.scope} onOpen={props.onOpen} />}
       </Show>
       <section class="library-main" classList={{ away: askOpen() || marksOpen() || mapOf() !== null }}>
         <Show when={selected().size > 0}>

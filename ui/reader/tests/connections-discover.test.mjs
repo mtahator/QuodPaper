@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KIND_COLOUR, KIND_ORDER, kindsPresent, mostCited, workRadius } from "../src/connections/discoverLook.ts";
+import { KIND_COLOUR, KIND_ORDER, byWeight, capital, kindsPresent, mostCited, workLabel, workRadius } from "../src/connections/discoverLook.ts";
 
 const work = (kind, cited_by) => ({ kind, work: { title: "t", cited_by } });
 
@@ -31,4 +31,20 @@ test("every kind has its own colour and the legend lists the kinds present", () 
     { kind: "other", n: 1 },
   ]);
   assert.equal(mostCited(d), 900);
+});
+
+test("a work's short name is its first author and year, else its title cut short", () => {
+  assert.equal(workLabel({ title: "Physics-informed neural networks", authors: ["Maziar Raissi", "Paris Perdikaris"], year: 2019 }), "Raissi et al. 2019");
+  assert.equal(workLabel({ title: "A paper", authors: ["Raissi, Maziar"], year: 2019 }), "Raissi 2019");
+  // No year, or an author that is no name: the title, cut at a word.
+  assert.equal(workLabel({ title: "Physics-informed neural networks: a deep learning framework", authors: ["M Raissi"] }), "Physics-informed neural…");
+  assert.equal(workLabel({ title: "Short title", authors: ["2019"], year: 2019 }), "Short title");
+});
+
+test("a group's works go most cited first, and its name starts with a capital", () => {
+  const w = (cited_by, similarity) => ({ work: { title: "", cited_by }, similarity });
+  const d = { works: [w(null, 1), w(5, 0.2), w(null, 0.9), w(500, 0.1)] };
+  assert.deepEqual(byWeight(d, [1, 2, 3]), [3, 1, 2]);
+  assert.equal(capital("building"), "Building");
+  assert.equal(capital(""), "");
 });
