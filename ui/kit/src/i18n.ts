@@ -988,7 +988,7 @@ const en = {
   "translate.english_already": "This is English already.",
   "translate.lost_numbers": "Check against the original: {numbers} is not in the translation.",
   "translate.by": "From {from}, translated by {model}.",
-  "ai_outline.sections": "Section outline",
+  "ai_outline.sections": "Sections",
   "ai_outline.title": "AI outline",
   "ai_outline.about": "A few points for each key section, each with the paper's own words. Made by the local model; a point whose quote is not in the paper is left out.",
   "ai_outline.make": "Make AI outline",

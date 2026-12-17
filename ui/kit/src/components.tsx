@@ -84,16 +84,18 @@ export interface SegmentedProps<T extends string> {
   value: T;
   options: { value: T; label: string; icon?: IconName }[];
   onChange: (v: T) => void;
+  /** Fill the row, the choices sharing it equally (a switch at the top of a panel). */
+  wide?: boolean;
 }
 
 /** Two to four exclusive choices. */
 export function Segmented<T extends string>(props: SegmentedProps<T>): JSX.Element {
   return (
-    <div class="ep-segmented" role="radiogroup" aria-label={props.label}>
+    <div class="ep-segmented" classList={{ wide: props.wide }} role="radiogroup" aria-label={props.label}>
       <For each={props.options}>
         {(o) => (
           <button type="button" role="radio" aria-checked={props.value === o.value} aria-label={o.label} data-tip={o.icon ? o.label : undefined} onClick={() => props.onChange(o.value)}>
-            {o.icon ? <Icon name={o.icon} size={16} /> : o.label}
+            {o.icon ? <Icon name={o.icon} size={16} /> : <span class="ep-segmented-text">{o.label}</span>}
           </button>
         )}
       </For>

@@ -3901,13 +3901,6 @@ body,
   white-space: nowrap;
 }
 
-/* A chosen chip (outline, history parts) reads as chosen in every theme, not by its border alone. */
-.chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .chip.ok {
   border-color: var(--accent);
   color: var(--accent);
@@ -4104,9 +4097,12 @@ body,
 /* Edits as steps, like an image editor's History panel (design history-2026-12-14). */
 .history-parts,
 .history-kinds {
-  display: flex;
+  margin-bottom: var(--space-2);
+}
+
+/* Every kind there is fits: the track wraps rather than cut a word. */
+.history-kinds .ep-segmented {
   flex-wrap: wrap;
-  gap: var(--space-1);
 }
 .history-subhead {
   margin: var(--space-1) 0 0;
@@ -4245,16 +4241,6 @@ body,
 .history-branches {
   margin: 0 0 var(--space-1) calc(var(--space-2) + 24px);
   border-left: 2px solid var(--border);
-}
-
-.history-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.history-kinds .chip[aria-pressed="true"] {
-  border-color: var(--accent);
 }
 
 .history-list {
@@ -5260,8 +5246,6 @@ body,
 
 /* AI outline and Quick Read (P1.M7.UND.4–5). */
 .outline-switch {
-  display: flex;
-  gap: var(--space-1);
   margin-bottom: var(--space-2);
 }
 .ai-outline-section h4 {
