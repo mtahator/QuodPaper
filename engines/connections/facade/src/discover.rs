@@ -5,12 +5,12 @@ use std::collections::{BTreeSet, HashMap};
 
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::work::{
-    CiteLink, DiscoverRequest, DiscoveredWork, Discovery, Reached,
+    CiteLink, DiscoverRequest, DiscoveredWork, Discovery, NearLink, Reached, WorkKind,
 };
 use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
 use ep_connections_core::map::meaning_vector;
-use ep_knowledge_contract::{NetworkSetting, Work, WorkIds};
+use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
@@ -20,7 +20,18 @@ use crate::{Connections, failed, store_failed};
 pub const MAX_WORKS: usize = 200;
 /// Characters of "title. abstract" embedded.
 const EMBED_CHARS: usize = 900;
-const MEMO: &str = "discovery";
+const MEMO: &str = "discovery-2";
+/// Works kept with the paper: the most alike to it (design §18.7).
+pub const KEEP: usize = 60;
+/// Bibliography entries read.
+const MAX_BIBLIOGRAPHY: usize = 60;
+
+fn dot(a: &[f32], b: &[f32]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| f64::from(*x) * f64::from(*y))
+        .sum()
+}
 
 fn key_of(w: &Work) -> String {
     work_key(
@@ -65,13 +76,16 @@ impl Walk {
             cluster: None,
             in_library: None,
             embedded: false,
+            kind: WorkKind::Other,
+            similarity: 0.0,
         });
         Some(i)
     }
 }
 
 impl Connections {
-    /// Walk the references and citations of one paper (design §18).
+    /// Walk the references and citations of one paper and keep the works most alike to it
+    /// (design §18, §18.7).
     #[allow(clippy::too_many_lines)] // the walk's steps in the order of the design
     pub(crate) async fn discover(
         &self,
@@ -122,7 +136,14 @@ impl Connections {
         let paper: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": i.paper }))
             .await?;
-        let start = self.start_work(cx, &paper).await?;
+        let (start, known) = self.start_work(cx, &paper).await?;
+        let progress = |level: u8, read: usize, works: usize| {
+            self.publish(
+                cx,
+                events::DISCOVERING,
+                json!({ "paper": i.paper, "level": level, "read": read, "works": works }),
+            );
+        };
 
         let mut walk = Walk {
             works: Vec::new(),
@@ -140,7 +161,12 @@ impl Connections {
             cluster: None,
             in_library: Some(i.paper),
             embedded: false,
+            kind: WorkKind::Other,
+            similarity: 1.0,
         });
+        // The paper's own bibliography first (design §18.7).
+        let bibliography = self.bibliography(cx, i.paper, &progress).await?;
+        let read_from_bibliography = bibliography.len();
         let mut frontier = vec![0usize];
         let mut asked = 0usize;
         for level in 1..=i.levels {
@@ -149,29 +175,30 @@ impl Connections {
                 if walk.capped {
                     break;
                 }
-                self.publish(
-                    cx,
-                    events::DISCOVERING,
-                    json!({ "paper": i.paper, "level": level, "read": asked, "works": walk.works.len() }),
-                );
+                progress(level, asked, walk.works.len());
                 asked += 1;
-                let work = walk.works[from].work.clone();
-                let ask = json!({ "work": work, "limit": i.per_work });
-                let refs = self
-                    .call::<Vec<Work>>(cx, "knowledge.work_references", ask.clone())
-                    .await;
-                let cites = self.call::<Vec<Work>>(cx, "knowledge.citing", ask).await;
+                let (refs, cites) = if from == 0 && !known {
+                    (Ok(Vec::new()), Ok(Vec::new()))
+                } else {
+                    let ask = json!({ "work": walk.works[from].work.clone(), "limit": i.per_work });
+                    (
+                        self.call::<Vec<Work>>(cx, "knowledge.work_references", ask.clone())
+                            .await,
+                        self.call::<Vec<Work>>(cx, "knowledge.citing", ask).await,
+                    )
+                };
                 for r in [&refs, &cites] {
-                    match r {
-                        Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                        // The paper's own lists are the walk: without them there is nothing.
-                        Err(e) if from == 0 && refs.is_err() && cites.is_err() => {
-                            return Err(failed(errors::SOURCE_FAILED, e));
-                        }
-                        _ => {}
+                    if let Err(CommandError::Cancelled) = r {
+                        return Err(CommandError::Cancelled);
                     }
                 }
-                for w in refs.unwrap_or_default() {
+                let mut refs = refs.unwrap_or_default();
+                if from == 0 {
+                    let mut own = bibliography.clone();
+                    own.append(&mut refs);
+                    refs = own;
+                }
+                for w in refs {
                     if let Some(j) = walk.add(w, level, Reached::Reference, from)
                         && j != from
                     {
@@ -191,6 +218,12 @@ impl Connections {
                         }
                     }
                 }
+                if from == 0 && walk.works.len() == 1 {
+                    return Err(failed(
+                        errors::SOURCE_FAILED,
+                        "nothing to walk: the paper has no bibliography that could be read and no source knows it",
+                    ));
+                }
             }
             ahead.sort_unstable();
             ahead.dedup();
@@ -199,6 +232,7 @@ impl Connections {
 
         self.mark_library(cx, &mut walk).await?;
         let vectors = self.work_vectors(cx, &walk, i.paper).await?;
+        let kinds = self.kind_vectors(cx, &vectors).await?;
         let walked: Vec<Walked> = walk
             .works
             .iter()
@@ -213,26 +247,64 @@ impl Connections {
             .iter()
             .map(|&(from, to)| CiteLink { from, to })
             .collect();
-        let l = discover::layout(&walked, &links);
-        for (k, w) in walk.works.iter_mut().enumerate() {
-            w.at = l.at[k];
-            w.cluster = l.cluster[k];
-            w.embedded = vectors[k].is_some();
+        let arranged = discover::arrange(&walked, &links, KEEP);
+        let kept_at: HashMap<usize, usize> = arranged
+            .kept
+            .iter()
+            .enumerate()
+            .map(|(k, w)| (*w, k))
+            .collect();
+        let pool = walk.works.len();
+        let mut works = Vec::with_capacity(arranged.kept.len());
+        for (k, &w) in arranged.kept.iter().enumerate() {
+            let mut d = walk.works[w].clone();
+            let meaning = vectors[w].as_ref().and_then(|v| {
+                kinds
+                    .as_ref()
+                    .map(|ks| ks.iter().map(|q| dot(v, q)).collect::<Vec<f64>>())
+            });
+            d.kind = discover::work_kind(
+                &d.work.title,
+                d.work.r#abstract.as_deref().unwrap_or(""),
+                meaning.as_deref(),
+            );
+            d.via = d.via.and_then(|v| kept_at.get(&v).copied());
+            d.at = arranged.layout.at[k];
+            d.cluster = arranged.layout.cluster[k];
+            d.embedded = vectors[w].is_some();
+            #[allow(clippy::cast_possible_truncation)] // 0–1
+            {
+                d.similarity = arranged.to_paper[k] as f32;
+            }
+            works.push(d);
         }
+        #[allow(clippy::cast_possible_truncation)] // 0–1
+        let near: Vec<NearLink> = arranged
+            .near
+            .iter()
+            .map(|&(a, b, s)| NearLink {
+                a,
+                b,
+                similarity: s as f32,
+            })
+            .collect();
         let d = Discovery {
             paper: i.paper,
             levels: i.levels,
             per_work: i.per_work,
-            works: walk.works,
-            links,
-            clusters: l.clusters,
+            works,
+            links: arranged.links,
+            near,
+            pool,
+            bibliography: read_from_bibliography,
+            clusters: arranged.layout.clusters,
             made_ms: cx.clock.now_ms(),
             capped: walk.capped,
         };
         self.publish(
             cx,
             events::DISCOVERING,
-            json!({ "paper": i.paper, "level": i.levels, "read": asked, "works": d.works.len(), "done": true }),
+            json!({ "paper": i.paper, "level": i.levels, "read": asked, "works": pool, "done": true }),
         );
         if let Ok(s) = serde_json::to_string(&d) {
             t.put_memo(MEMO, &memo_key, &s).map_err(store_failed)?;
@@ -240,8 +312,46 @@ impl Connections {
         Ok(d)
     }
 
+    /// The paper's bibliography, each entry resolved with the network (at most 60).
+    async fn bibliography(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        progress: &impl Fn(u8, usize, usize),
+    ) -> Result<Vec<Work>, CommandError> {
+        let entries = match self
+            .call::<Vec<ReferenceEntry>>(cx, "knowledge.references", json!({ "paper": paper }))
+            .await
+        {
+            Ok(e) => e,
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => return Ok(Vec::new()),
+        };
+        let mut out = Vec::new();
+        for (n, e) in entries.into_iter().take(MAX_BIBLIOGRAPHY).enumerate() {
+            progress(1, n, out.len());
+            let w = match self
+                .call::<Work>(
+                    cx,
+                    "knowledge.resolve_reference",
+                    json!({ "paper": paper, "index": e.index, "network": true }),
+                )
+                .await
+            {
+                Ok(w) => Some(w),
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                Err(_) => e.work,
+            };
+            if let Some(w) = w.filter(|w| !w.title.trim().is_empty()) {
+                out.push(w);
+            }
+        }
+        Ok(out)
+    }
+
     /// The paper as scholarly sources know it: its DOI, else the work found by its title.
-    async fn start_work(&self, cx: &Cx, p: &Paper) -> Result<Work, CommandError> {
+    /// `false` when no source knows it (it is then walked from its bibliography alone).
+    async fn start_work(&self, cx: &Cx, p: &Paper) -> Result<(Work, bool), CommandError> {
         let title = p.title.clone().unwrap_or_else(|| p.original_name.clone());
         let doi = p
             .doi
@@ -249,38 +359,58 @@ impl Connections {
             .map(str::trim)
             .filter(|d| !d.is_empty())
             .map(str::to_string);
+        let mine = Work {
+            ids: WorkIds {
+                doi: doi.clone(),
+                ..WorkIds::default()
+            },
+            title: title.clone(),
+            authors: p.authors.clone(),
+            ..Work::default()
+        };
         if doi.is_some() {
-            return Ok(Work {
-                ids: WorkIds {
-                    doi,
-                    ..WorkIds::default()
-                },
-                title,
-                authors: p.authors.clone(),
-                ..Work::default()
-            });
+            return Ok((mine, true));
         }
-        let found: Vec<Work> = self
+        if p.title.is_none() {
+            return Ok((mine, false));
+        }
+        let found: Vec<Work> = match self
             .call(
                 cx,
                 "knowledge.scholar_search",
                 json!({ "query": title, "limit": 3 }),
             )
             .await
-            .map_err(|e| match e {
-                CommandError::Cancelled => CommandError::Cancelled,
-                e => failed(errors::SOURCE_FAILED, e),
-            })?;
+        {
+            Ok(f) => f,
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => Vec::new(),
+        };
         let want = work_key(None, None, None, &title);
-        found
+        Ok(found
             .into_iter()
             .find(|w| work_key(None, None, None, &w.title) == want)
-            .ok_or_else(|| {
-                failed(
-                    errors::NOT_FOUND,
-                    "the paper has no DOI and no source knows its title",
-                )
-            })
+            .map_or((mine, false), |w| (w, true)))
+    }
+
+    /// The meaning of each kind's sentence, to tell the kind of a work (design §18.7).
+    async fn kind_vectors(
+        &self,
+        cx: &Cx,
+        works: &[Option<Vec<f32>>],
+    ) -> Result<Option<Vec<Vec<f32>>>, CommandError> {
+        let Some(dims) = works.iter().flatten().map(Vec::len).next() else {
+            return Ok(None);
+        };
+        let texts: Vec<String> = discover::KIND_SENTENCES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        Ok(self
+            .embed(cx, &texts, "passage")
+            .await?
+            .map(|(_, v)| v)
+            .filter(|v| v.len() == texts.len() && v.iter().all(|x| x.len() == dims)))
     }
 
     /// Mark the works that are papers of the library.

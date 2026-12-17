@@ -26,6 +26,28 @@ import { HighlightsView } from "./HighlightsView";
 import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
 
+// The library map shown (design connections §17, §18.7): kept outside the view, so going to a
+// paper and back keeps it, and remembered, so it opens again after a restart.
+type MapOf = { ids: string[]; scope: string };
+const readMap = (): MapOf | null => {
+  try {
+    const v = JSON.parse(globalThis.localStorage?.getItem("ep.library-map") ?? "null") as MapOf | null;
+    return v && Array.isArray(v.ids) && typeof v.scope === "string" ? v : null;
+  } catch {
+    return null;
+  }
+};
+const [mapOf, setMapSignal] = createSignal<MapOf | null>(readMap());
+function setMapOf(m: MapOf | null): void {
+  setMapSignal(m);
+  try {
+    if (m) globalThis.localStorage?.setItem("ep.library-map", JSON.stringify(m));
+    else globalThis.localStorage?.removeItem("ep.library-map");
+  } catch {
+    // A convenience.
+  }
+}
+
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
   /** Open a paper at a place. */
@@ -265,7 +287,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   /** A filter of the list; it leaves asking. */
   const [marksOpen, setMarksOpen] = createSignal(false);
   /** The map of the papers shown or selected (design connections §17). */
-  const [mapOf, setMapOf] = createSignal<{ papers: Paper[]; scope: string } | null>(null);
+
   const shownScope = (): string => {
     const f = filter();
     if (f.collection) return pathOf(f.collection);
@@ -276,7 +298,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const openMap = (chosenOnly: boolean): void => {
     setAskOpen(false);
     setMarksOpen(false);
-    setMapOf(chosenOnly && chosen().length > 0 ? { papers: chosen(), scope: t("library.selected", { n: chosen().length }) } : { papers: listed(), scope: shownScope() });
+    setMapOf(chosenOnly && chosen().length > 0 ? { ids: chosen().map((p) => p.id), scope: t("library.selected", { n: chosen().length }) } : { ids: listed().map((p) => p.id), scope: shownScope() });
   };
   const show = (f: Parameters<typeof setFilter>[0]): void => {
     setAskOpen(false);
@@ -333,7 +355,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         <HighlightsView onOpenAt={props.onOpenAt} onError={props.onError} />
       </Show>
       <Show when={!askOpen() && !marksOpen() && mapOf()} keyed>
-        {(m) => <MapView papers={m.papers} scope={m.scope} onOpen={props.onOpen} />}
+        {(m) => <MapView ids={m.ids} scope={m.scope} onOpen={props.onOpen} />}
       </Show>
       <section class="library-main" classList={{ away: askOpen() || marksOpen() || mapOf() !== null }}>
         <Show when={selected().size > 0}>

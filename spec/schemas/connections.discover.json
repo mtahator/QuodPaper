@@ -148,6 +148,10 @@
             ],
             "description": "The library's paper it is, when it is in the library."
           },
+          "kind": {
+            "$ref": "#/$defs/WorkKind",
+            "description": "What kind of work it is."
+          },
           "level": {
             "description": "0 for the paper, then 1 to 3.",
             "format": "uint8",
@@ -158,6 +162,11 @@
           "reached": {
             "$ref": "#/$defs/Reached",
             "description": "How it was first reached."
+          },
+          "similarity": {
+            "description": "How alike it is to the paper (0–1; 1 for the paper).",
+            "format": "float",
+            "type": "number"
           },
           "via": {
             "description": "The work it was first reached from (an index into `works`).",
@@ -178,7 +187,37 @@
           "level",
           "reached",
           "at",
-          "embedded"
+          "embedded",
+          "kind",
+          "similarity"
+        ],
+        "type": "object"
+      },
+      "NearLink": {
+        "description": "Two kept works near in meaning and in shared neighbours.",
+        "properties": {
+          "a": {
+            "description": "One work (an index into `works`).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "b": {
+            "description": "The other.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "similarity": {
+            "description": "How alike they are (0–1).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "similarity"
         ],
         "type": "object"
       },
@@ -371,6 +410,46 @@
         },
         "type": "object"
       },
+      "WorkKind": {
+        "description": "What kind of work it is (design §18.7), from its title and abstract.",
+        "oneOf": [
+          {
+            "const": "simulation",
+            "description": "Numerical or computational.",
+            "type": "string"
+          },
+          {
+            "const": "experimental",
+            "description": "Laboratory, measurements, wind tunnel.",
+            "type": "string"
+          },
+          {
+            "const": "theoretical",
+            "description": "Analytical, proofs, models on paper.",
+            "type": "string"
+          },
+          {
+            "const": "review",
+            "description": "Survey or overview.",
+            "type": "string"
+          },
+          {
+            "const": "field",
+            "description": "Observational, field data, inventories.",
+            "type": "string"
+          },
+          {
+            "const": "data",
+            "description": "Datasets, software, tools.",
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "None of these is clear.",
+            "type": "string"
+          }
+        ]
+      },
       "WorkLinks": {
         "description": "Where a work can be read.",
         "properties": {
@@ -402,6 +481,12 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "A walk of references and citations, laid out in 3D.",
     "properties": {
+      "bibliography": {
+        "description": "How many of the paper's own bibliography entries were read.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "capped": {
         "description": "Whether the walk stopped at its limit of works.",
         "type": "boolean"
@@ -421,7 +506,7 @@
         "type": "integer"
       },
       "links": {
-        "description": "Who cites whom, within the walk.",
+        "description": "Who cites whom, among the works kept.",
         "items": {
           "$ref": "#/$defs/CiteLink"
         },
@@ -431,6 +516,13 @@
         "description": "When it was walked (milliseconds since 1970).",
         "format": "int64",
         "type": "integer"
+      },
+      "near": {
+        "description": "The works kept, each linked to its nearest (what is drawn).",
+        "items": {
+          "$ref": "#/$defs/NearLink"
+        },
+        "type": "array"
       },
       "paper": {
         "$ref": "#/$defs/PaperId",
@@ -442,8 +534,14 @@
         "minimum": 0,
         "type": "integer"
       },
+      "pool": {
+        "description": "How many works were read before the most meaningful were kept.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "works": {
-        "description": "The works; the first is the paper itself.",
+        "description": "The works kept; the first is the paper itself.",
         "items": {
           "$ref": "#/$defs/DiscoveredWork"
         },
@@ -456,6 +554,9 @@
       "per_work",
       "works",
       "links",
+      "near",
+      "pool",
+      "bibliography",
       "clusters",
       "made_ms",
       "capped"

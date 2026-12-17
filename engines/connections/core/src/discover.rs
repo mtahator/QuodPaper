@@ -3,13 +3,17 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ep_connections_contract::work::{CiteLink, DiscoverCluster};
+use ep_connections_contract::work::{CiteLink, DiscoverCluster, WorkKind};
 
 use crate::map::{groups, len, pair_median, place, sub};
 use crate::names;
 
 /// Most groups drawn.
 pub const MAX_CLUSTERS: usize = 8;
+/// Each kept work is linked to this many of its nearest.
+pub const NEAREST: usize = 3;
+/// Two works less alike than this are not linked.
+pub const LINK_AT: f64 = 0.35;
 
 /// What the layout needs of one work.
 #[derive(Debug, Clone, Default)]
@@ -119,27 +123,33 @@ fn cluster_name(group: &[usize], words: &[BTreeSet<String>]) -> String {
 /// Lay out a walk (design §18.3). Deterministic: the same works and links give the same places.
 #[must_use]
 #[allow(clippy::cast_possible_truncation)] // places fit f32
-pub fn layout(works: &[Walked], links: &[CiteLink]) -> Layout {
+pub fn layout(works: &[Walked], links: &[CiteLink], near: &[(usize, usize, f64)]) -> Layout {
     let n = works.len();
     if n == 0 {
         return Layout::default();
     }
-    let near = neighbours(n, links);
+    let around = neighbours(n, links);
     let mut d = vec![vec![0.0; n]; n];
     for i in 0..n {
         for j in i + 1..n {
-            let s = similarity(&works[i], &works[j], &near[i], &near[j]);
+            let s = similarity(&works[i], &works[j], &around[i], &around[j]);
             let v = (1.0 - s).clamp(0.05, 1.0);
             d[i][j] = v;
             d[j][i] = v;
         }
     }
     let mut strength: HashMap<(usize, usize), f64> = HashMap::new();
-    for l in links
-        .iter()
-        .filter(|l| l.from < n && l.to < n && l.from != l.to)
-    {
-        strength.insert((l.from.min(l.to), l.from.max(l.to)), 0.5);
+    // Pulled by the links of meaning; without them, by who cites whom.
+    if near.is_empty() {
+        for l in links
+            .iter()
+            .filter(|l| l.from < n && l.to < n && l.from != l.to)
+        {
+            strength.insert((l.from.min(l.to), l.from.max(l.to)), 0.5);
+        }
+    }
+    for &(a, b, s) in near.iter().filter(|(a, b, _)| *a < n && *b < n && a != b) {
+        strength.insert((a.min(b), a.max(b)), s);
     }
     let placed = place(&d, &strength);
     let at: Vec<[f32; 3]> = placed
@@ -188,6 +198,244 @@ pub fn layout(works: &[Walked], links: &[CiteLink]) -> Layout {
         at,
         cluster,
         clusters,
+    }
+}
+
+/// A walk narrowed to its most meaningful works (design §18.7).
+#[derive(Debug, Clone, Default)]
+pub struct Arranged {
+    /// The works kept, as indexes into the walk; the paper (index 0) first, then the most alike.
+    pub kept: Vec<usize>,
+    /// How alike each kept work is to the paper, in the order of `kept`.
+    pub to_paper: Vec<f64>,
+    /// Who cites whom among the kept, in kept indexes.
+    pub links: Vec<CiteLink>,
+    /// Each kept work with its nearest, in kept indexes: (a, b, similarity), a < b.
+    pub near: Vec<(usize, usize, f64)>,
+    /// Places and groups, in kept indexes.
+    pub layout: Layout,
+}
+
+/// Keep the paper and the `keep` works most alike to it, link each to its nearest, lay them out.
+#[must_use]
+pub fn arrange(works: &[Walked], links: &[CiteLink], keep: usize) -> Arranged {
+    let n = works.len();
+    if n == 0 {
+        return Arranged::default();
+    }
+    let around = neighbours(n, links);
+    let to0: Vec<f64> = (0..n)
+        .map(|i| {
+            if i == 0 {
+                1.0
+            } else {
+                similarity(&works[0], &works[i], &around[0], &around[i])
+            }
+        })
+        .collect();
+    let mut order: Vec<usize> = (1..n).collect();
+    order.sort_by(|a, b| to0[*b].total_cmp(&to0[*a]).then(a.cmp(b)));
+    order.truncate(keep);
+    let mut kept = vec![0];
+    kept.extend(order);
+    let at: HashMap<usize, usize> = kept.iter().enumerate().map(|(k, i)| (*i, k)).collect();
+    let kept_links: Vec<CiteLink> = links
+        .iter()
+        .filter_map(|l| {
+            Some(CiteLink {
+                from: *at.get(&l.from)?,
+                to: *at.get(&l.to)?,
+            })
+        })
+        .collect();
+    let m = kept.len();
+    let mut pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut near = Vec::new();
+    for a in 0..m {
+        let mut best: Vec<(f64, usize)> = (0..m)
+            .filter(|b| *b != a)
+            .map(|b| {
+                (
+                    similarity(
+                        &works[kept[a]],
+                        &works[kept[b]],
+                        &around[kept[a]],
+                        &around[kept[b]],
+                    ),
+                    b,
+                )
+            })
+            .filter(|(s, _)| *s >= LINK_AT)
+            .collect();
+        best.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
+        for (s, b) in best.into_iter().take(NEAREST) {
+            if pairs.insert((a.min(b), a.max(b))) {
+                near.push((a.min(b), a.max(b), s));
+            }
+        }
+    }
+    let kept_works: Vec<Walked> = kept.iter().map(|i| works[*i].clone()).collect();
+    let layout = layout(&kept_works, &kept_links, &near);
+    Arranged {
+        to_paper: kept.iter().map(|i| to0[*i]).collect(),
+        kept,
+        links: kept_links,
+        near,
+        layout,
+    }
+}
+
+/// Words that say what kind of work it is, as word beginnings (design §18.7).
+const KIND_CUES: [(WorkKind, &[&str]); 6] = [
+    (
+        WorkKind::Simulation,
+        &[
+            "simulat",
+            "numerical",
+            "computational",
+            "cfd ",
+            "les ",
+            "dns ",
+            "rans ",
+            "solver",
+            "finite element",
+            "finite volume",
+            "finite difference",
+            "discreti",
+            "mesh",
+            "monte carlo",
+            "large eddy",
+            "direct numerical",
+        ],
+    ),
+    (
+        WorkKind::Experimental,
+        &[
+            "experiment",
+            "measurement",
+            "measured",
+            "wind tunnel",
+            "laboratory",
+            "piv ",
+            "hot wire",
+            "test rig",
+            "specimen",
+            "water tunnel",
+            "flume",
+            "trial",
+        ],
+    ),
+    (
+        WorkKind::Theoretical,
+        &[
+            "theory",
+            "theoretical",
+            "analytical",
+            "analytic",
+            "proof",
+            "theorem",
+            "asymptotic",
+            "closed form",
+            "derivation",
+            "lemma",
+            "stability analysis",
+        ],
+    ),
+    (
+        WorkKind::Review,
+        &[
+            "review",
+            "survey",
+            "overview",
+            "state of the art",
+            "perspective",
+            "meta analys",
+            "synthesis",
+            "tutorial",
+            "revisited",
+        ],
+    ),
+    (
+        WorkKind::Field,
+        &[
+            "field study",
+            "field data",
+            "field measurement",
+            "field experiment",
+            "observation",
+            "observed",
+            "inventor",
+            "in situ",
+            "remote sensing",
+            "satellite",
+            "monitoring",
+            "census",
+            "plots",
+        ],
+    ),
+    (
+        WorkKind::Data,
+        &[
+            "dataset",
+            "data set",
+            "database",
+            "software",
+            "toolkit",
+            "toolbox",
+            "open source",
+            "package",
+            "benchmark",
+            "library for",
+            "platform",
+        ],
+    ),
+];
+
+/// Sentences describing each kind, in the order of `KIND_CUES`, for comparing meanings.
+pub const KIND_SENTENCES: [&str; 6] = [
+    "A numerical simulation study using computational models, solvers and meshes.",
+    "An experimental study with laboratory measurements, a wind tunnel or test specimens.",
+    "A theoretical study with analytical derivations, proofs and closed-form results.",
+    "A review article surveying and summarising the literature of a field.",
+    "A field study with observations, monitoring, inventories or remote sensing data.",
+    "A dataset, a software package or a tool made available to others.",
+];
+
+fn count_cue(padded: &str, cue: &str) -> usize {
+    padded.matches(&format!(" {cue}")).count()
+}
+
+/// The kind of a work from its title and abstract; `meaning` is the cosine of the work with each
+/// of `KIND_SENTENCES`, when there is a model.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // counts
+pub fn work_kind(title: &str, abstract_text: &str, meaning: Option<&[f64]>) -> WorkKind {
+    let t = format!(" {} ", names::words(title).join(" "));
+    let a = format!(" {} ", names::words(abstract_text).join(" "));
+    let mut scores: Vec<f64> = KIND_CUES
+        .iter()
+        .map(|(_, cues)| {
+            cues.iter()
+                .map(|c| 2.0 * count_cue(&t, c) as f64 + count_cue(&a, c).min(4) as f64)
+                .sum()
+        })
+        .collect();
+    if let Some(m) = meaning.filter(|m| m.len() == scores.len()) {
+        #[allow(clippy::cast_precision_loss)] // six kinds
+        let mean = m.iter().sum::<f64>() / m.len() as f64;
+        for (s, c) in scores.iter_mut().zip(m) {
+            *s += 12.0 * (c - mean);
+        }
+    }
+    let (best, score) =
+        scores.iter().enumerate().fold(
+            (0, f64::MIN),
+            |b, (i, s)| if *s > b.1 { (i, *s) } else { b },
+        );
+    if score >= 1.0 {
+        KIND_CUES[best].0
+    } else {
+        WorkKind::Other
     }
 }
 

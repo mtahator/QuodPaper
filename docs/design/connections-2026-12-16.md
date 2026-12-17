@@ -1210,3 +1210,37 @@ the kept walk.
   again. A work in the library is marked.
 - End to end, with recorded scholarly replies: Discover from a paper shows the works and opens a
   work's box.
+
+### 18.7 After first use (founder report, 2026-12-17)
+
+What the founder saw: a paper with a full bibliography but no DOI could not be discovered at
+all ("the paper has no DOI and no source knows its title"). A walk of 200 works drawn as who
+cites whom, every title written, was unreadable. The goal is the works *meaningfully* near the
+paper, as Connected Papers shows them, not the citation lists.
+
+1. **The paper's own references come first.** Level 1's references are the paper's bibliography
+   (`knowledge.references`), each entry resolved by `knowledge.resolve_reference` with the
+   network (DOI, abstract), at most 60 entries. When the paper is known to a source (its DOI,
+   else its exact title found), the source's reference list adds what the bibliography lacks,
+   and the works citing it are read. A paper with neither DOI nor a found title is walked from
+   its bibliography alone. Only a paper with no bibliography and no source entry is an error.
+2. **Keep the meaningful works.** The walk is the pool (up to 200 works). Each work's
+   similarity to the paper is 0.6 × the cosine of meaning + 0.4 × shared neighbours (§18.3).
+   The 60 most similar are kept with the paper; the rest are dropped.
+3. **Links are meaning, not citations.** Each kept work is linked to its 3 most similar kept
+   works when their similarity is 0.35 or more (`near: [NearLink { a, b, similarity }]`). The
+   layout pulls by these links. Who cites whom stays in `links`, for the box ("cites this
+   paper"), and is not drawn.
+4. **Colour is the kind of work**, found from the title and abstract: `simulation`
+   (numerical, computational), `experimental` (laboratory, measurements, wind tunnel),
+   `theoretical` (analytical, proofs, models on paper), `review` (survey, overview),
+   `field` (observational, field data, inventories), `data` (datasets, software, tools),
+   `other`. Words of each kind are counted; with an embedding model, the work's vector is also
+   compared with a sentence describing each kind, and the two are added. The legend lists the
+   kinds present and hides or shows each.
+5. **Size is citations, as in Connected Papers:** the radius grows with the log of the citation
+   count, relative to the most cited kept work. The paper itself has a ring.
+6. **Names only on hover** (and for the work whose box is open). Group names stay, small.
+7. **It stays.** The walk is kept (memo kind `discovery-2`; walks of the first version are
+   walked again once). The library map stays open across going to a paper and back, and the last
+   map shown is opened again after a restart.

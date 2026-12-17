@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 fn w(title: &str, v: Option<[f32; 2]>) -> Walked {
     Walked {
@@ -34,7 +35,7 @@ fn shared_neighbours_pull_two_works_together() {
     let shared = similarity(&works[1], &works[2], &near[1], &near[2]);
     let apart = similarity(&works[3], &works[4], &near[3], &near[4]);
     assert!(shared > apart + 0.05, "{shared} vs {apart}");
-    let l = layout(&works, &links);
+    let l = layout(&works, &links, &[]);
     assert!(
         dist(l.at[1], l.at[2]) < dist(l.at[3], l.at[4]),
         "{:?}",
@@ -52,7 +53,7 @@ fn close_in_meaning_is_close_in_space() {
         w("Graph colouring", Some([1.0, -0.25])),
     ];
     let links = [link(0, 1), link(0, 2), link(0, 3), link(0, 4)];
-    let l = layout(&works, &links);
+    let l = layout(&works, &links, &[]);
     assert!(dist(l.at[1], l.at[2]) < dist(l.at[1], l.at[3]));
     assert!(dist(l.at[3], l.at[4]) < dist(l.at[2], l.at[4]));
 }
@@ -68,8 +69,8 @@ fn the_same_walk_gives_the_same_places_inside_the_ball() {
         })
         .collect();
     let links: Vec<CiteLink> = (1..9).map(|i| link(0, i)).collect();
-    let a = layout(&works, &links);
-    let b = layout(&works, &links);
+    let a = layout(&works, &links, &[]);
+    let b = layout(&works, &links, &[]);
     assert_eq!(a.at, b.at);
     assert!(a.at.iter().all(|p| dist(*p, [0.0; 3]) <= 0.91));
 }
@@ -92,7 +93,7 @@ fn groups_are_named_by_the_words_their_titles_share() {
         works.push(w(t, Some([1.0, 0.0])));
     }
     let links: Vec<CiteLink> = (1..7).map(|i| link(0, i)).collect();
-    let l = layout(&works, &links);
+    let l = layout(&works, &links, &[]);
     let names: Vec<&str> = l.clusters.iter().map(|c| c.name.as_str()).collect();
     assert!(
         names
@@ -130,5 +131,107 @@ fn one_work_has_one_key_whatever_record_it_came_from() {
     assert_eq!(
         work_key(None, None, None, "Deep  Learning!"),
         "title:deep learning"
+    );
+}
+
+#[test]
+fn the_most_alike_works_are_kept_and_linked_by_meaning() {
+    let mut works = vec![w("Wingtip vortex RANS", Some([1.0, 0.1]))];
+    for i in 0..6u8 {
+        works.push(w(
+            &format!("Tip vortex {i}"),
+            Some([1.0, 0.15 + f32::from(i) * 0.01]),
+        ));
+    }
+    for i in 0..6u8 {
+        works.push(w(
+            &format!("Forest carbon {i}"),
+            Some([0.0, 1.0 + f32::from(i) * 0.01]),
+        ));
+    }
+    let links: Vec<CiteLink> = (1..13).map(|i| link(0, i)).collect();
+    let a = arrange(&works, &links, 6);
+    assert_eq!(a.kept[0], 0, "the paper first");
+    assert_eq!(a.kept.len(), 7);
+    assert!(
+        a.kept[1..].iter().all(|i| (1..7).contains(i)),
+        "{:?}",
+        a.kept
+    );
+    assert!(a.to_paper.windows(2).all(|p| p[0] >= p[1]));
+    assert!(!a.near.is_empty() && a.near.iter().all(|(x, y, s)| x < y && *s >= LINK_AT));
+    assert_eq!(a.layout.at.len(), 7);
+    assert!(
+        a.links.iter().all(|l| l.from == 0),
+        "citations kept in kept indexes"
+    );
+    // Every kept work is linked to at most its three nearest from its own side.
+    let mut from: HashMap<usize, usize> = HashMap::new();
+    for (x, _, _) in &a.near {
+        *from.entry(*x).or_default() += 1;
+    }
+    assert!(from.values().all(|c| *c <= NEAREST * 2));
+}
+
+#[test]
+fn the_kind_of_a_work_comes_from_its_words() {
+    assert_eq!(
+        work_kind(
+            "Large-eddy simulation of a wing tip vortex on overset grids",
+            "",
+            None
+        ),
+        WorkKind::Simulation
+    );
+    assert_eq!(
+        work_kind(
+            "Turbulence measurements in the near field of a wingtip vortex",
+            "We measured the velocity in a wind tunnel.",
+            None
+        ),
+        WorkKind::Experimental
+    );
+    assert_eq!(
+        work_kind(
+            "Airplane trailing vortices",
+            "A review of what is known.",
+            None
+        ),
+        WorkKind::Review
+    );
+    assert_eq!(
+        work_kind("On the asymptotic theory of vortex cores", "", None),
+        WorkKind::Theoretical
+    );
+    assert_eq!(
+        work_kind(
+            "Forest carbon from national inventories",
+            "Field data and remote sensing.",
+            None
+        ),
+        WorkKind::Field
+    );
+    assert_eq!(work_kind("A tensorial approach", "", None), WorkKind::Other);
+    assert_eq!(
+        work_kind("Lessons from the past", "", None),
+        WorkKind::Other,
+        "an abbreviation is a whole word"
+    );
+    assert_eq!(
+        work_kind(
+            "Simulation of wingtip vortex flows with RANS and scale-resolving methods",
+            "",
+            None
+        ),
+        WorkKind::Simulation
+    );
+    // Meaning decides when the words do not.
+    assert_eq!(
+        work_kind(
+            "A tensorial approach",
+            "",
+            Some(&[0.2, 0.2, 0.2, 0.2, 0.2, 0.6])
+        ),
+        WorkKind::Data
     );
 }

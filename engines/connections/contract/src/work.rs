@@ -325,6 +325,27 @@ pub enum Reached {
     Citing,
 }
 
+/// What kind of work it is (design §18.7), from its title and abstract.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkKind {
+    /// Numerical or computational.
+    Simulation,
+    /// Laboratory, measurements, wind tunnel.
+    Experimental,
+    /// Analytical, proofs, models on paper.
+    Theoretical,
+    /// Survey or overview.
+    Review,
+    /// Observational, field data, inventories.
+    Field,
+    /// Datasets, software, tools.
+    Data,
+    /// None of these is clear.
+    #[default]
+    Other,
+}
+
 /// One work of a walk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DiscoveredWork {
@@ -344,6 +365,21 @@ pub struct DiscoveredWork {
     pub in_library: Option<PaperId>,
     /// Whether its meaning was embedded (else it is placed by its links alone).
     pub embedded: bool,
+    /// What kind of work it is.
+    pub kind: WorkKind,
+    /// How alike it is to the paper (0–1; 1 for the paper).
+    pub similarity: f32,
+}
+
+/// Two kept works near in meaning and in shared neighbours.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NearLink {
+    /// One work (an index into `works`).
+    pub a: usize,
+    /// The other.
+    pub b: usize,
+    /// How alike they are (0–1).
+    pub similarity: f32,
 }
 
 /// One work citing another, within a walk.
@@ -377,10 +413,16 @@ pub struct Discovery {
     pub levels: u8,
     /// References and citing works taken from each work.
     pub per_work: u32,
-    /// The works; the first is the paper itself.
+    /// The works kept; the first is the paper itself.
     pub works: Vec<DiscoveredWork>,
-    /// Who cites whom, within the walk.
+    /// Who cites whom, among the works kept.
     pub links: Vec<CiteLink>,
+    /// The works kept, each linked to its nearest (what is drawn).
+    pub near: Vec<NearLink>,
+    /// How many works were read before the most meaningful were kept.
+    pub pool: usize,
+    /// How many of the paper's own bibliography entries were read.
+    pub bibliography: usize,
     /// Groups of works.
     pub clusters: Vec<DiscoverCluster>,
     /// When it was walked (milliseconds since 1970).

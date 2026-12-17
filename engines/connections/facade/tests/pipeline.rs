@@ -25,6 +25,8 @@ use serde_json::{Value, json};
 
 const BEM: &str = "00000000-0000-0000-0000-000000000001";
 const HEAT: &str = "00000000-0000-0000-0000-000000000002";
+/// A paper with a bibliography but no DOI, whose title no source knows.
+const NO_DOI: &str = "00000000-0000-0000-0000-000000000003";
 
 fn id(s: &str) -> PaperId {
     s.parse().unwrap()
@@ -116,13 +118,15 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         })
     });
     reg(&bus, "knowledge.references", |i| {
-        Ok(if i["paper"].as_str() == Some(BEM) {
-            json!([{ "index": 2, "text": "Brebbia, The boundary element method for engineers, 1978.", "page": 9,
+        Ok(
+            if i["paper"].as_str() == Some(BEM) || i["paper"].as_str() == Some(NO_DOI) {
+                json!([{ "index": 2, "text": "Brebbia, The boundary element method for engineers, 1978.", "page": 9,
                 "rect": { "page": 9, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 },
                 "work": { "title": "The boundary element method for engineers", "ids": {} } }])
-        } else {
-            json!([])
-        })
+            } else {
+                json!([])
+            },
+        )
     });
     reg(&bus, "document.citation_markers", |_| {
         Ok(
@@ -222,8 +226,15 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             ))
         });
     }
+    // No source knows the heat paper's title.
     reg(&bus, "knowledge.scholar_search", |i| {
-        Ok(json!([{ "ids": { "doi": "10.1/start" }, "title": i["query"] }]))
+        Ok(
+            if i["query"].as_str().unwrap_or("").contains("Steady heat") {
+                json!([])
+            } else {
+                json!([{ "ids": { "doi": "10.1/start" }, "title": i["query"] }])
+            },
+        )
     });
     let tables = Arc::new(MemoryTables::default());
     Connections::new(tables, Arc::new(Library::new(packs)))
@@ -441,23 +452,37 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     assert_eq!(world.lock().asked, Vec::<String>::new());
     world.lock().network = true;
 
-    // One level: the paper's own references and the works citing it.
+    // One level: the paper's own bibliography, its references at the source and the works
+    // citing it.
+    let at = |d: &Discovery, doi: &str| {
+        d.works
+            .iter()
+            .position(|w| w.work.ids.doi.as_deref() == Some(doi))
+            .unwrap_or_else(|| panic!("{doi} is not kept"))
+    };
     let one: Discovery = call(&bus, cmd::DISCOVER, ask(1)).await.unwrap();
-    let dois: Vec<&str> = one
+    let mut dois: Vec<&str> = one
         .works
         .iter()
         .map(|w| w.work.ids.doi.as_deref().unwrap())
         .collect();
-    assert_eq!(dois, vec!["10.1/start", "10.1/r1", "10.1/r2", "10.1/c1"]);
+    assert_eq!(dois[0], "10.1/start", "the paper first");
+    dois.sort_unstable();
+    assert_eq!(
+        dois,
+        vec!["10.1/bem", "10.1/c1", "10.1/r1", "10.1/r2", "10.1/start"]
+    );
+    assert_eq!(one.bibliography, 1, "its bibliography was read");
     assert_eq!(one.works[0].reached, Reached::Start);
-    assert_eq!(one.works[1].reached, Reached::Reference);
-    assert_eq!(one.works[3].reached, Reached::Citing);
+    assert_eq!(one.works[at(&one, "10.1/bem")].reached, Reached::Reference);
+    assert_eq!(one.works[at(&one, "10.1/c1")].reached, Reached::Citing);
+    let c1 = at(&one, "10.1/c1");
     assert!(
-        one.links.iter().any(|l| l.from == 3 && l.to == 0),
+        one.links.iter().any(|l| l.from == c1 && l.to == 0),
         "c1 cites the paper"
     );
     assert_eq!(
-        one.works[2].in_library,
+        one.works[at(&one, "10.1/r2")].in_library,
         Some(id(HEAT)),
         "a work in the library is marked"
     );
@@ -466,6 +491,14 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
             .iter()
             .all(|w| w.at.iter().all(|x| x.abs() <= 1.0))
     );
+    assert!(
+        one.works
+            .windows(2)
+            .skip(1)
+            .all(|p| p[0].similarity >= p[1].similarity),
+        "the most alike first"
+    );
+    assert!(one.near.iter().all(|l| l.a < l.b && l.b < one.works.len()));
     assert_eq!(
         world.lock().asked,
         vec![
@@ -498,12 +531,13 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     let asked = world.lock().asked.clone();
     assert_eq!(
         asked.len(),
-        8,
-        "the paper and its three works, twice each: {asked:?}"
+        10,
+        "the paper and its four works, twice each: {asked:?}"
     );
     assert!(asked.iter().all(|a| a.ends_with(":5")));
+    let (r1, r2) = (at(&two, "10.1/r1"), at(&two, "10.1/r2"));
     assert!(
-        two.links.iter().any(|l| l.from == 2 && l.to == 1),
+        two.links.iter().any(|l| l.from == r2 && l.to == r1),
         "r2 cites r1"
     );
 
@@ -530,7 +564,26 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     )
     .await
     .unwrap();
-    assert_eq!(world.lock().asked.len(), 8);
+    assert_eq!(world.lock().asked.len(), 10);
+    // No DOI and no source knows the title: walked from its bibliography alone.
+    world.lock().asked.clear();
+    let own: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": NO_DOI, "levels": 2, "per_work": 5 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(own.bibliography, 1);
+    assert_eq!(own.works[1].work.ids.doi.as_deref(), Some("10.1/bem"));
+    assert_eq!(
+        world.lock().asked,
+        vec![
+            "knowledge.work_references:10.1/bem:5",
+            "knowledge.citing:10.1/bem:5"
+        ],
+        "the paper itself is not asked of the sources"
+    );
     // Out of range.
     assert!(
         call::<Discovery>(

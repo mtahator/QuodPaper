@@ -1,25 +1,19 @@
-// Discover from one paper (design connections-2026-12-16 §18): its references and the works
-// citing it, as many levels as chosen, read from the open scholarly sources by DOI, embedded and
-// drawn in 3D. Close in meaning and in citations is close in space.
+// Discover from one paper (design connections-2026-12-16 §18, §18.7): its own bibliography, its
+// references and the works citing it, as many levels as chosen; the works most alike to it are
+// kept and drawn in 3D, coloured by kind, sized by citations, linked to their nearest in meaning.
 
-import type { DiscoveredWork, Discovery } from "@electropaper/bindings";
+import type { DiscoveredWork, Discovery, WorkKind } from "@electropaper/bindings";
 import { BusError } from "@electropaper/bindings";
+import type { MessageKey } from "@electropaper/kit";
 import { Button, Icon, Segmented, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { byline, fetchCopy, openPaper } from "../references/state";
+import { KIND_COLOUR, kindsPresent, mostCited, workRadius } from "./discoverLook";
 import { type Camera, DEFAULT_CAMERA, type Hittable, backToFront, clamp, fade, pick, project } from "./scene";
 
-/** Colours by how a work was reached; the same in every theme. */
-export const REACHED_COLOUR = { start: "#6d5ef5", reference: "#4f8cf7", citing: "#e8893a" } as const;
 const CLUSTER_HUES = [212, 150, 32, 280, 350, 190, 60, 0];
-
-/** Size of a work's sphere by how often it is cited (log scale). */
-export function workRadius(citedBy: number | null | undefined, level: number): number {
-  if (level === 0) return 13;
-  return 4 + Math.min(8, Math.log10(1 + (citedBy ?? 0)) * 2);
-}
 
 /** How a work is linked to the paper, in words. */
 export function reachedText(d: Discovery, i: number, title: (k: number) => string): string {
@@ -82,6 +76,10 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const [hover, setHover] = createSignal<number | null>(null);
   const [picked, setPicked] = createSignal<number | null>(null);
   const [showLinks, setShowLinks] = createSignal(true);
+  const [hiddenKinds, setHiddenKinds] = createSignal<ReadonlySet<WorkKind>>(new Set());
+  const toggleKind = (k: WorkKind): void => {
+    setHiddenKinds((h) => (h.has(k) ? new Set([...h].filter((x) => x !== k)) : new Set([...h, k])));
+  };
 
   let canvas!: HTMLCanvasElement;
   let box!: HTMLDivElement;
@@ -112,8 +110,8 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       const hue = CLUSTER_HUES[cl.i % CLUSTER_HUES.length] ?? 212;
       const rad = Math.max(30, cl.c.radius * r * cl.scale * 1.1);
       const g = ctx.createRadialGradient(cl.x, cl.y, rad * 0.1, cl.x, cl.y, rad);
-      g.addColorStop(0, `hsla(${hue}, 75%, 58%, 0.24)`);
-      g.addColorStop(0.6, `hsla(${hue}, 75%, 58%, 0.1)`);
+      g.addColorStop(0, `hsla(${hue}, 60%, 58%, 0.14)`);
+      g.addColorStop(0.6, `hsla(${hue}, 60%, 58%, 0.06)`);
       g.addColorStop(1, `hsla(${hue}, 75%, 58%, 0)`);
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -123,84 +121,83 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
 
     const pts = d.works.map((x) => at(x.at));
     const on = picked() ?? hover();
-    // Links: who cites whom, an arrow to the cited work.
+    const hide = hiddenKinds();
+    const shown = (i: number): boolean => i === 0 || !hide.has(d.works[i]?.kind ?? "other");
+    const top = mostCited(d);
+    // Links of meaning: each work with its nearest; stronger is darker.
     if (showLinks()) {
-      for (const l of d.links) {
-        const a = pts[l.from];
-        const b = pts[l.to];
-        if (!a || !b) continue;
-        const lit = on !== null && (l.from === on || l.to === on);
+      for (const l of d.near) {
+        const a = pts[l.a];
+        const b = pts[l.b];
+        if (!a || !b || !shown(l.a) || !shown(l.b)) continue;
+        const lit = on !== null && (l.a === on || l.b === on);
         ctx.strokeStyle = lit ? accent : muted;
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.globalAlpha = (lit ? 0.95 : 0.22) * fade((a.z + b.z) / 2);
-        ctx.lineWidth = lit ? 1.6 : 0.8;
+        ctx.globalAlpha = (lit ? 0.9 : 0.12 + 0.35 * l.similarity) * fade((a.z + b.z) / 2);
+        ctx.lineWidth = (lit ? 1.8 : 0.6 + 1.6 * l.similarity) * ((a.scale + b.scale) / 2);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-        const rb = workRadius(d.works[l.to]?.work.cited_by, d.works[l.to]?.level ?? 1) * b.scale;
-        const ang = Math.atan2(b.y - a.y, b.x - a.x);
-        const tipX = b.x - Math.cos(ang) * (rb + 1);
-        const tipY = b.y - Math.sin(ang) * (rb + 1);
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.lineTo(tipX - Math.cos(ang - 0.4) * 6, tipY - Math.sin(ang - 0.4) * 6);
-        ctx.lineTo(tipX - Math.cos(ang + 0.4) * 6, tipY - Math.sin(ang + 0.4) * 6);
-        ctx.closePath();
-        ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
 
     hits = [];
+    let label: { text: string; x: number; y: number } | null = null;
     const order = backToFront(d.works.map((x, i) => ({ x, i, z: pts[i]?.z ?? 0 })));
     for (const { x, i } of order) {
       const q = pts[i];
-      if (!q) continue;
-      const rad = workRadius(x.work.cited_by, x.level) * q.scale;
+      if (!q || !shown(i)) continue;
+      const rad = workRadius(x.work.cited_by, top, i === 0) * q.scale;
       hits.push({ id: String(i), x: q.x, y: q.y, r: rad, z: q.z });
-      const colour = REACHED_COLOUR[x.reached];
-      ctx.globalAlpha = fade(q.z) * (x.level <= 1 ? 1 : x.level === 2 ? 0.8 : 0.62);
+      const colour = KIND_COLOUR[x.kind];
+      const lit = on === i;
+      ctx.globalAlpha = fade(q.z) * (on === null || lit ? 0.95 : 0.75);
       const g = ctx.createRadialGradient(q.x - rad * 0.35, q.y - rad * 0.35, rad * 0.1, q.x, q.y, rad);
-      g.addColorStop(0, "rgba(255,255,255,0.85)");
-      g.addColorStop(0.25, colour);
+      g.addColorStop(0, "rgba(255,255,255,0.7)");
+      g.addColorStop(0.3, colour);
       g.addColorStop(1, colour);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(q.x, q.y, rad, 0, Math.PI * 2);
       ctx.fill();
-      if (x.in_library && x.level > 0) {
-        ctx.strokeStyle = fg;
-        ctx.lineWidth = 1.5;
+      if (i === 0 || (x.in_library && x.level > 0)) {
+        ctx.strokeStyle = i === 0 ? accent : fg;
+        ctx.lineWidth = i === 0 ? 3 : 1.5;
         ctx.beginPath();
         ctx.arc(q.x, q.y, rad + 3, 0, Math.PI * 2);
         ctx.stroke();
       }
-      const lit = on === i;
       if (lit) {
         ctx.strokeStyle = accent;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(q.x, q.y, rad + 1.5, 0, Math.PI * 2);
         ctx.stroke();
-      }
-      if (lit || x.level === 0 || (x.work.cited_by ?? 0) > 500 || d.works.length <= 14) {
-        const label = x.work.year ? `${x.work.title} (${x.work.year})` : x.work.title;
-        ctx.font = `${lit || x.level === 0 ? 600 : 400} ${Math.round(11 * Math.min(1.25, q.scale))}px system-ui, sans-serif`;
-        ctx.textAlign = "center";
-        ctx.fillStyle = fg;
-        ctx.globalAlpha = lit ? 1 : fade(q.z) * 0.85;
-        ctx.fillText(label.length > 50 ? `${label.slice(0, 48)}…` : label, q.x, q.y - rad - 5);
+        const text = x.work.year ? `${x.work.title} (${x.work.year})` : x.work.title;
+        label = { text: text.length > 70 ? `${text.slice(0, 68)}…` : text, x: q.x, y: q.y - rad - 8 };
       }
       ctx.globalAlpha = 1;
+    }
+    // The one name shown: the work under the pointer or whose box is open, on a plate.
+    if (label) {
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      const wText = ctx.measureText(label.text).width;
+      ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#fff";
+      ctx.globalAlpha = 0.92;
+      ctx.fillRect(label.x - wText / 2 - 6, label.y - 14, wText + 12, 19);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fg;
+      ctx.fillText(label.text, label.x, label.y);
     }
     for (const cl of clouds) {
       const hue = CLUSTER_HUES[cl.i % CLUSTER_HUES.length] ?? 212;
       const rad = Math.max(30, cl.c.radius * r * cl.scale * 1.1);
-      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.font = "600 11px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = `hsl(${hue}, 60%, 45%)`;
-      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = `hsl(${hue}, 45%, 55%)`;
+      ctx.globalAlpha = 0.7;
       ctx.fillText(cl.c.name, cl.x, cl.y - rad * 0.75);
     }
     ctx.globalAlpha = 1;
@@ -229,6 +226,9 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     found();
     camera();
     showLinks();
+    hiddenKinds();
+    hover();
+    picked();
     draw();
   });
 
@@ -347,14 +347,14 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
           <Show when={found()}>
             {(d) => (
               <div class="map-legend">
-                <span class="map-legend-item static">
-                  <span class="map-swatch round" style={{ background: REACHED_COLOUR.reference }} />
-                  {t("discover.legend_reference")}
-                </span>
-                <span class="map-legend-item static">
-                  <span class="map-swatch round" style={{ background: REACHED_COLOUR.citing }} />
-                  {t("discover.legend_citing")}
-                </span>
+                <For each={kindsPresent(d())}>
+                  {(k) => (
+                    <button type="button" class="map-legend-item" aria-pressed={!hiddenKinds().has(k.kind)} onClick={() => toggleKind(k.kind)}>
+                      <span class="map-swatch round" style={{ background: KIND_COLOUR[k.kind] }} />
+                      {t(`discover.kind.${k.kind}` as MessageKey)} <span class="muted">{k.n}</span>
+                    </button>
+                  )}
+                </For>
                 <span class="map-legend-item static">
                   <span class="map-swatch ring" />
                   {t("discover.legend_library")}
@@ -363,7 +363,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
                   {t("discover.legend_links")}
                 </button>
                 <span class="muted small">
-                  {t("discover.count", { n: d().works.length - 1, l: d().levels })}
+                  {t("discover.count", { n: d().works.length - 1, pool: d().pool - 1, b: d().bibliography, l: d().levels })}
                   {d().capped ? ` · ${t("discover.capped")}` : ""}
                 </span>
               </div>
@@ -404,9 +404,14 @@ function WorkBox(props: { work: DiscoveredWork; text: string }): JSX.Element {
   };
   return (
     <div class="map-box-body">
-      <p class="map-box-kind" style={{ color: REACHED_COLOUR[props.work.reached] }}>
-        {props.text}
+      <p class="map-box-kind" style={{ color: KIND_COLOUR[props.work.kind] }}>
+        <span class="map-swatch round" style={{ background: KIND_COLOUR[props.work.kind] }} />
+        {t(`discover.kind.${props.work.kind}` as MessageKey)}
+        <Show when={props.work.level > 0}>
+          <span class="muted"> · {t("discover.alike", { n: Math.round(props.work.similarity * 100) })}</span>
+        </Show>
       </p>
+      <p class="muted small">{props.text}</p>
       <h3>{w().title}</h3>
       <p class="muted small">{byline(w() as Parameters<typeof byline>[0])}</p>
       <Show when={w().cited_by !== null && w().cited_by !== undefined}>

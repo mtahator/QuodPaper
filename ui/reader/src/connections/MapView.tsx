@@ -30,14 +30,18 @@ const FIELD_HUES = [212, 150, 32, 280, 350, 190, 60, 0];
 
 type Picked = { kind: "paper"; index: number } | { kind: "edge"; index: number } | { kind: "mark"; index: number } | null;
 
-export function MapView(props: { papers: Paper[]; scope: string; onOpen: (p: Paper) => void }): JSX.Element {
-  const ids = createMemo(() => props.papers.map((p) => p.id));
+export function MapView(props: { ids: string[]; scope: string; onOpen: (p: Paper) => void }): JSX.Element {
+  const ids = (): string[] => props.ids;
   const [version, setVersion] = createSignal(0);
   const [map] = createResource(
     () => [ids(), version()] as const,
     ([papers]) => bus("connections.map", { papers }),
   );
-  const byId = createMemo(() => new Map(props.papers.map((p) => [p.id, p])));
+  // Every paper of the library, for titles and opening (the map may outlive the list shown).
+  const [library] = createResource(() =>
+    bus("workspace.list_papers", { limit: 1000, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" }),
+  );
+  const byId = createMemo(() => new Map((library() ?? []).map((p) => [p.id, p])));
   const title = (id: string): string => {
     const p = byId().get(id);
     return p?.title ?? p?.original_name ?? id.slice(0, 8);

@@ -109,6 +109,13 @@ try {
   await click(".library-selection button", "Map");
   const one = await s.until(`(() => { const t = document.querySelector(".map-view .map-title .small")?.textContent ?? ""; return /1 selected/i.test(t) && /1 papers? · 0 connections/.test(t) ? t : null; })()`, 15000);
   check("the_map_of_a_selection_has_only_those_papers", !!one, { one });
+  // The map stays: after a restart of the window it is open again on the same papers.
+  await s.js(`location.reload()`);
+  await sleep(1500);
+  await s.until(`document.querySelector(".library-view, .pane") ? true : null`, 30000);
+  if (!(await s.js(`!!document.querySelector(".library-view")`))) await s.js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
+  const again = await s.until(`(() => { const t = document.querySelector(".map-view .map-title .small")?.textContent ?? ""; return /1 selected/i.test(t) ? t : null; })()`, 15000);
+  check("the_map_stays_after_a_restart", !!again, { again });
   await click(".library-nav .nav-item", "All papers");
 
   await s.key(",", { ctrl: true });

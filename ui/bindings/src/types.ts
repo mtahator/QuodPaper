@@ -886,10 +886,14 @@ export type DiscoveredWork = {
   embedded: boolean;
   /** The library's paper it is, when it is in the library. */
   in_library?: PaperId | null;
+  /** What kind of work it is. */
+  kind: WorkKind;
   /** 0 for the paper, then 1 to 3. */
   level: number;
   /** How it was first reached. */
   reached: Reached;
+  /** How alike it is to the paper (0–1; 1 for the paper). */
+  similarity: number;
   /** The work it was first reached from (an index into `works`). */
   via?: number | null;
   /** What the scholarly sources know of it. */
@@ -898,21 +902,27 @@ export type DiscoveredWork = {
 
 /** A walk of references and citations, laid out in 3D. */
 export interface Discovery {
+  /** How many of the paper's own bibliography entries were read. */
+  bibliography: number;
   /** Whether the walk stopped at its limit of works. */
   capped: boolean;
   /** Groups of works. */
   clusters: DiscoverCluster[];
   /** Levels walked. */
   levels: number;
-  /** Who cites whom, within the walk. */
+  /** Who cites whom, among the works kept. */
   links: CiteLink[];
   /** When it was walked (milliseconds since 1970). */
   made_ms: number;
+  /** The works kept, each linked to its nearest (what is drawn). */
+  near: NearLink[];
   /** The paper it started from. */
   paper: PaperId;
   /** References and citing works taken from each work. */
   per_work: number;
-  /** The works; the first is the paper itself. */
+  /** How many works were read before the most meaningful were kept. */
+  pool: number;
+  /** The works kept; the first is the paper itself. */
   works: DiscoveredWork[];
 }
 
@@ -2554,6 +2564,16 @@ export type MoveCollection = {
   /** The folder it goes into; the top of the library when missing. */
   parent?: unknown & (CollectionId | null);
 };
+
+/** Two kept works near in meaning and in shared neighbours. */
+export interface NearLink {
+  /** One work (an index into `works`). */
+  a: number;
+  /** The other. */
+  b: number;
+  /** How alike they are (0–1). */
+  similarity: number;
+}
 
 /**
  * A pack page near a paper's method paragraph, by meaning only: a candidate, never a decision
@@ -4322,6 +4342,9 @@ export type WorkIds = {
   /** Semantic Scholar paper id. */
   s2?: string | null;
 };
+
+/** What kind of work it is (design §18.7), from its title and abstract. */
+export type WorkKind = "simulation" | "experimental" | "theoretical" | "review" | "field" | "data" | "other";
 
 /** Where a work can be read. */
 export type WorkLinks = {
