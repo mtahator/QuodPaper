@@ -62,6 +62,7 @@ impl App {
     pub fn with_dirs(dirs: Arc<dyn ep_os::AppDirs>) -> anyhow::Result<Self> {
         let bus = Arc::new(Bus::default());
         let renders = dirs.cache().join("renders");
+        let packs = dirs.data().join("packs");
         let workspace = Workspace::new(dirs);
         workspace.register(&bus)?;
         Document::new(
@@ -82,6 +83,8 @@ impl App {
         .register(&bus)?;
         ep_knowledge::Knowledge::new().register(&bus)?;
         ep_understanding::Understanding::new().register(&bus)?;
+        // Knowledge packs live in the app's data folder, shared by all projects (design §11.2).
+        ep_connections::Connections::for_projects(packs).register(&bus)?;
         let publishing = ep_publishing::Publishing::new();
         publishing.use_files(Arc::new(move |h: &Hash| workspace.blob_path(h)));
         publishing.register(&bus)?;

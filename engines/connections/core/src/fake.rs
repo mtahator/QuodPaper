@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use ep_connections_contract::profile::Profile;
 use ep_connections_contract::{Edge, MethodNode, MethodUse, PackInfo, PaperId};
 use parking_lot::Mutex;
 
@@ -13,6 +14,8 @@ struct Data {
     nodes: BTreeMap<String, MethodNode>,
     uses: BTreeMap<PaperId, Vec<MethodUse>>,
     profiles: BTreeMap<PaperId, (u32, i64)>,
+    profile_json: BTreeMap<PaperId, Profile>,
+    memos: BTreeMap<(String, String), String>,
 }
 
 /// The engine's tables in memory.
@@ -82,6 +85,61 @@ impl Tables for MemoryTables {
         self.0.lock().profiles.insert(paper, (version, made_ms));
         Ok(())
     }
+
+    fn profile_data(&self, paper: PaperId) -> PortResult<Option<Profile>> {
+        Ok(self.0.lock().profile_json.get(&paper).cloned())
+    }
+
+    fn put_profile_data(&self, profile: &Profile) -> PortResult<()> {
+        let mut d = self.0.lock();
+        d.profiles
+            .insert(profile.paper, (profile.version, profile.made_ms));
+        d.profile_json.insert(profile.paper, profile.clone());
+        Ok(())
+    }
+
+    fn profiles(&self) -> PortResult<Vec<Profile>> {
+        Ok(self.0.lock().profile_json.values().cloned().collect())
+    }
+
+    fn replace_edges(&self, edges: &[Edge]) -> PortResult<()> {
+        let mut d = self.0.lock();
+        d.edges = edges.iter().map(|e| (e.id.clone(), e.clone())).collect();
+        Ok(())
+    }
+
+    fn replace_methods(
+        &self,
+        nodes: &[MethodNode],
+        uses: &[(PaperId, MethodUse)],
+    ) -> PortResult<()> {
+        let mut d = self.0.lock();
+        d.nodes = nodes.iter().map(|n| (n.id.clone(), n.clone())).collect();
+        d.uses.clear();
+        for (p, u) in uses {
+            let v = d.uses.entry(*p).or_default();
+            v.retain(|x| (x.page, &x.name_here, &x.node) != (u.page, &u.name_here, &u.node));
+            v.push(u.clone());
+        }
+        Ok(())
+    }
+
+    fn memo(&self, kind: &str, key: &str) -> PortResult<Option<String>> {
+        Ok(self
+            .0
+            .lock()
+            .memos
+            .get(&(kind.to_owned(), key.to_owned()))
+            .cloned())
+    }
+
+    fn put_memo(&self, kind: &str, key: &str, value: &str) -> PortResult<()> {
+        self.0
+            .lock()
+            .memos
+            .insert((kind.to_owned(), key.to_owned()), value.to_owned());
+        Ok(())
+    }
 }
 
 /// A shelf with the packs it was given.
@@ -104,6 +162,7 @@ mod tests {
     #[test]
     fn memory_tables_keep_the_tables_promises() {
         assert_eq!(conformance::tables(&MemoryTables::default()), Ok(()));
+        assert_eq!(conformance::replacing(&MemoryTables::default()), Ok(()));
     }
 
     #[test]

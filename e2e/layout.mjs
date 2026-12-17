@@ -53,12 +53,13 @@ const selectWords = () =>
 
 // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
 // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
+// covers: connections/ConnectedPanel.tsx, connections/ConnectionsMap.tsx, connections/KnowledgePacks.tsx
 // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
 /** Parts of the interface: open it (true when it is there), close it. */
 const PARTS = {
   reading: { open: () => has(".pane.focused img.page-canvas") },
   ...Object.fromEntries(
-    [0, 1, 2, 3, 4, 5, 6].map((i) => [
+    [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [
       `side_panel_${i}`,
       { open: () => s.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); const b = document.querySelectorAll(".side.left .ep-panel button.ep-icon-button")[${i}]; b?.click(); return !!b; })()`) },
     ]),
@@ -123,6 +124,17 @@ const PARTS = {
   },
   page_menu: { open: async () => (await rightClick(), has(".ep-menu")), close: escape },
   settings: { open: async () => (await key(",", "Comma", 188, 2), has(".ep-dialog .settings")), close: escape },
+  settings_packs: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="packs"]'), has(".settings-page:not([hidden]) .model-list, .settings-page:not([hidden]) section")), close: escape },
+  connections_map: {
+    open: async () => (
+      await s.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`),
+      await has('.side.left [role="tab"][aria-label^="Connected"]'),
+      await click('.side.left [role="tab"][aria-label^="Connected"]'),
+      await has(".connected-actions"),
+      await click(".connected-actions button:nth-child(2)"), has(".ep-dialog .connections-map, .ep-dialog p.muted")
+    ),
+    close: escape,
+  },
   settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .runs-card"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
   shortcuts: {
     open: async () => {
@@ -271,7 +283,7 @@ try {
         check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
         if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
         await part.close?.();
-        if (["settings", "settings_llm", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+        if (["settings", "settings_llm", "settings_packs", "connections_map", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
         await sleep(120);
       }
     }

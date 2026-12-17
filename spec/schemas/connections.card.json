@@ -1,0 +1,285 @@
+{
+  "command": "connections.card",
+  "input": {
+    "$defs": {
+      "MethodCardOf": {
+        "description": "What a card is made of.",
+        "oneOf": [
+          {
+            "description": "The method paragraphs of a paper (or one of them).",
+            "properties": {
+              "kind": {
+                "const": "paper",
+                "type": "string"
+              },
+              "paper": {
+                "$ref": "#/$defs/PaperId",
+                "description": "The paper."
+              },
+              "paragraph": {
+                "default": null,
+                "description": "One paragraph (`n`) only.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "paper"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A pack page's kept sections.",
+            "properties": {
+              "kind": {
+                "const": "page",
+                "type": "string"
+              },
+              "pack": {
+                "description": "The pack.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The page title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "pack",
+              "title"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.card` input.",
+    "properties": {
+      "force": {
+        "default": false,
+        "description": "Make it again even when kept.",
+        "type": "boolean"
+      },
+      "of": {
+        "$ref": "#/$defs/MethodCardOf",
+        "description": "What to make the card of."
+      }
+    },
+    "required": [
+      "of"
+    ],
+    "title": "CardQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "CardFieldName": {
+        "description": "A field of a method card (design §6).",
+        "oneOf": [
+          {
+            "const": "problem",
+            "description": "What is solved.",
+            "type": "string"
+          },
+          {
+            "const": "input",
+            "description": "What goes in.",
+            "type": "string"
+          },
+          {
+            "const": "output",
+            "description": "What comes out.",
+            "type": "string"
+          },
+          {
+            "const": "objective",
+            "description": "What is minimised or met.",
+            "type": "string"
+          },
+          {
+            "const": "core",
+            "description": "The key operation.",
+            "type": "string"
+          },
+          {
+            "const": "equations",
+            "description": "The core equations.",
+            "type": "string"
+          },
+          {
+            "const": "assumptions",
+            "description": "Assumptions.",
+            "type": "string"
+          },
+          {
+            "const": "steps",
+            "description": "The steps.",
+            "type": "string"
+          },
+          {
+            "const": "names",
+            "description": "Names the text gives the method.",
+            "type": "string"
+          },
+          {
+            "const": "uses",
+            "description": "Where the text says it is used.",
+            "type": "string"
+          }
+        ]
+      },
+      "MethodCardLine": {
+        "description": "One line of a card: a short neutral value and its quote, word for word from the section.",
+        "properties": {
+          "alternatives": {
+            "default": [],
+            "description": "Other values given by other sections, kept apart (design §16.3).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "field": {
+            "$ref": "#/$defs/CardFieldName",
+            "description": "The field."
+          },
+          "quote": {
+            "description": "The words of the section it comes from.",
+            "type": "string"
+          },
+          "value": {
+            "description": "A short sentence in neutral words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "quote"
+        ],
+        "type": "object"
+      },
+      "MethodCardOf": {
+        "description": "What a card is made of.",
+        "oneOf": [
+          {
+            "description": "The method paragraphs of a paper (or one of them).",
+            "properties": {
+              "kind": {
+                "const": "paper",
+                "type": "string"
+              },
+              "paper": {
+                "$ref": "#/$defs/PaperId",
+                "description": "The paper."
+              },
+              "paragraph": {
+                "default": null,
+                "description": "One paragraph (`n`) only.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "paper"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A pack page's kept sections.",
+            "properties": {
+              "kind": {
+                "const": "page",
+                "type": "string"
+              },
+              "pack": {
+                "description": "The pack.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The page title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "pack",
+              "title"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A method card.",
+    "properties": {
+      "dropped": {
+        "description": "Lines the model gave whose quote was not in the section (dropped, counted).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "lines": {
+        "description": "Its lines, one per field at most, in field order. Only lines whose quote was found.",
+        "items": {
+          "$ref": "#/$defs/MethodCardLine"
+        },
+        "type": "array"
+      },
+      "model": {
+        "description": "The model that made it.",
+        "type": "string"
+      },
+      "of": {
+        "$ref": "#/$defs/MethodCardOf",
+        "description": "What it is of."
+      },
+      "prompt": {
+        "description": "The prompt version.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "of",
+      "lines",
+      "dropped",
+      "model",
+      "prompt"
+    ],
+    "title": "MethodCard",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "A method card of a paper's method sections or a Wikipedia page, made when needed"
+}

@@ -5335,3 +5335,133 @@ body,
   border-inline-start: 1px solid var(--border);
   padding: var(--space-2);
 }
+
+/* Connected panel and the connections map (Stage E, design connections-2026-12-16 §16.9). */
+.connected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.connected-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.connected-head {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.connected-list,
+.connected-quotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.connected-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.connected-row,
+.connected-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.connected-title {
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.connected-kind {
+  color: var(--accent);
+}
+.connected-sentence {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+.connected-quotes blockquote,
+.connected-quote blockquote {
+  margin: 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--accent-soft);
+  font-family: var(--font-read);
+  font-size: var(--text-sm);
+  line-height: var(--leading-read);
+}
+.connected-quote:hover blockquote {
+  border-left-color: var(--accent);
+}
+.method-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.method-card dt {
+  color: var(--fg-muted);
+}
+.method-card dd {
+  margin: 0;
+}
+.connections-map {
+  width: 100%;
+  height: auto;
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
+.map-edge {
+  stroke: var(--fg-muted);
+  opacity: 0.55;
+}
+.map-edge:hover {
+  opacity: 1;
+}
+.map-same_equation,
+.map-special_case {
+  stroke: var(--accent);
+}
+.map-same_method,
+.map-same_method_other_names,
+.map-method_applied_to_problem {
+  stroke: var(--success);
+}
+.map-shared_source {
+  stroke: var(--warning);
+}
+.map-paper {
+  cursor: pointer;
+}
+.map-paper circle {
+  fill: var(--bg-panel);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+.map-paper.focus circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.map-paper text {
+  fill: var(--fg);
+  font-size: 11px;
+  text-anchor: middle;
+}
+.map-hover {
+  min-height: 1.2em;
+}

@@ -1370,6 +1370,7 @@ dependencies = [
  "clap",
  "ep-bus",
  "ep-config",
+ "ep-connections",
  "ep-document",
  "ep-document-contract",
  "ep-inference",
@@ -1406,9 +1407,15 @@ name = "ep-connections"
 version = "0.1.0"
 dependencies = [
  "ep-bus",
+ "ep-connections-adapter-pack",
  "ep-connections-adapter-store",
  "ep-connections-contract",
  "ep-connections-core",
+ "ep-document-contract",
+ "ep-inference-contract",
+ "ep-knowledge-contract",
+ "ep-workspace-contract",
+ "parking_lot 0.13.0",
  "serde",
  "serde_json",
  "tempfile",
@@ -1420,6 +1427,7 @@ name = "ep-connections-adapter-pack"
 version = "0.1.0"
 dependencies = [
  "ep-connections-contract",
+ "ep-connections-core",
  "half",
  "serde",
  "serde_json",
@@ -1810,6 +1818,7 @@ dependencies = [
  "anyhow",
  "ep-bus",
  "ep-config",
+ "ep-connections",
  "ep-document",
  "ep-inference",
  "ep-knowledge",

@@ -1,0 +1,154 @@
+{
+  "command": "connections.method",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.method` input.",
+    "properties": {
+      "node": {
+        "description": "The node id.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "title": "MethodQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "NodeName": {
+        "description": "One name of a method.",
+        "properties": {
+          "field": {
+            "default": null,
+            "description": "The field it is used in.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name.",
+            "type": "string"
+          },
+          "seen_in": {
+            "default": null,
+            "description": "Where the name was seen (a paper, a pack page, a source).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "NodeRelation": {
+        "description": "A relation of one node to another.",
+        "properties": {
+          "node": {
+            "description": "The other node.",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/$defs/Relation",
+            "description": "How this node stands to `node`."
+          }
+        },
+        "required": [
+          "relation",
+          "node"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "Relation": {
+        "description": "How one method node stands to another (design §7).",
+        "oneOf": [
+          {
+            "const": "equivalent",
+            "description": "The same method under another name.",
+            "type": "string"
+          },
+          {
+            "const": "special_case_of",
+            "description": "A special case of the other.",
+            "type": "string"
+          },
+          {
+            "const": "generalisation_of",
+            "description": "A generalisation of the other.",
+            "type": "string"
+          },
+          {
+            "const": "variant_of",
+            "description": "A close method that differs in a named way.",
+            "type": "string"
+          },
+          {
+            "const": "same_family",
+            "description": "Only the meaning is close.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "One method in the registry.",
+    "properties": {
+      "id": {
+        "description": "Stable id.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The canonical name.",
+        "type": "string"
+      },
+      "names": {
+        "default": [],
+        "description": "All its names.",
+        "items": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "type": "array"
+      },
+      "papers": {
+        "default": [],
+        "description": "Papers that use it.",
+        "items": {
+          "$ref": "#/$defs/PaperId"
+        },
+        "type": "array"
+      },
+      "relations": {
+        "default": [],
+        "description": "Its relations to other nodes.",
+        "items": {
+          "$ref": "#/$defs/NodeRelation"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "id",
+      "name"
+    ],
+    "title": "MethodNode",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "One method: its names in every field, relations and papers"
+}

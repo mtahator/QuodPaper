@@ -1,0 +1,101 @@
+{
+  "command": "connections.pack_near",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.pack_near` input.",
+    "properties": {
+      "limit": {
+        "default": null,
+        "description": "Pages at most (5 by default, at most 50).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "NearPagesQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "NearPage": {
+        "description": "A pack page near a paper's method paragraph, by meaning only: a candidate, never a decision\n(design §16.5).",
+        "properties": {
+          "from": {
+            "description": "The paper's paragraph (`n`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pack": {
+            "description": "The pack.",
+            "type": "string"
+          },
+          "page": {
+            "description": "Its first page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paragraph": {
+            "description": "The nearest paragraph of the page, word for word.",
+            "type": "string"
+          },
+          "score": {
+            "description": "Cosine of the two paragraphs.",
+            "format": "float",
+            "type": "number"
+          },
+          "title": {
+            "description": "The page title.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The page's address (for the attribution, CC BY-SA 4.0).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pack",
+          "title",
+          "url",
+          "paragraph",
+          "score",
+          "from",
+          "page"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/NearPage"
+    },
+    "title": "Array_of_NearPage",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Wikipedia pages near a paper's method paragraphs, by meaning"
+}

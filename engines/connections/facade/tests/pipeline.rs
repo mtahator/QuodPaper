@@ -1,0 +1,358 @@
+//! The engine's work through the bus with fake engines around it (design §16): profiles (E3),
+//! registry and packs (E5, E6), sources (E7, recorded answers), edges (E8), cards (E4) and
+//! explanations (E9) with recorded model answers (Replay).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value
+)] // tests stop loudly; one fake world per test
+
+use std::sync::Arc;
+
+use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
+use ep_connections::Connections;
+use ep_connections::contract::profile::ProfileInfo;
+use ep_connections::contract::work::{MethodCard, PackNear, SourceRead};
+use ep_connections::contract::{Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd};
+use ep_connections_adapter_pack::Library;
+use ep_connections_core::fake::MemoryTables;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+const BEM: &str = "00000000-0000-0000-0000-000000000001";
+const HEAT: &str = "00000000-0000-0000-0000-000000000002";
+
+fn id(s: &str) -> PaperId {
+    s.parse().unwrap()
+}
+
+fn paper_json(id: &str, title: &str) -> Value {
+    json!({ "added_ms": 0, "air_gapped": false, "authors": [], "doi": null, "external": [],
+        "file": { "hash": "7bd2fecb5c47bb46cdb16f962579ea18da8481e6290f7d20773178104b081c4a", "media_type": "application/pdf", "size": 1 },
+        "id": id, "metadata_source": null, "opened_ms": null, "original_name": "x.pdf", "original_path": null,
+        "pages": 1, "source_url": null, "tags": [], "title": title })
+}
+
+fn passage(paper: &str, n: u32, role: &str, title: &str, text: &str) -> Value {
+    json!({ "id": format!("{paper}/{n}"), "paper": paper, "n": n, "section": format!("s{n}"),
+        "section_title": title, "role": role, "kind": "text", "pages": [1, 1], "text": text, "quads": [] })
+}
+
+/// What the fake engines answer, and what they were asked.
+#[derive(Default)]
+struct World {
+    network: bool,
+    model: Option<String>,
+    asked: Vec<String>,
+}
+
+fn reg(
+    bus: &Bus,
+    name: &'static str,
+    f: impl Fn(Value) -> Result<Value, CommandError> + Send + Sync + 'static,
+) {
+    let f = Arc::new(f);
+    bus.register(
+        Spec {
+            name,
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let f = Arc::clone(&f);
+            async move { f(i) }
+        },
+    )
+    .unwrap();
+}
+
+fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
+    let bus = Arc::new(Bus::default());
+    reg(&bus, "workspace.get_paper", |i| {
+        let p = i["id"].as_str().unwrap().to_owned();
+        let title = if p == BEM {
+            "Boundary elements for a disk"
+        } else {
+            "Steady heat conduction in plates"
+        };
+        Ok(paper_json(&p, title))
+    });
+    reg(&bus, "workspace.list_papers", |_| {
+        Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]))
+    });
+    reg(&bus, "knowledge.index_paper", |_| Ok(json!({})));
+    reg(&bus, "knowledge.passages", |i| {
+        let p = i["paper"].as_str().unwrap();
+        Ok(if p == BEM {
+            json!([
+                passage(
+                    p,
+                    0,
+                    "introduction",
+                    "1 Introduction",
+                    "We solve Laplace's equation on the unit disk with the boundary element method (BEM) [3]. The BEM needs the boundary only."
+                ),
+                passage(
+                    p,
+                    1,
+                    "method",
+                    "2 Method",
+                    "The boundary element method turns the problem into a boundary integral. Laplace's equation has a logarithmic kernel. The BEM matrix for Laplace's equation is dense."
+                ),
+            ])
+        } else {
+            json!([passage(
+                p,
+                0,
+                "method",
+                "2 Model",
+                "In the steady state the temperature obeys the heat equation without its time derivative. The heat equation is solved on the plate. A finite element method discretises the heat equation."
+            ),])
+        })
+    });
+    reg(&bus, "knowledge.references", |i| {
+        Ok(if i["paper"].as_str() == Some(BEM) {
+            json!([{ "index": 2, "text": "Brebbia, The boundary element method for engineers, 1978.", "page": 9,
+                "rect": { "page": 9, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 },
+                "work": { "title": "The boundary element method for engineers", "ids": {} } }])
+        } else {
+            json!([])
+        })
+    });
+    reg(&bus, "document.citation_markers", |_| {
+        Ok(
+            json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]),
+        )
+    });
+    reg(&bus, "document.text", |_| {
+        Err(CommandError::failed("bad_page", "none"))
+    });
+    reg(&bus, "document.contents", |_| {
+        Err(CommandError::failed("no_object", "none"))
+    });
+    reg(&bus, "knowledge.sensitivity", |_| {
+        Ok(json!({ "local_only": true }))
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "inference.embedder", move |_| {
+        Ok(w.lock()
+            .model
+            .clone()
+            .map_or(Value::Null, |m| json!({ "model": m })))
+    });
+    reg(&bus, "inference.embed", |_| {
+        Err(CommandError::failed("no_embedding_model", "none"))
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "inference.complete", move |i| {
+        let data = i["data"].as_str().unwrap_or("").to_owned();
+        w.lock().asked.push(data.clone());
+        // Recorded answers: a card with one good and one made-up quote; an explanation.
+        let content = if i["messages"][0]["content"]
+            .as_str()
+            .unwrap_or("")
+            .contains("method card")
+            || i["messages"][1]["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("method card")
+        {
+            json!({ "lines": [
+                { "field": "core", "value": "a boundary integral equation", "quote": "turns the problem into a boundary integral" },
+                { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
+            ] })
+        } else {
+            json!({ "related": true, "sentence": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2] })
+        };
+        Ok(
+            json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",
+            "usage": { "prompt_tokens": 1, "completion_tokens": 1, "first_token_ms": 1, "total_ms": 1 } }),
+        )
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.network_setting", move |_| {
+        Ok(json!({ "allowed": w.lock().network, "air_gapped": false }))
+    });
+    reg(&bus, "knowledge.resolve_reference", |_| {
+        Ok(
+            json!({ "title": "The Boundary Element Method for Engineers", "ids": { "doi": "10.1/bem" }, "year": 1978,
+            "abstract": "An introduction to the boundary element method for engineers." }),
+        )
+    });
+    let tables = Arc::new(MemoryTables::default());
+    Connections::new(tables, Arc::new(Library::new(packs)))
+        .register(&bus)
+        .unwrap();
+    bus
+}
+
+async fn call<T: serde::de::DeserializeOwned>(
+    bus: &Bus,
+    name: &str,
+    input: Value,
+) -> Result<T, CommandError> {
+    bus.call(Envelope::new(name, input))
+        .await
+        .map(|v| serde_json::from_value(v).expect("output matches the contract"))
+}
+
+fn kind(e: &CommandError) -> String {
+    match e {
+        CommandError::Failed { kind, .. } => kind.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn profiling_the_library_finds_bem_and_steady_heat_on_one_equation() {
+    let d = tempfile::tempdir().unwrap();
+    let bus = engine(Arc::new(Mutex::new(World::default())), d.path());
+    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert_eq!(infos.len(), 2);
+    assert!(
+        infos.iter().all(|i| i.vectors == 0 && i.embedder.is_none()),
+        "no embedding model: no vectors"
+    );
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    assert_eq!(g.edges.len(), 1, "{g:?}");
+    let e = &g.edges[0];
+    assert!(
+        matches!(
+            e.kind,
+            EdgeKind::SameEquation | EdgeKind::MethodAppliedToProblem
+        ),
+        "{e:?}"
+    );
+    assert!(
+        e.evidence
+            .iter()
+            .any(|q| q.quote.contains("Laplace's equation"))
+    );
+    let uses: Vec<MethodUse> = call(&bus, cmd::METHODS, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    assert!(
+        uses.iter().any(|u| u.node == "m:boundary element method"),
+        "{uses:?}"
+    );
+    // Profiling again keeps what is current.
+    let again: ProfileInfo = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    assert_eq!(
+        again.made_ms,
+        infos.iter().find(|i| i.paper == id(BEM)).unwrap().made_ms
+    );
+}
+
+#[tokio::test]
+async fn an_explanation_is_kept_only_with_its_quotes_and_cards_drop_made_up_lines() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let e: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert!(
+        e.explanation
+            .as_deref()
+            .unwrap()
+            .starts_with("Both rest on Laplace's equation")
+    );
+    let asked = world.lock().asked.len();
+    let again: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(again.explanation, e.explanation);
+    assert_eq!(
+        world.lock().asked.len(),
+        asked,
+        "a kept explanation asks the model nothing"
+    );
+    let kept: Edge = call(&bus, cmd::EDGE, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.explanation, e.explanation,
+        "the edge keeps its sentence"
+    );
+
+    let c: MethodCard = call(
+        &bus,
+        cmd::CARD,
+        json!({ "of": { "kind": "paper", "paper": BEM } }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(c.lines.len(), 1, "{c:?}");
+    assert_eq!(
+        c.lines[0].quote,
+        "turns the problem into a boundary integral"
+    );
+    assert_eq!(c.dropped, 1);
+    assert!(
+        world
+            .lock()
+            .asked
+            .iter()
+            .any(|d| d.contains("boundary integral")),
+        "the section went as data"
+    );
+}
+
+#[tokio::test]
+async fn sources_are_read_only_with_the_network_and_kept_when_they_name_the_method() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let off = call::<Vec<SourceRead>>(
+        &bus,
+        cmd::TRACE,
+        json!({ "paper": BEM, "mention": "boundary element method" }),
+    )
+    .await;
+    assert_eq!(kind(&off.unwrap_err()), "network_off");
+    world.lock().network = true;
+    let read: Vec<SourceRead> = call(&bus, cmd::TRACE, json!({ "paper": BEM, "mention": "BEM" }))
+        .await
+        .unwrap();
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].kept, "{}", read[0].why);
+    assert_eq!(read[0].entry, 2);
+    assert_eq!(read[0].doi.as_deref(), Some("10.1/bem"));
+    let unknown = call::<Vec<SourceRead>>(
+        &bus,
+        cmd::TRACE,
+        json!({ "paper": BEM, "mention": "kriging" }),
+    )
+    .await;
+    assert_eq!(kind(&unknown.unwrap_err()), "not_found");
+    let kept: Vec<SourceRead> = call(&bus, cmd::SOURCES, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    assert_eq!(kept, read, "what was read is kept for the paper");
+}
+
+#[tokio::test]
+async fn a_folder_that_is_no_pack_is_refused_and_near_pages_need_a_profile() {
+    let d = tempfile::tempdir().unwrap();
+    let bus = engine(
+        Arc::new(Mutex::new(World::default())),
+        &d.path().join("packs"),
+    );
+    let none = call::<Vec<PackNear>>(&bus, cmd::PACK_NEAR, json!({ "paper": BEM })).await;
+    assert_eq!(kind(&none.unwrap_err()), "no_profile");
+    let bad = call::<Value>(
+        &bus,
+        cmd::PACK_INSTALL,
+        json!({ "folder": d.path().join("nothing").to_str().unwrap() }),
+    )
+    .await;
+    assert_eq!(kind(&bad.unwrap_err()), "no_pack");
+}

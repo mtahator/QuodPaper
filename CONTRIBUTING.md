@@ -58,6 +58,8 @@ pnpm --filter @electropaper/reader-host dev       # development, with the UI dev
 pnpm --filter @electropaper/reader-host bundle    # NSIS installer in target/release/bundle/nsis/
 ```
 
+Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask connections-score`.
+
 **Product name.** "ElectroPaper" is a placeholder until the founder decides. The name lives only in `product.toml`; rename with `cargo xtask set-name "<Name>"` (window title, installer, app id, data folder, UI title). `arch-check` fails if any of those places is edited by hand. The data folder follows the name, so an existing library under the old name is not moved.
 
 The CLI works on the same engines: `cargo run -p ep-cli -- commands`, `cargo run -p ep-cli -- import paper.pdf`.
@@ -87,6 +89,7 @@ node e2e/folders.mjs     target/release/electropaper-reader.exe <scratch> <scrat
 node e2e/find.mjs        target/release/electropaper-reader.exe <scratch> <scratch>/out   # asking the library, summaries; EP_LLM_DIR for the part with a model, EP_FIND_PDF=<a real report> for the founder's question
 node e2e/understand.mjs  target/release/electropaper-reader.exe <scratch> <scratch>/out   # understanding papers by themselves; EP_LLM_DIR for the part with a model, EP_REAL_DATA=<copy of a library's data folder> to sort all its papers
 node e2e/models.mjs      target/release/electropaper-reader.exe <scratch> <scratch>/out   # automatic model search; EP_LLM_PARENT=<folder with real models below it>
+node e2e/connections.mjs target/release/electropaper-reader.exe <scratch> <scratch>/out   # connections: Connected panel, map, Knowledge packs (Light and Dark)
 node e2e/explain.mjs     target/release/electropaper-reader.exe <scratch> <scratch>/out   # Explain (M5); EP_LLM_DIR=<folder with a known GGUF> for the part with a model
 node e2e/notes.mjs       target/release/electropaper-reader.exe <scratch> <scratch>/out   # writing notes: formatting, drawn formulas, hints; EP_LLM_DIR for Continue
 # intel.mjs options: EP_MODELS_DIR=<folder with egret-medium/ (and latex-ocr/)>, EP_FORMULA=1 (equation LaTeX check), EP_SCANNED_PDF=<image-only PDF>

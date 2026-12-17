@@ -852,3 +852,192 @@ that download anything (packs, models, crates, live pages) are started only with
   differential equations* 221, *Optimization algorithms and methods* 177, *Numerical differential
   equations* 169, *Algorithms* 150, *Machine learning algorithms* 109, *Equations of physics* 74.
   Subcategories multiply these; the builder measures the trees.
+
+## 16. Building E3–E10 (founder's go, 2026-12-16)
+
+The founder asked for E3 to E10 in one go, with the Core download finished meanwhile. The rule
+for this pass is **deterministic first, the model where it adds**:
+
+- Every step gives a useful result without a language model. The equation, method-name,
+  meaning, words and sources channels work offline, from the paper, the packs and the
+  registry.
+- Cards (E4) and the check and explanation (E9) use `inference.complete` when a chat model is
+  there. Without one, an edge keeps its type and its evidence, and shows no sentence.
+- Every model step is tested with recorded answers (Replay). Measuring it on the 30 golden
+  sections needs the local model or the API route, and is a later run.
+
+### 16.1 What each step reads, and from where
+
+| Step | Reads (over the bus) | Pure core module |
+|---|---|---|
+| E3 profile | `workspace.get_paper`, `knowledge.index_paper`, `knowledge.passages`, `document.contents` and `document.equation` (LaTeX when the formula model is installed), `knowledge.references`, `document.citation_markers`, `inference.embed` (when an embedding model is there) | `profile` |
+| E4 cards | `inference.complete`, one section at a time | `card` |
+| E5 registry | the profiles, the packs (titles, redirects, aliases, relation sentences) | `registry` |
+| E6 packs | the pack folder; `inference.embed` for the mention's context | `resolve` |
+| E7 sources | `knowledge.resolve_reference` (network, only when allowed) | `ladder` |
+| E8 edges | the profiles, the registry, the packs | `channels`, `fuse` |
+| E9 explain | `inference.complete` | `explain` |
+| E10 interface | `connections.*` | — |
+
+### 16.2 The profile (E3)
+
+- **Paragraphs.** The Knowledge passages, with their role (method, results, …), section and
+  pages. Their vectors come from `inference.embed` (`passage`), in batches of 64, and are kept
+  with the profile together with the embedder's name. Without an embedding model the profile
+  has no vectors, and the meaning channel is off for that paper.
+- **Equations.**
+  1. Display equations from `document.contents`, with their LaTeX from `document.equation`
+     when the formula model is installed.
+  2. Otherwise, the lines of the text that read as an equation (an `=` with an operator sign
+     such as `∂`, `∇`, `Δ` or `²` next to it). They are signed (§5), and only what signs is kept.
+  3. **Named equations.** The text often names the equation: "Laplace's equation", "the heat
+     equation", "Poisson's equation", "the Helmholtz equation", "Navier–Stokes". A name gives the
+     family and its usual normal form, marked `named`, and is weaker evidence than a signed
+     formula.
+- **Method mentions.** A mention is a name the text uses for a method, with its sentence (word
+  for word), page, paragraph and the citation entries at that sentence. Mentions are found by:
+  - **known names:** the registry's names and the installed packs' titles and redirects,
+    matched on word boundaries without case or plural differences;
+  - **the shape of a method name:** a noun phrase ending in a method word (*method*,
+    *algorithm*, *decomposition*, *analysis*, *filter*, *transform*, *regression*, *sampling*,
+    *scheme*, *annealing*, *propagation*, …), with its abbreviation when one follows in
+    brackets: "proper orthogonal decomposition (POD)";
+  - **abbreviations:** once "X (AB)" is seen, later "AB" is the same mention.
+
+  Mentions in method sections count more than those in the introduction or the related work.
+- **Words and sources.** The paper's rare terms (for IDF across the library) and its reference
+  keys (DOI, arXiv id, or the normalised title) for the sources channel.
+- The profile is kept as one record per paper (`profile_data`, a new migration). It is made
+  again when the profile version, the paper's file or the embedder changes.
+
+### 16.3 Cards (E4)
+
+- One call per section with the `method` role, plus the lead and the formulation and algorithm
+  sections of the pack pages that a paper's method resolves to.
+- The answer is JSON with the fields of §6. Every field has a quote, and the quote must occur
+  word for word in that section (white space and hyphenation at line ends made one). A field
+  whose quote fails is dropped.
+- Reduce: a field keeps its first checked quote, and other values are kept as alternatives.
+  No second model call in this pass: a disagreement is shown as two values.
+- Kept by `(text hash, model, prompt version)`.
+
+### 16.4 The registry (E5)
+
+- **Names.** A name's key is its words in lower case, without "the", hyphens and dashes as
+  spaces, the last word in the singular, and accents removed. The abbreviation in brackets is
+  a second name.
+- **Nodes from the packs.** Every pack page is a node: its title, redirects and aliases are its
+  names. A relation sentence of a pack link gives a relation between the two nodes.
+- **Names learnt from the text.** "X, also known as Y", "X (also called Y)", "Y, i.e. X",
+  "X is equivalent to Y", "referred to as Y", "known in the Z literature as Y": the two
+  names join, with the quote. A sentence that the page is "a special case of", "a
+  generalisation of" or "a variant of" X gives that relation.
+- **Joining.** A mention joins a node when its key is one of the node's names. Without a name
+  match, meaning alone never joins a mention to a node. It may give *same family*, with the
+  pack paragraph as evidence.
+- `connections-score` reads the relations between golden names from the registry
+  (`target/connections-methods.json`).
+
+### 16.5 Packs in the engine (E6)
+
+- **Resolving a mention:**
+  1. a name match in the packs gives the page;
+  2. otherwise, when the embedder is the pack's, the mention's paragraph is compared with the
+     pack paragraphs. The nearest page is a candidate only. It is offered as *same family* and
+     its paragraph is shown.
+- **Install.** `connections.pack_install { folder }` copies a built pack into the packs folder
+  and checks every hash. Download from a pinned address (§4.1) comes when there is a place to
+  serve packs from. `pack_remove { id }` deletes it.
+
+### 16.6 Sources (E7)
+
+- `connections.trace { paper, mention }` follows the citations at the mention. Each one is
+  resolved with `knowledge.resolve_reference` (metadata and abstract; network only when
+  allowed).
+- A source is kept only when one of the method's names is in its title or abstract, and its
+  title is like the entry's (similarity ≥ 0.8 when the entry has a title).
+- At most 3 sources per mention. Kept as shadow sources: work, why read, from which paper and
+  mention.
+- This pass reads abstracts only. Open text (arXiv source, open PDF) and depth 2 follow with
+  the knowledge commands of §8.4.
+
+### 16.7 Channels, fusion and types (E8)
+
+- **Equation:** signatures from §5. An exact hash scores 1, a named reduction 0.8, the same
+  family 0.6, and a named equation counts 0.8 of that, on each side.
+- **Method:** shared nodes (or nodes the registry calls equivalent), weighted by how rare the
+  node is in the library. A node named differently in the two papers gives *same method,
+  other names*.
+- **Meaning:** the abstract and the method paragraphs, as the highest cosine among them, used as
+  a rank among the paper's candidates (§14.1), never as an absolute number.
+- **Words:** shared rare terms, by IDF over the library.
+- **Sources:** shared reference keys, and one paper citing the other.
+- **Fusion.**
+  - Each channel's score becomes a z-score against the paper's other candidates.
+  - A pair is kept when it is in each paper's top *k* (10), or when the equation or method
+    channel is strong on its own.
+  - Its confidence grows with the number of independent channels that agree.
+  - Meaning or words alone give at most *related*.
+- **Type**, the strongest that holds:
+  - *same equation*, *same method, other names*, *same method*, *special case*;
+  - *method applied to the problem of*: one paper's method node, and the other's equation
+    family, are the same as in the first paper's problem;
+  - *same problem*, *shared source*, *related*.
+- Edges are made again for the whole library when a profile is added or changes. The cost is a
+  pass over the pairs that share an index key, plus the meaning top-k.
+
+### 16.8 Explanation (E9)
+
+- `connections.explain { id }` (or the first hover) sends the edge's evidence quotes, never
+  the whole papers.
+- The answer is `{ relation, sentence, quotes }`. Every quote must be one of those given, word
+  for word. Otherwise the sentence is dropped.
+- Kept by the evidence hash, the model and the prompt version.
+
+### 16.9 Interface (E10)
+
+- **Reader side panel *Connected*.** The open paper's edges (type, the other paper, the
+  sentence or the evidence, *Go*). Under it, *Methods in this paper*: each method with its
+  names elsewhere and its pack page. *Find connections* profiles the library.
+- **Connections view** from the library: the papers as nodes in the app's own force layout (SVG,
+  no new dependency), edges coloured by type, filters by type and confidence, and the hover
+  card of §10.4.
+- **Settings → Knowledge packs:** the installed packs (name, pages, size, version),
+  *Install from folder…* and *Remove*.
+- English only, Light and Dark, and the `e2e/layout.mjs` parts.
+
+### 16.10 Measured at the end of this pass
+
+- `connections-score` on the 27 fixtures, run through the command line (`ep`) with the real
+  engines and e5-small, without and with the Core pack.
+- Not measured in this pass: the 30 golden card sections (needs the model run), and live
+  sources (needs the network for the fixtures' references, asked first).
+
+Measured on 2026-12-17, without a pack (the Core download was still running). The 27 fixtures
+were profiled in 6 minutes; 25 have vectors, while the two scanned ones have no text. That gave
+333 method nodes and, in the end, 55 edges.
+
+| Run | Edges | Type right (17 labelled pairs) | Mean P@5 | Wrongly connected |
+|---|---|---|---|---|
+| first rules | 108 | 9 / 17 (52.9 %) | 16.8 % | 0 / 4 |
+| an equation counts by how central it is | 42 | 9 / 17 | 20.6 % | 0 / 4 |
+| a method each paper calls its own joins them however common | 55 | 12 / 17 (70.6 %) | 26.1 % | 0 / 4 |
+
+What changed between the runs, and why:
+- Equations named in passing joined nearly everything. A benchmark paper lists many PDEs, and
+  every elliptic equation reaches Laplace's through enough reductions, so 13 of 14 neighbours of
+  a paper sat at the same 0.612. An equation now counts by its role, by how many times it is
+  given (up to 3), and less in a paper that lists four or more families. Each reduction taken
+  lowers the match (one 0.8, two 0.6, more 0.4). A sentence of the title block (affiliations,
+  e-mail) gives no equation.
+- PINN is in 9 of the 27 papers, so its IDF (0.33) kept two PINN papers apart. A method named in
+  the paper's title, or 8 times and more, is its own: two papers that share their own method
+  join at 0.75 × the relation, whatever the library holds.
+- What still misses: POD ↔ PCA, which needs the pack's "also known as" relation (the golden
+  pair waits for the Core pack). Two same-method and same-equation pairs of the operator-learning
+  papers need the formulas of the other papers (no LaTeX reader of their display equations yet,
+  E2 coverage). One same-problem pair has no shared method name.
+- P@5 is low partly because the golden set labels only one or two pairs per paper. Edges
+  between other PINN papers count as misses although they are true.
+- The method golden set (16 relations) scores 0 without a pack. The fixtures alone state no
+  "also known as" sentence between two method names, so the registry relates nothing.

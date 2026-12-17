@@ -1,5 +1,5 @@
 // Settings (guideline §2, design §17.19): pages, one subject each — appearance, the assistant,
-// the language model and the graphics card, the page models, sources. Every page stays in the
+// the language model and the graphics card, the page models, sources, knowledge packs. Every page stays in the
 // document (hidden when not shown), so a setting is found wherever it is looked for.
 
 import type { ModelInfo } from "@electropaper/bindings";
@@ -11,6 +11,7 @@ import { setUnderstandOn, understandOn } from "../assistant/understand";
 import { checkLinksOn, setCheckLinksOn } from "../intel/review";
 
 import { download, fetchModel, models, removeModel } from "../intel/state";
+import { KnowledgePacks } from "../connections/KnowledgePacks";
 import { ScholarlySources } from "../references/ScholarlySources";
 import { LanguageModels } from "./LanguageModels";
 
@@ -24,13 +25,14 @@ const shown = (ms: ModelInfo[]): ModelInfo[] =>
       return { ...m, size: files.reduce((a, f) => a + f.size, 0), present: files.every((f) => f.present) };
     });
 
-export type Page = "appearance" | "assistant" | "llm" | "models" | "sources";
+export type Page = "appearance" | "assistant" | "llm" | "models" | "sources" | "packs";
 const PAGES: readonly (readonly [Page, Parameters<typeof Icon>[0]["name"]])[] = [
   ["appearance", "sun-moon"],
   ["assistant", "message-circle"],
   ["llm", "cpu"],
   ["models", "scan-text"],
   ["sources", "globe"],
+  ["packs", "book-open"],
 ];
 let lastPage: Page = "appearance";
 /** Open Settings at a page next time (the chat's model menu opens Language model). */
@@ -181,6 +183,10 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
           <div class="settings-page" role="tabpanel" hidden={page() !== "sources"}>
             <p class="muted settings-about">{t("settings.about.sources")}</p>
             <ScholarlySources />
+          </div>
+          <div class="settings-page" role="tabpanel" hidden={page() !== "packs"}>
+            <p class="muted settings-about">{t("settings.about.packs")}</p>
+            <KnowledgePacks />
           </div>
         </div>
       </div>

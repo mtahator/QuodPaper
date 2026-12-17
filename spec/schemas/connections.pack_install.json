@@ -1,0 +1,72 @@
+{
+  "command": "connections.pack_install",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.pack_install` input.",
+    "properties": {
+      "folder": {
+        "description": "A folder holding a built pack (`manifest.toml` and its files).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "folder"
+    ],
+    "title": "PackInstallRequest",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "An installed knowledge pack (design §9).",
+    "properties": {
+      "bytes": {
+        "description": "Size on disk.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "id": {
+        "description": "Pack id, as in its manifest.",
+        "type": "string"
+      },
+      "name": {
+        "description": "Name shown.",
+        "type": "string"
+      },
+      "pages": {
+        "description": "Pages.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "paragraphs": {
+        "description": "Paragraphs.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "version": {
+        "description": "Version.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "version",
+      "pages",
+      "paragraphs",
+      "bytes"
+    ],
+    "title": "PackInfo",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Install a built knowledge pack from a folder"
+}

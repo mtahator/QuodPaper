@@ -1,0 +1,112 @@
+{
+  "command": "connections.sources",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.sources` input.",
+    "properties": {
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "MethodSourcesQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "MethodSource": {
+        "description": "A source read for a method mention (design §8, §16.6).",
+        "properties": {
+          "abstract": {
+            "default": null,
+            "description": "Its abstract.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "doi": {
+            "default": null,
+            "description": "Its DOI.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry": {
+            "description": "The reference entry cited at the mention.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kept": {
+            "description": "Kept as a source of the method: a name of it is in the title or the abstract, and the\ntitle is the entry's.",
+            "type": "boolean"
+          },
+          "mention": {
+            "description": "The mention's key.",
+            "type": "string"
+          },
+          "names": {
+            "default": [],
+            "description": "The method's names found in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "The work's title.",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it was kept or not.",
+            "type": "string"
+          },
+          "year": {
+            "default": null,
+            "description": "Its year.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mention",
+          "entry",
+          "title",
+          "kept",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/MethodSource"
+    },
+    "title": "Array_of_MethodSource",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The sources read for a paper's methods"
+}

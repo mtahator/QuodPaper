@@ -8,6 +8,7 @@ description = "Connections engine adapter: writes and reads knowledge pack folde
 
 [dependencies]
 ep-connections-contract = { path = "../../contract" }
+ep-connections-core = { path = "../../core" }
 half.workspace = true
 serde.workspace = true
 serde_json.workspace = true

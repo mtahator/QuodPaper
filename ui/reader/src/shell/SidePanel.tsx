@@ -1,5 +1,5 @@
 // Side panels (P1.M2.SH.3): contents, page thumbnails, find results, bookmarks, annotations,
-// references (P1.M6.UI.5).
+// references (P1.M6.UI.5), connections (Stage E).
 
 import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@electropaper/bindings";
 import { BusError } from "@electropaper/bindings";
@@ -7,6 +7,7 @@ import { Button, Icon, IconButton, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
+import { ConnectedPanel } from "../connections/ConnectedPanel";
 import { bus, onBusEvent, renderUrl } from "../host";
 import { AiOutlineView } from "../intel/AiOutline";
 import { ObjectPicture } from "../intel/ObjectPicture";
@@ -15,7 +16,7 @@ import { ReferencesPanel } from "../references/ReferencesPanel";
 import { type FindOptions, find, pickHit, setFind, showFindMarks, stepFind } from "../viewer/find";
 import { previewWidth } from "../viewer/previews";
 
-export type PanelKind = "outline" | "thumbnails" | "find" | "bookmarks" | "annotations" | "references" | "history";
+export type PanelKind = "outline" | "thumbnails" | "find" | "bookmarks" | "annotations" | "references" | "connected" | "history";
 
 
 export interface SidePanelProps {
@@ -53,6 +54,9 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
         </Match>
         <Match when={props.kind === "references"}>
           <ReferencesPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} />
+        </Match>
+        <Match when={props.kind === "connected"}>
+          <ConnectedPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} />
         </Match>
         <Match when={props.kind === "history"}>
           <HistoryPanel paper={props.paper as Paper} onGoTo={(page, y) => props.onGoTo(page, y)} />

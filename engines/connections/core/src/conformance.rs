@@ -7,6 +7,7 @@ use ep_connections_contract::{
 };
 
 use crate::ports::{PackShelf, Tables};
+use ep_connections_contract::profile::{ParagraphRole, Profile, TextParagraph};
 
 fn paper(n: u128) -> PaperId {
     PaperId::from_uuid(uuid::Uuid::from_u128(n))
@@ -209,6 +210,123 @@ fn nodes_uses_and_profiles(t: &dyn Tables) -> Result<(), String> {
         t.profiled().map_err(err)? == vec![p1, p2],
         "profiled papers once each, in id order",
     )?;
+    profile_data_and_memos(t)
+}
+
+fn sample_profile(p: PaperId, made_ms: i64) -> Profile {
+    Profile {
+        paper: p,
+        version: 1,
+        title: Some("A title".into()),
+        own_keys: vec!["title:title".into()],
+        paragraphs: vec![TextParagraph {
+            n: 0,
+            role: ParagraphRole::Method,
+            section: "Method".into(),
+            pages: [1, 2],
+            text: "We use the boundary element method.".into(),
+        }],
+        vectors: vec![vec![0.6, 0.8]],
+        embedder: Some("e5".into()),
+        equations: vec![],
+        mentions: vec![],
+        terms: vec![("boundary".into(), 2)],
+        sources: vec![],
+        markers: vec![],
+        references: vec![],
+        lines: vec![(2, "∇²u = 0".into())],
+        formulas: vec![],
+        made_ms,
+    }
+}
+
+fn profile_data_and_memos(t: &dyn Tables) -> Result<(), String> {
+    let err = |e: crate::ports::PortError| e.0;
+    let (p1, p2) = (paper(1), paper(2));
+    ensure(
+        t.profile_data(p1).map_err(err)?.is_none(),
+        "no profile data yet",
+    )?;
+    let a = sample_profile(p1, 40);
+    t.put_profile_data(&a).map_err(err)?;
+    t.put_profile_data(&sample_profile(p2, 41)).map_err(err)?;
+    ensure(
+        t.profile_data(p1).map_err(err)? == Some(a),
+        "a profile comes back whole, vectors included",
+    )?;
+    ensure(
+        t.profiles()
+            .map_err(err)?
+            .iter()
+            .map(|p| p.paper)
+            .collect::<Vec<_>>()
+            == vec![p1, p2],
+        "profiles in paper order",
+    )?;
+    ensure(
+        t.profiled().map_err(err)? == vec![p1, p2],
+        "kept profiles count as profiled",
+    )?;
+    ensure(t.memo("card", "k").map_err(err)?.is_none(), "no memo yet")?;
+    t.put_memo("card", "k", "one").map_err(err)?;
+    t.put_memo("card", "k", "two").map_err(err)?;
+    t.put_memo("explanation", "k", "three").map_err(err)?;
+    ensure(
+        t.memo("card", "k").map_err(err)?.as_deref() == Some("two"),
+        "a memo is replaced, per kind",
+    )?;
+    ensure(
+        t.memo("explanation", "k").map_err(err)?.as_deref() == Some("three"),
+        "kinds are apart",
+    )?;
+    Ok(())
+}
+
+/// The promises of replacing all edges and all methods at once (run on a fresh store).
+///
+/// # Errors
+/// The first promise broken.
+pub fn replacing(t: &dyn Tables) -> Result<(), String> {
+    let err = |e: crate::ports::PortError| e.0;
+    let (p1, p2, p3) = (paper(1), paper(2), paper(3));
+    t.put_edge(&sample_edge("old", p1, p2, 0.9)).map_err(err)?;
+    let new = vec![
+        sample_edge("e13", p1, p3, 0.7),
+        sample_edge("e23", p2, p3, 0.2),
+    ];
+    t.replace_edges(&new).map_err(err)?;
+    let mut ids: Vec<String> = t.edges().map_err(err)?.into_iter().map(|e| e.id).collect();
+    ids.sort();
+    ensure(
+        ids == ["e13", "e23"],
+        "replace_edges leaves only the new edges",
+    )?;
+    ensure(
+        t.edge("e13").map_err(err)? == Some(new[0].clone()),
+        "replaced edges keep their evidence",
+    )?;
+    t.put_node(&sample_node()).map_err(err)?;
+    let mut other = sample_node();
+    other.id = "kriging".into();
+    let u = MethodUse {
+        node: "kriging".into(),
+        name_here: "kriging".into(),
+        page: 3,
+        quote: "by kriging".into(),
+    };
+    t.replace_methods(&[other.clone()], &[(p2, u.clone())])
+        .map_err(err)?;
+    ensure(t.node("pca").map_err(err)?.is_none(), "old nodes go")?;
+    ensure(
+        t.node("kriging").map_err(err)? == Some(other),
+        "new nodes come",
+    )?;
+    ensure(
+        t.node_count().map_err(err)? == 1,
+        "one node after replacing",
+    )?;
+    ensure(t.method_uses(p2).map_err(err)? == vec![u], "new uses come")?;
+    ensure(t.method_uses(p1).map_err(err)?.is_empty(), "old uses go")?;
     Ok(())
 }
 

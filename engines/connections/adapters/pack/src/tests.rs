@@ -185,3 +185,59 @@ fn a_newer_format_is_refused() {
     let e = Pack::open(d.path()).unwrap_err();
     assert!(e.to_string().contains("pack format 99"), "{e}");
 }
+
+#[test]
+fn the_library_installs_lists_reads_and_removes_packs() {
+    use ep_connections_core::ports::PackShelf;
+    let built = tempfile::tempdir().unwrap();
+    write(built.path(), manifest(3), &content()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let lib = crate::Library::new(root.path().join("packs"));
+    assert!(lib.packs().unwrap().is_empty(), "no folder yet: no packs");
+    let info = lib.install(built.path().to_str().unwrap()).unwrap();
+    assert_eq!(
+        (info.id.as_str(), info.pages, info.paragraphs),
+        ("test", 2, 3)
+    );
+    assert!(info.bytes > 0);
+    assert_eq!(lib.packs().unwrap(), vec![info.clone()]);
+    assert_eq!(lib.pages("test").unwrap().len(), 2);
+    assert_eq!(lib.links("test").unwrap().len(), 1);
+    assert_eq!(lib.embedder("test").unwrap().as_deref(), Some("fake"));
+    let near = lib.nearest("test", &[0.0, 1.0, 0.9], 1).unwrap();
+    assert_eq!(near[0].0, 1);
+    assert_eq!(
+        lib.paragraph("test", 1).unwrap(),
+        Some(content().paragraphs[1].clone())
+    );
+    assert!(
+        lib.nearest("test", &[1.0], 1).is_err(),
+        "wrong length is an error"
+    );
+    // Installing again replaces it.
+    assert_eq!(
+        lib.install(built.path().to_str().unwrap()).unwrap().id,
+        "test"
+    );
+    lib.remove("test").unwrap();
+    assert_eq!(
+        lib.packs().unwrap(),
+        [] as [ep_connections_contract::PackInfo; 0]
+    );
+    assert!(lib.remove("test").is_err());
+    assert!(lib.pages("../x").is_err(), "an id is never a path");
+}
+
+#[test]
+fn the_library_refuses_a_changed_pack() {
+    use ep_connections_core::ports::PackShelf;
+    let built = tempfile::tempdir().unwrap();
+    write(built.path(), manifest(3), &content()).unwrap();
+    let mut b = std::fs::read(built.path().join("pages.jsonl")).unwrap();
+    b[3] ^= 1;
+    std::fs::write(built.path().join("pages.jsonl"), b).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let lib = crate::Library::new(root.path());
+    assert!(lib.install(built.path().to_str().unwrap()).is_err());
+    assert!(lib.packs().unwrap().is_empty(), "nothing is left behind");
+}

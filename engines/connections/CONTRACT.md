@@ -1,7 +1,7 @@
 # Connections engine — contract
 
-Version: 0.1.0      Stability: experimental      Tier: T1
-Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: graph queries, equation signatures, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections-adapter-pack` (writes and reads one pack), `ep-connections` (facade)
+Version: 0.3.0      Stability: experimental      Tier: T1
+Crates: `ep-connections-contract` (types), `ep-connections-core` (pure: names, paper profiles, the method registry, equation signatures, channels and fusion, method cards, explanations, the source ladder, ports and their fakes), `ep-connections-adapter-store` (the engine's tables and the pack folder), `ep-connections-adapter-pack` (writes and reads one pack; `Library`, the installed packs), `ep-connections` (facade)
 Design: `docs/design/connections-2026-12-16.md` · Plan: `docs/design/plan-2026-12-12-m6-m8.md` §8b (Stage E)
 
 ## Purpose
@@ -17,8 +17,8 @@ All network access goes through the Knowledge engine's scholar client (design §
 ## Ports (core) and their adapters
 | Port | What | Fake (core) | Real |
 |---|---|---|---|
-| `Tables` | the engine's tables: edges, evidence, method nodes, names, relations, method uses, profiles | `fake::MemoryTables` | `ep-connections-adapter-store::StoreTables` (SQLite, `ep-store` migrations) |
-| `PackShelf` | the installed knowledge packs (read only) | `fake::FixedPacks` | `ep-connections-adapter-store::PackFolder` (one folder per pack, `manifest.toml`) |
+| `Tables` | the engine's tables: edges, evidence, method nodes, names, relations, method uses, profiles, profile data, memos (cards, explanations, sources) | `fake::MemoryTables` | `ep-connections-adapter-store::StoreTables` (SQLite, `ep-store` migrations 1–2), in `<project>/connections/connections.sqlite` |
+| `PackShelf` | the installed knowledge packs: list, pages, links, nearest paragraphs, install, remove | `fake::FixedPacks` | `ep-connections-adapter-pack::Library` (one checked pack per folder, in the app's `packs` folder); `ep-connections-adapter-store::PackFolder` (manifests only) |
 
 Both adapters pass the same conformance suite (`ep_connections_core::conformance`), and so does
 the fake.
@@ -34,9 +34,15 @@ the fake.
 | `connections.methods` | `MethodsQuery { paper }` → `[MethodUse { node, name_here, page, quote }]` | read | 0.1.0 |
 | `connections.method` | `MethodQuery { node }` → `MethodNode { id, name, names, relations, papers }` | read | 0.1.0 |
 | `connections.packs` | `null` → `[PackInfo { id, name, version, pages, paragraphs, bytes }]` | read | 0.1.0 |
-| `connections.profile_paper` | `{ paper, force }` → `Profile` | create | planned (E3) |
-| `connections.trace` | `{ node \| method_use }` → the source ladder for it | create · network | planned (E7) |
-| `connections.pack_install` / `pack_remove` / `pack_update` | `{ id }` → `PackInfo` | create · network | planned (E6) |
+| `connections.profile_paper` | `ProfileRequest { paper, force }` → `ProfileInfo { paper, version, paragraphs, vectors, embedder?, equations, mentions, made_ms }`; then the connections are made again | create | 0.3.0 |
+| `connections.profile_library` | `ProfileLibrary { papers?, force }` → `[ProfileInfo]`, every paper of the open library (or those given), then the connections once | create | 0.3.0 |
+| `connections.pack_near` | `PackNearQuery { paper, limit? }` → `[PackNear { pack, title, url, paragraph, score, from, page }]`: pack pages nearest the paper's own paragraphs (same embedding model only) | read | 0.3.0 |
+| `connections.pack_install` | `PackInstall { folder }` → `PackInfo`: the pack is checked, then copied in | create | 0.3.0 |
+| `connections.pack_remove` | `PackRemove { id }` → `null` | destructive | 0.3.0 |
+| `connections.trace` | `TraceRequest { paper, mention }` → `[SourceRead { mention, entry, title, doi?, year?, abstract?, kept, why, names }]`: up to 3 cited works of the sentences naming the method, read through Knowledge (abstracts only) | scholarly | 0.3.0 |
+| `connections.sources` | `SourcesQuery { paper }` → `[SourceRead]` already read for the paper | read | 0.3.0 |
+| `connections.card` | `CardRequest { of: paper \| page, force }` → `MethodCard { of, lines: [CardLine { field, value, quote, alternatives }], dropped, model, prompt }` | create | 0.3.0 |
+| `connections.explain` | `ExplainRequest { id, force }` → `Edge` with its `explanation`, kept only when every quote it rests on is the edge's own | create | 0.3.0 |
 
 Types:
 - `Edge { id, a, b, kind: EdgeKind, confidence (0–1), channels: [ChannelScore { channel, score }], explanation?, evidence: [Evidence { side: a | b | node, source: paper | pack | source, paper?, page?, quote }] }`. `a` and `b` are paper ids; `a < b` is not promised.
@@ -47,12 +53,15 @@ Types:
 Guarantees:
 - `related` and `graph` return edges in order of confidence, highest first; ties by edge id. Edges below `min_confidence` or of other `kinds` are left out; `graph.papers` lists every paper with an edge kept.
 - With no profiles and no packs everything answers empty (no error): the engine works before E3 fills it.
-- `evidence` quotes are stored only after they were found word for word (E9); the store does not check them.
+- `evidence` quotes are sentences of the papers' own text (or pack paragraphs); an explanation names quotes by number and is dropped when one is not the edge's.
+- A method card line is kept only when its quote is found in the section it was made from (case of the first letter and spacing aside); the others are counted in `dropped`.
+- Profiles and memos are kept per project; a profile made by an older `PROFILE_VERSION` or with another embedding model is made again (while no embedding model is found, kept profiles and their vectors stay). Profiling sends nothing outside the computer; `trace` asks only when the person allows the network (`network_off` otherwise), and a model is asked only through Inference with the papers' sensitivity (local only by default).
+- Events: `connections.profiling { done, of, paper }` while a library is read, `connections.changed {}` when the edges were made again.
 
-Error kinds: `not_found` (no edge or node with that id), `bad_input` (a limit of 0, a confidence outside 0–1), `store` (the tables or the pack folder could not be read), and, with later steps, `no_profile`, `no_pack`, `network_off`, `air_gapped`, `not_open_access`, `source_failed` (design §11.1).
+Error kinds: `not_found` (no edge, node, paper or mention), `bad_input` (a limit of 0, a confidence outside 0–1), `store` (the tables or the pack folder could not be read), `no_project` (no library open), `no_profile` (the paper was not profiled yet), `no_pack` (no such pack, or a folder that is not a valid pack), `no_model` (no language model for a card or an explanation), `network_off` (sources not allowed), `source_failed` (a source could not be read) (design §11.1, §16).
 
-Not on the hosts' buses yet: the Reader and the CLI register the engine with E3 (the first command
-that fills it), and the window's commands come with E10 (`allowed-commands.json`, bindings).
+On the buses of the Reader and the CLI (`ep call connections.…`); the window may call every
+command (`allowed-commands.json`).
 
 ## Equation signatures (core, E2)
 `ep_connections_core::signature::sign(latex)` turns an equation (LaTeX, or the Unicode signs a
@@ -107,5 +116,6 @@ Packs are built by `cargo xtask wiki-pack` (design §9.8); only its `select --ne
 downloads.
 
 ## Changelog
+- 0.3.0 (2026-12-16) — E3–E10 (design §16): paper profiles, the method registry, the pack library, the source ladder, channels and fusion into typed edges, method cards and explanations with checked quotes; nine new commands, two events; registered in the Reader and the CLI.
 - 0.2.0 (2026-12-16) — the knowledge pack format 1 (`pack` types, `PACK_FORMAT`), the page cutter in the core and the pack adapter, built ahead of E3–E5 so the Core download can start once allowed.
 - 0.1.0 (2026-12-16) — first version (E1): read commands over the engine's tables and the pack shelf; the `Tables` and `PackShelf` ports with fakes and conformance tests; the SQLite tables of design §11.2.

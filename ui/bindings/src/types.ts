@@ -276,6 +276,17 @@ export interface BookmarkRef {
   id: ObjectId;
 }
 
+/** A field of a method card (design §6). */
+export type CardFieldName = "problem" | "input" | "output" | "objective" | "core" | "equations" | "assumptions" | "steps" | "names" | "uses";
+
+/** `connections.card` input. */
+export interface CardQuery {
+  /** Make it again even when kept. */
+  force?: boolean;
+  /** What to make the card of. */
+  of: MethodCardOf;
+}
+
 /** What a mark means to the reader (Draft 2.2 §28.3). Written to `/Subj`. */
 export type Category = "definition" | "method" | "result" | "question" | "to_check";
 
@@ -320,6 +331,17 @@ export type CellRole = "answer" | "used";
 
 /** Whether the paper says it. */
 export type CellStatus = "stated" | "not_stated";
+
+/** A candidate finder (design §10.1). */
+export type Channel = "equation" | "method" | "meaning" | "abstract" | "words" | "quantities" | "data" | "sources";
+
+/** The score one channel gave an edge. */
+export interface ChannelScore {
+  /** The channel. */
+  channel: Channel;
+  /** Its calibrated score, 0–1. */
+  score: number;
+}
 
 /** A chat with papers. */
 export interface Chat {
@@ -574,6 +596,20 @@ export interface CommandInfo {
   /** One line for humans and agents. */
   summary: string;
 }
+
+/** One quote behind an edge. */
+export type ConnectionEvidence = {
+  /** The page (1-based), when it is in a paper. */
+  page?: number | null;
+  /** The paper it is in, when it is in one. */
+  paper?: unknown & (PaperId | null);
+  /** The words, as they are in the text. */
+  quote: string;
+  /** Which side it stands for. */
+  side: Side;
+  /** Where the quote comes from. */
+  source: EvidenceSource;
+};
 
 /** Output of `document.contents`: what the paper contains, for navigation. */
 export interface Contents {
@@ -850,6 +886,35 @@ export interface DrawnFormula {
   unknown: string[];
 }
 
+/** A typed connection between two papers. */
+export type Edge = {
+  /** One paper. */
+  a: PaperId;
+  /** The other paper. */
+  b: PaperId;
+  /** What each channel found. */
+  channels?: ChannelScore[];
+  /** 0–1. */
+  confidence: number;
+  /** The quotes on both sides. */
+  evidence?: ConnectionEvidence[];
+  /** The one sentence shown on hover, when it passed its check. */
+  explanation?: string | null;
+  /** Stable id of the edge. */
+  id: string;
+  /** The type. */
+  kind: EdgeKind;
+};
+
+/** The type of a connection (design §10.3), strongest kinds first. */
+export type EdgeKind = "same_equation" | "same_method_other_names" | "same_method" | "special_case" | "method_applied_to_problem" | "same_problem" | "cross_field_analogy" | "shared_data" | "shared_source" | "related";
+
+/** `connections.edge` input. */
+export interface EdgeQuery {
+  /** The edge id. */
+  id: string;
+}
+
 /** Input of `workspace.edit_provenance`. */
 export interface EditProvenance {
   /** The entry. */
@@ -945,8 +1010,19 @@ export interface Evidence {
   y: number;
 }
 
+/** Where a quote comes from. */
+export type EvidenceSource = "paper" | "pack" | "source";
+
 /** How deep an explanation goes. */
 export type ExplainDepth = "simpler" | "normal" | "deeper";
+
+/** `connections.explain` input. */
+export interface ExplainEdge {
+  /** Explain again even when kept. */
+  force?: boolean;
+  /** The edge id. */
+  id: string;
+}
 
 /** Input of `understanding.explain_region`, `explain_equation` and `explain_figure`. */
 export type ExplainRegion = {
@@ -1301,6 +1377,24 @@ export interface GoToStep {
   /** The step (0: the paper as it was first opened). */
   step: number;
 }
+
+/** Papers and the edges between them. */
+export interface Graph {
+  /** The edges, strongest first. */
+  edges: Edge[];
+  /** Every paper with an edge kept, in id order. */
+  papers: PaperId[];
+}
+
+/** `connections.graph` input. */
+export type GraphQuery = {
+  /** Only these types (all when missing). */
+  kinds?: EdgeKind[] | null;
+  /** Leave out edges below this confidence (0–1). */
+  min_confidence?: number | null;
+  /** Only edges between these papers (all when missing). */
+  papers?: PaperId[] | null;
+};
 
 /** BLAKE3 content hash (hex) */
 export type Hash = string;
@@ -2129,6 +2223,47 @@ export interface MetadataRequest {
   file: BlobRef;
 }
 
+/** A method card. */
+export interface MethodCard {
+  /** Lines the model gave whose quote was not in the section (dropped, counted). */
+  dropped: number;
+  /** Its lines, one per field at most, in field order. Only lines whose quote was found. */
+  lines: MethodCardLine[];
+  /** The model that made it. */
+  model: string;
+  /** What it is of. */
+  of: MethodCardOf;
+  /** The prompt version. */
+  prompt: number;
+}
+
+/** One line of a card: a short neutral value and its quote, word for word from the section. */
+export interface MethodCardLine {
+  /** Other values given by other sections, kept apart (design §16.3). */
+  alternatives?: string[];
+  /** The field. */
+  field: CardFieldName;
+  /** The words of the section it comes from. */
+  quote: string;
+  /** A short sentence in neutral words. */
+  value: string;
+}
+
+/** What a card is made of. */
+export type MethodCardOf = {
+  kind: "paper";
+  /** The paper. */
+  paper: PaperId;
+  /** One paragraph (`n`) only. */
+  paragraph?: number | null;
+} | {
+  kind: "page";
+  /** The pack. */
+  pack: string;
+  /** The page title. */
+  title: string;
+};
+
 /** What a line of the methods card says (plan C8). */
 export type MethodField = "sample_size" | "design" | "data" | "software" | "reference_genome" | "hardware" | "statistical_model" | "correction";
 
@@ -2148,6 +2283,69 @@ export interface MethodLine {
   y: number;
 }
 
+/** One method in the registry. */
+export interface MethodNode {
+  /** Stable id. */
+  id: string;
+  /** The canonical name. */
+  name: string;
+  /** All its names. */
+  names?: NodeName[];
+  /** Papers that use it. */
+  papers?: PaperId[];
+  /** Its relations to other nodes. */
+  relations?: NodeRelation[];
+}
+
+/** `connections.method` input. */
+export interface MethodQuery {
+  /** The node id. */
+  node: string;
+}
+
+/** A source read for a method mention (design §8, §16.6). */
+export type MethodSource = {
+  /** Its abstract. */
+  abstract?: string | null;
+  /** Its DOI. */
+  doi?: string | null;
+  /** The reference entry cited at the mention. */
+  entry: number;
+  /**
+   * Kept as a source of the method: a name of it is in the title or the abstract, and the
+   * title is the entry's.
+   */
+  kept: boolean;
+  /** The mention's key. */
+  mention: string;
+  /** The method's names found in it. */
+  names?: string[];
+  /** The work's title. */
+  title: string;
+  /** Why it was kept or not. */
+  why: string;
+  /** Its year. */
+  year?: number | null;
+};
+
+/** `connections.sources` input. */
+export interface MethodSourcesQuery {
+  /** The paper. */
+  paper: PaperId;
+}
+
+/** A method a paper uses or names. */
+export interface MethodUse {
+  /** What this paper calls it. */
+  name_here: string;
+  /** The method node. */
+  node: string;
+  /** The page where it is named (1-based). */
+  page: number;
+  /** The words that name it. */
+  quote: string;
+}
+
 /** Output of `understanding.methods`. */
 export type MethodsCard = {
   /** Whether the language model was asked. */
@@ -2159,6 +2357,12 @@ export type MethodsCard = {
   /** How long it took. */
   total_ms: number;
 };
+
+/** `connections.methods` input. */
+export interface MethodsQuery {
+  /** The paper. */
+  paper: PaperId;
+}
 
 /** Input of `understanding.methods`. */
 export interface MethodsRequest {
@@ -2200,6 +2404,35 @@ export type MoveCollection = {
   parent?: unknown & (CollectionId | null);
 };
 
+/**
+ * A pack page near a paper's method paragraph, by meaning only: a candidate, never a decision
+ * (design §16.5).
+ */
+export interface NearPage {
+  /** The paper's paragraph (`n`). */
+  from: number;
+  /** The pack. */
+  pack: string;
+  /** Its first page. */
+  page: number;
+  /** The nearest paragraph of the page, word for word. */
+  paragraph: string;
+  /** Cosine of the two paragraphs. */
+  score: number;
+  /** The page title. */
+  title: string;
+  /** The page's address (for the attribution, CC BY-SA 4.0). */
+  url: string;
+}
+
+/** `connections.pack_near` input. */
+export type NearPagesQuery = {
+  /** Pages at most (5 by default, at most 50). */
+  limit?: number | null;
+  /** The paper. */
+  paper: PaperId;
+};
+
 /** One request to the network (event `knowledge.network`, `knowledge.network_log`). */
 export interface NetworkEntry {
   /** When (Unix ms). */
@@ -2237,6 +2470,24 @@ export type NewFolder = {
   /** Where; the top of the library when missing. */
   parent?: unknown & (CollectionId | null);
 };
+
+/** One name of a method. */
+export type NodeName = {
+  /** The field it is used in. */
+  field?: string | null;
+  /** The name. */
+  name: string;
+  /** Where the name was seen (a paper, a pack page, a source). */
+  seen_in?: string | null;
+};
+
+/** A relation of one node to another. */
+export interface NodeRelation {
+  /** The other node. */
+  node: string;
+  /** How this node stands to `node`. */
+  relation: Relation;
+}
 
 /** Input of `publishing.export_notes`. */
 export interface NotesExport {
@@ -2405,6 +2656,34 @@ export type OutsideSource = {
 
 /** What an override does. */
 export type OverrideKind = "changed" | "added" | "unsure";
+
+/** An installed knowledge pack (design §9). */
+export interface PackInfo {
+  /** Size on disk. */
+  bytes: number;
+  /** Pack id, as in its manifest. */
+  id: string;
+  /** Name shown. */
+  name: string;
+  /** Pages. */
+  pages: number;
+  /** Paragraphs. */
+  paragraphs: number;
+  /** Version. */
+  version: string;
+}
+
+/** `connections.pack_install` input. */
+export interface PackInstallRequest {
+  /** A folder holding a built pack (`manifest.toml` and its files). */
+  folder: string;
+}
+
+/** `connections.pack_remove` input. */
+export interface PackRemoveRequest {
+  /** The pack's id. */
+  id: string;
+}
 
 /** Page colours (`#rrggbb`) for drawing a page on a dark paper. */
 export interface PageColors {
@@ -2607,6 +2886,42 @@ export type PaperNotes = {
   /** Increases with every save; 0 when nothing was written yet. */
   version: number;
 };
+
+/** What a profile holds, in numbers (`connections.profile_paper` output). */
+export type PaperProfileInfo = {
+  /** The embedding model of the vectors. */
+  embedder?: string | null;
+  /** Equations that signed. */
+  equations: number;
+  /** When it was made (Unix ms). */
+  made_ms: number;
+  /** Method mentions. */
+  mentions: number;
+  /** The paper. */
+  paper: PaperId;
+  /** Paragraphs kept. */
+  paragraphs: number;
+  /** Paragraph vectors (0 without an embedding model). */
+  vectors: number;
+  /** [`PROFILE_VERSION`] it was made with. */
+  version: number;
+};
+
+/** `connections.profile_library` input: profile every paper of the open library (or these). */
+export type PaperProfileLibrary = {
+  /** Make them again even when current. */
+  force?: boolean;
+  /** Only these papers. */
+  papers?: PaperId[] | null;
+};
+
+/** `connections.profile_paper` input. */
+export interface PaperProfileRequest {
+  /** Make it again even when the kept one is current. */
+  force?: boolean;
+  /** The paper. */
+  paper: PaperId;
+}
 
 /** A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP). */
 export type PaperRef = string;
@@ -3082,6 +3397,17 @@ export type RelatedPaper = {
   why?: string | null;
 };
 
+/** `connections.related` input. */
+export type RelatedQuery = {
+  /** At most this many edges (10 by default, at most 100). */
+  limit?: number | null;
+  /** The paper. */
+  paper: PaperId;
+};
+
+/** How one method node stands to another (design §7). */
+export type Relation = "equivalent" | "special_case_of" | "generalisation_of" | "variant_of" | "same_family";
+
 /** Input of `knowledge.rename_chat`. */
 export interface RenameChat {
   /** The chat. */
@@ -3380,6 +3706,9 @@ export interface SetTags {
   tags: string[];
 }
 
+/** Which side of an edge a piece of evidence is on. */
+export type Side = "a" | "b" | "node";
+
 /** Order of hits. */
 export type Sort = "position" | "score";
 
@@ -3449,6 +3778,24 @@ export type StageState = {
 
 /** How a stage stands for one file. */
 export type StageStatus = "pending" | "running" | "done" | "skipped" | "failed";
+
+/** How far the engine is. */
+export interface Status {
+  /** Edges (touching the papers asked about). */
+  edges: number;
+  /** Method nodes in the registry. */
+  nodes: number;
+  /** Installed knowledge packs. */
+  packs: number;
+  /** Papers with a profile. */
+  profiled: number;
+}
+
+/** `connections.status` input. */
+export type StatusQuery = {
+  /** Only these papers (all when missing). */
+  papers?: PaperId[] | null;
+};
 
 /** One tool step of an answer. */
 export interface Step {
@@ -3664,6 +4011,14 @@ export interface ThumbnailsRequest {
 
 /** A tool the model used. */
 export type Tool = "find_in_paper" | "search" | "read_section";
+
+/** `connections.trace` input. */
+export interface TraceMention {
+  /** The mention's key or name ("proper orthogonal decomposition"). */
+  mention: string;
+  /** The paper. */
+  paper: PaperId;
+}
 
 /** Input of `understanding.translate`. */
 export type TranslateRequest = {

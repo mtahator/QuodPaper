@@ -246,6 +246,9 @@ fn main() -> anyhow::Result<()> {
     );
     knowledge.register(&bus)?;
     ep_understanding::Understanding::new().register(&bus)?;
+    // Connections (Stage E): knowledge packs in the app's data folder, shared by all projects.
+    ep_connections::Connections::for_projects(dirs_for_models.data().join("packs"))
+        .register(&bus)?;
     let publishing = ep_publishing::Publishing::new();
     let files_ws = workspace.clone();
     publishing.use_files(Arc::new(move |h: &Hash| files_ws.blob_path(h)));

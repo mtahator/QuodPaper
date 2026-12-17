@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ep_connections_contract::profile::Profile;
 use ep_connections_contract::{
     ChannelScore, Edge, EdgeKind, Evidence, EvidenceSource, MethodNode, MethodUse, NodeName,
     NodeRelation, PackInfo, PaperId, Relation, Side,
@@ -55,6 +56,13 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
             quote TEXT NOT NULL, PRIMARY KEY (paper, page, name_here, node)
         );
     ",
+}, Migration {
+    version: 2,
+    name: "whole profiles, and kept cards, explanations and sources",
+    sql: "
+        CREATE TABLE profile_data (paper TEXT PRIMARY KEY, json TEXT NOT NULL);
+        CREATE TABLE memo (kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, key));
+    ",
 }];
 
 fn port(e: impl std::fmt::Display) -> PortError {
@@ -80,6 +88,52 @@ fn paper_of(s: &str) -> rusqlite::Result<PaperId> {
     s.parse().map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+fn write_edge(tx: &rusqlite::Transaction<'_>, e: &Edge, channels: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM evidence WHERE edge = ?1", [&e.id])?;
+    tx.execute("DELETE FROM edge WHERE id = ?1", [&e.id])?;
+    tx.execute(
+        "INSERT INTO edge (id, a, b, kind, confidence, channels, explanation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![e.id, e.a.to_string(), e.b.to_string(), name(&e.kind)?, e.confidence, channels, e.explanation],
+    )?;
+    for (i, v) in (0_i64..).zip(&e.evidence) {
+        tx.execute(
+            "INSERT INTO evidence (edge, ord, side, source, paper, page, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![e.id, i, name(&v.side)?, name(&v.source)?, v.paper.map(|p| p.to_string()), v.page, v.quote],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_node(tx: &rusqlite::Transaction<'_>, n: &MethodNode) -> rusqlite::Result<()> {
+    for t in ["node_name", "node_relation", "node_paper"] {
+        tx.execute(&format!("DELETE FROM {t} WHERE node = ?1"), [&n.id])?;
+    }
+    tx.execute("DELETE FROM method_node WHERE id = ?1", [&n.id])?;
+    tx.execute(
+        "INSERT INTO method_node (id, name) VALUES (?1, ?2)",
+        params![n.id, n.name],
+    )?;
+    for (i, x) in (0_i64..).zip(&n.names) {
+        tx.execute(
+            "INSERT INTO node_name (node, ord, name, field, seen_in) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![n.id, i, x.name, x.field, x.seen_in],
+        )?;
+    }
+    for (i, x) in (0_i64..).zip(&n.relations) {
+        tx.execute(
+            "INSERT INTO node_relation (node, ord, relation, other) VALUES (?1, ?2, ?3, ?4)",
+            params![n.id, i, name(&x.relation)?, x.node],
+        )?;
+    }
+    for (i, p) in (0_i64..).zip(&n.papers) {
+        tx.execute(
+            "INSERT INTO node_paper (node, ord, paper) VALUES (?1, ?2, ?3)",
+            params![n.id, i, p.to_string()],
+        )?;
+    }
+    Ok(())
 }
 
 /// The engine's tables in one SQLite file.
@@ -176,20 +230,7 @@ impl Tables for StoreTables {
 
     fn put_edge(&self, e: &Edge) -> PortResult<()> {
         let channels = serde_json::to_string(&e.channels).map_err(port)?;
-        self.write(|tx| {
-            tx.execute("DELETE FROM edge WHERE id = ?1", [&e.id])?;
-            tx.execute(
-                "INSERT INTO edge (id, a, b, kind, confidence, channels, explanation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![e.id, e.a.to_string(), e.b.to_string(), name(&e.kind)?, e.confidence, channels, e.explanation],
-            )?;
-            for (i, v) in (0_i64..).zip(&e.evidence) {
-                tx.execute(
-                    "INSERT INTO evidence (edge, ord, side, source, paper, page, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![e.id, i, name(&v.side)?, name(&v.source)?, v.paper.map(|p| p.to_string()), v.page, v.quote],
-                )?;
-            }
-            Ok(())
-        })
+        self.write(|tx| write_edge(tx, e, &channels))
     }
 
     fn node(&self, id: &str) -> PortResult<Option<MethodNode>> {
@@ -236,26 +277,7 @@ impl Tables for StoreTables {
     }
 
     fn put_node(&self, n: &MethodNode) -> PortResult<()> {
-        self.write(|tx| {
-            tx.execute("DELETE FROM method_node WHERE id = ?1", [&n.id])?;
-            tx.execute("INSERT INTO method_node (id, name) VALUES (?1, ?2)", params![n.id, n.name])?;
-            for (i, x) in (0_i64..).zip(&n.names) {
-                tx.execute(
-                    "INSERT INTO node_name (node, ord, name, field, seen_in) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![n.id, i, x.name, x.field, x.seen_in],
-                )?;
-            }
-            for (i, x) in (0_i64..).zip(&n.relations) {
-                tx.execute(
-                    "INSERT INTO node_relation (node, ord, relation, other) VALUES (?1, ?2, ?3, ?4)",
-                    params![n.id, i, name(&x.relation)?, x.node],
-                )?;
-            }
-            for (i, p) in (0_i64..).zip(&n.papers) {
-                tx.execute("INSERT INTO node_paper (node, ord, paper) VALUES (?1, ?2, ?3)", params![n.id, i, p.to_string()])?;
-            }
-            Ok(())
-        })
+        self.write(|tx| write_node(tx, n))
     }
 
     fn node_count(&self) -> PortResult<usize> {
@@ -301,6 +323,107 @@ impl Tables for StoreTables {
             tx.execute(
                 "INSERT OR REPLACE INTO profile (paper, version, made_ms) VALUES (?1, ?2, ?3)",
                 params![paper.to_string(), version, made_ms],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn profile_data(&self, paper: PaperId) -> PortResult<Option<Profile>> {
+        let json: Option<String> = self.read(|c| {
+            c.query_row(
+                "SELECT json FROM profile_data WHERE paper = ?1",
+                [paper.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        json.map(|j| serde_json::from_str(&j).map_err(port))
+            .transpose()
+    }
+
+    fn put_profile_data(&self, p: &Profile) -> PortResult<()> {
+        let json = serde_json::to_string(p).map_err(port)?;
+        self.write(|tx| {
+            tx.execute(
+                "INSERT OR REPLACE INTO profile (paper, version, made_ms) VALUES (?1, ?2, ?3)",
+                params![p.paper.to_string(), p.version, p.made_ms],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO profile_data (paper, json) VALUES (?1, ?2)",
+                params![p.paper.to_string(), json],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn profiles(&self) -> PortResult<Vec<Profile>> {
+        let rows: Vec<String> = self.read(|c| {
+            c.prepare("SELECT json FROM profile_data ORDER BY paper")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })?;
+        let mut v: Vec<Profile> = rows
+            .iter()
+            .map(|j| serde_json::from_str(j).map_err(port))
+            .collect::<PortResult<_>>()?;
+        v.sort_by_key(|p| p.paper);
+        Ok(v)
+    }
+
+    fn replace_edges(&self, edges: &[Edge]) -> PortResult<()> {
+        let channels: Vec<String> = edges
+            .iter()
+            .map(|e| serde_json::to_string(&e.channels))
+            .collect::<Result<_, _>>()
+            .map_err(port)?;
+        self.write(|tx| {
+            tx.execute("DELETE FROM evidence", [])?;
+            tx.execute("DELETE FROM edge", [])?;
+            for (e, c) in edges.iter().zip(&channels) {
+                write_edge(tx, e, c)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn replace_methods(
+        &self,
+        nodes: &[MethodNode],
+        uses: &[(PaperId, MethodUse)],
+    ) -> PortResult<()> {
+        self.write(|tx| {
+            for t in ["node_name", "node_relation", "node_paper", "method_node", "method_use"] {
+                tx.execute(&format!("DELETE FROM {t}"), [])?;
+            }
+            for n in nodes {
+                write_node(tx, n)?;
+            }
+            for (p, u) in uses {
+                tx.execute(
+                    "INSERT OR REPLACE INTO method_use (paper, node, name_here, page, quote) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![p.to_string(), u.node, u.name_here, u.page, u.quote],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    fn memo(&self, kind: &str, key: &str) -> PortResult<Option<String>> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT value FROM memo WHERE kind = ?1 AND key = ?2",
+                [kind, key],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+    }
+
+    fn put_memo(&self, kind: &str, key: &str, value: &str) -> PortResult<()> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT OR REPLACE INTO memo (kind, key, value) VALUES (?1, ?2, ?3)",
+                params![kind, key, value],
             )?;
             Ok(())
         })
@@ -388,6 +511,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(
             conformance::tables(&StoreTables::open(d.path()).unwrap()),
+            Ok(())
+        );
+        let e = tempfile::tempdir().unwrap();
+        assert_eq!(
+            conformance::replacing(&StoreTables::open(e.path()).unwrap()),
             Ok(())
         );
     }

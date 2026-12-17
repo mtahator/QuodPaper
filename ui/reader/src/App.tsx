@@ -89,6 +89,7 @@ const LEFT_TABS: { id: LeftTab; icon: Parameters<typeof IconButton>[0]["icon"]; 
   { id: "bookmarks", icon: "bookmark", label: () => t("panel.bookmarks") },
   { id: "annotations", icon: "list-checks", label: () => t("panel.annotations") },
   { id: "references", icon: "quote", label: () => t("panel.references") },
+  { id: "connected", icon: "network", label: () => t("panel.connected") },
   { id: "history", icon: "history", label: () => t("panel.history") },
 ];
 const TOOL_KEYS = [

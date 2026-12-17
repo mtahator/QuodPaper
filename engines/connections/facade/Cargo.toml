@@ -9,14 +9,21 @@ description = "Connections engine facade: connection commands on the bus (see CO
 [dependencies]
 ep-connections-contract = { path = "../contract" }
 ep-connections-core = { path = "../core" }
-ep-bus = { path = "../../../foundation/bus" }
-
-[dev-dependencies]
 ep-connections-adapter-store = { path = "../adapters/store" }
+ep-connections-adapter-pack = { path = "../adapters/pack" }
+ep-document-contract = { path = "../../document/contract" }
+ep-inference-contract = { path = "../../inference/contract" }
+ep-knowledge-contract = { path = "../../knowledge/contract" }
+ep-workspace-contract = { path = "../../workspace/contract" }
+ep-bus = { path = "../../../foundation/bus" }
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

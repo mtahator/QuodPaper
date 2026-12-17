@@ -3,6 +3,38 @@ import type * as T from "./types";
 
 /** Every command: its input and output types. */
 export interface Commands {
+  /** A method card of a paper's method sections or a Wikipedia page, made when needed */
+  "connections.card": { input: T.CardQuery; output: T.MethodCard };
+  /** One connection with its evidence */
+  "connections.edge": { input: T.EdgeQuery; output: T.Edge };
+  /** Check a connection against its quotes and explain it in one sentence */
+  "connections.explain": { input: T.ExplainEdge; output: T.Edge };
+  /** Papers and the typed edges between them, strongest first */
+  "connections.graph": { input: T.GraphQuery; output: T.Graph };
+  /** One method: its names in every field, relations and papers */
+  "connections.method": { input: T.MethodQuery; output: T.MethodNode };
+  /** The methods a paper uses or names */
+  "connections.methods": { input: T.MethodsQuery; output: T.MethodUse[] };
+  /** Install a built knowledge pack from a folder */
+  "connections.pack_install": { input: T.PackInstallRequest; output: T.PackInfo };
+  /** Wikipedia pages near a paper's method paragraphs, by meaning */
+  "connections.pack_near": { input: T.NearPagesQuery; output: T.NearPage[] };
+  /** Remove an installed knowledge pack */
+  "connections.pack_remove": { input: T.PackRemoveRequest; output: null };
+  /** The installed knowledge packs */
+  "connections.packs": { input: null; output: T.PackInfo[] };
+  /** Profile every paper of the open library, then make the connections again */
+  "connections.profile_library": { input: T.PaperProfileLibrary; output: T.PaperProfileInfo[] };
+  /** Profile one paper (paragraphs, equations, methods, sources) and make the connections again */
+  "connections.profile_paper": { input: T.PaperProfileRequest; output: T.PaperProfileInfo };
+  /** The strongest connections of one paper */
+  "connections.related": { input: T.RelatedQuery; output: T.Edge[] };
+  /** The sources read for a paper's methods */
+  "connections.sources": { input: T.MethodSourcesQuery; output: T.MethodSource[] };
+  /** How far the connections are: papers profiled, edges, method nodes, packs */
+  "connections.status": { input: T.StatusQuery; output: T.Status };
+  /** Read the sources cited where a paper names a method (network) */
+  "connections.trace": { input: T.TraceMention; output: T.MethodSource[] };
   /** Write a paper's annotations into a new version of its PDF */
   "document.annotate": { input: T.PaperFile; output: T.Annotated };
   /** The annotations of a paper (imports those already in its PDF the first time) */

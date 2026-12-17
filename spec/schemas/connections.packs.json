@@ -1,0 +1,70 @@
+{
+  "command": "connections.packs",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "output": {
+    "$defs": {
+      "PackInfo": {
+        "description": "An installed knowledge pack (design §9).",
+        "properties": {
+          "bytes": {
+            "description": "Size on disk.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Pack id, as in its manifest.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name shown.",
+            "type": "string"
+          },
+          "pages": {
+            "description": "Pages.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paragraphs": {
+            "description": "Paragraphs.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "pages",
+          "paragraphs",
+          "bytes"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/PackInfo"
+    },
+    "title": "Array_of_PackInfo",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The installed knowledge packs"
+}

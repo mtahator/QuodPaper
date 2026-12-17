@@ -1,5 +1,7 @@
 //! Ports: what the engine needs from outside, as traits the adapters implement.
 
+use ep_connections_contract::pack::{PackLink, PackPage, PackParagraph};
+use ep_connections_contract::profile::Profile;
 use ep_connections_contract::{Edge, MethodNode, MethodUse, PackInfo, PaperId};
 
 /// A port failed (the store could not be read or written, a pack folder could not be read).
@@ -67,6 +69,52 @@ pub trait Tables: Send + Sync {
     /// # Errors
     /// The tables cannot be written.
     fn put_profile(&self, paper: PaperId, version: u32, made_ms: i64) -> PortResult<()>;
+
+    /// A paper's whole profile (design §16.2), when kept.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    fn profile_data(&self, paper: PaperId) -> PortResult<Option<Profile>>;
+
+    /// Keep a paper's whole profile (and its row in `profiled`).
+    ///
+    /// # Errors
+    /// The store cannot be written.
+    fn put_profile_data(&self, profile: &Profile) -> PortResult<()>;
+
+    /// Every kept profile, in paper order.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    fn profiles(&self) -> PortResult<Vec<Profile>>;
+
+    /// Replace every edge (and its evidence) with these, in one step.
+    ///
+    /// # Errors
+    /// The store cannot be written.
+    fn replace_edges(&self, edges: &[Edge]) -> PortResult<()>;
+
+    /// Replace every method node and every method use, in one step.
+    ///
+    /// # Errors
+    /// The store cannot be written.
+    fn replace_methods(
+        &self,
+        nodes: &[MethodNode],
+        uses: &[(PaperId, MethodUse)],
+    ) -> PortResult<()>;
+
+    /// A kept value of a kind (`card`, `explanation`, `source`), by its key.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    fn memo(&self, kind: &str, key: &str) -> PortResult<Option<String>>;
+
+    /// Keep a value of a kind by its key (replacing one kept before).
+    ///
+    /// # Errors
+    /// The store cannot be written.
+    fn put_memo(&self, kind: &str, key: &str, value: &str) -> PortResult<()>;
 }
 
 /// The installed knowledge packs (design §9), read only.
@@ -76,4 +124,60 @@ pub trait PackShelf: Send + Sync {
     /// # Errors
     /// The shelf itself cannot be read.
     fn packs(&self) -> PortResult<Vec<PackInfo>>;
+
+    /// A pack's pages, in pack order (empty when the shelf only lists packs).
+    ///
+    /// # Errors
+    /// The pack cannot be opened.
+    fn pages(&self, _id: &str) -> PortResult<Vec<PackPage>> {
+        Ok(Vec::new())
+    }
+
+    /// A pack's links.
+    ///
+    /// # Errors
+    /// The pack cannot be opened.
+    fn links(&self, _id: &str) -> PortResult<Vec<PackLink>> {
+        Ok(Vec::new())
+    }
+
+    /// The embedding model of a pack's vectors.
+    ///
+    /// # Errors
+    /// The pack cannot be opened.
+    fn embedder(&self, _id: &str) -> PortResult<Option<String>> {
+        Ok(None)
+    }
+
+    /// The `k` paragraphs nearest to a unit vector, nearest first: (paragraph index, cosine).
+    ///
+    /// # Errors
+    /// The pack cannot be opened, or the vector has the wrong size.
+    fn nearest(&self, _id: &str, _query: &[f32], _k: usize) -> PortResult<Vec<(u32, f32)>> {
+        Ok(Vec::new())
+    }
+
+    /// One paragraph of a pack.
+    ///
+    /// # Errors
+    /// The pack cannot be opened.
+    fn paragraph(&self, _id: &str, _n: u32) -> PortResult<Option<PackParagraph>> {
+        Ok(None)
+    }
+
+    /// Copy a built pack from a folder onto the shelf, after checking it (design §16.5).
+    ///
+    /// # Errors
+    /// The folder is no pack, a hash does not match, or the copy failed.
+    fn install(&self, _folder: &str) -> PortResult<PackInfo> {
+        Err(PortError("this shelf cannot install packs".into()))
+    }
+
+    /// Take a pack off the shelf.
+    ///
+    /// # Errors
+    /// No such pack, or it could not be removed.
+    fn remove(&self, _id: &str) -> PortResult<()> {
+        Err(PortError("this shelf cannot remove packs".into()))
+    }
 }

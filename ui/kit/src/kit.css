@@ -254,6 +254,7 @@ textarea.ep-input {
 
 .ep-panel-tabs {
   display: flex;
+  flex-wrap: wrap; /* a narrow panel keeps every tab and its close button inside */
   align-items: center;
   gap: 2px;
   padding: var(--space-1) var(--space-2);

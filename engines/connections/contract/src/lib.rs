@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 pub use ep_types::PaperId;
 
 pub mod pack;
+pub mod profile;
+pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 /// Command names.
 pub mod commands {
@@ -29,6 +31,32 @@ pub mod commands {
     pub const METHOD: &str = "connections.method";
     /// The installed knowledge packs.
     pub const PACKS: &str = "connections.packs";
+    /// Profile one paper (E3) and make the edges again.
+    pub const PROFILE_PAPER: &str = "connections.profile_paper";
+    /// Profile every paper of the open library (or some), then make the edges again.
+    pub const PROFILE_LIBRARY: &str = "connections.profile_library";
+    /// Pack pages near a paper's method paragraphs, by meaning (E6).
+    pub const PACK_NEAR: &str = "connections.pack_near";
+    /// Install a built pack from a folder (E6).
+    pub const PACK_INSTALL: &str = "connections.pack_install";
+    /// Remove an installed pack (E6).
+    pub const PACK_REMOVE: &str = "connections.pack_remove";
+    /// Follow the citations at a method mention to its sources (E7, network).
+    pub const TRACE: &str = "connections.trace";
+    /// The sources read for a paper's mentions (E7).
+    pub const SOURCES: &str = "connections.sources";
+    /// A method card of a paper section or a pack page, made when needed (E4).
+    pub const CARD: &str = "connections.card";
+    /// Check an edge and explain it in one sentence (E9).
+    pub const EXPLAIN: &str = "connections.explain";
+}
+
+/// Events.
+pub mod events {
+    /// The edges were made again: `{ edges, papers }`.
+    pub const CHANGED: &str = "connections.changed";
+    /// Progress of `profile_library`: `{ done, total, paper }`.
+    pub const PROFILING: &str = "connections.profiling";
 }
 
 /// Error kinds.
@@ -39,6 +67,18 @@ pub mod errors {
     pub const BAD_INPUT: &str = "bad_input";
     /// The engine's tables or the pack folder could not be read or written.
     pub const STORE: &str = "store";
+    /// No library is open.
+    pub const NO_PROJECT: &str = "no_project";
+    /// The paper has no profile yet.
+    pub const NO_PROFILE: &str = "no_profile";
+    /// No pack with that id, or the folder is no pack.
+    pub const NO_PACK: &str = "no_pack";
+    /// No chat model to make a card or an explanation.
+    pub const NO_MODEL: &str = "no_model";
+    /// The network is off (sources are not read).
+    pub const NETWORK_OFF: &str = "network_off";
+    /// Reading a source failed.
+    pub const SOURCE_FAILED: &str = "source_failed";
 }
 
 /// The type of a connection (design §10.3), strongest kinds first.
@@ -137,6 +177,7 @@ pub enum EvidenceSource {
 
 /// One quote behind an edge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "ConnectionEvidence")]
 pub struct Evidence {
     /// Which side it stands for.
     pub side: Side,

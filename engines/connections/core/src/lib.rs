@@ -8,11 +8,25 @@
 //! - [`graph`]: the queries over edges (strongest first, a paper's related edges, filters).
 //! - [`pack`]: cutting a page into what a knowledge pack keeps.
 //! - [`signature`]: equation signatures (normal form, class, family, reductions, comparison).
+//! - [`names`]: method names and their keys.
+//! - [`profile`]: a paper's profile: paragraphs, equations, method mentions, terms, sources (E3).
+//! - [`card`]: method cards, section by section: prompt, quote check, reduce (E4).
+//! - [`registry`]: method nodes, their names and relations (E5).
+//! - [`ladder`]: which sources a mention has, and whether one read is kept (E7).
+//! - [`fuse`]: channels, fusion and edge types (E8).
+//! - [`explain`]: checking and explaining an edge (E9).
 #![deny(missing_docs)]
 
+pub mod card;
 pub mod conformance;
+pub mod explain;
 pub mod fake;
+pub mod fuse;
 pub mod graph;
+pub mod ladder;
+pub mod names;
 pub mod pack;
 pub mod ports;
+pub mod profile;
+pub mod registry;
 pub mod signature;

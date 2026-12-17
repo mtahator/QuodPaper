@@ -289,5 +289,8 @@ impl Pack {
     }
 }
 
+pub mod shelf;
+pub use shelf::Library;
+
 #[cfg(test)]
 mod tests;
