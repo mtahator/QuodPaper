@@ -17,6 +17,7 @@ import {
   TEXT_SIZES,
   THEMES,
   density,
+  hideToast,
   openMenu,
   paperChoice,
   setDensity,
@@ -43,6 +44,7 @@ import { ChatPanel } from "./assistant/ChatPanel";
 import { netBusy, network, startNetwork, useOpener } from "./references/state";
 import { flushAll, onNotesError } from "./notes/state";
 import { registerActions } from "./shell/actions";
+import { libraryUndo } from "./shell/undo-slot";
 import { eachFile, listFailed } from "./shell/batch";
 import {
   type LeftTab,
@@ -490,7 +492,18 @@ export function App(): JSX.Element {
     { id: "mode.two_page", title: () => t("viewer.mode_two_page"), enabled: () => !!view(), run: () => view()?.setMode("two_page") },
     { id: "paper.external", title: () => t("viewer.open_external"), enabled: reading, run: withPaper((p) => void openPaperExternally(p.file.hash).catch(report)) },
     { id: "paper.print", title: () => t("viewer.print"), keys: "Ctrl+P", enabled: reading, run: withPaper((p) => printPdf(p)) },
-    { id: "annot.undo", title: () => t("annot.undo"), keys: "Ctrl+Z", enabled: () => reading() && !typing(), run: withPaper((p) => void undo(p.id)) },
+    {
+      id: "annot.undo",
+      title: () => t("annot.undo"),
+      keys: "Ctrl+Z",
+      // In a paper its last edit; on the Library its last change (a removal, a move), once.
+      enabled: () => !typing() && (reading() || (session.showLibrary && libraryUndo.has())),
+      run: () => {
+        const p = paperOnScreen();
+        if (p) void undo(p.id);
+        else if (session.showLibrary) void libraryUndo.run().then((done) => done && hideToast(), report);
+      },
+    },
     { id: "annot.redo", title: () => t("annot.redo"), keys: "Ctrl+Y", enabled: () => reading() && !typing(), run: withPaper((p) => void redo(p.id)) },
     { id: "annot.redo2", title: () => t("annot.redo"), keys: "Ctrl+Shift+Z", enabled: () => reading() && !typing(), run: withPaper((p) => void redo(p.id)) },
     { id: "annot.save_pdf", title: () => t("annot.save_pdf"), keys: "Ctrl+S", enabled: () => reading() && !savingPdf(), run: withPaper((p) => void savePdf(p)) },

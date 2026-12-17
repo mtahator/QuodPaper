@@ -25,6 +25,7 @@ import { MatrixSheet } from "./MatrixSheet";
 import { HighlightsView } from "./HighlightsView";
 import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
+import { libraryUndo } from "./undo-slot";
 
 // The library map shown (design connections §17, §18.7): kept outside the view, so going to a
 // paper and back keeps it, and remembered, so it opens again after a restart.
@@ -58,6 +59,9 @@ export interface LibraryViewProps {
   /** A paper left the library (its open tabs close). */
   onRemoved?: (p: Paper) => void;
 }
+
+/** How long a change in the Library can be undone from its toast (design language §17.10). */
+const UNDO_MS = 10_000;
 
 export function LibraryView(props: LibraryViewProps): JSX.Element {
   // List or covers, remembered (design language §17.10).
@@ -130,7 +134,12 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   );
 
   // ---- moving and removing, each with Undo -------------------------------------------------------
-  const undoable = (message: string, undo: () => Promise<void>): void => void showToast(message, { label: t("common.undo"), run: () => void undo().catch(props.onError) });
+  // Undo is offered 10 s in a toast that waits while it is pointed at or focused (design language
+  // §17.10), and Ctrl+Z on the Library does the same (`libraryUndo`), once.
+  const undoable = (message: string, undo: () => Promise<void>): void => {
+    const run = libraryUndo.keep(undo);
+    showToast(message, { label: t("common.undo"), run: () => void run().catch(props.onError) }, UNDO_MS);
+  };
   const move = (ids: string[], to: string | null): void =>
     safe(async () => {
       const undo = await applyFolders([to ? { papers: ids, collection: to } : { papers: ids }]);

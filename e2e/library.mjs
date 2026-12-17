@@ -114,6 +114,18 @@ try {
   const back = await s.until(`document.querySelectorAll(".paper-cover").length === 2 ? true : null`, 5000).catch(() => null);
   check("remove_and_undo", !!gone && !!back && tabsAfter === 1, { removed: !!gone, papers_listed_after_remove: tabsAfter, restored: !!back });
 
+  // The Undo stays 10 s, not 5 (design language §17.10), and Ctrl+Z on the Library does the same.
+  await s.js(`[...document.querySelectorAll(".paper-cover")].find((c) => c.textContent.includes("Grinder manual")).focus()`);
+  await key("Delete", "Delete", 46);
+  const goneAgain = await s.until(`document.querySelectorAll(".paper-cover").length === 1 ? true : null`, 5000).catch(() => null);
+  await sleep(6500);
+  const stays = await s.js(`[...document.querySelectorAll(".ep-toast button")].some((b) => b.textContent.includes("Undo"))`);
+  await s.js(`document.activeElement?.blur()`);
+  await key("z", "KeyZ", 90, 2);
+  const backByKey = await s.until(`document.querySelectorAll(".paper-cover").length === 2 ? true : null`, 5000).catch(() => null);
+  const toastGone = await s.js(`!document.querySelector(".ep-toast")`);
+  check("undo_stays_10_s_and_ctrl_z_undoes_a_removal", !!goneAgain && stays === true && !!backByKey && toastGone === true, { removed: !!goneAgain, stays, restored: !!backByKey, toastGone });
+
   // The list view is remembered across the switch.
   await s.js(`document.querySelector('.library-tools [aria-label="List"]').click()`);
   const list = await s.until(`document.querySelectorAll(".paper-list .paper-item").length || null`, 3000).catch(() => null);

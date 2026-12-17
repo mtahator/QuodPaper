@@ -3,6 +3,7 @@
 import { Dynamic } from "solid-js/web";
 import { For, type JSX, Show, createSignal, onCleanup, onMount, splitProps } from "solid-js";
 
+import { type Countdown, countdown } from "./countdown";
 import { ICONS, type IconName } from "./icons";
 
 // ---------------------------------------------------------------------------------- Icon -----
@@ -377,21 +378,42 @@ export function MenuHost(): JSX.Element {
 // ------------------------------------------------------------------------------- Toasts -----
 
 const [toast, setToast] = createSignal<{ text: string; action?: { label: string; run: () => void }; id: number } | null>(null);
-let toastTimer: number | undefined;
+let toastTime: Countdown | null = null;
+let toastSeq = 0;
+// The toast waits while the pointer is over it or the focus in it.
+const toastAt = { pointer: false, focus: false };
+const holdToast = (): void => (toastAt.pointer || toastAt.focus ? toastTime?.pause() : toastTime?.resume());
 
-/** Confirm an action whose result is not visible on screen (one at a time, 5 s). */
-export function showToast(text: string, action?: { label: string; run: () => void }): void {
-  window.clearTimeout(toastTimer);
-  const id = Date.now();
+/** Confirm an action whose result is not visible on screen (one at a time). It stays `ms` (an
+ *  Undo 10 s, design language §17.10) and waits while it is pointed at or focused. */
+export function showToast(text: string, action?: { label: string; run: () => void }, ms = 5000): void {
+  toastTime?.stop();
+  const id = ++toastSeq;
   setToast({ text, action, id });
-  toastTimer = window.setTimeout(() => setToast((t) => (t?.id === id ? null : t)), 5000);
+  toastTime = countdown(ms, () => setToast((t) => (t?.id === id ? null : t)));
+  holdToast();
+}
+
+/** Close the toast now (what it offered was done another way, e.g. Undo by its key). */
+export function hideToast(): void {
+  toastTime?.stop();
+  setToast(null);
 }
 
 export function ToastHost(): JSX.Element {
   return (
     <Show when={toast()}>
-      {(t) => (
-        <div class="ep-toast" role="status">
+      {(t) => {
+        onCleanup(() => {
+          toastAt.pointer = false;
+          toastAt.focus = false;
+        });
+        const at = (k: "pointer" | "focus", v: boolean) => (): void => {
+          toastAt[k] = v;
+          holdToast();
+        };
+        return (
+        <div class="ep-toast" role="status" onPointerEnter={at("pointer", true)} onPointerLeave={at("pointer", false)} onFocusIn={at("focus", true)} onFocusOut={at("focus", false)}>
           <span>{t().text}</span>
           <Show when={t().action}>
             {(a) => (
@@ -399,7 +421,7 @@ export function ToastHost(): JSX.Element {
                 type="button"
                 class="ep-toast-action"
                 onClick={() => {
-                  setToast(null);
+                  hideToast();
                   a().run();
                 }}
               >
@@ -408,7 +430,8 @@ export function ToastHost(): JSX.Element {
             )}
           </Show>
         </div>
-      )}
+        );
+      }}
     </Show>
   );
 }

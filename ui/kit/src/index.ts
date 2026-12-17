@@ -17,6 +17,7 @@ export {
   ToastHost,
   closeMenu,
   openMenu,
+  hideToast,
   showToast,
 } from "./components";
 export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, SegmentedProps } from "./components";

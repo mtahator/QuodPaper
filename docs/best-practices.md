@@ -31,8 +31,9 @@ tags: popup, popover, card, menu, tooltip, selection bar
 - do: stop the work it started when it closes
 - do: a field in it keeps typing and caret keys, a focused button keeps Space; a key handler around it asks `fieldKeeps` (the keymap) or `pageTakes` (the page)
 - do: what is typed in it is stored whatever closes it (Esc, a click elsewhere, another tab), never only when the field is left
+- do: a toast with Undo stays 10 s and waits while it is pointed at or focused (`showToast(…, ms)`); Ctrl+Z where the change was made undoes it too, once
 - never: open by itself; change the zoom or the place in the paper; a layer over the page that takes the pointer
-- proof: `test:nothing_leaves_the_window` `test:card_does_not_cover_the_word` `test:esc_closes` `test:hover_popover_closes_on_scroll` `test:text_not_covered` `test:a_field_in_the_page_keeps_its_keys` `test:a_comment_is_kept_when_the_card_closes`
+- proof: `test:nothing_leaves_the_window` `test:card_does_not_cover_the_word` `test:esc_closes` `test:hover_popover_closes_on_scroll` `test:text_not_covered` `test:a_field_in_the_page_keeps_its_keys` `test:a_comment_is_kept_when_the_card_closes` `test:a_toast_waits_while_it_is_held` `test:the_last_library_change_is_undone_once`
 - done: `node e2e/layout.mjs`, the suite of the part it belongs to
 
 ## dialog A dialog or a sheet

@@ -534,7 +534,7 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
   - **List:** text, dense — title, authors, year, pages, added;
   - **Covers:** a grid of first-page thumbnails with title and authors, like a shelf. Laid out on the 4 px grid (§5.1): 16 px from the edges (aligned with the tool row above), 24 px between covers, the cover at the page's own proportions with its page shadow.
 - **Rename** (F2 or the row menu): the title shown in the library and tabs. The file name stays as the original name.
-- **Remove from library** (Delete or the row menu) takes a paper out at once, with **Undo** for 10 s in a toast; no confirmation dialog (§9.8: undo instead of confirm). Its notes and annotations go with it and come back with Undo. The managed copy is deleted when the library is next opened, unless Undo was used.
+- **Remove from library** (Delete or the row menu) takes a paper out at once, with **Undo** for 10 s in a toast (it waits while pointed at or focused; Ctrl+Z on the Library does the same); no confirmation dialog (§9.8: undo instead of confirm). Its notes and annotations go with it and come back with Undo. The managed copy is deleted when the library is next opened, unless Undo was used.
 
 **Folders and several papers at once (founder request, 2026-11-24: "the page of my PDFs is crowded")**
 - **Home** shows the folders first, then only the papers in no folder; *All papers* shows everything. A folder shows its folders, then its papers, with the way back above. Folders can be made anywhere, inside folders too, renamed, moved and deleted (papers stay).
