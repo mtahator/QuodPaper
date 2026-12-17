@@ -310,3 +310,51 @@ fn a_common_method_that_is_each_papers_own_still_joins_them() {
         "named in passing in every paper, it joins none"
     );
 }
+
+#[test]
+fn one_shared_topic_word_is_not_a_shared_method() {
+    let mut reg = Registry::new();
+    reg.add_pack(
+        "core",
+        &[ep_connections_contract::pack::PackPage {
+            title: "Combustion".into(),
+            page_id: 7,
+            revision: 1,
+            url: String::new(),
+            wikidata: None,
+            sections: vec![],
+            redirects: vec![],
+            aliases: vec![],
+            reason: String::new(),
+        }],
+    );
+    let m = ParagraphRole::Method;
+    let ps = vec![
+        prof(
+            1,
+            &[(
+                m,
+                "We model combustion of propane. Combustion is fast. Combustion heats the gas.",
+            )],
+            &[],
+            &reg,
+        ),
+        prof(
+            2,
+            &[(
+                m,
+                "Biomass combustion emits carbon. Combustion in power plants is slow. Combustion is studied.",
+            )],
+            &[],
+            &reg,
+        ),
+        prof(3, &[(m, "Nothing in common here at all.")], &[], &reg),
+    ];
+    for p in &ps {
+        for mm in &p.mentions {
+            reg.add_mention(p.paper, mm);
+        }
+    }
+    let e = edges(&ps, &reg);
+    assert!(e.iter().all(|x| x.kind != EdgeKind::SameMethod), "{e:?}");
+}

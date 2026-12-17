@@ -204,11 +204,19 @@ pub fn method<'a>(
             };
             // A method that is each paper's own (in its title, or named again and again) joins
             // them however common it is in the library; otherwise rare methods count more.
-            let score = if own(a, ma) && own(b, mb) {
+            let mut score = if own(a, ma) && own(b, mb) {
                 rel * 0.75
             } else {
                 rel * idf(ia).min(idf(ib)) * weight(ma).min(weight(mb))
             };
+            // One word with no abbreviation ("combustion", "regression") is more often a topic
+            // than a method: it counts half.
+            if [ma, mb]
+                .iter()
+                .all(|m| !m.key.contains(' ') && m.short.is_none())
+            {
+                score *= 0.5;
+            }
             if best.as_ref().is_none_or(|b| score > b.score) {
                 best = Some(MethodHit {
                     score,

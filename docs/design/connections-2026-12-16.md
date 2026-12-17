@@ -1041,3 +1041,26 @@ What changed between the runs, and why:
   between other PINN papers count as misses although they are true.
 - The method golden set (16 relations) scores 0 without a pack. The fixtures alone state no
   "also known as" sentence between two method names, so the registry relates nothing.
+
+With the Core pack (measured 2026-12-17). Stage A of the download read 21,774 titles, and
+stage B fetched the text of the candidates. 4,003 pages were kept (2,880 by class, 1,123 by
+formulas) out of the 5,000 planned, with 59,208 paragraphs and 108,069 formulas (3,265 signed).
+The pack is 88.5 MB, with e5-small vectors (384 dimensions); embedding took 28 minutes.
+
+| Run | Edges | Type right | Mean P@5 | Wrongly connected | Method relations right |
+|---|---|---|---|---|---|
+| no pack (last run above) | 55 | 12 / 17 | 26.1 % | 0 / 4 | 0 / 16 |
+| Core pack | 120 | 14 / 17 | 16.8 % | 1 / 4 | 2 / 16 (P 100 %) |
+| Core pack, a one-word topic counts half | 119 | 14 / 17 (82.4 %) | 19.9 % | 0 / 4 | 2 / 16 (P 100 %) |
+
+- The pack finds POD ↔ PCA (`same_method_other_names`, 0.613) through its "also known as"
+  sentences, and the operator-learning pair through shared pack nodes.
+- The pack gives 659 method nodes instead of 333. A pack page named by one general word
+  ("Combustion") joined a biomass paper to a propane flame paper. A one-word name with no
+  abbreviation now counts half in the method channel.
+- P@5 falls because many more true-looking same-method edges (the PINN group) crowd the top five,
+  while the golden set labels only a pair or two per paper. The next step is a ranking that
+  prefers rare nodes within the top five, measured against a fuller label set.
+- Method relations: 2 of the 16 golden relations are found, both right. The other 14 need pack
+  pages the Core selection left out, or a node that relates names by a sentence of a page outside
+  the pack.

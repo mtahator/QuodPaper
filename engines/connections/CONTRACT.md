@@ -56,6 +56,7 @@ Guarantees:
 - `evidence` quotes are sentences of the papers' own text (or pack paragraphs); an explanation names quotes by number and is dropped when one is not the edge's.
 - A method card line is kept only when its quote is found in the section it was made from (case of the first letter and spacing aside); the others are counted in `dropped`.
 - Profiles and memos are kept per project; a profile made by an older `PROFILE_VERSION` or with another embedding model is made again (while no embedding model is found, kept profiles and their vectors stay). Profiling sends nothing outside the computer; `trace` asks only when the person allows the network (`network_off` otherwise), and a model is asked only through Inference with the papers' sensitivity (local only by default).
+- Every relation of a method node names a node that `connections.method` answers.
 - Events: `connections.profiling { done, of, paper }` while a library is read, `connections.changed {}` when the edges were made again.
 
 Error kinds: `not_found` (no edge, node, paper or mention), `bad_input` (a limit of 0, a confidence outside 0–1), `store` (the tables or the pack folder could not be read), `no_project` (no library open), `no_profile` (the paper was not profiled yet), `no_pack` (no such pack, or a folder that is not a valid pack), `no_model` (no language model for a card or an explanation), `network_off` (sources not allowed), `source_failed` (a source could not be read) (design §11.1, §16).

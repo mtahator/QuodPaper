@@ -109,7 +109,7 @@ impl Connections {
                 }
             }
         }
-        let nodes: Vec<_> = kept_nodes
+        let mut nodes: Vec<_> = kept_nodes
             .iter()
             .map(|&i| {
                 let n = reg.method_node(i);
@@ -118,6 +118,11 @@ impl Connections {
             .collect::<BTreeMap<_, _>>()
             .into_values()
             .collect();
+        // A relation names only a node that is kept (one step from what the papers use).
+        let ids: BTreeSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
+        for n in &mut nodes {
+            n.relations.retain(|r| ids.contains(&r.node));
+        }
         t.replace_methods(&nodes, &uses).map_err(store_failed)?;
         t.replace_edges(&edges).map_err(store_failed)?;
         self.publish(
