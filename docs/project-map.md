@@ -242,11 +242,13 @@ practice: popup panel data
 - Selection as character ranges: `ui/reader/src/annotations/selection.ts`; the bar: `ui/reader/src/annotations/SelectionBar.tsx`; saving into the PDF: ADR `docs/adr/ADR-006-annotation-model-and-writer.md`.
 - Notes and "Add to notes" chips: `ui/reader/src/notes/state.ts`. A quote waits in `ui/reader/src/notes/quotes.ts` until the notes editor of its paper takes it, once. Until 2026-12-17 the last quote stayed in a signal and every editor that opened (the panel closed and opened, another paper and back) added it again.
 - Keys pressed in the page go to the page only when `pageTakes` (`ui/reader/src/viewer/keys.ts`) says so: a comment, reply or free text keeps typing and caret keys (as `fieldKeeps` in `ui/kit/src/keymap.ts`), a focused button keeps Space. Until 2026-12-17 the page took Space, Home, End and the page keys from a comment being typed.
+- Commands (keys, the palette, the More menu) act on the paper on screen, `paperOnScreen()` in `ui/reader/src/shell/session.ts`: none behind the Library. A mark's card closes when its paper is no longer shown in a pane (`papersShown()`) and a peek card when another paper comes on screen (`App.tsx`), so Delete never removes a mark nobody sees. Until 2026-12-17 they acted on the active tab behind the Library (Ctrl+Z undid a highlight unseen, Ctrl+P printed the hidden book), and Delete removed a mark picked in a tab left behind.
 - best: a mark is stored at once and survives a restart — `test:annotations_after_restart`
 - best: a field in the page keeps its keys — `test:a_field_in_the_page_keeps_its_keys`
 - best: a comment is stored after a pause and when its card closes, however it closes (`ui/reader/src/annotations/draft.ts`); until 2026-12-17 only on leaving the field, so Esc lost it — `test:a_comment_is_kept_when_the_card_closes`
 - best: a failed edit changes nothing — `test:failed_edit_changes_nothing`
 - best: a quote goes into the notes once — `test:a_quote_goes_into_the_notes_once`
+- best: commands act on the paper on screen — `test:commands_act_on_the_paper_on_screen`
 check: `node e2e/annotations.mjs <reader.exe> <scratch> <out>`
 
 ## #notes-writing Writing notes: formatting, formulas, hints, Continue

@@ -14,10 +14,11 @@ tags: page, screen, view, tab, library
 - do: build it from kit components; give it empty, loading, error and offline states; every text through `t()`
 - do: show something within 100 ms and fill it as results come; say what is happening when it takes longer
 - do: give every action a name, a tooltip, a key and a place in the command palette; Esc leads back
+- do: an action (key, palette, menu) acts on what is on screen: the paper of the focused pane, never one behind the Library or in a tab at the back; a card over a paper closes when the paper leaves the screen
 - do: keep what was found or written when the person goes elsewhere and comes back (state outside the view)
 - do: add it to `e2e/layout.mjs` (name under PARTS, file under `covers:`)
 - never: a width or a colour on content; work on the interactive path that could be in the background
-- proof: `test:every_part_opens` `test:nothing_spills_out_of_its_box` `test:paper_keeps_room` `test:coming_back_keeps_what_was_found`
+- proof: `test:every_part_opens` `test:nothing_spills_out_of_its_box` `test:paper_keeps_room` `test:coming_back_keeps_what_was_found` `test:commands_act_on_the_paper_on_screen`
 - done: `node e2e/layout.mjs`, `node e2e/screens.mjs`, the page's own suite
 
 ## popup A pop-up: card, popover, menu or toolbar

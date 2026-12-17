@@ -169,6 +169,24 @@ try {
   const nBack = await s.until(`window.__t.list().then((x) => x.annotations.length === ${nBefore} ? x.annotations.length : null)`);
   check("delete_and_undo", nDel === nBefore - 1 && nBack === nBefore, { nBefore, nDel, nBack });
 
+  // 6b. Commands act on the paper on screen: a mark picked, then the Library opened over the paper,
+  // Delete and Ctrl+Z change nothing in it, and back in the paper the mark's card is closed.
+  const snap = () => s.js(`window.__t.list().then((x) => JSON.stringify([x.annotations.map((a) => [a.id, a.rect, a.body]), x.can_undo, x.can_redo]))`);
+  await s.js(`document.querySelector(".notes-list .note-row").click()`);
+  const picked = await s.until(`document.querySelector(".annot-card:not(.pending)") ? true : null`);
+  const shown = await snap();
+  await s.key("l", { ctrl: true });
+  await s.until(`document.querySelector(".library-view") ? true : null`);
+  await s.js(`document.activeElement?.blur()`);
+  await s.key("Delete");
+  await s.key("z", { ctrl: true });
+  await sleep(800);
+  const behind = await snap();
+  await s.key("l", { ctrl: true });
+  const backIn = await s.until(`document.querySelector(".pane.focused .page[data-page='1'] .text-layer span") ? true : null`, 20000);
+  const cardGone = await s.js(`!document.querySelector(".annot-card")`);
+  check("commands_act_on_the_paper_on_screen", !!picked && behind === shown && !!backIn && cardGone, { picked, same: behind === shown, backIn, cardGone });
+
   // 7. Save into PDF (Ctrl+S): a new managed copy, nothing duplicated, the indicator says so.
   const nSave = await count(s);
   await s.key("s", { ctrl: true });
