@@ -5548,7 +5548,6 @@ body,
   width: 9px;
   height: 9px;
   transform: rotate(45deg);
-  background: #35b36b;
   flex: none;
 }
 .map-box {
@@ -5636,8 +5635,6 @@ body,
   line-height: 1.5;
 }
 .discover-dialog {
-  width: min(1200px, 94vw);
-  max-width: none;
   height: min(820px, calc(100vh - var(--dialog-top, 14vh) - var(--space-4)));
   display: flex;
   flex-direction: column;
