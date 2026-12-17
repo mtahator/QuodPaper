@@ -5420,48 +5420,229 @@ body,
 .method-card dd {
   margin: 0;
 }
-.connections-map {
+/* The library map and Discover (connections design §17, §18) --------------------------------- */
+.map-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+}
+.map-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.map-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.map-title h2 {
+  margin: 0;
+}
+.map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 320px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
+    var(--bg-sunken);
+  border: 1px solid var(--border);
+}
+.map-canvas {
+  display: block;
   width: 100%;
-  height: auto;
-  background: var(--bg-sunken);
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.map-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.map-empty,
+.map-progress {
+  position: absolute;
+  inset: 40% 10% auto;
+  text-align: center;
+  pointer-events: none;
+}
+.map-hover-text {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 4px 10px;
   border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  font-size: var(--text-sm);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.map-edge {
-  stroke: var(--fg-muted);
-  opacity: 0.55;
+.map-legend {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  pointer-events: none;
 }
-.map-edge:hover {
-  opacity: 1;
-}
-.map-same_equation,
-.map-special_case {
-  stroke: var(--accent);
-}
-.map-same_method,
-.map-same_method_other_names,
-.map-method_applied_to_problem {
-  stroke: var(--success);
-}
-.map-shared_source {
-  stroke: var(--warning);
-}
-.map-paper {
+.map-legend-item {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--fg);
+  font-size: var(--text-xs, 12px);
   cursor: pointer;
 }
-.map-paper circle {
-  fill: var(--bg-panel);
-  stroke: var(--fg);
-  stroke-width: 1.5;
+.map-legend-item.static {
+  cursor: default;
 }
-.map-paper.focus circle {
-  fill: var(--accent);
-  stroke: var(--accent);
+.map-legend-item[aria-pressed="false"] {
+  opacity: 0.45;
+  text-decoration: line-through;
 }
-.map-paper text {
-  fill: var(--fg);
-  font-size: 11px;
-  text-anchor: middle;
+.map-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  flex: none;
 }
-.map-hover {
-  min-height: 1.2em;
+.map-swatch.round {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.map-swatch.ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg);
+}
+.map-diamond {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: #35b36b;
+  flex: none;
+}
+.map-box {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: min(380px, calc(100% - 2 * var(--space-2)));
+  max-height: calc(100% - 60px);
+  overflow: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+}
+.map-box-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.map-head .map-box-close {
+  position: static;
+}
+.map-box-close:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.map-box-body h3 {
+  margin: 2px 28px 6px 0;
+  font-size: var(--text-md, 15px);
+  line-height: 1.35;
+}
+.map-box-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.map-box-list {
+  list-style: none;
+  margin: var(--space-2) 0;
+  padding: 0;
+}
+.map-box-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.map-box-link:hover {
+  background: var(--bg-hover);
+}
+.map-why {
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  line-height: 1.5;
+}
+.map-why p {
+  margin: 0;
+}
+.map-abstract {
+  max-height: 11em;
+  overflow: auto;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.discover-dialog {
+  width: min(1200px, 94vw);
+  max-width: none;
+  height: min(820px, calc(100vh - var(--dialog-top, 14vh) - var(--space-4)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.discover-stage {
+  flex: 1;
 }

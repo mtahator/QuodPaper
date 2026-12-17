@@ -160,6 +160,29 @@ async fn citing_and_related_papers_come_from_openalex() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_works_a_paper_cites_come_from_openalex() {
+    let (s, _) = scholar();
+    let w = s.by_doi(RAISSI).await.unwrap().unwrap();
+    let refs = s.references(&w, 10).await.unwrap();
+    let titles: Vec<&str> = refs.iter().map(|w| w.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        vec![
+            "Deep learning",
+            "Automatic differentiation in machine learning: a survey"
+        ]
+    );
+    assert_eq!(refs[0].ids.doi.as_deref(), Some("10.1038/nature14539"));
+    assert!(
+        refs[0]
+            .r#abstract
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("Deep learning allows")
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn europe_pmc_is_read_with_its_free_copy() {
     let (s, _) = scholar();
     let l = s

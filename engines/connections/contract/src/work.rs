@@ -203,3 +203,188 @@ pub struct ExplainRequest {
     #[serde(default)]
     pub force: bool,
 }
+
+/// `connections.map` input: the papers to draw (all profiled papers when absent).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct MapQuery {
+    /// The papers of the folder shown, or the papers selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub papers: Option<Vec<PaperId>>,
+}
+
+/// One paper on the map (design §17.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MapPaper {
+    /// The paper.
+    pub paper: PaperId,
+    /// Its place in the unit ball.
+    pub at: [f32; 3],
+    /// Its field (index into `fields`), when it belongs to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<usize>,
+    /// Whether its place came from its meaning (it has vectors).
+    pub placed_by_meaning: bool,
+}
+
+/// A field of the map: a cloud of papers close in meaning, named by what they share.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MapField {
+    /// Its name.
+    pub name: String,
+    /// What gives the name: `method`, `equation` or `terms`.
+    pub named_by: String,
+    /// Its papers (indexes into `papers`).
+    pub papers: Vec<usize>,
+    /// Its centre.
+    pub centre: [f32; 3],
+    /// Its radius.
+    pub radius: f32,
+}
+
+/// What a mark on the map stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkKind {
+    /// A method node shared by papers of the map.
+    Method,
+    /// An equation family given by papers of the map.
+    Equation,
+}
+
+/// Where a paper names a method or gives an equation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MarkUse {
+    /// The paper (index into `papers`).
+    pub paper: usize,
+    /// The name or the equation as the paper writes it.
+    pub as_written: String,
+    /// Its page.
+    pub page: u32,
+    /// The sentence.
+    pub quote: String,
+}
+
+/// A method or an equation that papers of the map share.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MapMark {
+    /// Method or equation.
+    pub kind: MarkKind,
+    /// The method node id, or the equation family.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// All its names (for a method, across fields).
+    pub names: Vec<String>,
+    /// Where each paper uses it.
+    pub uses: Vec<MarkUse>,
+    /// Its place.
+    pub at: [f32; 3],
+}
+
+/// The map of a folder or of papers selected (design §17).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryMap {
+    /// The papers, profiled ones only.
+    pub papers: Vec<MapPaper>,
+    /// The edges between them, strongest first.
+    pub edges: Vec<crate::Edge>,
+    /// The fields (clouds).
+    pub fields: Vec<MapField>,
+    /// Shared methods and equations.
+    pub marks: Vec<MapMark>,
+    /// Papers asked for that are not profiled yet.
+    pub not_profiled: Vec<PaperId>,
+}
+
+/// Walk outward from one paper through its references and the works citing it (design §18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiscoverRequest {
+    /// The paper to start from.
+    pub paper: PaperId,
+    /// How many levels: 1 to 3.
+    pub levels: u8,
+    /// How many references and how many citing works are taken from each work: 5 to 20.
+    pub per_work: u32,
+    /// Walk anew instead of reading the walk kept.
+    #[serde(default)]
+    pub again: bool,
+    /// Ask nothing: the newest walk kept for the paper, whatever its choices, else `not_found`.
+    #[serde(default)]
+    pub kept_only: bool,
+}
+
+/// How a work was reached from the one before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reached {
+    /// The paper itself.
+    Start,
+    /// The work before it cites this one (a reference).
+    Reference,
+    /// This one cites the work before it.
+    Citing,
+}
+
+/// One work of a walk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DiscoveredWork {
+    /// What the scholarly sources know of it.
+    pub work: ep_knowledge_contract::Work,
+    /// 0 for the paper, then 1 to 3.
+    pub level: u8,
+    /// How it was first reached.
+    pub reached: Reached,
+    /// The work it was first reached from (an index into `works`).
+    pub via: Option<usize>,
+    /// Place in the unit ball.
+    pub at: [f32; 3],
+    /// Its cluster (an index into `clusters`).
+    pub cluster: Option<usize>,
+    /// The library's paper it is, when it is in the library.
+    pub in_library: Option<PaperId>,
+    /// Whether its meaning was embedded (else it is placed by its links alone).
+    pub embedded: bool,
+}
+
+/// One work citing another, within a walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CiteLink {
+    /// The citing work (an index into `works`).
+    pub from: usize,
+    /// The cited work.
+    pub to: usize,
+}
+
+/// A group of works close in meaning and in citations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DiscoverCluster {
+    /// Its name: the words its titles share.
+    pub name: String,
+    /// Its works (indexes into `works`).
+    pub works: Vec<usize>,
+    /// Its centre.
+    pub centre: [f32; 3],
+    /// How far its works reach from the centre.
+    pub radius: f32,
+}
+
+/// A walk of references and citations, laid out in 3D.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Discovery {
+    /// The paper it started from.
+    pub paper: PaperId,
+    /// Levels walked.
+    pub levels: u8,
+    /// References and citing works taken from each work.
+    pub per_work: u32,
+    /// The works; the first is the paper itself.
+    pub works: Vec<DiscoveredWork>,
+    /// Who cites whom, within the walk.
+    pub links: Vec<CiteLink>,
+    /// Groups of works.
+    pub clusters: Vec<DiscoverCluster>,
+    /// When it was walked (milliseconds since 1970).
+    pub made_ms: i64,
+    /// Whether the walk stopped at its limit of works.
+    pub capped: bool,
+}

@@ -23,6 +23,7 @@ import { SummarySheet } from "./SummarySheet";
 import { ZoteroSheet } from "./ZoteroSheet";
 import { MatrixSheet } from "./MatrixSheet";
 import { HighlightsView } from "./HighlightsView";
+import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
 
 export interface LibraryViewProps {
@@ -201,7 +202,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     };
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement;
-      if (askOpen()) return;
+      if (askOpen() || mapOf()) return;
       if (el.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
       if (e.key === "Escape" && drag()) {
         press = null;
@@ -263,9 +264,24 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const recentSelected = (): boolean => filter().sort === "opened" && !filter().collection && !filter().tag && !filter().unfiled;
   /** A filter of the list; it leaves asking. */
   const [marksOpen, setMarksOpen] = createSignal(false);
+  /** The map of the papers shown or selected (design connections §17). */
+  const [mapOf, setMapOf] = createSignal<{ papers: Paper[]; scope: string } | null>(null);
+  const shownScope = (): string => {
+    const f = filter();
+    if (f.collection) return pathOf(f.collection);
+    if (f.tag) return `#${f.tag}`;
+    if (f.unfiled) return t("library.home");
+    return f.sort === "opened" ? t("library.recent") : t("library.all");
+  };
+  const openMap = (chosenOnly: boolean): void => {
+    setAskOpen(false);
+    setMarksOpen(false);
+    setMapOf(chosenOnly && chosen().length > 0 ? { papers: chosen(), scope: t("library.selected", { n: chosen().length }) } : { papers: listed(), scope: shownScope() });
+  };
   const show = (f: Parameters<typeof setFilter>[0]): void => {
     setAskOpen(false);
     setMarksOpen(false);
+    setMapOf(null);
     setFilter(f);
   };
   const homeSelected = (): boolean => filter().unfiled && !filter().collection && !filter().tag;
@@ -274,11 +290,15 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     <div class="library-view">
       <nav class="library-nav">
         <h2>{project()?.name ?? t("library.title")}</h2>
-        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => (setMarksOpen(false), setAskOpen(true))}>
+        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => (setMarksOpen(false), setMapOf(null), setAskOpen(true))}>
           <span class="nav-name">{t("ask.title")}</span>
           <Icon name="sparkles" size={16} />
         </button>
-        <button type="button" class="nav-item nav-highlights" classList={{ active: marksOpen() && !askOpen() }} onClick={() => (setAskOpen(false), setMarksOpen(true))}>
+        <button type="button" class="nav-item nav-map" classList={{ active: mapOf() !== null && !askOpen() }} title={t("map.nav_hint")} onClick={() => openMap(false)}>
+          <span class="nav-name">{t("map.title")}</span>
+          <Icon name="network" size={16} />
+        </button>
+        <button type="button" class="nav-item nav-highlights" classList={{ active: marksOpen() && !askOpen() }} onClick={() => (setAskOpen(false), setMapOf(null), setMarksOpen(true))}>
           <span class="nav-name">{t("highlights.title")}</span>
           <Icon name="highlighter" size={16} />
         </button>
@@ -312,7 +332,10 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       <Show when={marksOpen() && !askOpen()}>
         <HighlightsView onOpenAt={props.onOpenAt} onError={props.onError} />
       </Show>
-      <section class="library-main" classList={{ away: askOpen() || marksOpen() }}>
+      <Show when={!askOpen() && !marksOpen() && mapOf()} keyed>
+        {(m) => <MapView papers={m.papers} scope={m.scope} onOpen={props.onOpen} />}
+      </Show>
+      <section class="library-main" classList={{ away: askOpen() || marksOpen() || mapOf() !== null }}>
         <Show when={selected().size > 0}>
           <div class="library-selection" role="toolbar" aria-label={t("library.selection")}>
             <strong>{t("library.selected", { n: selected().size })}</strong>
@@ -327,6 +350,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             </Button>
             <Button icon="table" onClick={() => setMatrixOf(chosen())}>
               {t("matrix.action")}
+            </Button>
+            <Button icon="network" onClick={() => openMap(true)}>
+              {t("map.title")}
             </Button>
             <Button icon="file-down" onClick={() => exportFiles([...selected()])}>
               {t("export_files.short")}

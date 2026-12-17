@@ -457,6 +457,21 @@ impl Knowledge {
             .map_err(|e| network_failed(&e))
     }
 
+    /// The works a work cites.
+    ///
+    /// # Errors
+    /// The network is not allowed; every source failed.
+    pub async fn work_references(
+        &self,
+        cx: &Cx,
+        i: WorkRequest,
+    ) -> Result<Vec<Work>, CommandError> {
+        let s = self.scholar(cx).await?;
+        s.references(&i.work, i.limit.unwrap_or(10).clamp(1, 50))
+            .await
+            .map_err(|e| network_failed(&e))
+    }
+
     /// Papers related to a work.
     ///
     /// # Errors

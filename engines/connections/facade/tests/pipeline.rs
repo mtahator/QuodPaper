@@ -14,7 +14,9 @@ use std::sync::Arc;
 use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_connections::Connections;
 use ep_connections::contract::profile::ProfileInfo;
-use ep_connections::contract::work::{MethodCard, PackNear, SourceRead};
+use ep_connections::contract::work::{
+    Discovery, LibraryMap, MethodCard, PackNear, Reached, SourceRead,
+};
 use ep_connections::contract::{Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd};
 use ep_connections_adapter_pack::Library;
 use ep_connections_core::fake::MemoryTables;
@@ -181,6 +183,47 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             json!({ "title": "The Boundary Element Method for Engineers", "ids": { "doi": "10.1/bem" }, "year": 1978,
             "abstract": "An introduction to the boundary element method for engineers." }),
         )
+    });
+    // A small citation graph, by DOI: who each work cites, and who cites it.
+    let graph = |doi: &str| -> (Vec<&'static str>, Vec<&'static str>) {
+        match doi {
+            "10.1/start" => (vec!["10.1/r1", "10.1/r2"], vec!["10.1/c1"]),
+            "10.1/r1" => (vec!["10.1/r11"], vec!["10.1/start", "10.1/c1"]),
+            "10.1/r2" => (vec!["10.1/r1"], vec![]),
+            "10.1/c1" => (vec!["10.1/start", "10.1/r1"], vec!["10.1/c11"]),
+            "10.1/r11" => (vec!["10.1/r111"], vec![]),
+            _ => (vec![], vec![]),
+        }
+    };
+    let work = |doi: &str| {
+        // The second reference is the library's other paper, by its title.
+        let title = if doi == "10.1/r2" {
+            "b".to_string()
+        } else {
+            format!("Work {doi}")
+        };
+        json!({ "ids": { "doi": doi }, "title": title, "abstract": format!("About {doi}.") })
+    };
+    for (name, refs) in [
+        ("knowledge.work_references", true),
+        ("knowledge.citing", false),
+    ] {
+        let w = Arc::clone(&world);
+        reg(&bus, name, move |i| {
+            let doi = i["work"]["ids"]["doi"].as_str().unwrap_or("").to_owned();
+            let limit = i["limit"].as_u64().unwrap();
+            w.lock().asked.push(format!("{name}:{doi}:{limit}"));
+            let (r, c) = graph(&doi);
+            Ok(json!(
+                (if refs { r } else { c })
+                    .into_iter()
+                    .map(work)
+                    .collect::<Vec<_>>()
+            ))
+        });
+    }
+    reg(&bus, "knowledge.scholar_search", |i| {
+        Ok(json!([{ "ids": { "doi": "10.1/start" }, "title": i["query"] }]))
     });
     let tables = Arc::new(MemoryTables::default());
     Connections::new(tables, Arc::new(Library::new(packs)))
@@ -355,4 +398,147 @@ async fn a_folder_that_is_no_pack_is_refused_and_near_pages_need_a_profile() {
     )
     .await;
     assert_eq!(kind(&bad.unwrap_err()), "no_pack");
+}
+
+#[tokio::test]
+async fn the_map_has_only_the_papers_asked_and_says_which_are_not_profiled() {
+    let d = tempfile::tempdir().unwrap();
+    let bus = engine(Arc::new(Mutex::new(World::default())), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let all: LibraryMap = call(&bus, cmd::MAP, json!({})).await.unwrap();
+    assert_eq!(all.papers.len(), 2);
+    assert_eq!(all.edges.len(), 1, "{all:?}");
+    let other = "00000000-0000-0000-0000-000000000009";
+    let one: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM, other] }))
+        .await
+        .unwrap();
+    assert_eq!(one.papers.len(), 1);
+    assert_eq!(one.papers[0].paper, id(BEM));
+    assert!(one.edges.is_empty(), "an edge needs both papers on the map");
+    assert_eq!(one.not_profiled, vec![id(other)]);
+}
+
+#[tokio::test]
+async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let ask = |levels: u8| json!({ "paper": BEM, "levels": levels, "per_work": 5 });
+
+    // Nothing kept yet: the view opens empty and asks nothing.
+    let none = call::<Discovery>(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 1, "per_work": 10, "kept_only": true }),
+    )
+    .await;
+    assert!(none.is_err());
+    // The network off: an error before anything is asked.
+    let e = call::<Discovery>(&bus, cmd::DISCOVER, ask(1))
+        .await
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("network_off"), "{e:?}");
+    assert_eq!(world.lock().asked, Vec::<String>::new());
+    world.lock().network = true;
+
+    // One level: the paper's own references and the works citing it.
+    let one: Discovery = call(&bus, cmd::DISCOVER, ask(1)).await.unwrap();
+    let dois: Vec<&str> = one
+        .works
+        .iter()
+        .map(|w| w.work.ids.doi.as_deref().unwrap())
+        .collect();
+    assert_eq!(dois, vec!["10.1/start", "10.1/r1", "10.1/r2", "10.1/c1"]);
+    assert_eq!(one.works[0].reached, Reached::Start);
+    assert_eq!(one.works[1].reached, Reached::Reference);
+    assert_eq!(one.works[3].reached, Reached::Citing);
+    assert!(
+        one.links.iter().any(|l| l.from == 3 && l.to == 0),
+        "c1 cites the paper"
+    );
+    assert_eq!(
+        one.works[2].in_library,
+        Some(id(HEAT)),
+        "a work in the library is marked"
+    );
+    assert!(
+        one.works
+            .iter()
+            .all(|w| w.at.iter().all(|x| x.abs() <= 1.0))
+    );
+    assert_eq!(
+        world.lock().asked,
+        vec![
+            "knowledge.work_references:10.1/start:5",
+            "knowledge.citing:10.1/start:5"
+        ]
+    );
+
+    // Two levels: the works of level 1 are walked too, and no further.
+    world.lock().asked.clear();
+    let two: Discovery = call(&bus, cmd::DISCOVER, ask(2)).await.unwrap();
+    let dois: Vec<&str> = two
+        .works
+        .iter()
+        .map(|w| w.work.ids.doi.as_deref().unwrap())
+        .collect();
+    assert!(
+        dois.contains(&"10.1/r11") && dois.contains(&"10.1/c11"),
+        "{dois:?}"
+    );
+    assert!(
+        !dois.contains(&"10.1/r111"),
+        "level 3 was not asked: {dois:?}"
+    );
+    assert_eq!(
+        dois.iter().filter(|d| **d == "10.1/r1").count(),
+        1,
+        "one record per work"
+    );
+    let asked = world.lock().asked.clone();
+    assert_eq!(
+        asked.len(),
+        8,
+        "the paper and its three works, twice each: {asked:?}"
+    );
+    assert!(asked.iter().all(|a| a.ends_with(":5")));
+    assert!(
+        two.links.iter().any(|l| l.from == 2 && l.to == 1),
+        "r2 cites r1"
+    );
+
+    // Asked again: the walk kept is read, nothing is asked.
+    world.lock().asked.clear();
+    let kept: Discovery = call(&bus, cmd::DISCOVER, ask(2)).await.unwrap();
+    assert_eq!(kept, two);
+    assert_eq!(world.lock().asked, Vec::<String>::new());
+    // The view opening asks nothing and shows the newest walk kept.
+    let shown: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 1, "per_work": 10, "kept_only": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(shown.levels, 2);
+    assert_eq!(world.lock().asked, Vec::<String>::new());
+    // Walk anew when asked to.
+    let _: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 2, "per_work": 5, "again": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(world.lock().asked.len(), 8);
+    // Out of range.
+    assert!(
+        call::<Discovery>(
+            &bus,
+            cmd::DISCOVER,
+            json!({ "paper": BEM, "levels": 4, "per_work": 5 })
+        )
+        .await
+        .is_err()
+    );
 }

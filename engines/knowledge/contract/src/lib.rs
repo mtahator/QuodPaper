@@ -22,7 +22,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.13.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -85,6 +85,8 @@ pub mod commands {
     pub const CITING: &str = "knowledge.citing";
     /// Papers related to a work.
     pub const RELATED: &str = "knowledge.related";
+    /// The works a work cites (its references).
+    pub const WORK_REFERENCES: &str = "knowledge.work_references";
     /// Add an open-access work to the library.
     pub const FETCH_FULLTEXT: &str = "knowledge.fetch_fulltext";
     /// What was asked of the network.

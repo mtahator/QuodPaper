@@ -1,0 +1,50 @@
+{
+  "note": "Made by hand in the source's reply shape (not recorded live).",
+  "url": "https://api.openalex.org/works?filter=cited_by:W2899283552&sort=cited_by_count:desc&per-page=10",
+  "status": 200,
+  "body": {
+    "meta": {
+      "count": 2
+    },
+    "results": [
+      {
+        "id": "https://openalex.org/W1919000001",
+        "doi": "https://doi.org/10.1038/nature14539",
+        "title": "Deep learning",
+        "publication_year": 2015,
+        "authorships": [
+          { "author": { "display_name": "Yann LeCun" } },
+          { "author": { "display_name": "Yoshua Bengio" } },
+          { "author": { "display_name": "Geoffrey Hinton" } }
+        ],
+        "abstract_inverted_index": {
+          "Deep": [0],
+          "learning": [1],
+          "allows": [2],
+          "computational": [3],
+          "models": [4],
+          "to": [5],
+          "learn": [6],
+          "representations": [7]
+        },
+        "open_access": { "is_oa": false, "oa_url": null },
+        "cited_by_count": 70000
+      },
+      {
+        "id": "https://openalex.org/W2963000002",
+        "doi": null,
+        "title": "Automatic differentiation in machine learning: a survey",
+        "publication_year": 2018,
+        "primary_location": {
+          "landing_page_url": "https://arxiv.org/abs/1502.05767",
+          "source": { "display_name": "arXiv (Cornell University)" }
+        },
+        "authorships": [
+          { "author": { "display_name": "Atilim Gunes Baydin" } }
+        ],
+        "open_access": { "is_oa": true, "oa_url": "https://arxiv.org/pdf/1502.05767" },
+        "cited_by_count": 3000
+      }
+    ]
+  }
+}

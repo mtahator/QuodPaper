@@ -1064,3 +1064,149 @@ The pack is 88.5 MB, with e5-small vectors (384 dimensions); embedding took 28 m
 - Method relations: 2 of the 16 golden relations are found, both right. The other 14 need pack
   pages the Core selection left out, or a node that relates names by a sentence of a page outside
   the pack.
+
+## 17. The library map (founder's request, 2026-12-17)
+
+The founder asked for the map to belong to a folder, not to one paper. It should sit beside *Ask
+the library* and be made for the folder shown, or for the papers selected. It is three
+dimensional: papers close in meaning sit close together. Connections are coloured by their kind,
+and hovering or clicking one opens a box with the model's explanation of why the two connect.
+Coloured clouds show the areas of science of the papers. The methods and equations the papers
+share (Laplace's equation, one method under its names in several fields) show on the map,
+linked to the papers that use them.
+
+### 17.1 Where
+
+- **Map** is a new item in the library's left column, under *Ask the library*. It draws the
+  papers the list shows: the folder, the tag or the whole library. With papers selected, it
+  draws only those. The selection bar gets a **Map** button too.
+- The side panel's *Map* button goes. The Connected panel stays about the open paper.
+
+### 17.2 What the engine gives (`connections.map`)
+
+`MapQuery { papers? }` → `LibraryMap { papers, edges, fields, methods }`. Nothing is asked of a
+model, and nothing is downloaded.
+
+- **Places (3D).** A paper's meaning vector is the mean of its abstract, method and introduction
+  paragraph vectors (all its paragraphs when none have those roles). Two papers are far apart by
+  the cosine distance of their meaning vectors. Classical multidimensional scaling (double-centred
+  distances, top three eigenvectors by power iteration) gives the first places. 200 steps of a
+  force layout then pull connected papers together (by edge confidence), push all papers apart a
+  little so none overlap, and keep each paper near its MDS place. The result is scaled into a
+  unit ball. It is deterministic: the same papers give the same map. A paper without vectors
+  starts at the mean of the papers it connects to, or on the outer shell.
+- **Fields (the clouds).** Papers are grouped by average-link clustering on the same distance.
+  Groups are merged while their mean distance stays under the median pair distance; a group
+  needs two papers, and a single paper joins no cloud. A group is named by what most of its
+  papers share, most specific first: a method node used by more than half of its papers and by
+  few outside it; else the equation family it shares; else its two strongest shared terms. A
+  cloud's centre and radius come from its papers' places.
+- **Methods and equations on the map.** A method node used by at least two papers of the map,
+  with all its names (`MethodNode.names`), shows as its own small mark. So does an equation
+  family that at least two papers give centrally (§16.7, `central` ≥ 0.5; `unknown` never). Each
+  links to its papers. At most 16 show, the rarest outside the map first. A mark sits at the mean
+  of its papers, pushed a little off it.
+- **Edges** are the stored edges with both papers on the map.
+
+### 17.3 How it looks and works
+
+- It is drawn on a canvas by the app's own code, with perspective and depth: farther things are
+  smaller and fainter. It needs no new library. Drag to turn it, scroll to come closer, and it
+  turns slowly by itself until touched. *Reset view* is a button.
+- Papers are spheres; their size grows with their number of connections. Method and equation
+  marks are smaller diamonds. A field is a soft coloured cloud behind its papers, with its name.
+- Edge colours by kind: equation kinds blue, method kinds green, method under other names teal,
+  special case violet, method applied to a problem amber, shared source and data grey, related
+  dashed grey. A legend names them; a click on a legend entry hides or shows that kind.
+- Hover shows the title or the names. A click on a paper opens a box with its title and its
+  connections in this map, with a button to open it. A click on an edge opens a box with the kind,
+  the strength and the quotes on both sides, and asks for the explanation (`connections.explain`,
+  kept once made). Without a model, the box says so and the quotes stay. A click on a method or
+  equation mark lists its names and the sentence in each paper that names it.
+- The map is read by a screen reader as a list: each paper with its connections, in the same
+  order as the drawing. The keyboard moves through the papers (arrows) and opens the box
+  (Enter).
+- Light and dark themes use the theme's colours; a cloud's colour is a fixed hue at low
+  opacity, the same in both themes.
+
+### 17.4 Proof
+
+- Core: the same papers give the same places; papers of one topic sit nearer each other than
+  papers of two topics; every place is inside the unit ball; a field needs two papers and is
+  named by its shared method; methods and equations show only when two papers share them.
+- Facade: `connections.map` over the bus with fake engines gives only the papers asked, and only
+  the edges between them.
+- End to end: the map opens from the library for a folder and for a selection. A click on an
+  edge shows its box with quotes. Shots in Light and Dark, and every layout case.
+
+## 18. Discover from one paper (founder's request, 2026-12-17)
+
+On the page of one paper, its map has a **Discover** button. It walks outward from the paper:
+the works it cites, and the works that cite it. Then, as many levels as the person chooses, it
+walks the references and citations of those works too, like Connected Papers. Each work's
+abstract is read from the open scholarly sources by DOI, and embedded. The works are drawn in
+3D with the same view as the library map (§17.3): close in meaning and in the citation graph is
+close in space.
+
+### 18.1 What the person chooses
+
+- **Levels:** 1, 2 or 3. Level 1 is the paper's own references and citations.
+- **Per work:** how many references and how many citing works are taken from each work, 5, 10 or
+  20, most cited first. At most 200 works in all; when the walk would go past that, the most
+  cited are kept.
+- Discover runs only when the network is allowed in Settings → Sources. The person presses the
+  button: nothing is asked by itself. Every request goes through the Knowledge engine (its
+  network log, its cache, its pacing).
+
+### 18.2 What is read
+
+- **The paper as a work:** found by its DOI, else by its exact title (`knowledge.scholar_search`).
+- **References** come from a new Knowledge command, `knowledge.work_references { work, limit }`
+  (OpenAlex `cited_by:`, else Semantic Scholar references). **Citing works** come from
+  `knowledge.citing`.
+- **Meaning:** "title. abstract" of each work is embedded with the library's embedding model,
+  cut to 900 characters. The paper itself uses its own profile vectors when it has been profiled.
+  A work with no abstract is embedded by its title alone.
+- **Already in the library:** a work whose DOI or arXiv id or exact title matches a paper of the
+  library is marked, and opens that paper.
+
+### 18.3 Where the works sit (core, pure)
+
+- Similarity of two works = 0.6 × the cosine of their vectors + 0.4 × how many neighbours they
+  share in the citation graph walked (Jaccard of their cited and citing works, within the walk).
+  That is bibliographic coupling and co-citation, as Connected Papers uses them. Distance is
+  1 − similarity.
+- The places come from the same MDS and force layout as the library map (§17.2), with links
+  pulling cited pairs together. They are deterministic.
+- Clusters are average-link groups, as in §17.2. Each is named by the two strongest words its
+  works' titles share (stop words out, by how rare they are in the walk).
+
+### 18.4 What is kept
+
+The walk is kept as a memo (kind `discovery`, by paper, levels and count per work), so opening
+it again asks nothing. *Discover again* walks anew. Asked again with the same choices, it reads
+the kept walk.
+
+### 18.5 How it looks
+
+- The view is the same 3D view as the library map. The paper is the big centre sphere. Works it
+  cites are blue, works citing it are orange, and works further out fade with their level. A
+  sphere's size is its citation count (log scale). A work in the library has a ring. Clouds are
+  the clusters, with their names.
+- Links: cites, as thin arrows from the citing work to the cited one.
+- Hover names the work. A click opens a box with the title, authors, year, venue, citation count,
+  abstract and how it is linked to the paper (cites it / cited by it / level 2 through …). The
+  box has buttons: open the paper if it is in the library, add its free copy if it has one
+  (`knowledge.fetch_fulltext`, the person's action), and open its page in the browser.
+- While walking, the view shows how far it is (works read, level), and the walk can be stopped.
+
+### 18.6 Proof
+
+- Knowledge: the references of a work are read from recorded replies.
+- Core: shared neighbours pull two works together; the same walk gives the same places; clusters
+  are named by their titles' words.
+- Facade, with fake engines: the walk goes as many levels as asked and no further. The count per
+  work is kept. The network off is an error before anything is asked. A kept walk asks nothing
+  again. A work in the library is marked.
+- End to end, with recorded scholarly replies: Discover from a paper shows the works and opens a
+  work's box.

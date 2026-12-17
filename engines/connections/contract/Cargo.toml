@@ -8,6 +8,7 @@ description = "Connections engine contract: typed, explained links between paper
 
 [dependencies]
 ep-types = { path = "../../../foundation/types" }
+ep-knowledge-contract = { path = "../../knowledge/contract" }
 serde.workspace = true
 schemars.workspace = true
 

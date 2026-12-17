@@ -108,6 +108,14 @@ pub mod url {
             base::OPENALEX
         )
     }
+    /// OpenAlex works a work cites (its references), most cited first.
+    #[must_use]
+    pub fn openalex_cited_by(id: &str, n: u32) -> String {
+        format!(
+            "{}/works?filter=cited_by:{id}&sort=cited_by_count:desc&per-page={n}",
+            base::OPENALEX
+        )
+    }
     /// OpenAlex works by ids.
     #[must_use]
     pub fn openalex_ids(ids: &[String]) -> String {
@@ -137,6 +145,15 @@ pub mod url {
     pub fn s2_citing(id: &str, n: u32) -> String {
         format!(
             "{}/paper/{}/citations?limit={n}&fields={S2_FIELDS}",
+            base::S2,
+            pid(id)
+        )
+    }
+    /// Semantic Scholar references of a paper.
+    #[must_use]
+    pub fn s2_references(id: &str, n: u32) -> String {
+        format!(
+            "{}/paper/{}/references?limit={n}&fields={S2_FIELDS}",
             base::S2,
             pid(id)
         )
@@ -429,6 +446,40 @@ impl Scholar {
         if let Some(id) = Self::s2_id(w) {
             match self
                 .get(ScholarName::SemanticScholar, &url::s2_citing(&id, n))
+                .await
+            {
+                Ok(b) => return Ok(parse::s2_list(&json(b))),
+                Err(e) => err = Some(e),
+            }
+        }
+        err.map_or(Ok(vec![]), Err)
+    }
+
+    /// The works a work cites (its references), most cited first: OpenAlex, else Semantic
+    /// Scholar.
+    ///
+    /// # Errors
+    /// Every source failed.
+    pub async fn references(&self, w: &Work, n: u32) -> Result<Vec<Work>, String> {
+        let mut err = None;
+        if let Some(id) = self.openalex_of(w).await {
+            match self
+                .get(ScholarName::OpenAlex, &url::openalex_cited_by(&id, n))
+                .await
+            {
+                Ok(Some(b)) => {
+                    let l = parse::openalex_list(&json(Some(b)));
+                    if !l.is_empty() {
+                        return Ok(l);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => err = Some(e),
+            }
+        }
+        if let Some(id) = Self::s2_id(w) {
+            match self
+                .get(ScholarName::SemanticScholar, &url::s2_references(&id, n))
                 .await
             {
                 Ok(b) => return Ok(parse::s2_list(&json(b))),

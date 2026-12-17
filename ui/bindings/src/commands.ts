@@ -5,12 +5,16 @@ import type * as T from "./types";
 export interface Commands {
   /** A method card of a paper's method sections or a Wikipedia page, made when needed */
   "connections.card": { input: T.CardQuery; output: T.MethodCard };
+  /** Walk the references and citations of one paper, levels deep, and lay them out in 3D */
+  "connections.discover": { input: T.DiscoverRequest; output: T.Discovery };
   /** One connection with its evidence */
   "connections.edge": { input: T.EdgeQuery; output: T.Edge };
   /** Check a connection against its quotes and explain it in one sentence */
   "connections.explain": { input: T.ExplainEdge; output: T.Edge };
   /** Papers and the typed edges between them, strongest first */
   "connections.graph": { input: T.GraphQuery; output: T.Graph };
+  /** The 3D map of a folder or of papers selected: places, fields, shared methods and equations */
+  "connections.map": { input: T.MapQuery; output: T.LibraryMap };
   /** One method: its names in every field, relations and papers */
   "connections.method": { input: T.MethodQuery; output: T.MethodNode };
   /** The methods a paper uses or names */
@@ -209,6 +213,8 @@ export interface Commands {
   "knowledge.set_network": { input: T.NetworkSetting; output: T.NetworkSetting };
   /** Where a term is defined and used in a paper */
   "knowledge.term_usage": { input: T.TermRequest; output: T.TermUsage };
+  /** The works a work cites (its references) */
+  "knowledge.work_references": { input: T.WorkRequest; output: T.Work[] };
   /** Citations of papers or references in a style (APA, IEEE, Chicago, ACS, Vancouver, Harvard, MLA) */
   "publishing.cite": { input: T.CiteRequest; output: T.Cited };
   /** Papers or references as a reference file (BibTeX, RIS, CSL-JSON, EndNote XML) */

@@ -737,6 +737,12 @@ impl Knowledge {
             |me, cx, i: WorkRequest| me.citing(&cx, i).await
         );
         reg!(
+            cmd::WORK_REFERENCES,
+            "The works a work cites (its references)",
+            Permission::scholarly(),
+            |me, cx, i: WorkRequest| me.work_references(&cx, i).await
+        );
+        reg!(
             cmd::RELATED,
             "Papers related to a work",
             Permission::scholarly(),

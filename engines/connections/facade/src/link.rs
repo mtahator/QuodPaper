@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::profile::{ParagraphRole, Profile};
-use ep_connections_contract::work::{PackNear, PackNearQuery};
+use ep_connections_contract::work::{LibraryMap, MapQuery, PackNear, PackNearQuery};
 use ep_connections_contract::{Edge, MethodUse, PaperId, errors, events};
-use ep_connections_core::fuse;
 use ep_connections_core::profile;
 use ep_connections_core::registry::Registry;
+use ep_connections_core::{fuse, map};
 use serde_json::json;
 
 use crate::gather::same_embedder;
@@ -71,6 +71,37 @@ impl Connections {
             }
         }
         Ok((reg, profiles))
+    }
+
+    /// The map of the papers asked for, or of every profiled paper (design §17.2).
+    pub(crate) async fn library_map(
+        &self,
+        cx: &Cx,
+        i: &MapQuery,
+    ) -> Result<LibraryMap, CommandError> {
+        let t = self.tables(cx).await?;
+        let (reg, profiles) = self.library_registry(cx).await?;
+        let edges = t.edges().map_err(store_failed)?;
+        let (chosen, missing) = match &i.papers {
+            None => (profiles.clone(), Vec::new()),
+            Some(ids) => {
+                let by: BTreeMap<PaperId, &Profile> =
+                    profiles.iter().map(|p| (p.paper, p)).collect();
+                let mut seen = BTreeSet::new();
+                let mut chosen = Vec::new();
+                let mut missing = Vec::new();
+                for id in ids.iter().filter(|id| seen.insert(**id)) {
+                    match by.get(id) {
+                        Some(p) => chosen.push((*p).clone()),
+                        None => missing.push(*id),
+                    }
+                }
+                (chosen, missing)
+            }
+        };
+        let mut m = map::library_map(&chosen, &profiles, &reg, &edges);
+        m.not_profiled = missing;
+        Ok(m)
     }
 
     /// Make every edge, node and method use again (design §16.7). Explanations of edges whose

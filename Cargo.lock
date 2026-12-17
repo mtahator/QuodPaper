@@ -1454,6 +1454,7 @@ dependencies = [
 name = "ep-connections-contract"
 version = "0.1.0"
 dependencies = [
+ "ep-knowledge-contract",
  "ep-types",
  "schemars 1.2.3",
  "serde",

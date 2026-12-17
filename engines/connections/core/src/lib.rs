@@ -19,11 +19,13 @@
 
 pub mod card;
 pub mod conformance;
+pub mod discover;
 pub mod explain;
 pub mod fake;
 pub mod fuse;
 pub mod graph;
 pub mod ladder;
+pub mod map;
 pub mod names;
 pub mod pack;
 pub mod ports;

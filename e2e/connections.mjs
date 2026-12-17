@@ -5,7 +5,7 @@
 //
 // Find connections reads the library on this computer; the Connected panel then lists the other
 // paper with its kind and the quotes on both sides; a quote of this paper goes to its page; the
-// map draws both papers; the paper's methods are listed; Settings has the Knowledge packs page.
+// library map draws the folder and the selection; Discover opens without asking the network; the paper's methods are listed; Settings has the Knowledge packs page.
 // Shots in Light and Dark.
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -66,19 +66,50 @@ try {
   const methods = await s.js(`document.querySelectorAll(".connected-list")[1]?.querySelectorAll(".connected-item").length ?? 0`);
   check("methods_in_this_paper", methods > 0, { methods });
 
-  await click(".connected-actions button", "Map");
-  const dots = await s.until(`document.querySelectorAll(".ep-dialog .connections-map .map-paper").length || null`, 10000);
-  await s.shot("connections-map-light.png");
-  check("map_draws_both_papers", dots === 2, { dots });
+  // Discover opens on the paper, empty: nothing is asked of the network by itself.
+  await click(".connected-actions button", "Discover");
+  const intro = await s.until(`document.querySelector(".discover-dialog .map-empty")?.textContent ?? null`, 10000);
+  await s.shot("connections-discover-light.png");
+  check("discover_opens_and_asks_nothing", /cites|citing/i.test(intro ?? ""), { intro: intro?.slice(0, 80) });
+  await click(".discover-dialog button", "Discover");
+  const off = await s.until(`document.querySelector(".discover-dialog p.error")?.textContent ?? null`, 10000);
+  check("discover_says_when_sources_are_off", /Sources/.test(off ?? ""), { off });
   await s.key("Escape");
 
+  // The library map: the folder shown, then the papers selected.
+  await s.js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
+  await s.until(`document.querySelector(".library-nav .nav-map") ? true : null`, 10000);
+  await click(".library-nav .nav-map");
+  const count = await s.until(`(() => { const t = document.querySelector(".map-view .map-title .small")?.textContent ?? ""; return /2 papers · 1 connection/.test(t) ? t : null; })()`, 15000);
+  await sleep(600);
+  await s.shot("connections-library-map-light.png");
+  check("library_map_places_both_papers_and_their_connection", !!count, { count });
+  const legend = await s.js(`[...document.querySelectorAll(".map-view .map-legend-item")].map((x) => x.textContent)`);
+  check("connections_are_coloured_by_kind_in_a_legend", legend.some((x) => /Same equation|Method applied|Same method/.test(x)), { legend });
+  // Click the connection: the box names its kind and asks the model why.
+  const listed = await s.js(`document.querySelector(".map-view ul.sr-only")?.textContent ?? ""`);
+  check("map_has_a_list_for_screen_readers", /Same equation|Method applied|Same method/.test(listed), { listed: listed.slice(0, 120) });
+  await s.js(`(() => { const c = document.querySelector(".map-view .map-canvas"); c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+  const box = await s.until(`document.querySelector(".map-view .map-box")?.textContent ?? null`, 5000);
+  await s.shot("connections-library-map-box.png");
+  check("a_paper_box_lists_its_connections", /Same equation|Method applied|Same method/.test(box ?? ""), { box: box?.slice(0, 120) });
+  await s.js(`document.querySelector(".map-view .map-box .map-box-link")?.click()`);
+  const why = await s.until(`(() => { const t = document.querySelector(".map-view .map-why")?.textContent ?? ""; return t && !/Explaining/.test(t) ? t : null; })()`, 20000);
+  check("a_connection_box_explains_or_says_why_it_cannot", (why ?? "").length > 10, { why: why?.slice(0, 120) });
+
   await theme("Dark");
-  await s.shot("connections-panel-dark.png");
-  await click(".connected-actions button", "Map");
-  await s.until(`document.querySelector(".ep-dialog .connections-map") ? true : null`, 10000);
-  await s.shot("connections-map-dark.png");
-  await s.key("Escape");
+  await sleep(400);
+  await s.shot("connections-library-map-dark.png");
   await theme("Light");
+
+  // The papers selected: only they are drawn.
+  await click(".library-nav .nav-item", "All papers");
+  await s.until(`document.querySelectorAll(".paper-item .paper-check").length >= 2 || null`, 10000);
+  await s.js(`document.querySelector(".paper-item .paper-check").click()`);
+  await click(".library-selection button", "Map");
+  const one = await s.until(`(() => { const t = document.querySelector(".map-view .map-title .small")?.textContent ?? ""; return /1 selected/i.test(t) && /1 papers? · 0 connections/.test(t) ? t : null; })()`, 15000);
+  check("the_map_of_a_selection_has_only_those_papers", !!one, { one });
+  await click(".library-nav .nav-item", "All papers");
 
   await s.key(",", { ctrl: true });
   await s.until(`document.querySelector(".ep-dialog .settings") ? true : null`, 5000);

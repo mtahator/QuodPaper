@@ -85,7 +85,7 @@ pub fn equation<'a>(a: &'a Profile, b: &'a Profile) -> Option<EquationHit<'a>> {
 /// How much an equation is the paper's own problem (design §16.7): named or given again,
 /// in the method or the abstract; a paper that lists many equations (a benchmark of
 /// several PDEs) holds each one less.
-fn central(p: &Profile, e: &ProfileEquation) -> f64 {
+pub(crate) fn central(p: &Profile, e: &ProfileEquation) -> f64 {
     let role = match e.role {
         ParagraphRole::Method | ParagraphRole::Abstract => 1.0,
         ParagraphRole::Data | ParagraphRole::Results | ParagraphRole::Conclusion => 0.8,
@@ -254,7 +254,7 @@ fn dot(a: &[f32], b: &[f32]) -> f64 {
 
 /// Paragraphs that speak for a paper by meaning: its abstract and method paragraphs (the first
 /// eight paragraphs when it has neither).
-fn telling(p: &Profile) -> Vec<usize> {
+pub(crate) fn telling(p: &Profile) -> Vec<usize> {
     let v: Vec<usize> = p
         .paragraphs
         .iter()

@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 /// Command names.
 pub mod commands {
@@ -49,6 +49,10 @@ pub mod commands {
     pub const CARD: &str = "connections.card";
     /// Check an edge and explain it in one sentence (E9).
     pub const EXPLAIN: &str = "connections.explain";
+    /// The 3D map of a folder or of papers selected (design §17).
+    pub const MAP: &str = "connections.map";
+    /// Walk the references and citations of one paper (design §18).
+    pub const DISCOVER: &str = "connections.discover";
 }
 
 /// Events.
@@ -57,6 +61,8 @@ pub mod events {
     pub const CHANGED: &str = "connections.changed";
     /// Progress of `profile_library`: `{ done, total, paper }`.
     pub const PROFILING: &str = "connections.profiling";
+    /// How far a walk of references and citations is: `{ paper, level, read, works }`.
+    pub const DISCOVERING: &str = "connections.discovering";
 }
 
 /// Error kinds.

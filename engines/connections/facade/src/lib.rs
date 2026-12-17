@@ -2,6 +2,7 @@
 //! (E3), cards (E4), the registry (E5), packs (E6), sources (E7), edges (E8) and explanations
 //! (E9), over the engine's tables and the pack shelf.
 
+mod discover;
 mod gather;
 mod link;
 mod model;
@@ -14,7 +15,8 @@ use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, S
 pub use ep_connections_contract as contract;
 use ep_connections_contract::profile::{ProfileInfo, ProfileLibrary, ProfileRequest};
 use ep_connections_contract::work::{
-    CardRequest, ExplainRequest, PackInstall, PackNearQuery, PackRemove, SourcesQuery, TraceRequest,
+    CardRequest, DiscoverRequest, ExplainRequest, MapQuery, PackInstall, PackNearQuery, PackRemove,
+    SourcesQuery, TraceRequest,
 };
 use ep_connections_contract::{
     Edge, EdgeQuery, GraphQuery, MethodNode, MethodQuery, MethodsQuery, RelatedQuery, Status,
@@ -302,6 +304,18 @@ impl Connections {
             "Check a connection against its quotes and explain it in one sentence",
             Permission::create(),
             |me, cx, i: ExplainRequest| me.explain(cx, &i).await
+        );
+        reg!(
+            cmd::MAP,
+            "The 3D map of a folder or of papers selected: places, fields, shared methods and equations",
+            Permission::read(),
+            |me, cx, i: MapQuery| me.library_map(cx, &i).await
+        );
+        reg!(
+            cmd::DISCOVER,
+            "Walk the references and citations of one paper, levels deep, and lay them out in 3D",
+            Permission::scholarly(),
+            |me, cx, i: DiscoverRequest| me.discover(cx, &i).await
         );
         Ok(())
     }

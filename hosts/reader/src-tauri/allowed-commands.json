@@ -3,8 +3,10 @@
   "main": [
     "connections.card",
     "connections.edge",
+    "connections.discover",
     "connections.explain",
     "connections.graph",
+    "connections.map",
     "connections.method",
     "connections.methods",
     "connections.pack_install",
@@ -62,6 +64,7 @@
     "knowledge.chat",
     "knowledge.chats",
     "knowledge.citing",
+    "knowledge.work_references",
     "knowledge.digest_library",
     "knowledge.digest_paper",
     "knowledge.digest_status",

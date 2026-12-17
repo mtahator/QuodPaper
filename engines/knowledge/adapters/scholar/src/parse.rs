@@ -216,6 +216,8 @@ pub fn s2_list(v: &Value) -> Vec<Work> {
         .filter_map(|x| {
             if x["citingPaper"].is_object() {
                 s2(&x["citingPaper"])
+            } else if x["citedPaper"].is_object() {
+                s2(&x["citedPaper"])
             } else {
                 s2(x)
             }

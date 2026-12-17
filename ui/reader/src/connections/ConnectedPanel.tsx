@@ -9,10 +9,10 @@ import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount }
 
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
-import { ConnectionsMap } from "./ConnectionsMap";
+import { DiscoverView } from "./DiscoverView";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 
-export function ConnectedPanel(props: { paper: { id: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+export function ConnectedPanel(props: { paper: { id: string; title?: string | null; original_name?: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
   const [edges] = createResource(() => [props.paper.id, version()] as const, ([id]) => related(id).catch(() => [] as Edge[]));
   const [uses] = createResource(() => [props.paper.id, version()] as const, ([id]) => methods(id).catch(() => [] as MethodUse[]));
@@ -43,8 +43,8 @@ export function ConnectedPanel(props: { paper: { id: string }; onGoTo: (page: nu
         <Button icon="network" disabled={busy()} onClick={() => void find()}>
           {busy() ? t("connections.finding") : edges()?.length ? t("connections.refresh") : t("connections.find")}
         </Button>
-        <Button icon="maximize-2" onClick={() => setMap(true)}>
-          {t("connections.map")}
+        <Button icon="globe" onClick={() => setMap(true)}>
+          {t("discover.action")}
         </Button>
       </div>
       <Show when={edges() !== undefined} fallback={<p class="muted">{t("viewer.loading")}</p>}>
@@ -75,7 +75,7 @@ export function ConnectedPanel(props: { paper: { id: string }; onGoTo: (page: nu
         </ul>
       </Show>
       <Show when={map()}>
-        <ConnectionsMap focus={props.paper.id} onClose={() => setMap(false)} />
+        <DiscoverView paper={props.paper} onClose={() => setMap(false)} />
       </Show>
     </div>
   );

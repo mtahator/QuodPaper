@@ -473,6 +473,14 @@ export type Cite = {
   quote: string;
 };
 
+/** One work citing another, within a walk. */
+export interface CiteLink {
+  /** The citing work (an index into `works`). */
+  from: number;
+  /** The cited work. */
+  to: number;
+}
+
 /** Input of `publishing.cite`. */
 export interface CiteRequest {
   /** What to cite, in order. */
@@ -841,6 +849,72 @@ export type DigestStatus = {
 
 /** Why making digests waits. */
 export type DigestWaiting = "battery";
+
+/** A group of works close in meaning and in citations. */
+export interface DiscoverCluster {
+  /** Its centre. */
+  centre: number[];
+  /** Its name: the words its titles share. */
+  name: string;
+  /** How far its works reach from the centre. */
+  radius: number;
+  /** Its works (indexes into `works`). */
+  works: number[];
+}
+
+/** Walk outward from one paper through its references and the works citing it (design §18). */
+export interface DiscoverRequest {
+  /** Walk anew instead of reading the walk kept. */
+  again?: boolean;
+  /** Ask nothing: the newest walk kept for the paper, whatever its choices, else `not_found`. */
+  kept_only?: boolean;
+  /** How many levels: 1 to 3. */
+  levels: number;
+  /** The paper to start from. */
+  paper: PaperId;
+  /** How many references and how many citing works are taken from each work: 5 to 20. */
+  per_work: number;
+}
+
+/** One work of a walk. */
+export type DiscoveredWork = {
+  /** Place in the unit ball. */
+  at: number[];
+  /** Its cluster (an index into `clusters`). */
+  cluster?: number | null;
+  /** Whether its meaning was embedded (else it is placed by its links alone). */
+  embedded: boolean;
+  /** The library's paper it is, when it is in the library. */
+  in_library?: PaperId | null;
+  /** 0 for the paper, then 1 to 3. */
+  level: number;
+  /** How it was first reached. */
+  reached: Reached;
+  /** The work it was first reached from (an index into `works`). */
+  via?: number | null;
+  /** What the scholarly sources know of it. */
+  work: Work;
+};
+
+/** A walk of references and citations, laid out in 3D. */
+export interface Discovery {
+  /** Whether the walk stopped at its limit of works. */
+  capped: boolean;
+  /** Groups of works. */
+  clusters: DiscoverCluster[];
+  /** Levels walked. */
+  levels: number;
+  /** Who cites whom, within the walk. */
+  links: CiteLink[];
+  /** When it was walked (milliseconds since 1970). */
+  made_ms: number;
+  /** The paper it started from. */
+  paper: PaperId;
+  /** References and citing works taken from each work. */
+  per_work: number;
+  /** The works; the first is the paper itself. */
+  works: DiscoveredWork[];
+}
 
 /** Output of `document.info`: everything the viewer needs before drawing anything. */
 export interface DocInfo {
@@ -1557,6 +1631,20 @@ export interface LibraryExported {
   papers: number;
 }
 
+/** The map of a folder or of papers selected (design §17). */
+export interface LibraryMap {
+  /** The edges between them, strongest first. */
+  edges: Edge[];
+  /** The fields (clouds). */
+  fields: MapField[];
+  /** Shared methods and equations. */
+  marks: MapMark[];
+  /** Papers asked for that are not profiled yet. */
+  not_profiled: PaperId[];
+  /** The papers, profiled ones only. */
+  papers: MapPaper[];
+}
+
 /** Caps on the size of a result. Counts always include every occurrence. */
 export interface Limits {
   /** Most characters of context returned in total (keeps a model's context small). */
@@ -2044,6 +2132,57 @@ export type LookAtFigures = {
   stream?: ExplainStream | null;
 };
 
+/** A field of the map: a cloud of papers close in meaning, named by what they share. */
+export interface MapField {
+  /** Its centre. */
+  centre: number[];
+  /** Its name. */
+  name: string;
+  /** What gives the name: `method`, `equation` or `terms`. */
+  named_by: string;
+  /** Its papers (indexes into `papers`). */
+  papers: number[];
+  /** Its radius. */
+  radius: number;
+}
+
+/** A method or an equation that papers of the map share. */
+export interface MapMark {
+  /** Its place. */
+  at: number[];
+  /** The method node id, or the equation family. */
+  id: string;
+  /** Method or equation. */
+  kind: MarkKind;
+  /** Its name. */
+  name: string;
+  /** All its names (for a method, across fields). */
+  names: string[];
+  /** Where each paper uses it. */
+  uses: MarkUse[];
+}
+
+/** One paper on the map (design §17.2). */
+export type MapPaper = {
+  /** Its place in the unit ball. */
+  at: number[];
+  /** Its field (index into `fields`), when it belongs to one. */
+  field?: number | null;
+  /** The paper. */
+  paper: PaperId;
+  /** Whether its place came from its meaning (it has vectors). */
+  placed_by_meaning: boolean;
+};
+
+/** `connections.map` input: the papers to draw (all profiled papers when absent). */
+export type MapQuery = {
+  /** The papers of the folder shown, or the papers selected. */
+  papers?: PaperId[] | null;
+};
+
+/** What a mark on the map stands for. */
+export type MarkKind = "method" | "equation";
+
 /** Input of `document.annotations_mark`: name a step, or take its name off. */
 export type MarkStep = {
   /** The name (at most 80 characters); missing or empty takes the mark off. */
@@ -2053,6 +2192,18 @@ export type MarkStep = {
   /** The step (0: the paper as it was first opened). */
   step: number;
 };
+
+/** Where a paper names a method or gives an equation. */
+export interface MarkUse {
+  /** The name or the equation as the paper writes it. */
+  as_written: string;
+  /** Its page. */
+  page: number;
+  /** The paper (index into `papers`). */
+  paper: number;
+  /** The sentence. */
+  quote: string;
+}
 
 /** How a citation is printed. */
 export type MarkerStyle = "bracket" | "superscript" | "author_year" | "narrative" | "link";
@@ -3225,6 +3376,9 @@ export interface QuotedPoint {
   /** The point, short. */
   text: string;
 }
+
+/** How a work was reached from the one before it. */
+export type Reached = "start" | "reference" | "citing";
 
 /** Where the reader was in a paper, and how it was shown. */
 export type ReadingState = {
