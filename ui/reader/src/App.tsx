@@ -36,7 +36,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
-import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek as setPeekCard, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
+import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
 import { importPdf, openDefaultLibrary, refresh } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
@@ -119,7 +119,10 @@ export function App(): JSX.Element {
   const [urlPrompt, setUrlPrompt] = createSignal(false);
   const [savingPdf, setSavingPdf] = createSignal(false);
   const [showSaved, setShowSaved] = createSignal(false);
-  const [peek, setPeek] = createSignal(false);
+  // Focus mode's top bar, shown while the pointer is at the top edge; hidden again whenever focus
+  // mode starts or ends.
+  const [barShown, setBarShown] = createSignal(false);
+  createEffect(on(focusMode, () => setBarShown(false), { defer: true }));
   const [modelDialog, setModelDialog] = createSignal(false);
   const [addingText, setAddingText] = createSignal(false);
   // The find bar over the focused pane (design language §17.4).
@@ -193,7 +196,7 @@ export function App(): JSX.Element {
     const p = untrack(picked);
     if (p && !shown.includes(p.paper)) setPicked(null);
   });
-  createEffect(on(() => paperOnScreen()?.id, () => setPeekCard(null), { defer: true }));
+  createEffect(on(() => paperOnScreen()?.id, () => setPeek(null), { defer: true }));
 
   // "Saved" shows for two seconds after each change (guideline §9.3).
   createEffect(
@@ -676,11 +679,11 @@ export function App(): JSX.Element {
   const unsaved = (): boolean => !!(current().paper && annotationsOf(current().paper?.id ?? "")?.unsaved);
 
   return (
-    <div class="app" classList={{ "focus-mode": focusMode(), peek: focusMode() && peek() }}>
+    <div class="app" classList={{ "focus-mode": focusMode(), "bar-shown": focusMode() && barShown() }}>
       <Show when={focusMode()}>
-        <div class="peek-zone" onPointerEnter={() => setPeek(true)} />
+        <div class="bar-zone" onPointerEnter={() => setBarShown(true)} />
       </Show>
-      <header class="topbar" onPointerLeave={() => setPeek(false)}>
+      <header class="topbar" onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
           <IconButton icon="library" label={t("library.title")} shortcut="Ctrl+L" pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)} />
           <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} disabled={session.showLibrary} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />

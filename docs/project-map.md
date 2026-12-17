@@ -280,11 +280,13 @@ practice: page popup dialog panel setting
 - Rules: design language §5.4 and §9.9; where they come from: `docs/design/review-2026-11-24-layout.md`.
 - One `Dialog` in `ui/kit/src/components.tsx`, sizes in `ui/kit/src/kit.css` (440, sheet 640); the body scrolls. Settings: `ui/reader/src/shell/Settings.tsx`.
 - The paper keeps 320 px; side panels give way in `ui/reader/src/shell/frame.ts`.
+- Focus mode (F11, `focusMode` in `ui/reader/src/shell/frame.ts`) marks the app root `focus-mode`, and `bar-shown` while its top bar is back at the top edge (`App.tsx`, `reader.css`). The root holds every part, so a class on it never shares a name with a part's class. Until 2026-12-17 the bar's class was `peek`, which made the whole window the hover card's `position: fixed` box: 0 px wide, and the page went blank.
 - `ui/kit/scripts/widths.mjs` refuses widths on content (`pnpm lint`); a new surface is added to its list.
 - best: the container owns the width, nothing spills — `test:nothing_spills_out_of_its_box`
 - best: no control is cut off, nothing leaves the window — `test:no_control_is_cut_off` `test:nothing_leaves_the_window`
 - best: controls do not touch — `test:controls_do_not_touch`
 - best: the paper keeps its room — `test:paper_keeps_room`
+- best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
 - Settings in pages (design §17.19): Appearance, Assistant, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
 - best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`

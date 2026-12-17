@@ -229,6 +229,11 @@ try {
   check("hide_marks", !!hidden && !!shownAgain, { hidden, shownAgain });
   await s.key("F11");
   const focus = await s.until(`document.querySelector(".app.focus-mode") && !document.querySelector(".tool-rail")?.offsetParent ? true : null`);
+  // Its top bar comes back at the top edge, and the page stays where it is.
+  const pageAt = await s.js(`(() => { const r = document.querySelector(".pane.focused .page").getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; })()`);
+  await s.js(`document.querySelector(".bar-zone").dispatchEvent(new PointerEvent("pointerenter"))`);
+  const barBack = await s.until(`document.querySelector(".app.bar-shown") && getComputedStyle(document.querySelector(".topbar")).transform === "none" ? (() => { const a = document.querySelector(".app").getBoundingClientRect(); const r = document.querySelector(".pane.focused .page").getBoundingClientRect(); return { app: Math.round(a.width), win: innerWidth, page: [Math.round(r.x), Math.round(r.width)] }; })() : null`);
+  check("focus_mode_top_bar_keeps_the_page", !!barBack && barBack.app === barBack.win && barBack.page[0] === pageAt[0] && barBack.page[1] === pageAt[1], { pageAt, barBack });
   await s.key("F11");
   check("focus_mode", !!focus, focus);
 

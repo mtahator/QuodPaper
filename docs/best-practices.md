@@ -18,7 +18,8 @@ tags: page, screen, view, tab, library
 - do: keep what was found or written when the person goes elsewhere and comes back (state outside the view)
 - do: add it to `e2e/layout.mjs` (name under PARTS, file under `covers:`)
 - never: a width or a colour on content; work on the interactive path that could be in the background
-- proof: `test:every_part_opens` `test:nothing_spills_out_of_its_box` `test:paper_keeps_room` `test:coming_back_keeps_what_was_found` `test:commands_act_on_the_paper_on_screen`
+- never: a class on the app root (focus mode and the like) with the name of a part's class; the root holds every part
+- proof: `test:every_part_opens` `test:nothing_spills_out_of_its_box` `test:paper_keeps_room` `test:coming_back_keeps_what_was_found` `test:commands_act_on_the_paper_on_screen` `test:the_app_state_classes_belong_to_no_part`
 - done: `node e2e/layout.mjs`, `node e2e/screens.mjs`, the page's own suite
 
 ## popup A pop-up: card, popover, menu or toolbar

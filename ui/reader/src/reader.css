@@ -252,11 +252,11 @@
   box-shadow: var(--shadow-1);
 }
 
-.focus-mode.peek .topbar {
+.focus-mode.bar-shown .topbar {
   transform: none;
 }
 
-.peek-zone {
+.bar-zone {
   position: fixed;
   inset: 0 0 auto;
   height: 6px;
