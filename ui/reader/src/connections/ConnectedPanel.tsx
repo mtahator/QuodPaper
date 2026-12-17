@@ -3,6 +3,7 @@
 // on request; the methods this paper names, with their other names, their cited sources and a
 // method card; pages of the knowledge packs near the paper.
 
+import { BusError } from "@electropaper/bindings";
 import type { MessageKey } from "@electropaper/kit";
 import { Button, Icon, showToast, t } from "@electropaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
@@ -94,7 +95,8 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
       const e = await explain(props.edge.id);
       setSentence(e.explanation ?? t("connections.no_explanation"));
     } catch (e) {
-      showToast(String(e));
+      const kind = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
+      showToast(kind === "no_model" ? t("map.no_model") : t("map.model_failed"));
     } finally {
       setExplaining(false);
     }

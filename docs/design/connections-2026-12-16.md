@@ -1319,7 +1319,9 @@ paper builds on or what to read next.
    characters) and few other works do, a name not given to another group; else the two words its
    titles share most; else none, and the reader names it "Around “…”" after its most cited work.
 3. **Flat by default** (`DiscoveredWork.flat`), like the map: fitted, dragged, zoomed; groups as
-   soft shapes with their names; 3D one click away.
+   grey shapes with their names (colour is kept for the kind of work alone); 3D one click away,
+   where names that would cover others are left out. Changing the levels or works per work says
+   that the map shown is of the earlier choice until Discover is pressed.
 4. **Every work has a short name** where there is room: "Surname et al. Year" when the sources
    know them, else its title cut short; the paper's own title is always written.
 5. **A pane beside it**: with nothing chosen, what the walk found (works it cites, works citing it,

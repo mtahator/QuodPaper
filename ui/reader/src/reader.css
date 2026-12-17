@@ -5836,6 +5836,9 @@ body,
   flex: 1;
   min-height: 0;
 }
+.discover-stale {
+  color: var(--warning, var(--fg-muted));
+}
 .discover-walk {
   display: flex;
   flex-wrap: wrap;

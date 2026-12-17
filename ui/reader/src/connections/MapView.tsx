@@ -332,7 +332,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       const top = Math.min(...ps.map((p) => p.y));
       const cx = ps.reduce((s, p) => s + p.x, 0) / Math.max(1, ps.length);
       const text = f.name;
-      return { id: `f${fi}`, text, x: cx, y: top - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: true, above: true };
+      return { id: `f${fi}`, text, x: cx, y: top - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: !depth, above: true };
     });
     const placedTopics = placeLabels(topicWishes, dots, w, h, blocked);
     ctx.font = "500 11.5px system-ui, sans-serif";
@@ -470,6 +470,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   };
   const down = (e: PointerEvent): void => {
     setSpinning(false);
+    setHover(null);
     drag = { ...local(e), moved: false };
     canvas.setPointerCapture(e.pointerId);
   };
@@ -564,6 +565,11 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
         </div>
         <div class="map-tools">
           <input class="ep-input map-find" type="search" placeholder={t("map.find")} aria-label={t("map.find")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={findKeys} />
+          <Show when={query().trim().length >= 2}>
+            <span class="muted small" aria-live="polite">
+              {t("map.found", { n: matches().size })}
+            </span>
+          </Show>
           <Segmented label={t("map.links")} value={links()} onChange={setLinks} options={[{ value: "strong", label: t("map.links_strong") }, { value: "all", label: t("map.links_all") }]} />
           <Segmented label={t("map.view")} value={mode()} onChange={setMode} options={[{ value: "flat", label: t("map.flat") }, { value: "depth", label: t("map.depth") }]} />
           <Show when={(map()?.not_profiled.length ?? 0) > 0}>
@@ -857,7 +863,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
         return { text: e.explanation ?? t("connections.no_explanation"), made: !!e.explanation, failed: false };
       } catch (err) {
         const kind = err instanceof BusError ? (err.error.code === "failed" ? err.error.kind : err.error.code) : "";
-        return { text: kind === "no_model" ? t("map.no_model") : String(err), made: false, failed: true };
+        return { text: kind === "no_model" ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
       }
     },
   );

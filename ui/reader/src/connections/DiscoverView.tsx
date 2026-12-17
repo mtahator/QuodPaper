@@ -15,11 +15,10 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { byline, fetchCopy, openPaper } from "../references/state";
 import { KIND_COLOUR, byWeight, capital, kindsPresent, mostCited, workLabel, workRadius } from "./discoverLook";
-import { FIELD_HUES, flatOf, isDark, legendRect } from "./MapView";
+import { flatOf, isDark, legendRect } from "./MapView";
 import { type Camera, DEFAULT_CAMERA, clamp, pick, project } from "./scene";
 import { FITTED, type Pt, type View, fitTo, hull, placeLabels, shortTitle, toScreen, zoomAt } from "./view2d";
 
-const hueOf = (c: number): number => FIELD_HUES[c % FIELD_HUES.length] ?? 212;
 
 /** How a work is linked to the paper, in words. */
 export function reachedText(d: Discovery, i: number, title: (k: number) => string): string {
@@ -206,7 +205,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         const ring = hull(c.works.filter(visible).map((i) => pts[i]).filter((p): p is (typeof pts)[number] => !!p));
         if (!ring.length) return;
         const chosen = sel?.kind === "group" && sel.index === ci;
-        rctx.fillStyle = rctx.strokeStyle = `hsl(${hueOf(ci)}, ${dark ? 55 : 70}%, ${dark ? 45 : 60}%)`;
+        rctx.fillStyle = rctx.strokeStyle = dark ? "hsl(220, 12%, 55%)" : "hsl(220, 14%, 55%)";
         rctx.globalAlpha = chosen ? 1 : sel?.kind === "group" ? 0.45 : 0.8;
         rctx.lineJoin = "round";
         rctx.lineWidth = pad * 2;
@@ -291,7 +290,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         .filter((p): p is (typeof pts)[number] => !!p);
       if (!ps.length) return [];
       const text = groupName(ci);
-      return [{ id: `g${ci}`, text, x: ps.reduce((s, p) => s + p.x, 0) / ps.length, y: Math.min(...ps.map((p) => p.y)) - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: true, above: true }];
+      return [{ id: `g${ci}`, text, x: ps.reduce((s, p) => s + p.x, 0) / ps.length, y: Math.min(...ps.map((p) => p.y)) - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: !depth, above: true }];
     });
     const placedGroups = placeLabels(groupWishes, dots, w, h, blocked);
     ctx.font = "500 11.5px system-ui, sans-serif";
@@ -332,7 +331,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     ctx.font = "650 12.5px system-ui, sans-serif";
     for (const l of placedGroups) {
       const ci = Number(l.id.slice(1));
-      ctx.fillStyle = `hsl(${hueOf(ci)}, ${dark ? 65 : 60}%, ${dark ? 72 : 36}%)`;
+      ctx.fillStyle = fg;
       ctx.globalAlpha = sel?.kind === "group" && sel.index !== ci ? 0.45 : 1;
       halo(texts.get(l.id) ?? "", l.x, l.y + 1);
       hits.push({ id: l.id, x: l.x + l.w / 2, y: l.y + l.h / 2, r: Math.max(l.w, l.h) / 2, z: -1 });
@@ -463,6 +462,11 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
                 if (first !== undefined) setPicked({ kind: "work", index: first });
               }
             }} />
+            <Show when={query().trim().length >= 2}>
+              <span class="muted small" aria-live="polite">
+                {t("map.found", { n: matches().size })}
+              </span>
+            </Show>
             <Segmented label={t("map.view")} value={mode()} onChange={setMode} options={[{ value: "flat", label: t("map.flat") }, { value: "depth", label: t("map.depth") }]} />
             <button type="button" class="map-box-close" aria-label={t("common.close")} onClick={() => props.onClose()}>
               <Icon name="x" size={16} />
@@ -479,7 +483,10 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
               {fresh() ? t("discover.again") : t("discover.run")}
             </Button>
           </Show>
-          <Show when={found()}>{(d) => <span class="muted small">{t("discover.count", { n: d().works.length - 1, pool: d().pool - 1, b: d().bibliography, l: d().levels })}{d().capped ? ` · ${t("discover.capped")}` : ""}</span>}</Show>
+          <Show when={found()}>{(d) => <span class="muted small">{t(d().levels === 1 ? "discover.count_one" : "discover.count", { n: d().works.length - 1, pool: d().pool - 1, b: d().bibliography, l: d().levels })}{d().capped ? ` · ${t("discover.capped")}` : ""}</span>}</Show>
+          <Show when={found() && !fresh() && !running()}>
+            <span class="small discover-stale">{t("discover.stale", { l: found()?.levels ?? 1, w: found()?.per_work ?? 10 })}</span>
+          </Show>
         </div>
         <div class="map-body">
           <div class="map-stage discover-stage">
@@ -501,6 +508,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
               aria-label={mode() === "flat" ? t("discover.canvas_label") : t("discover.canvas_label_3d")}
               onPointerDown={(e) => {
                 setSpinning(false);
+                setHover(null);
                 drag = { ...local(e), moved: false };
                 canvas.setPointerCapture(e.pointerId);
               }}
@@ -615,7 +623,7 @@ function WorkLink(props: { found: Discovery; index: number; onPick: (p: Picked) 
         <span class="map-link-text">
           <span class="map-edge-title">{shortTitle(w()?.work.title ?? "", 80)}</span>
           <span class="muted small">
-            {[w()?.work.year, w()?.work.cited_by !== null && w()?.work.cited_by !== undefined ? t("discover.cited_short", { n: w()?.work.cited_by ?? 0 }) : null, w()?.in_library ? t("discover.legend_library") : null].filter(Boolean).join(" · ")}
+            {[workLabel(w()?.work ?? { title: "" }) !== shortTitle(w()?.work.title ?? "", 28) ? workLabel(w()?.work ?? { title: "" }) : w()?.work.year, w()?.work.cited_by !== null && w()?.work.cited_by !== undefined ? t("discover.cited_short", { n: w()?.work.cited_by ?? 0 }) : null, w()?.in_library ? t("discover.legend_library") : null].filter(Boolean).join(" · ")}
           </span>
         </span>
       </button>
@@ -646,7 +654,7 @@ function DiscoverOverview(props: { found: Discovery; groupName: (g: number) => s
             {(c, ci) => (
               <li>
                 <button type="button" class="map-topic" onClick={() => props.onPick({ kind: "group", index: ci() })}>
-                  <span class="map-swatch round" style={{ background: `hsl(${hueOf(ci())}, 65%, 50%)` }} />
+                  <span class="map-swatch round" style={{ background: "var(--fg-muted)" }} />
                   <span class="map-topic-name">{props.groupName(ci())}</span>
                   <span class="muted small">{c.works.length}</span>
                 </button>
@@ -690,7 +698,7 @@ function GroupPane(props: { found: Discovery; index: number; name: string; onPic
       {(g) => (
         <>
           <p class="map-box-kind">
-            <span class="map-swatch round" style={{ background: `hsl(${hueOf(props.index)}, 65%, 50%)` }} />
+            <span class="map-swatch round" style={{ background: "var(--fg-muted)" }} />
             {t("discover.group")}
           </p>
           <h3 class="map-pane-title">{props.name}</h3>
@@ -742,7 +750,7 @@ function WorkPane(props: { found: Discovery; index: number; work: DiscoveredWork
       <p class="small">{props.text}</p>
       <Show when={group() !== null}>
         <button type="button" class="map-chip" onClick={() => props.onPick({ kind: "group", index: group() ?? 0 })}>
-          <span class="map-swatch round" style={{ background: `hsl(${hueOf(group() ?? 0)}, 65%, 50%)` }} />
+          <span class="map-swatch round" style={{ background: "var(--fg-muted)" }} />
           {props.groupName(group() ?? 0)}
         </button>
       </Show>
