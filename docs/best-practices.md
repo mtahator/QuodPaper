@@ -27,8 +27,9 @@ tags: popup, popover, card, menu, tooltip, selection bar
 - do: close on Esc and on a click elsewhere; a hover pop-up also on scroll and on leaving; give the focus back
 - do: work with touch (a tap opens what a hover opens) and with the keyboard
 - do: stop the work it started when it closes
+- do: a field in it keeps typing and caret keys, a focused button keeps Space; a key handler around it asks `fieldKeeps` (the keymap) or `pageTakes` (the page)
 - never: open by itself; change the zoom or the place in the paper; a layer over the page that takes the pointer
-- proof: `test:nothing_leaves_the_window` `test:card_does_not_cover_the_word` `test:esc_closes` `test:hover_popover_closes_on_scroll` `test:text_not_covered`
+- proof: `test:nothing_leaves_the_window` `test:card_does_not_cover_the_word` `test:esc_closes` `test:hover_popover_closes_on_scroll` `test:text_not_covered` `test:a_field_in_the_page_keeps_its_keys`
 - done: `node e2e/layout.mjs`, the suite of the part it belongs to
 
 ## dialog A dialog or a sheet
