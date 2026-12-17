@@ -12,7 +12,7 @@ import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, pr
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
-import { attachFiles, attachmentsOf, detach, refreshAttachments, supplementPapers, supplements } from "../intel/attachments";
+import { attachFiles, attachmentsOf, detach, notAttached, refreshAttachments, supplementPapers, supplements } from "../intel/attachments";
 import { AskView } from "./AskView";
 import { BrainMark } from "./BrainMark";
 import { FolderPath, FolderTiles, FolderTree, dropOn, folderMenu, setDropOn } from "./LibraryFolders";
@@ -252,6 +252,13 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     });
   });
 
+  // Attach files to a paper: each on its own, the ones that did not go are named in one message.
+  const attach = async (p: Paper): Promise<void> => {
+    const r = await attachFiles(p.id, t("supplement.attach"));
+    if (r.attached > 0) showToast(r.attached === 1 ? t("supplement.attached_one") : t("supplement.attached", { n: r.attached }));
+    if (r.failed.length > 0) props.onError(new Error(notAttached(r.failed)));
+  };
+
   const menu = (at: DOMRect, p: Paper): void =>
     openMenu(
       titleOf(p),
@@ -265,7 +272,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
           .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => void navigator.clipboard.writeText(e.citekey ?? "").then(() => showToast(t("cite.copied"))) })),
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
-        { label: t("supplement.attach"), icon: "file-plus", run: () => void attachFiles(p.id, t("supplement.attach")).then((n) => n > 0 && showToast(t("supplement.attached", { n }))).catch(props.onError) },
+        { label: t("supplement.attach"), icon: "file-plus", run: () => void attach(p).catch(props.onError) },
         { label: p.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => void setAirGap({ paper: p.id }, !p.air_gapped).catch(props.onError) },
         { separator: true },
         { label: t("library.remove"), icon: "trash", shortcut: "Delete", run: () => remove([p]) },

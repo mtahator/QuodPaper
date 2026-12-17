@@ -37,12 +37,13 @@ import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, sa
 import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
-import { importPdf, openDefaultLibrary, refresh } from "./library";
+import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { netBusy, network, startNetwork, useOpener } from "./references/state";
 import { flushAll, onNotesError } from "./notes/state";
 import { registerActions } from "./shell/actions";
+import { eachFile, listFailed } from "./shell/batch";
 import {
   type LeftTab,
   focusMode,
@@ -252,15 +253,19 @@ export function App(): JSX.Element {
     current().api?.focus();
   };
 
+  // Several files are added each on its own: the ones that worked open, and one message names
+  // the files that did not (by name) and why.
   async function importAndOpen(paths: string[]): Promise<void> {
     if (paths.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      const opened: Paper[] = [];
-      for (const f of paths) opened.push(await importPdf(f));
+      const { done, failed } = await eachFile(paths, (f) => importPdf(f), whyNot(t("file.not_pdf")));
       await refresh();
-      for (const p of opened) openTab(p);
+      for (const p of done) openTab(p);
+      const [one] = failed;
+      if (failed.length === 1 && one) setError(t("library.not_added_one", { name: one.name, why: one.why }));
+      else if (failed.length > 1) setError(t("library.not_added", { n: failed.length, list: listFailed(failed) }));
     } catch (e) {
       report(e);
     } finally {

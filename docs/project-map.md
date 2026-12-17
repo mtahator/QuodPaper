@@ -303,11 +303,13 @@ practice: dialog fact
 check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
 ## #library Library
-tags: library, covers, rename, remove, undo
+tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
 connects: #start #annotations
-practice: page data
+practice: page data file
 - `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened (`engines/workspace`).
+- Adding PDFs (Add PDF, a drop, open-with, files waiting at start: `importAndOpen` in `App.tsx`) and attaching files (`attachFiles` in `ui/reader/src/intel/attachments.ts`) take each file on its own (`eachFile` in `ui/reader/src/shell/batch.ts`); the files that failed are named in one message with why (`whyNot` in `ui/reader/src/library.ts`). Until 2026-12-17 the first bad file stopped the rest, nothing opened, and the message was the engine's, with the full path.
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
+- best: each file of a batch is added on its own — `test:each_file_of_a_batch_is_added_on_its_own`
 check: `cargo test -p ep-workspace` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
 
 ## #lab-bridges Bridges to the Lab (C12, P1.M7.BRG.2–3)

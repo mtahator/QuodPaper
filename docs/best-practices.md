@@ -132,8 +132,9 @@ tags: download, model, native, gguf, pdf, licence, security
 - do: pin address and SHA-256 of what is shipped or downloaded; keep its licence text with the app
 - do: treat every file as untrusted: check lengths, limit sizes, read headers before contents
 - do: start other programs on this machine only, with a one-time key, tied to the app's life
-- never: trust a file name to say what a file is
-- proof: `test:broken_headers_are_errors_never_crashes` `test:the_sidecar_is_loopback_only_with_its_own_key` `test:model_process_ends_with_the_app`
+- do: take several files each on its own (`eachFile`): one that fails is named, by its name and why, in one message after the others are added
+- never: trust a file name to say what a file is; a full path or an engine's raw message in what the person reads
+- proof: `test:broken_headers_are_errors_never_crashes` `test:the_sidecar_is_loopback_only_with_its_own_key` `test:model_process_ends_with_the_app` `test:each_file_of_a_batch_is_added_on_its_own`
 - done: `cargo deny check`, the engine's tests
 
 ## data Something kept on disk

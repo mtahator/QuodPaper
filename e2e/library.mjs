@@ -54,12 +54,19 @@ process.env.EP_ZOTERO_DIR = zotero;
 process.env.EP_ZOTERO_PORT = String(closedPort);
 // Servers' keys stay in memory, never in the person's Credential Manager.
 process.env.EP_KEYSTORE = "memory";
-const s = await launchApp({ exe, args: papers, data, webview, port: 9340, out, consoleLog: [] });
+// Opened with three files, the middle one not a PDF: the other two are still added and opened, and
+// one message names the bad one, without its folder.
+const notPdf = join(scratch, "library-notes-renamed.pdf");
+writeFileSync(notPdf, "Just text, named .pdf\n");
+const s = await launchApp({ exe, args: [papers[0], notPdf, papers[1]], data, webview, port: 9340, out, consoleLog: [] });
 const key = (k, code, vk, modifiers = 0) =>
   s.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers }).then(() => s.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers }));
 
 try {
   await s.until(`document.querySelectorAll(".tab").length === 2 ? true : null`, 20000);
+  const banner = await s.until(`document.querySelector(".ep-banner")?.textContent || null`, 10000);
+  check("each_file_of_a_batch_is_added_on_its_own", !!banner && banner.includes("library-notes-renamed.pdf (not a PDF)") && !banner.includes(scratch), { banner });
+  await s.js(`document.querySelector(".ep-banner button")?.click()`);
   await s.until(`document.querySelector(".pane.focused img.page-canvas")`, 20000);
 
   // Printing (design language §17.9): Ctrl+P opens the print sheet; pages 2-4 are drawn and the
