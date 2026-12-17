@@ -1139,6 +1139,66 @@ model, and nothing is downloaded.
 - End to end: the map opens from the library for a folder and for a selection. A click on an
   edge shows its box with quotes. Shots in Light and Dark, and every layout case.
 
+### 17.5 After first use (founder report, 2026-12-17)
+
+What the founder saw: on a library of 22 papers the map was a knot. Labels covered each other,
+topics were named by generic words ("training", "Comparative analysis"), one far paper shrank
+the rest into the middle, and the map turned in 3D so nothing stayed where it was. Map from Home
+said "0 papers". The goal is a map a researcher reads at a glance: which topics the library
+holds, which papers belong to each, what joins them, and why two papers connect.
+
+**Engine (core, pure).**
+
+1. **Placed by what papers are about.** Each paper's topic words are its title (three times)
+   and its opening (abstract, else introduction, else first paragraphs; at most 3 paragraphs and
+   2500 characters): words and pairs of words, weighed by TF-IDF over the terms two papers or
+   more share. Two papers' distance is 1 − the cosine of these words; a paper with no words
+   falls back to its meaning vector. A paper whose words no other paper shares stands apart.
+2. **Topics are cut where they stand most apart.** Average-link groups (Lance–Williams), cut at
+   the best mean silhouette among cuts of at most 40 groups (on a tie the finer cut); with no
+   cut above 0.02 the papers form no topics. A topic needs two papers.
+3. **Named by what its papers present.** In order: a method most of its papers present in their
+   titles or openings (`named_by: method`); an equation two or more give (`equation`); a phrase
+   of its titles (`title`); a method its papers use; a pair of words of its openings (`terms`).
+   Phrases are scored by the share inside less the share outside, a phrase of two words 1.3
+   times a word and of three 1.5 times. Generic words (method, model, training, analysis, …)
+   never name a topic or a mark. Names in capitals are written as read ("Foundation Model").
+4. **Marks** (shared methods and equations) join names a PDF ran together
+   ("PhysicsInformed"), drop generic names, and rank those that join topics first.
+5. **Scaled so the 90th percentile of distances from the centre is 0.75**, places clamped at 0.9:
+   one far paper no longer shrinks the rest.
+6. **A flat layout** (`MapPaper.flat`, `DiscoveredWork.flat`): stress majorisation (SMACOF, 200
+   steps, started from classical scaling) towards the distances, papers of one topic a quarter
+   nearer and of two topics a sixth farther, then papers on top of each other pushed apart.
+
+**Interface.**
+
+1. **Flat by default**, fitted to the window, dragged to move, zoomed at the pointer (wheel,
+   double click, buttons, + − 0); **3D** one click away (it turns until touched). The choice is
+   kept.
+2. **Topics are soft shapes** around their papers, coloured, with their name above, never
+   covered. Papers are coloured by topic.
+3. **Names never cover each other**: topic names first, then the papers most wanted (chosen,
+   pointed at, found, most connected); a name with no room is tried shorter, else left out.
+4. **Strongest links only** by default (each paper's best link and every link of 0.75 or more);
+   all links one click away; a paper pointed at shows all its own.
+5. **A pane beside the map**: with nothing chosen, the topics with their papers, the papers in
+   no topic, and the methods and equations papers share. A paper chosen: its topic, its
+   connections with the model's sentence, the methods it shares. A link chosen: why the two
+   connect (the model's sentence, with "paper A/B" written as the papers' names) and the quotes
+   with their pages. A topic chosen: what names it, its papers, what they share, its strongest
+   links inside and its links to other topics.
+6. **Find a paper** in the header lights the papers whose titles match.
+7. **Map from Home** maps the whole library.
+
+**Proof.** Core: papers are grouped by what their titles and openings say; a topic is named by
+what its papers present, never by a generic method; a method written two ways is one mark; a
+far paper does not shrink the others into a knot; the flat layout keeps each topic together and
+apart from the others where a side view of the 3D places does not. Reader: the fit, zoom at the
+pointer, strongest links, shapes, names placed without covering, names put for "paper A/B"
+(`tests/connections-view2d.test.mjs`). End to end: choosing a paper lists its connections in the
+pane; choosing a connection explains it; the overview names the topics.
+
 ## 18. Discover from one paper (founder's request, 2026-12-17)
 
 On the page of one paper, its map has a **Discover** button. It walks outward from the paper:
@@ -1244,3 +1304,34 @@ paper, as Connected Papers shows them, not the citation lists.
 7. **It stays.** The walk is kept (memo kind `discovery-2`; walks of the first version are
    walked again once). The library map stays open across going to a paper and back, and the last
    map shown is opened again after a restart.
+
+### 18.8 Flat, named and listed (founder report, 2026-12-17)
+
+What the founder saw: the walk drawn in 3D, turning, every work a small dot without a name; one
+group held almost every work and another was called "Works". A researcher could not tell what the
+paper builds on or what to read next.
+
+1. **Groups as on the library map** (§17.5): cut where they stand most apart; a group holding more
+   than half the works (8 or more) is cut again on its own, weighing only cuts with two groups of
+   three or more, so a few odd entries of a bibliography do not leave every other work in one
+   group.
+2. **Named by the phrase most of its works share** in their titles and abstracts (first 600
+   characters) and few other works do, a name not given to another group; else the two words its
+   titles share most; else none, and the reader names it "Around “…”" after its most cited work.
+3. **Flat by default** (`DiscoveredWork.flat`), like the map: fitted, dragged, zoomed; groups as
+   soft shapes with their names; 3D one click away.
+4. **Every work has a short name** where there is room: "Surname et al. Year" when the sources
+   know them, else its title cut short; the paper's own title is always written.
+5. **A pane beside it**: with nothing chosen, what the walk found (works it cites, works citing it,
+   works in the library), the works already in the library, the groups with their most cited works,
+   and the works in no group. A work chosen: its kind, how alike it is, how it was reached, its
+   group, its citations, open, add its free copy or open its page, its abstract and the works
+   closest to it in meaning. A group chosen: its works, the most cited first.
+6. **Find a work** by title, author or year.
+7. **A walk kept before** is brought up to date when read: flat places from its places in the
+   ball, its groups named anew.
+
+**Proof.** Core: a group is named by a phrase its works share in titles or abstracts, never
+"Works"; a few odd works do not leave all others in one group; a walk kept before flat places
+gets them, its groups apart. Reader: the short name of a work. End to end: Discover opens and asks
+nothing; it says when sources are off.
