@@ -1332,6 +1332,13 @@ paper builds on or what to read next.
 6. **Find a work** by title, author or year.
 7. **A walk kept before** is brought up to date when read: flat places from its places in the
    ball, its groups named anew.
+8. **Names read right from the reference list**, since a work the sources do not know is named
+   from its entry: accents printed apart from their letter ("Sirok´ y") are put back, a hyphen at a
+   line end stays before the second half of a compound ("physics-" then "informed" reads
+   "physics-informed"), the year is never read from an arXiv number or DOI, a team can be an
+   author ("The PyTorch Lightning team"), name particles ("van den", "da") stay in the name, a title cut at its own commas ("Mastering
+   Atari, Go, chess …") is joined again, and an entry whose title comes before "(2018)" is read
+   by commas (document `INTEL_IMPL` intel-8).
 
 **Proof.** Core: a group is named by a phrase its works share in titles or abstracts, never
 "Works"; a few odd works do not leave all others in one group; a walk kept before flat places
