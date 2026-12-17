@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.5.0";
 
 /// Command names.
 pub mod commands {

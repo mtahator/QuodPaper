@@ -73,6 +73,7 @@ impl Walk {
             reached,
             via: Some(via),
             at: [0.0; 3],
+            flat: [0.0; 2],
             cluster: None,
             in_library: None,
             embedded: false,
@@ -114,14 +115,17 @@ impl Connections {
                     }
                 }
             }
-            return newest
-                .ok_or_else(|| failed(errors::NOT_FOUND, "no walk is kept for this paper"));
+            let mut d = newest
+                .ok_or_else(|| failed(errors::NOT_FOUND, "no walk is kept for this paper"))?;
+            discover::refresh(&mut d);
+            return Ok(d);
         }
         let memo_key = format!("{}:{}:{}", i.paper, i.levels, i.per_work);
         if !i.again
             && let Some(kept) = t.memo(MEMO, &memo_key).map_err(store_failed)?
-            && let Ok(d) = serde_json::from_str::<Discovery>(&kept)
+            && let Ok(mut d) = serde_json::from_str::<Discovery>(&kept)
         {
+            discover::refresh(&mut d);
             return Ok(d);
         }
         let net: NetworkSetting = self
@@ -158,6 +162,7 @@ impl Connections {
             reached: Reached::Start,
             via: None,
             at: [0.0; 3],
+            flat: [0.0; 2],
             cluster: None,
             in_library: Some(i.paper),
             embedded: false,
@@ -239,6 +244,7 @@ impl Connections {
             .zip(&vectors)
             .map(|(w, v)| Walked {
                 title: w.work.title.clone(),
+                summary: w.work.r#abstract.clone().unwrap_or_default(),
                 vector: v.clone(),
             })
             .collect();
@@ -270,6 +276,7 @@ impl Connections {
             );
             d.via = d.via.and_then(|v| kept_at.get(&v).copied());
             d.at = arranged.layout.at[k];
+            d.flat = arranged.layout.flat[k];
             d.cluster = arranged.layout.cluster[k];
             d.embedded = vectors[w].is_some();
             #[allow(clippy::cast_possible_truncation)] // 0–1

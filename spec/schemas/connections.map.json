@@ -270,7 +270,7 @@
         ]
       },
       "MapField": {
-        "description": "A field of the map: a cloud of papers close in meaning, named by what they share.",
+        "description": "A field of the map: a cloud of papers about the same thing, named by what they share.",
         "properties": {
           "centre": {
             "description": "Its centre.",
@@ -287,7 +287,7 @@
             "type": "string"
           },
           "named_by": {
-            "description": "What gives the name: `method`, `equation` or `terms`.",
+            "description": "What gives the name: `method`, `equation`, `title` (words their titles share) or\n`terms` (phrases their openings share).",
             "type": "string"
           },
           "papers": {
@@ -386,18 +386,29 @@
               "null"
             ]
           },
+          "flat": {
+            "description": "Its place on the flat map, in the unit disc: laid out on a plane, not `at` seen from one\nside (design §17.5).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
           "paper": {
             "$ref": "#/$defs/PaperId",
             "description": "The paper."
           },
           "placed_by_meaning": {
-            "description": "Whether its place came from its meaning (it has vectors).",
+            "description": "Whether its place came from what it is about (the words of its title and opening, or\nits vectors); else from its connections alone.",
             "type": "boolean"
           }
         },
         "required": [
           "paper",
           "at",
+          "flat",
           "placed_by_meaning"
         ],
         "type": "object"

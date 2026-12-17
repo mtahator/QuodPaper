@@ -1,25 +1,34 @@
 //! Where the works of a walk of references and citations sit (design §18.3): close in meaning
 //! and in the citation graph is close in space; groups named by the words their titles share.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ep_connections_contract::work::{CiteLink, DiscoverCluster, WorkKind};
+use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, WorkKind};
 
-use crate::map::{groups, len, pair_median, place, sub};
+use crate::map::{
+    fields_cut, fields_of, len, phrases, place, place_flat, readable, shared_phrases, sub,
+};
 use crate::names;
 
 /// Most groups drawn.
 pub const MAX_CLUSTERS: usize = 8;
 /// Each kept work is linked to this many of its nearest.
 pub const NEAREST: usize = 3;
+/// A group of at least this many works holding more than half of a walk is cut again.
+pub const SPLIT_AT: usize = 8;
 /// Two works less alike than this are not linked.
 pub const LINK_AT: f64 = 0.35;
+
+/// Most characters of an abstract read to name a group by.
+const SUMMARY_CHARS: usize = 600;
 
 /// What the layout needs of one work.
 #[derive(Debug, Clone, Default)]
 pub struct Walked {
     /// Its title.
     pub title: String,
+    /// Its abstract, when the sources gave one (to name its group by); empty otherwise.
+    pub summary: String,
     /// Its meaning, a unit vector, when it was embedded.
     pub vector: Option<Vec<f32>>,
 }
@@ -29,6 +38,8 @@ pub struct Walked {
 pub struct Layout {
     /// One place per work, in the unit ball.
     pub at: Vec<[f32; 3]>,
+    /// One place per work on a plane, in the unit disc (design connections §17.5).
+    pub flat: Vec<[f32; 2]>,
     /// The group of each work.
     pub cluster: Vec<Option<usize>>,
     /// The groups.
@@ -82,9 +93,10 @@ fn title_words(t: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// A group's name: its two words found in most of its titles, rare in the walk first.
+/// A group's two words found in most of its titles, rare in the walk first; empty when its
+/// titles share none.
 #[allow(clippy::cast_precision_loss)] // counts
-fn cluster_name(group: &[usize], words: &[BTreeSet<String>]) -> String {
+fn title_pair(group: &[usize], words: &[BTreeSet<String>]) -> String {
     let n = words.len().max(1) as f64;
     let mut df: HashMap<&str, usize> = HashMap::new();
     for ws in words {
@@ -104,7 +116,7 @@ fn cluster_name(group: &[usize], words: &[BTreeSet<String>]) -> String {
         .map(|(w, c)| (c as f64 * (1.0 + (n / df[w] as f64).ln()), w))
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
-    let named: Vec<String> = scored
+    scored
         .iter()
         .take(2)
         .map(|(_, w)| {
@@ -112,12 +124,72 @@ fn cluster_name(group: &[usize], words: &[BTreeSet<String>]) -> String {
             c.next()
                 .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
         })
+        .collect::<Vec<String>>()
+        .join(" · ")
+}
+
+/// The names of groups of works (design §18.3, §17.5): for each, the phrase of their titles and
+/// abstracts that most of its works share and few others, not given to a group before; else
+/// the two words its titles share most; else none, and the reader names it by one of its works.
+fn cluster_names(gs: &[Vec<usize>], works: &[Walked]) -> Vec<String> {
+    let texts: Vec<BTreeMap<String, String>> = works
+        .iter()
+        .map(|w| {
+            let mut t = phrases(&w.title);
+            let summary: String = w.summary.chars().take(SUMMARY_CHARS).collect();
+            for (k, s) in phrases(&summary) {
+                t.entry(k).or_insert(s);
+            }
+            t
+        })
         .collect();
-    if named.is_empty() {
-        "Works".into()
-    } else {
-        named.join(" · ")
+    let titles: Vec<BTreeSet<String>> = works.iter().map(|w| title_words(&w.title)).collect();
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    gs.iter()
+        .map(|g| {
+            let name = shared_phrases(g, &texts)
+                .into_iter()
+                .map(|(_, s)| readable(&s))
+                .find(|s| !taken.contains(&s.to_lowercase()))
+                .unwrap_or_else(|| title_pair(g, &titles));
+            if !name.is_empty() {
+                taken.insert(name.to_lowercase());
+            }
+            name
+        })
+        .collect()
+}
+
+/// Groups with a group holding more than half the works (and at least [`SPLIT_AT`]) cut again
+/// on its own, as long as that gives two groups of three or more: a few works far from the
+/// rest (an odd entry of a bibliography) otherwise leave all others in one group.
+fn split_large(d: &[Vec<f64>], gs: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+    let n = d.len();
+    let mut out = Vec::new();
+    let mut todo = gs;
+    while let Some(g) = todo.pop() {
+        if g.len() < SPLIT_AT || g.len() * 2 <= n {
+            out.push(g);
+            continue;
+        }
+        let sub: Vec<Vec<f64>> = g
+            .iter()
+            .map(|&i| g.iter().map(|&j| d[i][j]).collect())
+            .collect();
+        let parts: Vec<Vec<usize>> = fields_cut(&sub, 3)
+            .into_iter()
+            .map(|p| p.into_iter().map(|k| g[k]).collect())
+            .collect();
+        if parts.iter().filter(|p| p.len() >= 3).count() >= 2 {
+            // Each part is cut again only when it is itself more than half of all.
+            out.extend(parts.iter().filter(|p| p.len() * 2 <= n).cloned());
+            todo.extend(parts.into_iter().filter(|p| p.len() * 2 > n));
+        } else {
+            out.push(g);
+        }
     }
+    out.sort_by_key(|p| p.first().copied().unwrap_or(usize::MAX));
+    out
 }
 
 /// Lay out a walk (design §18.3). Deterministic: the same works and links give the same places.
@@ -157,20 +229,21 @@ pub fn layout(works: &[Walked], links: &[CiteLink], near: &[(usize, usize, f64)]
         .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
         .collect();
 
-    let titles: Vec<BTreeSet<String>> = works.iter().map(|w| title_words(&w.title)).collect();
+    // Groups as on the library map: cut where they stand most apart (design §17.5).
     let mut gs: Vec<Vec<usize>> = if n < 4 {
         Vec::new()
     } else {
-        groups(&d, pair_median(&d))
+        split_large(&d, fields_of(&d))
             .into_iter()
             .filter(|g| g.len() >= 3)
             .collect()
     };
     gs.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
     gs.truncate(MAX_CLUSTERS);
+    let names = cluster_names(&gs, works);
     let mut cluster = vec![None; n];
     let mut clusters = Vec::new();
-    for g in gs {
+    for (g, name) in gs.into_iter().zip(names) {
         #[allow(clippy::cast_precision_loss)] // group sizes
         let share = 1.0 / g.len() as f64;
         let mut c = [0.0; 3];
@@ -188,16 +261,66 @@ pub fn layout(works: &[Walked], links: &[CiteLink], near: &[(usize, usize, f64)]
             cluster[i] = Some(clusters.len());
         }
         clusters.push(DiscoverCluster {
-            name: cluster_name(&g, &titles),
+            name,
             works: g,
             centre: [c[0] as f32, c[1] as f32, c[2] as f32],
             radius: radius as f32,
         });
     }
+    let flat = place_flat(&d, &cluster)
+        .into_iter()
+        .map(|p| [p[0] as f32, p[1] as f32])
+        .collect();
     Layout {
         at,
+        flat,
         cluster,
         clusters,
+    }
+}
+
+/// A walk kept by an earlier version, brought up to date: places on the flat view from its
+/// places in the ball (its groups kept together) when it has none, and its groups named anew
+/// from its works' titles and abstracts (design §17.5).
+#[allow(clippy::cast_possible_truncation)] // places fit f32
+pub fn refresh(d: &mut Discovery) {
+    let n = d.works.len();
+    if n >= 2 && d.works.iter().all(|w| w.flat == [0.0, 0.0]) {
+        let at: Vec<[f64; 3]> = d.works.iter().map(|w| w.at.map(f64::from)).collect();
+        let mut dist = vec![vec![0.0; n]; n];
+        let mut most = 0.0f64;
+        for i in 0..n {
+            for j in i + 1..n {
+                let v = len(sub(at[i], at[j]));
+                dist[i][j] = v;
+                dist[j][i] = v;
+                most = most.max(v);
+            }
+        }
+        if most > 0.0 {
+            for row in &mut dist {
+                for v in row.iter_mut() {
+                    *v /= most;
+                }
+            }
+        }
+        let cluster: Vec<Option<usize>> = d.works.iter().map(|w| w.cluster).collect();
+        for (w, p) in d.works.iter_mut().zip(place_flat(&dist, &cluster)) {
+            w.flat = [p[0] as f32, p[1] as f32];
+        }
+    }
+    let works: Vec<Walked> = d
+        .works
+        .iter()
+        .map(|w| Walked {
+            title: w.work.title.clone(),
+            summary: w.work.r#abstract.clone().unwrap_or_default(),
+            vector: None,
+        })
+        .collect();
+    let gs: Vec<Vec<usize>> = d.clusters.iter().map(|c| c.works.clone()).collect();
+    for (c, name) in d.clusters.iter_mut().zip(cluster_names(&gs, &works)) {
+        c.name = name;
     }
 }
 

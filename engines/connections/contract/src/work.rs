@@ -219,19 +219,24 @@ pub struct MapPaper {
     pub paper: PaperId,
     /// Its place in the unit ball.
     pub at: [f32; 3],
+    /// Its place on the flat map, in the unit disc: laid out on a plane, not `at` seen from one
+    /// side (design §17.5).
+    pub flat: [f32; 2],
     /// Its field (index into `fields`), when it belongs to one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<usize>,
-    /// Whether its place came from its meaning (it has vectors).
+    /// Whether its place came from what it is about (the words of its title and opening, or
+    /// its vectors); else from its connections alone.
     pub placed_by_meaning: bool,
 }
 
-/// A field of the map: a cloud of papers close in meaning, named by what they share.
+/// A field of the map: a cloud of papers about the same thing, named by what they share.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MapField {
     /// Its name.
     pub name: String,
-    /// What gives the name: `method`, `equation` or `terms`.
+    /// What gives the name: `method`, `equation`, `title` (words their titles share) or
+    /// `terms` (phrases their openings share).
     pub named_by: String,
     /// Its papers (indexes into `papers`).
     pub papers: Vec<usize>,
@@ -359,6 +364,9 @@ pub struct DiscoveredWork {
     pub via: Option<usize>,
     /// Place in the unit ball.
     pub at: [f32; 3],
+    /// Place on the flat view, in the unit disc (all zero in a walk kept before it was given).
+    #[serde(default)]
+    pub flat: [f32; 2],
     /// Its cluster (an index into `clusters`).
     pub cluster: Option<usize>,
     /// The library's paper it is, when it is in the library.
@@ -394,7 +402,8 @@ pub struct CiteLink {
 /// A group of works close in meaning and in citations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DiscoverCluster {
-    /// Its name: the words its titles share.
+    /// Its name: the phrase its works share in titles and abstracts, else the words its titles
+    /// share; empty when they share none.
     pub name: String,
     /// Its works (indexes into `works`).
     pub works: Vec<usize>,

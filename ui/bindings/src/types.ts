@@ -854,7 +854,10 @@ export type DigestWaiting = "battery";
 export interface DiscoverCluster {
   /** Its centre. */
   centre: number[];
-  /** Its name: the words its titles share. */
+  /**
+   * Its name: the phrase its works share in titles and abstracts, else the words its titles
+   * share; empty when they share none.
+   */
   name: string;
   /** How far its works reach from the centre. */
   radius: number;
@@ -884,6 +887,8 @@ export type DiscoveredWork = {
   cluster?: number | null;
   /** Whether its meaning was embedded (else it is placed by its links alone). */
   embedded: boolean;
+  /** Place on the flat view, in the unit disc (all zero in a walk kept before it was given). */
+  flat?: number[];
   /** The library's paper it is, when it is in the library. */
   in_library?: PaperId | null;
   /** What kind of work it is. */
@@ -2142,13 +2147,16 @@ export type LookAtFigures = {
   stream?: ExplainStream | null;
 };
 
-/** A field of the map: a cloud of papers close in meaning, named by what they share. */
+/** A field of the map: a cloud of papers about the same thing, named by what they share. */
 export interface MapField {
   /** Its centre. */
   centre: number[];
   /** Its name. */
   name: string;
-  /** What gives the name: `method`, `equation` or `terms`. */
+  /**
+   * What gives the name: `method`, `equation`, `title` (words their titles share) or
+   * `terms` (phrases their openings share).
+   */
   named_by: string;
   /** Its papers (indexes into `papers`). */
   papers: number[];
@@ -2178,9 +2186,17 @@ export type MapPaper = {
   at: number[];
   /** Its field (index into `fields`), when it belongs to one. */
   field?: number | null;
+  /**
+   * Its place on the flat map, in the unit disc: laid out on a plane, not `at` seen from one
+   * side (design §17.5).
+   */
+  flat: number[];
   /** The paper. */
   paper: PaperId;
-  /** Whether its place came from its meaning (it has vectors). */
+  /**
+   * Whether its place came from what it is about (the words of its title and opening, or
+   * its vectors); else from its connections alone.
+   */
   placed_by_meaning: boolean;
 };
 
