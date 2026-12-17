@@ -2955,7 +2955,10 @@ export type PageText = {
   lines: TextSpan[];
   /** 1-based page. */
   page: number;
-  /** The characters, in content order. Line ends are `\n`; a soft hyphen is U+00AD. */
+  /**
+   * The characters, in content order, except that a line holding right-to-left letters is in
+   * reading order. Line ends are `\n`; a soft hyphen is U+00AD.
+   */
   text: string;
   /** Characters the font could not map to text (U+FFFD, private use); never quote these. */
   unknown: number;

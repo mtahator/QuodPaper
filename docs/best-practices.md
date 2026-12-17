@@ -90,8 +90,9 @@ tags: page size, text, label, geometry, pdf, extraction
 - do: one source for one fact; when there are two ways to get it, test them against each other on every fixture
 - do: make a fixture for every real file that broke it (written by us, never the user's file)
 - do: cover turned pages, inherited boxes, crop boxes, landscape, odd sizes, empty and damaged files
+- do: text is given in the order it is read, not the order it is drawn: right-to-left lines (Persian) are read from where their letters stand, and code that walks along a line goes both ways
 - never: a fact that changes when background work finishes
-- proof: `test:quick_sizes_and_full_geometry_agree` `test:page_sizes_stay_the_same_after_preparation` `test:damaged_and_empty_files_give_typed_errors`
+- proof: `test:quick_sizes_and_full_geometry_agree` `test:page_sizes_stay_the_same_after_preparation` `test:damaged_and_empty_files_give_typed_errors` `test:right_to_left_text_is_read_in_logical_order`
 - done: `cargo test -p ep-document-adapter-pdfium -p ep-document`, `node e2e/pages.mjs`
 
 ## longwork Something that takes time

@@ -95,15 +95,18 @@ practice: fact panel
 check: `cargo test -p ep-document-adapter-pdfium` · `node e2e/pages.mjs <reader.exe> <scratch> <out>`
 
 ## #text Page text and preparation
-tags: text, analysis, preparation, stages, cache, single flight
+tags: text, analysis, preparation, stages, cache, single flight, persian, right-to-left, rtl, bidi, reading order
 connects: #pdfium #search #ocr #labels #equations
 practice: fact longwork
 - One text extraction per page shared by search, preparation and the text layer; one analysis per file at a time (`engines/document/facade/src/intel.rs`).
 - Stages: text → OCR → outline → objects → links → equations. "Prepared" is published before the slow equations stage too.
 - Bump `INTEL_IMPL` when results change, or old caches are served.
+- Right-to-left lines are read again from where their letters stand (`engines/document/core/src/rtl.rs`, ADR-003): PDFium gives most Persian words with their letters reversed, English inside them word by word from the right, both brackets as `)`, and ends a line around a raised citation. Anything that walks along a line (hit boxes, quads, the text layer) goes both ways.
+- Was wrong until 2026-12-17: Persian text came in PDFium's order, so find, copy, quotes and passages of Persian papers were garbled. Passages indexed before keep the old text until the paper is indexed again.
+- best: text is in reading order whatever its direction, with numbers, English and brackets inside — `test:right_to_left_text_is_read_in_logical_order` `test:numbers_and_english_in_a_persian_line_keep_their_order` `test:a_raised_citation_keeps_its_place_in_the_line` `test:persian_text_is_read_in_order_and_found`
 - best: text can be selected on a large book at once — `test:text_selectable`
 - best: documents that are not papers get nothing academic invented — `test:non_academic_documents`
-check: `cargo test -p ep-document --test intel`
+check: `cargo test -p ep-document --test intel` · `cargo test -p ep-document-core rtl` · `cargo test -p ep-document --test pdf`
 
 ## #search Search and the find bar
 tags: search, find, ctrl+f, stream, hits, next, previous
@@ -114,6 +117,7 @@ practice: command longwork panel
 - User rule: results appear at once and the count grows; never wait for the whole run.
 - best: hits arrive while the search runs — `test:find_streams`
 - best: limits cut hits, never counts — `test:limits_cut_hits_but_not_counts`
+- best: a hit is one box per line in either direction — `test:a_right_to_left_hit_is_one_rectangle_per_line`
 check: `cargo test -p ep-document-core search`
 
 ## #labels Captions, figure and table numbers
@@ -222,10 +226,12 @@ connects: #viewer #annotations #text #explain
 practice: fact test
 - Invisible words over the drawing (`ui/reader/src/viewer/Page.tsx`) are fitted to the printed word with a horizontal scale (`ui/reader/src/viewer/textfit.ts`); they only find letters under the pointer.
 - The blue bands are drawn from the engine's character boxes (`selectionRows` in `ui/reader/src/annotations/geometry.ts`); the browser's own selection colour is off.
+- Each word takes its own direction (`dir="auto"`): in a left-to-right span the browser put the start of a Persian word at its left edge, so a drag from the right of a line skipped the first word.
 - Was wrong until 2026-11-24: interface font never fitted, heights not updated on zoom, copy took whole words.
 - best: what is blue is what is copied, letter for letter — `test:blue_is_what_is_copied`
 - best: words are fitted to print at every zoom — `test:words_fit_the_print` `test:words_fit_after_zoom`
 - best: the pointer finds the printed letter — `test:pointer_finds_the_letter`
+- best: a drag across Persian words copies them in reading order — `test:a_persian_selection_copies_in_reading_order`
 - best: pages are kept by their number; scrolling, zooming and a new window size never make them anew — `test:a_selection_survives_scrolling`
 check: `node e2e/selection.mjs <reader.exe> <scratch> <out>`
 
@@ -546,6 +552,7 @@ practice: command engine data
 - Golden chat set: `fixtures/golden/chat/questions.toml` (P0.C.3).
 - best: evidence is positional: a passage that cannot be placed on its page is not indexed — `test:every_passage_is_located_and_snapshotted`
 - best: quotes are matched by their letters and digits only, so ligatures, line-end hyphens and quotes do not matter — `test:hyphenation_ligatures_and_quotes_do_not_matter` `test:a_quote_changed_by_a_line_break_or_a_word_is_still_found`
+- best: a quote's quads follow its line in either direction — `test:a_right_to_left_quote_is_one_quad_per_line`
 - best: words and meaning are fused, then a short list re-ranked by code — `test:what_both_lists_find_comes_first` `test:with_an_embedder_meaning_is_searched_too_and_the_index_is_kept`
 - best: the budget is measured, not assumed (100k passages, < 50 ms) — `test:search_over_100k_passages_is_within_budget`
 - best: retrieval is measured on the golden set (recall@10, every passage located) — `test:golden_passages_are_located_and_found`

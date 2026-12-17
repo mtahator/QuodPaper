@@ -1544,6 +1544,7 @@ dependencies = [
  "proptest",
  "regex",
  "serde_json",
+ "unicode-bidi",
  "unicode-normalization",
 ]
 
