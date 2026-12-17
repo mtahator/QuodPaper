@@ -251,8 +251,9 @@ export function StatusItem(props: { icon?: IconName; tone?: "muted" | "accent" |
 // ------------------------------------------------------------------------------ Dialog ------
 
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
-/** A dialog. `size="lg"` is for settings and lists; content never sets its own width (§5.4, §9.9). */
-export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" }): JSX.Element {
+/** A dialog. `size="lg"` is for settings and lists, `"wide"` for a picture that needs the window;
+ *  content never sets its own width (§5.4, §9.9). */
+export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" | "wide" }): JSX.Element {
   let box!: HTMLDivElement;
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;

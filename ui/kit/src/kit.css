@@ -449,7 +449,13 @@ button.ep-status-item:hover {
   width: min(640px, calc(100vw - 32px));
 }
 
-.ep-scrim:has(.ep-dialog[data-size="lg"]) {
+/* For a picture that needs the window (Discover). */
+.ep-dialog[data-size="wide"] {
+  width: min(1200px, calc(100vw - 32px));
+}
+
+.ep-scrim:has(.ep-dialog[data-size="lg"]),
+.ep-scrim:has(.ep-dialog[data-size="wide"]) {
   --dialog-top: 6vh;
 }
 

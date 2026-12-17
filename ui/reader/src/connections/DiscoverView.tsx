@@ -256,6 +256,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     <div class="ep-scrim" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div
         class="ep-dialog discover-dialog"
+        data-size="wide"
         role="dialog"
         aria-modal="true"
         aria-label={t("discover.title")}

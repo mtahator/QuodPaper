@@ -413,7 +413,7 @@ export function MapView(props: { ids: string[]; scope: string; onOpen: (p: Paper
           </For>
           <Show when={(map()?.marks.length ?? 0) > 0}>
             <span class="map-legend-item static">
-              <span class="map-diamond" />
+              <span class="map-diamond" style={{ background: KIND_COLOUR.same_method }} />
               {t("map.shared_marks")}
             </span>
           </Show>
