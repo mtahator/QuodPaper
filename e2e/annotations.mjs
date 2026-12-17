@@ -27,6 +27,11 @@ const check = (name, ok, detail) => {
   if (!ok) failures.push(name);
 };
 const launch = (args) => launchApp({ exe, args, data, webview, port, out, consoleLog });
+/** A real key press through DevTools, so the browser's own action (typing, moving the caret) follows. */
+async function press(s, key, code, keyCode, text) {
+  await s.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
+  await s.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode });
+}
 
 mkdirSync(out, { recursive: true });
 rmSync(data, { recursive: true, force: true });
@@ -146,6 +151,21 @@ try {
   await s.js(`document.querySelector(".annot-card .ep-card-foot input[type=checkbox]").click()`);
   const resolved = await s.until(`window.__t.list().then((x) => x.annotations.find((a) => a.body === "Why this assumption?")?.resolved || null)`);
   check("notes_panel", rows >= 6 && filtered === 1 && card && replied === 1 && resolved === true, { rows, filtered, card, replied, resolved });
+
+  // 5b. Typing in the card: Space, Home and End stay with the comment (the page used to take them
+  // and scroll; the field itself may scroll a few pixels to show its caret), and Esc closes the card
+  // with the comment kept.
+  const top0 = await s.js(`(() => { const t = document.querySelector(".annot-card:not(.pending) textarea.body"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return document.querySelector(".pane.focused .scroller").scrollTop; })()`);
+  await press(s, " ", "Space", 32, " ");
+  await s.send("Input.insertText", { text: "really?" });
+  await press(s, "Home", "Home", 36);
+  const home = await s.js(`document.activeElement.selectionStart`);
+  await press(s, "End", "End", 35);
+  const field = await s.js(`(() => { const t = document.activeElement; return { value: t.value, end: t.selectionStart, top: document.querySelector(".pane.focused .scroller").scrollTop }; })()`);
+  check("a_field_in_the_page_keeps_its_keys", field?.value === "Why this assumption? really?" && home === 0 && field.end === field.value.length && Math.abs(field.top - top0) < 40, { home, field, top0 });
+  await press(s, "Escape", "Escape", 27);
+  const kept = await s.until(`document.querySelector(".annot-card:not(.pending)") ? null : window.__t.list().then((x) => x.annotations.find((a) => a.body === "Why this assumption? really?")?.kind ?? null)`);
+  check("a_comment_is_kept_when_the_card_closes", kept === "highlight", kept);
   await s.js(`window.__t.type(document.querySelector(".notes-panel input[type=search]"), "")`);
   await s.key("Escape");
   await s.js(`document.querySelector(".pane.focused .scroller").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
