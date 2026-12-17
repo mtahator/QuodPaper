@@ -238,6 +238,7 @@ practice: popup data
 - Keys pressed in the page go to the page only when `pageTakes` (`ui/reader/src/viewer/keys.ts`) says so: a comment, reply or free text keeps typing and caret keys (as `fieldKeeps` in `ui/kit/src/keymap.ts`), a focused button keeps Space. Until 2026-12-17 the page took Space, Home, End and the page keys from a comment being typed.
 - best: a mark is stored at once and survives a restart — `test:annotations_after_restart`
 - best: a field in the page keeps its keys — `test:a_field_in_the_page_keeps_its_keys`
+- best: a comment is stored after a pause and when its card closes, however it closes (`ui/reader/src/annotations/draft.ts`); until 2026-12-17 only on leaving the field, so Esc lost it — `test:a_comment_is_kept_when_the_card_closes`
 - best: a failed edit changes nothing — `test:failed_edit_changes_nothing`
 check: `node e2e/annotations.mjs <reader.exe> <scratch> <out>`
 
