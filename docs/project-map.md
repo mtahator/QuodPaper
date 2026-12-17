@@ -238,14 +238,15 @@ check: `node e2e/selection.mjs <reader.exe> <scratch> <out>`
 ## #annotations Highlights, notes, selection bar
 tags: highlight, annotation, comment, selection bar, notes, undo
 connects: #viewer #explain
-practice: popup data
+practice: popup panel data
 - Selection as character ranges: `ui/reader/src/annotations/selection.ts`; the bar: `ui/reader/src/annotations/SelectionBar.tsx`; saving into the PDF: ADR `docs/adr/ADR-006-annotation-model-and-writer.md`.
-- Notes and "Add to notes" chips: `ui/reader/src/notes/state.ts`.
+- Notes and "Add to notes" chips: `ui/reader/src/notes/state.ts`. A quote waits in `ui/reader/src/notes/quotes.ts` until the notes editor of its paper takes it, once. Until 2026-12-17 the last quote stayed in a signal and every editor that opened (the panel closed and opened, another paper and back) added it again.
 - Keys pressed in the page go to the page only when `pageTakes` (`ui/reader/src/viewer/keys.ts`) says so: a comment, reply or free text keeps typing and caret keys (as `fieldKeeps` in `ui/kit/src/keymap.ts`), a focused button keeps Space. Until 2026-12-17 the page took Space, Home, End and the page keys from a comment being typed.
 - best: a mark is stored at once and survives a restart — `test:annotations_after_restart`
 - best: a field in the page keeps its keys — `test:a_field_in_the_page_keeps_its_keys`
 - best: a comment is stored after a pause and when its card closes, however it closes (`ui/reader/src/annotations/draft.ts`); until 2026-12-17 only on leaving the field, so Esc lost it — `test:a_comment_is_kept_when_the_card_closes`
 - best: a failed edit changes nothing — `test:failed_edit_changes_nothing`
+- best: a quote goes into the notes once — `test:a_quote_goes_into_the_notes_once`
 check: `node e2e/annotations.mjs <reader.exe> <scratch> <out>`
 
 ## #notes-writing Writing notes: formatting, formulas, hints, Continue

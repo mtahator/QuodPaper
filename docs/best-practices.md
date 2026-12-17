@@ -49,10 +49,11 @@ tags: dialog, sheet, settings, form, confirm
 tags: panel, sidebar, list, thumbnails, contents
 - read: design language §2 (panels, room for the paper), §10.4 (lists)
 - do: start anew when another document is shown: state, pictures and observers are keyed by the document
+- do: a request handed to a panel (a quote to insert, a place to show) is taken once by what carries it out; a panel opened again finds nothing to do
 - do: draw only what is near the view; keep the shape of what will come (no jumps)
 - do: remember width and choice; leave the paper its 320 px
-- never: state of one document shown for another; a list keyed by objects that are made anew (key by number or id)
-- proof: `test:thumbnails_keep_the_shape` `test:paper_keeps_room`
+- never: state of one document shown for another; a list keyed by objects that are made anew (key by number or id); a request kept in a signal that every new reader acts on
+- proof: `test:thumbnails_keep_the_shape` `test:paper_keeps_room` `test:a_quote_goes_into_the_notes_once`
 - done: `node e2e/layout.mjs`, `node e2e/pages.mjs`
 
 ## setting A setting

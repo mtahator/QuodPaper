@@ -185,6 +185,13 @@ try {
   const chipShown = await s.until(`document.querySelector(".side.right .notes-editor .loc-chip") ? true : null`);
   await s.js(`(() => { const c = document.querySelector(".side.right .cm-content"); c.focus(); document.execCommand("insertText", false, "My own thought about this."); })()`);
   const stored = await s.until(`(async () => { const call = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] }); const p = (await call("workspace.list_papers", {}))[0]; const n = await call("workspace.get_notes", { paper: p.id }); return n.text.includes("My own thought") && n.text.includes("(loc:1/") ? n.version : null; })()`, 8000);
+  // The quote goes in once: the notes closed and opened again do not add it a second time.
+  const quoted = await s.js(`document.querySelectorAll(".side.right .notes-editor .loc-chip").length`);
+  await s.js(`document.querySelector('.topbar [aria-label^="Notes"]').click()`);
+  await s.until(`document.querySelector(".side.right .notes-editor") ? null : true`);
+  await s.js(`document.querySelector('.topbar [aria-label^="Notes"]').click()`);
+  const reopened = await s.until(`document.querySelector(".side.right .notes-editor .cm-content") ? document.querySelectorAll(".side.right .notes-editor .loc-chip").length : null`);
+  check("a_quote_goes_into_the_notes_once", quoted === 1 && reopened === 1, { quoted, reopened });
   await s.scrollerKey("End");
   await s.until(`document.querySelector(".page-box").value !== "1"`);
   await s.js(`document.querySelector(".side.right .loc-chip").click()`);
