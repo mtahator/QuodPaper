@@ -491,7 +491,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         <div class="map-body">
           <div class="map-stage discover-stage">
             <Show when={running()}>
-              <p class="map-progress" aria-live="polite">
+              <p class="map-progress" classList={{ "map-progress-over": !!found() }} aria-live="polite">
                 {progress() ? t("discover.progress", { level: progress()?.level ?? 1, read: progress()?.read ?? 0, works: progress()?.works ?? 0 }) : t("discover.starting")}
               </p>
             </Show>
