@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.5.0";
+pub const VERSION: &str = "0.6.0";
 
 /// Command names.
 pub mod commands {
@@ -53,6 +53,10 @@ pub mod commands {
     pub const MAP: &str = "connections.map";
     /// Walk the references and citations of one paper (design §18).
     pub const DISCOVER: &str = "connections.discover";
+    /// Walk on from one work of a kept walk and add what is found (design §18.8).
+    pub const DISCOVER_MORE: &str = "connections.discover_more";
+    /// What the links of a kept walk are about (design §18.8).
+    pub const DISCOVER_LINKS: &str = "connections.discover_links";
 }
 
 /// Events.

@@ -137,6 +137,11 @@
             "description": "Whether its meaning was embedded (else it is placed by its links alone).",
             "type": "boolean"
           },
+          "expanded": {
+            "default": false,
+            "description": "More was walked from it (`connections.discover_more`).",
+            "type": "boolean"
+          },
           "flat": {
             "default": [
               0.0,
@@ -172,6 +177,14 @@
             "maximum": 255,
             "minimum": 0,
             "type": "integer"
+          },
+          "phrases": {
+            "default": [],
+            "description": "The phrases of its title and abstract that other works of the walk use too, the most\ntelling first (at most 6): the methods and topics to filter the walk by (design §18.8).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "reached": {
             "$ref": "#/$defs/Reached",

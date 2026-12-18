@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, WorkKind};
 
 use crate::map::{
-    fields_cut, fields_of, len, phrases, place, place_flat, readable, shared_phrases, sub,
+    fields_cut, fields_of, generic, len, phrases, place, place_flat, readable, shared_phrases, sub,
 };
 use crate::names;
 
@@ -132,17 +132,7 @@ fn title_pair(group: &[usize], words: &[BTreeSet<String>]) -> String {
 /// abstracts that most of its works share and few others, not given to a group before; else
 /// the two words its titles share most; else none, and the reader names it by one of its works.
 fn cluster_names(gs: &[Vec<usize>], works: &[Walked]) -> Vec<String> {
-    let texts: Vec<BTreeMap<String, String>> = works
-        .iter()
-        .map(|w| {
-            let mut t = phrases(&w.title);
-            let summary: String = w.summary.chars().take(SUMMARY_CHARS).collect();
-            for (k, s) in phrases(&summary) {
-                t.entry(k).or_insert(s);
-            }
-            t
-        })
-        .collect();
+    let texts = texts_of(works);
     let titles: Vec<BTreeSet<String>> = works.iter().map(|w| title_words(&w.title)).collect();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     gs.iter()
@@ -322,6 +312,222 @@ pub fn refresh(d: &mut Discovery) {
     for (c, name) in d.clusters.iter_mut().zip(cluster_names(&gs, &works)) {
         c.name = name;
     }
+    for (w, p) in d.works.iter_mut().zip(work_phrases(&works)) {
+        w.phrases = p;
+    }
+}
+
+/// Most phrases told of one work.
+pub const MOST_PHRASES: usize = 6;
+
+/// Words that name no method or topic on their own, nor begin or end one ("strategies applied",
+/// "beyond"): left out of what a work or a link is told by.
+const NOT_TOPIC: [&str; 30] = [
+    "applied",
+    "approach",
+    "based",
+    "beyond",
+    "case",
+    "challenge",
+    "efficient",
+    "experimental",
+    "first",
+    "high",
+    "improved",
+    "large",
+    "long",
+    "low",
+    "new",
+    "novel",
+    "real",
+    "review",
+    "short",
+    "simple",
+    "small",
+    "study",
+    "survey",
+    "theoretical",
+    "theory",
+    "toward",
+    "towards",
+    "use",
+    "using",
+    "via",
+];
+
+/// Whether a phrase (as a key) begins or ends with a word that names nothing, or is one.
+fn says_nothing(key: &str) -> bool {
+    let w: Vec<&str> = key.split(' ').collect();
+    let none = |x: Option<&&str>| x.is_some_and(|x| NOT_TOPIC.contains(x));
+    none(w.first()) || none(w.last())
+}
+
+/// The key a topic is counted by: its words lower case and in the singular ("Buildings" and
+/// "building" are one topic).
+#[must_use]
+pub fn topic_key(name: &str) -> String {
+    names::words(name)
+        .iter()
+        .map(|w| names::singular(w))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The phrases of each work's title and abstract, as `(key, as written)`.
+fn texts_of(works: &[Walked]) -> Vec<BTreeMap<String, String>> {
+    works
+        .iter()
+        .map(|w| {
+            let mut t = phrases(&w.title);
+            let summary: String = w.summary.chars().take(SUMMARY_CHARS).collect();
+            for (k, s) in phrases(&summary) {
+                t.entry(k).or_insert(s);
+            }
+            t
+        })
+        .collect()
+}
+
+/// Whether one phrase holds the other as whole words ("predictive control" in "model
+/// predictive control").
+fn holds(a: &str, b: &str) -> bool {
+    format!(" {a} ").contains(&format!(" {b} ")) || format!(" {b} ").contains(&format!(" {a} "))
+}
+
+/// Two phrases that run into each other ("physics informed neural", "informed neural
+/// network") as one ("physics informed neural network"): `(key, as written)` when the end of one
+/// is the start of the other by two words or more, at most four words in all.
+fn joined(a: (&str, &str), b: (&str, &str)) -> Option<(String, String)> {
+    let run = |x: (&str, &str), y: (&str, &str)| -> Option<(String, String)> {
+        let (xk, xs): (Vec<&str>, Vec<&str>) = (x.0.split(' ').collect(), x.1.split(' ').collect());
+        let (yk, ys): (Vec<&str>, Vec<&str>) = (y.0.split(' ').collect(), y.1.split(' ').collect());
+        if xk.len() != xs.len() || yk.len() != ys.len() {
+            return None;
+        }
+        let most = xk.len().min(yk.len()).saturating_sub(1);
+        (2..=most).rev().find_map(|ov| {
+            (xk[xk.len() - ov..] == yk[..ov] && xk.len() + yk.len() - ov <= 4).then(|| {
+                let key = [&xk[..], &yk[ov..]].concat().join(" ");
+                let shown = [&xs[..], &ys[ov..]].concat().join(" ");
+                (key, shown)
+            })
+        })
+    };
+    run(a, b).or_else(|| run(b, a))
+}
+
+/// The phrases of each work that other works of the walk use too, the most telling first, at
+/// most [`MOST_PHRASES`] (design §18.8): a phrase used by few works of the walk tells more than
+/// one used by most, a phrase of two words more than a word, of three more again; a phrase held
+/// in one already told is left out, and so are generic ones.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // work counts
+pub fn work_phrases(works: &[Walked]) -> Vec<Vec<String>> {
+    let texts = texts_of(works);
+    let n = texts.len();
+    let mut df: HashMap<&str, usize> = HashMap::new();
+    for t in &texts {
+        for k in t.keys() {
+            *df.entry(k.as_str()).or_default() += 1;
+        }
+    }
+    // Used by nearly every work: says nothing of one.
+    let most = (n * 3).div_ceil(5).max(2);
+    texts
+        .iter()
+        .map(|t| {
+            let mut scored: Vec<(f64, &str, &str)> = t
+                .iter()
+                .filter(|(k, _)| {
+                    let c = df.get(k.as_str()).copied().unwrap_or(0);
+                    c >= 2 && c <= most && !generic(k)
+                })
+                .map(|(k, s)| {
+                    let weight = match k.matches(' ').count() {
+                        0 => 1.0,
+                        1 => 1.6,
+                        _ => 2.0,
+                    };
+                    let c = df.get(k.as_str()).copied().unwrap_or(1) as f64;
+                    (weight * (1.0 + (n as f64 / c).ln()), k.as_str(), s.as_str())
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
+            let mut told: Vec<(String, String)> = Vec::new();
+            for (_, k, s) in scored {
+                if told.len() >= MOST_PHRASES {
+                    break;
+                }
+                // A word alone tells little: only a long one, and only while few phrases are told.
+                let longer = told.iter().filter(|(x, _)| x.contains(' ')).count();
+                if says_nothing(k) || (!k.contains(' ') && (k.chars().count() < 5 || longer >= 3)) {
+                    continue;
+                }
+                if told.iter().any(|(x, _)| holds(x, k)) {
+                    continue;
+                }
+                if let Some((at, j)) = told
+                    .iter()
+                    .enumerate()
+                    .find_map(|(at, (x, y))| joined((x, y), (k, s)).map(|j| (at, j)))
+                {
+                    told[at] = j;
+                    continue;
+                }
+                told.push((k.to_owned(), s.to_owned()));
+            }
+            told.into_iter().map(|(_, s)| readable(&s)).collect()
+        })
+        .collect()
+}
+
+/// What each link is about (design §18.8): the phrase both works use and few others of the walk
+/// do, `None` when they share none. `pairs` are works' indexes.
+#[must_use]
+pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<String>> {
+    let texts = texts_of(works);
+    pairs
+        .iter()
+        .map(|&(a, b)| {
+            if a >= texts.len() || b >= texts.len() || a == b {
+                return None;
+            }
+            // The best phrase both share, run on into others both share ("physics informed
+            // neural" and "informed neural network").
+            // A phrase of two words or more first; without one, the two most telling long
+            // words both use ("Buildings · Control"), as one word alone tells little.
+            let shared: Vec<(String, String)> = shared_phrases(&[a, b], &texts)
+                .into_iter()
+                .map(|(_, s)| (topic_key(&s), s))
+                .filter(|(k, _)| !k.is_empty() && !says_nothing(k))
+                .collect();
+            let Some(first) = shared.iter().find(|(k, _)| k.contains(' ')) else {
+                let mut pair: Vec<String> = shared
+                    .iter()
+                    .filter(|(k, _)| k.chars().count() >= 5)
+                    .take(2)
+                    .map(|(_, s)| {
+                        // Lower case, but for a name in capitals ("LES").
+                        let r = readable(s);
+                        if r.chars().any(char::is_lowercase) {
+                            r.to_lowercase()
+                        } else {
+                            r
+                        }
+                    })
+                    .collect();
+                pair.sort();
+                return (!pair.is_empty()).then(|| pair.join(" · "));
+            };
+            let mut best = first.clone();
+            for (k, other) in &shared {
+                if let Some(j) = joined((&best.0, &best.1), (k, other)) {
+                    best = j;
+                }
+            }
+            Some(readable(&best.1))
+        })
+        .collect()
 }
 
 /// A walk narrowed to its most meaningful works (design §18.7).

@@ -80,7 +80,7 @@ const GENERIC: &[&str] = &[
 ];
 
 /// Whether every word of a name is generic (see [`GENERIC`]).
-fn generic(name: &str) -> bool {
+pub(crate) fn generic(name: &str) -> bool {
     let w = names::words(name);
     !w.is_empty()
         && w.iter()

@@ -1344,3 +1344,44 @@ paper builds on or what to read next.
 "Works"; a few odd works do not leave all others in one group; a walk kept before flat places
 gets them, its groups apart. Reader: the short name of a work. End to end: Discover opens and asks
 nothing; it says when sources are off.
+
+### 18.9 What links them, more from here, filters and rank (founder request, 2026-12-18)
+
+What the founder asked: show what topic each pair of works is linked over, as an action of its
+own; walk further from one chosen work ("from here, 2 levels, 10 per work") and add what is found;
+filter by method, kind of paper and the like; and size works by rank, not by count, since a work
+cited 30 000 times and one cited 100 times both matter, ranked among its neighbours and not across
+the whole walk.
+
+1. **Phrases of each work** (`DiscoveredWork.phrases`, at most 6): the phrases of its title and
+   abstract that at least two works of the walk use and at most three in five do, scored by
+   length and rarity; phrases that say nothing ("based", "approach", "via" at either end), short
+   single words and phrases another holds are left out, and phrases that run into each other are
+   told as one ("model predictive" and "predictive control" as "model predictive control").
+2. **What links them** (`connections.discover_links`, asks no source): for every citation and every
+   link of meaning, the phrase both works use and few others do; else the two long words both use
+   ("Buildings · control"); else none. The topics are counted, words in the singular and case
+   apart told as one. In the reader it is a button of its own ("What links them"): the overview
+   lists the topics with their counts; a topic chosen lights its links; a work chosen draws its
+   links in the accent colour with the topic named on each, and lists them in the pane.
+3. **Discover more from here** (`connections.discover_more`): a work chosen, its levels (1–3) and
+   works per work (5–20) are walked as a walk from the paper is, and every work found is added to
+   the kept walk (none taken away); its level counts on from the work's own, `via` names the work
+   it was reached from, and the work walked from is marked `expanded` (a dashed ring). The walk
+   with its additions is kept under the paper's own choice, so it opens again as it was left.
+4. **Filters** (reader only): method or topic (the phrases at least two works use, by count),
+   years, cited at least 10 / 100 / 1000, reached as reference or citing, only works in the
+   library; the kinds in the legend stay as they were. Works left out are not drawn; "n of m works
+   shown" says how many are.
+5. **Size by rank among neighbours**: a work's size is where its citation count stands among the
+   works it is linked to (citations and meaning), not its count against the whole walk: below plus
+   half of those level, over those with a known count. A work with no known count is drawn
+   smallest; with no neighbour known, in the middle; the paper is never smaller than a middling
+   work. The pane says it: "Cited n times · more than a of its b neighbours with a known count".
+
+**Proof.** Core: each work is told by the phrases it shares with a few others; a link is about the
+phrase both use and few others do; phrases that run into each other are told as one; a link with
+no phrase in common is told by two words both use. Facade: more is walked from one work and added,
+every old work kept, levels counted on, `via` set, out-of-range choices refused; every link says
+what it is about and the topic counts add up. Reader: standing among neighbours, filters, phrase
+choices.

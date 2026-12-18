@@ -865,6 +865,32 @@ export interface DiscoverCluster {
   works: number[];
 }
 
+/** Which kept walk to tell the links of (design §18.8). */
+export interface DiscoverLinksQuery {
+  /** The kept walk's levels. */
+  levels: number;
+  /** The paper the kept walk started from. */
+  paper: PaperId;
+  /** The kept walk's works per work. */
+  per_work: number;
+}
+
+/** Walk on from one work of a kept walk and add what is found to it (design §18.8). */
+export interface DiscoverMore {
+  /** The work to walk on from (an index into the kept walk's `works`). */
+  from: number;
+  /** The kept walk's levels. */
+  levels: number;
+  /** How many levels to walk from it: 1 to 3. */
+  more_levels: number;
+  /** How many references and citing works to take from each work: 5 to 20. */
+  more_per_work: number;
+  /** The paper the kept walk started from. */
+  paper: PaperId;
+  /** The kept walk's works per work. */
+  per_work: number;
+}
+
 /** Walk outward from one paper through its references and the works citing it (design §18). */
 export interface DiscoverRequest {
   /** Walk anew instead of reading the walk kept. */
@@ -887,6 +913,8 @@ export type DiscoveredWork = {
   cluster?: number | null;
   /** Whether its meaning was embedded (else it is placed by its links alone). */
   embedded: boolean;
+  /** More was walked from it (`connections.discover_more`). */
+  expanded?: boolean;
   /** Place on the flat view, in the unit disc (all zero in a walk kept before it was given). */
   flat?: number[];
   /** The library's paper it is, when it is in the library. */
@@ -895,6 +923,11 @@ export type DiscoveredWork = {
   kind: WorkKind;
   /** 0 for the paper, then 1 to 3. */
   level: number;
+  /**
+   * The phrases of its title and abstract that other works of the walk use too, the most
+   * telling first (at most 6): the methods and topics to filter the walk by (design §18.8).
+   */
+  phrases?: string[];
   /** How it was first reached. */
   reached: Reached;
   /** How alike it is to the paper (0–1; 1 for the paper). */
@@ -1744,6 +1777,26 @@ export type LinkTo = {
   objects: ObjectRef[];
   type: "objects";
 };
+
+/** What one link of a walk is about. */
+export type LinkTopic = {
+  /** One work (an index into `works`); for a citation, the citing one. */
+  a: number;
+  /** The other; for a citation, the cited one. */
+  b: number;
+  /** One cites the other (else they are linked by meaning). */
+  cites: boolean;
+  /** The phrase both works use and few others of the walk do; none when they share none. */
+  topic?: string | null;
+};
+
+/** What the links of a walk are about (design §18.8). */
+export interface LinkTopics {
+  /** Every link of the walk, citations and links of meaning. */
+  links: LinkTopic[];
+  /** The topics, the most links first. */
+  topics: TopicCount[];
+}
 
 /** Output of `understanding.review_links`: what the model did to the links. */
 export interface LinksReviewed {
@@ -4204,6 +4257,14 @@ export interface ThumbnailsRequest {
 
 /** A tool the model used. */
 export type Tool = "find_in_paper" | "search" | "read_section";
+
+/** A topic and how many links of the walk are about it. */
+export interface TopicCount {
+  /** Links about it. */
+  links: number;
+  /** The topic, as written. */
+  name: string;
+}
 
 /** `connections.trace` input. */
 export interface TraceMention {

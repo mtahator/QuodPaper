@@ -5859,3 +5859,118 @@ body,
 .map-swatch.round.ringed {
   box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--fg);
 }
+
+/* Discover: filter, what links them, discover more from a work (design connections §18.8). */
+.discover-walk-end {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-2);
+}
+.discover-walk-end .ep-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.discover-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.discover-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+}
+.discover-filter-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-right: 2px;
+}
+.discover-filter-label:not(:first-child) {
+  margin-left: var(--space-3);
+}
+.discover-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.discover-chip:hover {
+  background: var(--bg-hover);
+}
+.discover-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  color: var(--accent);
+}
+.discover-chip[aria-pressed="true"] .muted {
+  color: inherit;
+}
+.discover-year {
+  width: 7ch;
+  min-width: 0;
+}
+.discover-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: var(--space-3);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.discover-filter-count {
+  margin-left: auto;
+}
+.discover-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.discover-more .map-pane-sub {
+  margin: 0;
+}
+.discover-more-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+}
+.discover-link-topic:not(.muted) {
+  color: var(--accent);
+  font-weight: 600;
+}
+.discover-topic-links li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.discover-topic-links .map-box-link {
+  flex: 0 1 auto;
+}
+.map-swatch.ring.dashed-ring {
+  border-style: dashed;
+}
+.map-swatch.sizes {
+  width: 18px;
+  height: 10px;
+  background:
+    radial-gradient(circle at 3px 6px, var(--fg-muted) 2.5px, transparent 3px),
+    radial-gradient(circle at 12px 5px, var(--fg-muted) 5px, transparent 5.5px);
+}

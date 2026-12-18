@@ -293,6 +293,8 @@ fn kept(at: [f32; 3], cluster: Option<usize>, title: &str) -> DiscoveredWork {
         embedded: true,
         kind: WorkKind::Other,
         similarity: 0.5,
+        phrases: Vec::new(),
+        expanded: false,
     };
     d.work.title = title.into();
     d
@@ -398,4 +400,165 @@ fn a_few_odd_works_do_not_leave_all_the_others_in_one_group() {
     let sizes: Vec<usize> = l.clusters.iter().map(|c| c.works.len()).collect();
     assert!(sizes.iter().all(|s| s * 2 <= n), "{sizes:?} of {n}");
     assert!(sizes.iter().filter(|s| **s >= 5).count() >= 2, "{sizes:?}");
+}
+
+fn titled(title: &str, summary: &str) -> Walked {
+    Walked {
+        title: title.into(),
+        summary: summary.into(),
+        vector: None,
+    }
+}
+
+#[test]
+fn each_work_is_told_by_the_phrases_it_shares_with_a_few_others() {
+    let works = [
+        titled("Model predictive control of building heating", ""),
+        titled(
+            "Economic model predictive control for an office building",
+            "",
+        ),
+        titled(
+            "Reinforcement learning for demand response in buildings",
+            "",
+        ),
+        titled(
+            "Deep reinforcement learning for building energy control",
+            "",
+        ),
+        titled("Physics-informed neural networks for heat transfer", ""),
+        titled(
+            "Physics-informed neural networks: a deep learning framework",
+            "",
+        ),
+    ];
+    let p = work_phrases(&works);
+    assert_eq!(p.len(), works.len());
+    // The longest shared phrase, not its parts again.
+    assert!(
+        p[0].iter()
+            .any(|x| x.eq_ignore_ascii_case("model predictive control")),
+        "{:?}",
+        p[0]
+    );
+    assert!(
+        !p[0]
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case("predictive control")),
+        "{:?}",
+        p[0]
+    );
+    assert!(
+        p[2].iter()
+            .any(|x| x.eq_ignore_ascii_case("reinforcement learning")),
+        "{:?}",
+        p[2]
+    );
+    assert!(
+        p[4].iter()
+            .any(|x| x.to_lowercase().contains("neural network")),
+        "{:?}",
+        p[4]
+    );
+    // A phrase no other work uses is not told.
+    assert!(
+        !p[4]
+            .iter()
+            .any(|x| x.to_lowercase().contains("heat transfer")),
+        "{:?}",
+        p[4]
+    );
+    assert!(p.iter().all(|x| x.len() <= MOST_PHRASES));
+}
+
+#[test]
+fn a_link_is_about_the_phrase_both_works_use_and_few_others_do() {
+    let works = [
+        titled("Model predictive control of building heating", ""),
+        titled(
+            "Economic model predictive control for an office building",
+            "",
+        ),
+        titled(
+            "Reinforcement learning for demand response in buildings",
+            "",
+        ),
+        titled(
+            "Deep reinforcement learning for building energy control",
+            "",
+        ),
+        titled("Hamiltonian neural networks", ""),
+    ];
+    let t = link_topics(&works, &[(0, 1), (2, 3), (0, 4), (1, 1)]);
+    assert_eq!(
+        t[0].as_deref().map(str::to_lowercase).as_deref(),
+        Some("model predictive control")
+    );
+    assert_eq!(
+        t[1].as_deref().map(str::to_lowercase).as_deref(),
+        Some("reinforcement learning")
+    );
+    assert_eq!(t[2], None, "they share nothing");
+    assert_eq!(t[3], None, "a work with itself");
+}
+
+#[test]
+fn phrases_that_run_into_each_other_are_told_as_one() {
+    let works = [
+        titled(
+            "Physics informed neural networks for heat transfer problems",
+            "",
+        ),
+        titled(
+            "Physics informed neural networks: a deep learning framework",
+            "",
+        ),
+        titled(
+            "Physics informed neural networks for building thermal models",
+            "",
+        ),
+        titled("Model predictive control of a low energy office", ""),
+        titled(
+            "Real time model predictive control in a low energy house",
+            "",
+        ),
+    ];
+    let p = work_phrases(&works);
+    assert!(
+        p[0].iter()
+            .any(|x| x.eq_ignore_ascii_case("physics informed neural networks")),
+        "{:?}",
+        p[0]
+    );
+    assert!(
+        !p[0]
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case("informed neural networks")),
+        "{:?}",
+        p[0]
+    );
+    // Short words alone ("low", "real") say nothing.
+    assert!(
+        !p[3].iter().any(|x| x.eq_ignore_ascii_case("low")),
+        "{:?}",
+        p[3]
+    );
+    let t = link_topics(&works, &[(0, 1)]);
+    assert_eq!(
+        t[0].as_deref().map(str::to_lowercase).as_deref(),
+        Some("physics informed neural networks")
+    );
+}
+
+#[test]
+fn a_link_with_no_phrase_in_common_is_told_by_two_words_both_use() {
+    let works = [
+        titled("Control of heating in office buildings", ""),
+        titled("Buildings under predictive control", ""),
+        titled("Hamiltonian neural networks", ""),
+        titled("Deep learning", ""),
+        titled("Graph theory", ""),
+    ];
+    let t = link_topics(&works, &[(0, 1)]);
+    assert_eq!(t[0].as_deref(), Some("buildings · control"));
 }

@@ -1,12 +1,15 @@
-// Discover from one paper (design connections-2026-12-16 §18, §18.7, §17.5): its own
+// Discover from one paper (design connections-2026-12-16 §18, §18.7, §18.8, §17.5): its own
 // bibliography, its references and the works citing it, as many levels as chosen; the works most
 // alike to it are kept. They are drawn flat by default, like the library map: works close in
-// meaning sit together, in shaded groups named by what they share, coloured by kind, sized by
-// citations, each with a short name that covers no other. The pane beside it lists the groups and
-// the works already in the library; a work chosen shows how it was reached, its abstract, what
-// it is closest to and how to open or add it. 3D is one click away.
+// meaning sit together, in shaded groups named by what they share, coloured by kind, sized by how
+// their citations rank among the works around them, each with a short name that covers no other.
+// The pane beside it lists the groups and the works already in the library; a work chosen shows
+// how it was reached, its abstract, what it is closest to, how to open or add it, and how to walk
+// on from it and add what is found. A filter keeps works by method or topic, years, citations,
+// how they were reached. "What links them" is an action of its own: it names each link by the
+// phrase both works share. 3D is one click away.
 
-import type { DiscoveredWork, Discovery, WorkKind } from "@electropaper/bindings";
+import type { DiscoveredWork, Discovery, LinkTopics, WorkKind } from "@electropaper/bindings";
 import { BusError } from "@electropaper/bindings";
 import type { MessageKey } from "@electropaper/kit";
 import { Button, Icon, IconButton, Segmented, showToast, t } from "@electropaper/kit";
@@ -14,7 +17,7 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { byline, fetchCopy, openPaper } from "../references/state";
-import { KIND_COLOUR, byWeight, capital, kindsPresent, mostCited, workLabel, workRadius } from "./discoverLook";
+import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, workLabel, workRadius } from "./discoverLook";
 import { flatOf, isDark, legendRect } from "./MapView";
 import { type Camera, DEFAULT_CAMERA, clamp, pick, project } from "./scene";
 import { FITTED, type Pt, type View, fitTo, hull, placeLabels, shortTitle, toScreen, zoomAt } from "./view2d";
@@ -29,7 +32,19 @@ export function reachedText(d: Discovery, i: number, title: (k: number) => strin
   return t(w.reached === "reference" ? "discover.reference_of" : "discover.citing_of", { level: w.level, via: title(via) });
 }
 
-type Picked = { kind: "work"; index: number } | { kind: "group"; index: number } | null;
+type Picked = { kind: "work"; index: number } | { kind: "group"; index: number } | { kind: "topic"; name: string } | null;
+
+/** A link of a work, told from that work. */
+type WorkLinkTold = { other: number; topic: string | null; how: "cites" | "cited" | "near" };
+
+/** Whether two records are the same work: by DOI, else by title. */
+const sameWork = (a: DiscoveredWork["work"] | undefined, b: DiscoveredWork["work"] | undefined): boolean => {
+  if (!a || !b) return false;
+  const da = a.ids?.doi?.toLowerCase();
+  const db = b.ids?.doi?.toLowerCase();
+  if (da && db) return da === db;
+  return a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
+};
 type Mode = "flat" | "depth";
 
 const stored = (): Mode => {
@@ -57,6 +72,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     try {
       const d = await bus("connections.discover", { paper: props.paper.id, levels: Number(levels()), per_work: Number(perWork()), again, kept_only: false }, { id: callId });
       setFound(d);
+      setTopics(null);
       setPicked(null);
       setView(FITTED);
     } catch (e) {
@@ -69,6 +85,66 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   };
   const stop = (): void => {
     if (callId) void cancelCall(callId);
+  };
+  /** Walk on from one work of the map and add what is found to it (design §18.8). */
+  const more = async (from: number, moreLevels: number, morePer: number): Promise<void> => {
+    const d = found();
+    if (!d) return;
+    const was = d.works[from]?.work;
+    const before = d.works.length;
+    setRunning(true);
+    setError(null);
+    setProgress(null);
+    callId = crypto.randomUUID();
+    try {
+      const g = await bus("connections.discover_more", { paper: props.paper.id, levels: d.levels, per_work: d.per_work, from, more_levels: moreLevels, more_per_work: morePer }, { id: callId });
+      const hadTopics = topics() !== null;
+      setTopics(null);
+      setFound(g);
+      const at = g.works.findIndex((w) => sameWork(w.work, was));
+      setPicked(at >= 0 ? { kind: "work", index: at } : null);
+      const n = g.works.length - before;
+      const name = was ? workLabel(was) : "";
+      showToast(n > 0 ? t("discover.more_added", { n, name }) : t("discover.more_none", { name }));
+      if (hadTopics) void readTopics();
+    } catch (e) {
+      const code = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
+      if (code !== "cancelled") showToast(code === "network_off" ? t("discover.network_off") : e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+      callId = null;
+    }
+  };
+  /** What links them: an action of its own (design §18.8). */
+  const [topics, setTopics] = createSignal<LinkTopics | null>(null);
+  const [topicsBusy, setTopicsBusy] = createSignal(false);
+  const readTopics = async (): Promise<void> => {
+    const d = found();
+    if (!d) return;
+    setTopicsBusy(true);
+    try {
+      setTopics(await bus("connections.discover_links", { paper: props.paper.id, levels: d.levels, per_work: d.per_work }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTopicsBusy(false);
+    }
+  };
+  const toggleTopics = (): void => {
+    if (!topics()) {
+      void readTopics();
+      return;
+    }
+    setTopics(null);
+    if (picked()?.kind === "topic") setPicked(null);
+  };
+  /** The links of a work, each with what it is about, the told ones first. */
+  const linksOf = (i: number): WorkLinkTold[] | null => {
+    const tp = topics();
+    if (!tp) return null;
+    return tp.links
+      .flatMap((l): WorkLinkTold[] => (l.a === i ? [{ other: l.b, topic: l.topic ?? null, how: l.cites ? "cites" : "near" }] : l.b === i ? [{ other: l.a, topic: l.topic ?? null, how: l.cites ? "cited" : "near" }] : []))
+      .sort((x, y) => Number(y.topic !== null) - Number(x.topic !== null));
   };
   onMount(() => {
     const off = onBusEvent("connections.discovering", (e) => {
@@ -121,6 +197,21 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const [hiddenKinds, setHiddenKinds] = createSignal<ReadonlySet<WorkKind>>(new Set());
   const [query, setQuery] = createSignal("");
   const [focusIndex, setFocusIndex] = createSignal(0);
+  const [filter, setFilter] = createSignal<WorkFilter>(NO_FILTER);
+  const [showFilters, setShowFilters] = createSignal(false);
+  /** How each work's citations rank among its neighbours: its size. */
+  const standing = createMemo((): Standing[] => {
+    const d = found();
+    return d ? localStanding(d) : [];
+  });
+  /** The works the filter and the kinds shown keep; the paper always. */
+  const kept = createMemo((): ReadonlySet<number> => {
+    const d = found();
+    if (!d) return new Set();
+    const f = filter();
+    const h = hiddenKinds();
+    return new Set(d.works.flatMap((w, i) => (i === 0 || (!h.has(w.kind) && passes(w, f)) ? [i] : [])));
+  });
   const toggleKind = (k: WorkKind): void => {
     setHiddenKinds((h) => (h.has(k) ? new Set([...h].filter((x) => x !== k)) : new Set([...h, k])));
   };
@@ -136,11 +227,21 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     const s = picked() ?? hover();
     if (!d || !s) return matches().size ? matches() : null;
     if (s.kind === "group") return new Set(d.clusters[s.index]?.works ?? []);
+    if (s.kind === "topic") {
+      const out = new Set<number>();
+      for (const l of topics()?.links ?? []) {
+        if (l.topic?.toLowerCase() !== s.name.toLowerCase()) continue;
+        out.add(l.a);
+        out.add(l.b);
+      }
+      return out;
+    }
     const out = new Set([s.index]);
     for (const l of d.near) {
       if (l.a === s.index) out.add(l.b);
       if (l.b === s.index) out.add(l.a);
     }
+    for (const l of linksOf(s.index) ?? []) out.add(l.other);
     return out;
   });
 
@@ -188,8 +289,9 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     const on = lit();
     const sel = picked() ?? hover();
     const focus = sel?.kind === "work" ? sel.index : null;
-    const hide = hiddenKinds();
-    const visible = (i: number): boolean => i === 0 || !hide.has(d.works[i]?.kind ?? "other");
+    const keep = kept();
+    const visible = (i: number): boolean => keep.has(i);
+    const sizes = standing();
 
     // Groups: a soft shape around their works, laid over at low strength.
     if (regions.width !== canvas.width || regions.height !== canvas.height) {
@@ -240,16 +342,40 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       ctx.globalAlpha = 1;
     }
 
+    // What links them (an action of its own): the links of the work chosen, or of the topic
+    // chosen, drawn in the accent colour; a citation solid, a link of meaning dashed.
+    const tp = topics();
+    const topicSel = sel?.kind === "topic" ? sel.name.toLowerCase() : null;
+    const linkNames: { x: number; y: number; text: string }[] = [];
+    if (tp && (focus !== null || topicSel !== null)) {
+      for (const l of tp.links) {
+        const mine = focus !== null ? l.a === focus || l.b === focus : l.topic?.toLowerCase() === topicSel;
+        const a = pts[l.a];
+        const b = pts[l.b];
+        if (!mine || !a || !b || !visible(l.a) || !visible(l.b)) continue;
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.85 * fade((a.z + b.z) / 2);
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash(l.cites ? [] : [5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        if (focus !== null && l.topic) linkNames.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: capital(l.topic) });
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+
     // Works: coloured by kind, sized by citations; the paper ringed in the accent colour, works
     // already in the library ringed.
     hits = [];
-    const top = mostCited(d);
     const dots: { x: number; y: number; r: number }[] = [];
     const order = pts.map((q, i) => ({ q, i })).sort((x, y) => x.q.z - y.q.z);
     for (const { q, i } of order) {
       const x = d.works[i];
       if (!x || !visible(i)) continue;
-      const rad = workRadius(x.work.cited_by, top, i === 0) * (depth ? q.scale : 1);
+      const rad = workRadius(sizes[i] ?? null, i === 0) * (depth ? q.scale : 1);
       hits.push({ id: `w${i}`, x: q.x, y: q.y, r: rad, z: q.z });
       dots.push({ x: q.x, y: q.y, r: rad + 2 });
       const dim = on !== null && !on.has(i);
@@ -267,6 +393,15 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         ctx.beginPath();
         ctx.arc(q.x, q.y, rad + 3.5, 0, Math.PI * 2);
         ctx.stroke();
+      }
+      if (x.expanded) {
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, rad + 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       const isOn = focus === i || (focusIndex() === i && document.activeElement === canvas) || matches().has(i);
       if (isOn) {
@@ -306,7 +441,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         const q = pts[i] as (typeof pts)[number];
         const text = i === 0 ? shortTitle(title(0), 48) : label(i);
         const x = d.works[i];
-        const rad = x ? workRadius(x.work.cited_by, top, i === 0) * (depth ? q.scale : 1) : 6;
+        const rad = x ? workRadius(sizes[i] ?? null, i === 0) * (depth ? q.scale : 1) : 6;
         return { id: `w${i}`, text, x: q.x, y: q.y, r: rad + 2, w: ctx.measureText(text).width, h: 14, must: i === 0 || focus === i };
       });
     const placed = placeLabels(wishes, dots, w, h, [...blocked, ...placedGroups]);
@@ -336,6 +471,28 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       halo(texts.get(l.id) ?? "", l.x, l.y + 1);
       hits.push({ id: l.id, x: l.x + l.w / 2, y: l.y + l.h / 2, r: Math.max(l.w, l.h) / 2, z: -1 });
     }
+    // The names of the links of the work chosen, each on its link where it covers no other.
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    const taken: { x: number; y: number; w: number; h: number }[] = [];
+    for (const n of linkNames) {
+      const tw = ctx.measureText(n.text).width + 12;
+      const r = { x: n.x - tw / 2, y: n.y - 9, w: tw, h: 18 };
+      if (taken.some((o) => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h)) continue;
+      taken.push(r);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, r.w, r.h, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.textAlign = "center";
+      ctx.fillText(n.text, n.x, n.y + 0.5);
+    }
+    ctx.textAlign = "left";
     ctx.globalAlpha = 1;
     ctx.textBaseline = "alphabetic";
   };
@@ -375,6 +532,8 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     mode();
     showLinks();
     hiddenKinds();
+    kept();
+    topics();
     hover();
     picked();
     matches();
@@ -427,6 +586,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     const d = found();
     if (!s || !d || drag) return "";
     if (s.kind === "group") return t("discover.group_of", { name: groupName(s.index), n: d.clusters[s.index]?.works.length ?? 0 });
+    if (s.kind === "topic") return capital(s.name);
     const w = d.works[s.index]?.work;
     return w ? `${w.title}${w.year ? ` (${w.year})` : ""}` : "";
   };
@@ -487,7 +647,18 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
           <Show when={found() && !fresh() && !running()}>
             <span class="small discover-stale">{t("discover.stale", { l: found()?.levels ?? 1, w: found()?.per_work ?? 10 })}</span>
           </Show>
+          <Show when={found()}>
+            <div class="discover-walk-end">
+              <Button icon="funnel" aria-expanded={showFilters()} onClick={() => setShowFilters((v) => !v)}>
+                {filtersSet(filter()) ? t("discover.filter_n", { n: filtersSet(filter()) }) : t("discover.filter")}
+              </Button>
+              <Button icon="link" aria-pressed={topics() !== null} disabled={topicsBusy() || running()} onClick={toggleTopics}>
+                {topicsBusy() ? t("discover.links_reading") : topics() ? t("discover.links_hide") : t("discover.links_action")}
+              </Button>
+            </div>
+          </Show>
         </div>
+        <Show when={showFilters() && found()}>{(d) => <FilterBar found={d()} filter={filter()} onChange={setFilter} shown={kept().size - 1} />}</Show>
         <div class="map-body">
           <div class="map-stage discover-stage">
             <Show when={running()}>
@@ -575,6 +746,16 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
                     <span class="map-swatch ring" />
                     {t("discover.legend_library")}
                   </span>
+                  <Show when={d().works.some((w) => w.expanded)}>
+                    <span class="map-legend-item static">
+                      <span class="map-swatch ring dashed-ring" />
+                      {t("discover.legend_expanded")}
+                    </span>
+                  </Show>
+                  <span class="map-legend-item static">
+                    <span class="map-swatch sizes" />
+                    {t("discover.legend_size")}
+                  </span>
                   <button type="button" class="map-legend-item" aria-pressed={showLinks()} onClick={() => setShowLinks((v) => !v)}>
                     {t("discover.legend_links")}
                   </button>
@@ -585,21 +766,39 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
           <aside class="map-pane" aria-label={t("map.details")} aria-live="polite">
             <Show when={found()} fallback={<p class="muted small map-pane-body">{t("discover.pane_empty")}</p>}>
               {(d) => (
-                <Show when={picked()} keyed fallback={<DiscoverOverview found={d()} groupName={groupName} onPick={setPicked} />}>
-                  {(p) => (
-                    <div class="map-pane-body">
-                      <button type="button" class="map-back" onClick={() => setPicked(null)}>
-                        <Icon name="arrow-left" size={14} />
-                        {t("map.overview")}
-                      </button>
-                      <Show when={p.kind === "work" && d().works[p.index]}>
-                        {(w) => <WorkPane found={d()} index={p.index} work={w()} text={reachedText(d(), p.index, title)} groupName={groupName} onPick={setPicked} />}
-                      </Show>
-                      <Show when={p.kind === "group"}>
-                        <GroupPane found={d()} index={p.index} name={groupName(p.index)} onPick={setPicked} />
-                      </Show>
-                    </div>
-                  )}
+                <Show when={picked()} keyed fallback={<DiscoverOverview found={d()} groupName={groupName} topics={topics()} onPick={setPicked} />}>
+                  {(p) => {
+                    const index = p.kind === "topic" ? -1 : p.index;
+                    return (
+                      <div class="map-pane-body">
+                        <button type="button" class="map-back" onClick={() => setPicked(null)}>
+                          <Icon name="arrow-left" size={14} />
+                          {t("map.overview")}
+                        </button>
+                        <Show when={p.kind === "work" && d().works[index]}>
+                          {(w) => (
+                            <WorkPane
+                              found={d()}
+                              index={index}
+                              work={w()}
+                              text={reachedText(d(), index, title)}
+                              groupName={groupName}
+                              standing={standing()[index] ?? null}
+                              links={linksOf(index)}
+                              busy={running() || topicsBusy()}
+                              onLinks={() => void readTopics()}
+                              onMore={(l, n) => void more(index, l, n)}
+                              onPick={setPicked}
+                            />
+                          )}
+                        </Show>
+                        <Show when={p.kind === "group"}>
+                          <GroupPane found={d()} index={index} name={groupName(index)} onPick={setPicked} />
+                        </Show>
+                        <Show when={p.kind === "topic" && topics()}>{(tp) => <TopicPane found={d()} topics={tp()} name={p.kind === "topic" ? p.name : ""} onPick={setPicked} />}</Show>
+                      </div>
+                    );
+                  }}
                 </Show>
               )}
             </Show>
@@ -632,7 +831,7 @@ function WorkLink(props: { found: Discovery; index: number; onPick: (p: Picked) 
 }
 
 /** The pane with nothing chosen: the groups with their works, and what the library holds. */
-function DiscoverOverview(props: { found: Discovery; groupName: (g: number) => string; onPick: (p: Picked) => void }): JSX.Element {
+function DiscoverOverview(props: { found: Discovery; groupName: (g: number) => string; topics: LinkTopics | null; onPick: (p: Picked) => void }): JSX.Element {
   const loose = (): number[] => byWeight(props.found, props.found.works.flatMap((w, i) => (i > 0 && (w.cluster === null || w.cluster === undefined) ? [i] : [])));
   const inLibrary = (): number[] => props.found.works.flatMap((w, i) => (i > 0 && w.in_library ? [i] : []));
   const references = (): number => props.found.works.filter((w) => w.level === 1 && w.reached === "reference").length;
@@ -641,6 +840,29 @@ function DiscoverOverview(props: { found: Discovery; groupName: (g: number) => s
     <div class="map-pane-body">
       <p class="muted small map-hint">{t("discover.hint")}</p>
       <p class="small">{t("discover.summary", { refs: references(), citing: citing(), lib: inLibrary().length })}</p>
+      <Show when={props.topics}>
+        {(tp) => (
+          <>
+            <h3 class="map-pane-head">{t("discover.links_head")}</h3>
+            <p class="muted small">{t("discover.links_hint")}</p>
+            <Show when={tp().topics.length} fallback={<p class="muted small">{t("discover.links_none")}</p>}>
+              <ul class="map-topics">
+                <For each={tp().topics.slice(0, 12)}>
+                  {(c) => (
+                    <li>
+                      <button type="button" class="map-topic" onClick={() => props.onPick({ kind: "topic", name: c.name })}>
+                        <Icon name="link" size={14} />
+                        <span class="map-topic-name">{capital(c.name)}</span>
+                        <span class="muted small">{t("discover.link_count", { n: c.links })}</span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </>
+        )}
+      </Show>
       <Show when={inLibrary().length}>
         <h3 class="map-pane-head">{t("discover.in_library")}</h3>
         <ul class="map-box-list">
@@ -715,7 +937,22 @@ function GroupPane(props: { found: Discovery; index: number; name: string; onPic
   );
 }
 
-function WorkPane(props: { found: Discovery; index: number; work: DiscoveredWork; text: string; groupName: (g: number) => string; onPick: (p: Picked) => void }): JSX.Element {
+function WorkPane(props: {
+  found: Discovery;
+  index: number;
+  work: DiscoveredWork;
+  text: string;
+  groupName: (g: number) => string;
+  standing: Standing;
+  links: WorkLinkTold[] | null;
+  busy: boolean;
+  onLinks: () => void;
+  onMore: (levels: number, perWork: number) => void;
+  onPick: (p: Picked) => void;
+}): JSX.Element {
+  const [moreLevels, setMoreLevels] = createSignal<"1" | "2" | "3">("1");
+  const [morePer, setMorePer] = createSignal<"5" | "10" | "20">("10");
+  const how = (l: WorkLinkTold): string => t(l.how === "cites" ? "discover.link_cited_here" : l.how === "cited" ? "discover.link_cites_here" : "discover.link_near");
   const w = (): DiscoveredWork["work"] => props.work.work;
   const [adding, setAdding] = createSignal(false);
   const add = async (): Promise<void> => {
@@ -755,7 +992,14 @@ function WorkPane(props: { found: Discovery; index: number; work: DiscoveredWork
         </button>
       </Show>
       <Show when={w().cited_by !== null && w().cited_by !== undefined}>
-        <p class="small">{t("discover.cited_times", { n: w().cited_by ?? 0 })}</p>
+        <p class="small">
+          {props.standing && props.standing.of > 0
+            ? t("discover.standing", { n: w().cited_by ?? 0, above: props.standing.above, of: props.standing.of })
+            : t("discover.standing_alone", { n: w().cited_by ?? 0 })}
+        </p>
+      </Show>
+      <Show when={props.work.expanded}>
+        <p class="small muted">{t("discover.expanded")}</p>
       </Show>
       <div class="connected-actions">
         <Show when={props.work.in_library && props.work.level > 0}>
@@ -776,6 +1020,55 @@ function WorkPane(props: { found: Discovery; index: number; work: DiscoveredWork
           )}
         </Show>
       </div>
+      <Show when={props.index > 0}>
+        <section class="discover-more" aria-label={t("discover.more_head")}>
+          <h4 class="map-pane-sub">{t("discover.more_head")}</h4>
+          <p class="muted small">{t("discover.more_hint")}</p>
+          <div class="discover-more-row">
+            <span class="muted small">{t("discover.levels")}</span>
+            <Segmented label={t("discover.levels")} value={moreLevels()} onChange={setMoreLevels} options={[{ value: "1", label: "1" }, { value: "2", label: "2" }, { value: "3", label: "3" }]} />
+            <span class="muted small">{t("discover.per_work")}</span>
+            <Segmented label={t("discover.per_work")} value={morePer()} onChange={setMorePer} options={[{ value: "5", label: "5" }, { value: "10", label: "10" }, { value: "20", label: "20" }]} />
+          </div>
+          <Button variant="primary" icon="globe" disabled={props.busy} onClick={() => props.onMore(Number(moreLevels()), Number(morePer()))}>
+            {t("discover.more_run")}
+          </Button>
+        </section>
+      </Show>
+      <Show
+        when={props.links}
+        fallback={
+          <Button variant="quiet" icon="link" disabled={props.busy} onClick={props.onLinks}>
+            {t("discover.links_action")}
+          </Button>
+        }
+      >
+        {(ls) => (
+          <Show when={ls().length}>
+            <h4 class="map-pane-sub">
+              {t("discover.its_links")} <span class="muted">{ls().length}</span>
+            </h4>
+            <ul class="map-box-list">
+              <For each={ls()}>
+                {(l) => (
+                  <li>
+                    <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "work", index: l.other })}>
+                      <span class="map-swatch round" style={{ background: KIND_COLOUR[props.found.works[l.other]?.kind ?? "other"] }} />
+                      <span class="map-link-text">
+                        <span class="map-edge-title">{shortTitle(props.found.works[l.other]?.work.title ?? "", 70)}</span>
+                        <span class="small discover-link-topic" classList={{ muted: !l.topic }}>
+                          {l.topic ? capital(l.topic) : t("discover.link_untold")}
+                        </span>
+                        <span class="muted small">{how(l)}</span>
+                      </span>
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        )}
+      </Show>
       <Show when={w().abstract}>
         <h4 class="map-pane-sub">{t("discover.abstract")}</h4>
         <p class="map-abstract">{w().abstract}</p>
@@ -787,5 +1080,101 @@ function WorkPane(props: { found: Discovery; index: number; work: DiscoveredWork
         </ul>
       </Show>
     </>
+  );
+}
+
+/** A link topic chosen: its links, each naming its two works. */
+function TopicPane(props: { found: Discovery; topics: LinkTopics; name: string; onPick: (p: Picked) => void }): JSX.Element {
+  const links = () => props.topics.links.filter((l) => l.topic?.toLowerCase() === props.name.toLowerCase());
+  const name = (i: number): string => {
+    const w = props.found.works[i]?.work;
+    return w ? workLabel(w) : "";
+  };
+  return (
+    <>
+      <p class="map-box-kind">
+        <Icon name="link" size={14} />
+        {t("discover.topic")}
+      </p>
+      <h3 class="map-pane-title">{capital(props.name)}</h3>
+      <p class="muted small">{t("discover.links_hint")}</p>
+      <h4 class="map-pane-sub">
+        {t("discover.topic_links")} <span class="muted">{links().length}</span>
+      </h4>
+      <ul class="map-box-list discover-topic-links">
+        <For each={links()}>
+          {(l) => (
+            <li>
+              <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "work", index: l.a })}>
+                {name(l.a)}
+              </button>
+              <span class="muted small" aria-hidden="true">
+                {l.cites ? "→" : "↔"}
+              </span>
+              <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "work", index: l.b })}>
+                {name(l.b)}
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </>
+  );
+}
+
+/** The filter of the works (design §18.8): method or topic, years, citations, how reached, in the library. */
+function FilterBar(props: { found: Discovery; filter: WorkFilter; onChange: (f: WorkFilter) => void; shown: number }): JSX.Element {
+  const set = (o: Partial<WorkFilter>): void => props.onChange({ ...props.filter, ...o });
+  const choices = createMemo(() => phraseChoices(props.found));
+  const chosen = (name: string): boolean => [...props.filter.phrases].some((p) => phraseKey(p) === phraseKey(name));
+  const toggle = (name: string): void => {
+    const next = new Set([...props.filter.phrases].filter((p) => phraseKey(p) !== phraseKey(name)));
+    if (!chosen(name)) next.add(name);
+    set({ phrases: next });
+  };
+  const year = (v: string): number | null => {
+    const n = Number.parseInt(v, 10);
+    return Number.isFinite(n) ? n : null;
+  };
+  const cited = (): "0" | "10" | "100" | "1000" => (["10", "100", "1000"].includes(String(props.filter.minCited)) ? (String(props.filter.minCited) as "10" | "100" | "1000") : "0");
+  return (
+    <div class="discover-filters" role="group" aria-label={t("discover.filter_title")}>
+      <div class="discover-filter-row">
+        <span class="discover-filter-label">{t("discover.f_topics")}</span>
+        <Show when={choices().length} fallback={<span class="muted small">{t("discover.f_topics_none")}</span>}>
+          <For each={choices()}>
+            {(c) => (
+              <button type="button" class="discover-chip" aria-pressed={chosen(c.name)} onClick={() => toggle(c.name)}>
+                {capital(c.name)} <span class="muted">{c.n}</span>
+              </button>
+            )}
+          </For>
+        </Show>
+      </div>
+      <div class="discover-filter-row">
+        <span class="discover-filter-label">{t("discover.f_years")}</span>
+        <input class="ep-input discover-year" type="number" inputMode="numeric" placeholder={t("discover.f_from")} aria-label={t("discover.f_from")} value={props.filter.from ?? ""} onChange={(e) => set({ from: year(e.currentTarget.value) })} />
+        <span class="muted" aria-hidden="true">
+          –
+        </span>
+        <input class="ep-input discover-year" type="number" inputMode="numeric" placeholder={t("discover.f_to")} aria-label={t("discover.f_to")} value={props.filter.to ?? ""} onChange={(e) => set({ to: year(e.currentTarget.value) })} />
+        <span class="discover-filter-label">{t("discover.f_cited")}</span>
+        <Segmented label={t("discover.f_cited")} value={cited()} onChange={(v) => set({ minCited: Number(v) })} options={[{ value: "0", label: t("discover.f_any") }, { value: "10", label: "10" }, { value: "100", label: "100" }, { value: "1000", label: "1000" }]} />
+        <span class="discover-filter-label">{t("discover.f_reached")}</span>
+        <Segmented label={t("discover.f_reached")} value={props.filter.reached} onChange={(v) => set({ reached: v })} options={[{ value: "all", label: t("discover.f_all") }, { value: "reference", label: t("discover.f_references") }, { value: "citing", label: t("discover.f_citing") }]} />
+        <label class="discover-check">
+          <input type="checkbox" checked={props.filter.library} onChange={(e) => set({ library: e.currentTarget.checked })} />
+          {t("discover.f_library")}
+        </label>
+        <span class="muted small discover-filter-count" aria-live="polite">
+          {t("discover.f_shown", { n: props.shown, all: props.found.works.length - 1 })}
+        </span>
+        <Show when={filtersSet(props.filter)}>
+          <Button variant="quiet" icon="x" onClick={() => props.onChange(NO_FILTER)}>
+            {t("discover.f_clear")}
+          </Button>
+        </Show>
+      </div>
+    </div>
   );
 }

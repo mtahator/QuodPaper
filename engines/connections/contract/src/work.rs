@@ -318,6 +318,65 @@ pub struct DiscoverRequest {
     pub kept_only: bool,
 }
 
+/// Walk on from one work of a kept walk and add what is found to it (design §18.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiscoverMore {
+    /// The paper the kept walk started from.
+    pub paper: PaperId,
+    /// The kept walk's levels.
+    pub levels: u8,
+    /// The kept walk's works per work.
+    pub per_work: u32,
+    /// The work to walk on from (an index into the kept walk's `works`).
+    pub from: usize,
+    /// How many levels to walk from it: 1 to 3.
+    pub more_levels: u8,
+    /// How many references and citing works to take from each work: 5 to 20.
+    pub more_per_work: u32,
+}
+
+/// Which kept walk to tell the links of (design §18.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiscoverLinksQuery {
+    /// The paper the kept walk started from.
+    pub paper: PaperId,
+    /// The kept walk's levels.
+    pub levels: u8,
+    /// The kept walk's works per work.
+    pub per_work: u32,
+}
+
+/// What one link of a walk is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkTopic {
+    /// One work (an index into `works`); for a citation, the citing one.
+    pub a: usize,
+    /// The other; for a citation, the cited one.
+    pub b: usize,
+    /// One cites the other (else they are linked by meaning).
+    pub cites: bool,
+    /// The phrase both works use and few others of the walk do; none when they share none.
+    pub topic: Option<String>,
+}
+
+/// A topic and how many links of the walk are about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TopicCount {
+    /// The topic, as written.
+    pub name: String,
+    /// Links about it.
+    pub links: usize,
+}
+
+/// What the links of a walk are about (design §18.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkTopics {
+    /// Every link of the walk, citations and links of meaning.
+    pub links: Vec<LinkTopic>,
+    /// The topics, the most links first.
+    pub topics: Vec<TopicCount>,
+}
+
 /// How a work was reached from the one before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -377,6 +436,13 @@ pub struct DiscoveredWork {
     pub kind: WorkKind,
     /// How alike it is to the paper (0–1; 1 for the paper).
     pub similarity: f32,
+    /// The phrases of its title and abstract that other works of the walk use too, the most
+    /// telling first (at most 6): the methods and topics to filter the walk by (design §18.8).
+    #[serde(default)]
+    pub phrases: Vec<String>,
+    /// More was walked from it (`connections.discover_more`).
+    #[serde(default)]
+    pub expanded: bool,
 }
 
 /// Two kept works near in meaning and in shared neighbours.
