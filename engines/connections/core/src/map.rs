@@ -713,7 +713,7 @@ fn families(p: &Profile) -> BTreeMap<String, &ep_connections_contract::profile::
 }
 
 /// How an equation family reads.
-fn family_title(f: &str) -> String {
+pub(crate) fn family_title(f: &str) -> String {
     let mut c = f.chars();
     let head: String = c
         .next()

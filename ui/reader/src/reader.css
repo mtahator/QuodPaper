@@ -5974,3 +5974,91 @@ body,
     radial-gradient(circle at 3px 6px, var(--fg-muted) 2.5px, transparent 3px),
     radial-gradient(circle at 12px 5px, var(--fg-muted) 5px, transparent 5.5px);
 }
+
+/* What a link stands on (design connections §19.1). */
+.shared-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shared-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+.shared-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.shared-tag[data-tag="method"],
+.shared-tag[data-tag="equation"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.shared-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shared-detail {
+  display: block;
+}
+.map-hover-card {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: max-content;
+  max-width: min(560px, 86%);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+.map-hover-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.map-hover-pair {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-edge-shared {
+  display: block;
+  color: var(--fg);
+}
+.connected-item .shared-list {
+  margin: 2px 0 2px 18px;
+}
+.map-swatch.journal-band {
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--fg-muted);
+  border-radius: 50%;
+  background: transparent;
+}
+.journal-groups {
+  display: block;
+}
+.map-topic[aria-pressed="true"] {
+  background: var(--accent-soft);
+}

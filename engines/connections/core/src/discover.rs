@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, WorkKind};
+use ep_connections_contract::Relation;
+use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, TopicKind, WorkKind};
 
 use crate::map::{
     fields_cut, fields_of, generic, len, phrases, place, place_flat, readable, shared_phrases, sub,
@@ -31,6 +32,26 @@ pub struct Walked {
     pub summary: String,
     /// Its meaning, a unit vector, when it was embedded.
     pub vector: Option<Vec<f32>>,
+    /// The journal or meeting it appeared in, when known: never a topic (design §19.5).
+    pub venue: String,
+}
+
+impl Walked {
+    /// What the layout needs of a work the sources gave.
+    #[must_use]
+    pub fn of(
+        title: &str,
+        summary: Option<&str>,
+        venue: Option<&str>,
+        vector: Option<Vec<f32>>,
+    ) -> Self {
+        Self {
+            title: title.to_owned(),
+            summary: summary.unwrap_or_default().to_owned(),
+            vector,
+            venue: venue.unwrap_or_default().to_owned(),
+        }
+    }
 }
 
 /// Places, the group of each work, and the groups.
@@ -89,7 +110,12 @@ pub fn similarity(a: &Walked, b: &Walked, na: &BTreeSet<usize>, nb: &BTreeSet<us
 fn title_words(t: &str) -> BTreeSet<String> {
     names::words(t)
         .into_iter()
-        .filter(|w| w.len() > 2 && !names::is_stop(w) && !w.chars().all(|c| c.is_ascii_digit()))
+        .filter(|w| {
+            w.len() > 2
+                && !names::is_stop(w)
+                && !w.chars().all(|c| c.is_ascii_digit())
+                && !VENUE_WORDS.contains(&names::singular(w).as_str())
+        })
         .collect()
 }
 
@@ -302,10 +328,13 @@ pub fn refresh(d: &mut Discovery) {
     let works: Vec<Walked> = d
         .works
         .iter()
-        .map(|w| Walked {
-            title: w.work.title.clone(),
-            summary: w.work.r#abstract.clone().unwrap_or_default(),
-            vector: None,
+        .map(|w| {
+            Walked::of(
+                &w.work.title,
+                w.work.r#abstract.as_deref(),
+                w.work.venue.as_deref(),
+                None,
+            )
         })
         .collect();
     let gs: Vec<Vec<usize>> = d.clusters.iter().map(|c| c.works.clone()).collect();
@@ -373,8 +402,58 @@ pub fn topic_key(name: &str) -> String {
         .join(" ")
 }
 
-/// The phrases of each work's title and abstract, as `(key, as written)`.
+/// Words of where a work appeared, not of what it is about: a title read from a reference
+/// entry may hold its journal ("AIAA Journal", "J. Fluid Mech."), and no topic is made of them.
+const VENUE_WORDS: [&str; 34] = [
+    "journal",
+    "proceeding",
+    "conference",
+    "transaction",
+    "letter",
+    "annual",
+    "international",
+    "symposium",
+    "workshop",
+    "meeting",
+    "congress",
+    "bulletin",
+    "magazine",
+    "press",
+    "university",
+    "volume",
+    "aiaa",
+    "asme",
+    "ieee",
+    "siam",
+    "acm",
+    "aip",
+    "elsevier",
+    "springer",
+    "wiley",
+    "arxiv",
+    "preprint",
+    "mech",
+    "phys",
+    "math",
+    "appl",
+    "comput",
+    "numer",
+    "edition",
+];
+
+/// The phrases of each work's title and abstract, as `(key, as written)`, without the phrases
+/// that name a journal: one with a word of [`VENUE_WORDS`], or one held in the venue of a work
+/// of the walk.
 fn texts_of(works: &[Walked]) -> Vec<BTreeMap<String, String>> {
+    let venues: Vec<String> = works
+        .iter()
+        .map(|w| format!(" {} ", topic_key(&w.venue)))
+        .filter(|v| v.trim().contains(' '))
+        .collect();
+    let venue = |k: &str| {
+        k.split(' ').any(|w| VENUE_WORDS.contains(&w))
+            || (k.contains(' ') && venues.iter().any(|v| v.contains(&format!(" {k} "))))
+    };
     works
         .iter()
         .map(|w| {
@@ -383,9 +462,176 @@ fn texts_of(works: &[Walked]) -> Vec<BTreeMap<String, String>> {
             for (k, s) in phrases(&summary) {
                 t.entry(k).or_insert(s);
             }
+            t.retain(|k, _| !venue(k));
             t
         })
         .collect()
+}
+
+/// A method or an equation a work names (design §19.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Concept {
+    /// What it is.
+    pub kind: TopicKind,
+    /// The node it belongs to: a method node of the built-in registry, or an equation family.
+    pub node: String,
+    /// Its usual name.
+    pub name: String,
+    /// The name the work uses.
+    pub written: String,
+}
+
+/// The built-in registry (the names and relations known without a pack), made once.
+fn known() -> &'static crate::registry::Registry {
+    static REG: std::sync::OnceLock<crate::registry::Registry> = std::sync::OnceLock::new();
+    REG.get_or_init(|| {
+        let mut r = crate::registry::Registry::new();
+        r.add_seed();
+        r
+    })
+}
+
+/// Every known name as its words in the singular with a space on each side, with its node, the
+/// longest first.
+fn known_names() -> &'static [(String, usize, String)] {
+    static NAMES: std::sync::OnceLock<Vec<(String, usize, String)>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut v: Vec<(String, usize, String)> = known()
+            .nodes()
+            .flat_map(|(i, n)| {
+                n.names
+                    .iter()
+                    .map(move |nm| (format!(" {} ", topic_key(&nm.name)), i, nm.name.clone()))
+            })
+            // One word names a method only when it is long ("kriging", "backpropagation").
+            .filter(|(k, _, _)| k.trim().contains(' ') || k.trim().chars().count() >= 7)
+            .collect();
+        v.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
+        v
+    })
+}
+
+/// The methods and equations each work names in its title and abstract (design §19.5): the
+/// names the engine knows without a pack, their abbreviations as titles write them, and the
+/// equations a text names. A name held in a longer one found is not counted again.
+#[must_use]
+pub fn concepts(works: &[Walked]) -> Vec<Vec<Concept>> {
+    let reg = known();
+    works
+        .iter()
+        .map(|w| {
+            let summary: String = w.summary.chars().take(SUMMARY_CHARS * 2).collect();
+            let text = format!("{}. {summary}", w.title);
+            let spaced = format!(" {} ", topic_key(&text));
+            let mut out: Vec<Concept> = Vec::new();
+            let mut found: Vec<&str> = Vec::new();
+            let add = |node: usize, written: &str, out: &mut Vec<Concept>| {
+                let id = reg.node(node).id.clone();
+                if !out.iter().any(|c| c.node == id) {
+                    out.push(Concept {
+                        kind: TopicKind::Method,
+                        node: id,
+                        name: readable(&reg.node(node).name),
+                        written: written.to_owned(),
+                    });
+                }
+            };
+            for (k, node, name) in known_names() {
+                if spaced.contains(k.as_str()) && !found.iter().any(|f| f.contains(k.as_str())) {
+                    found.push(k.as_str());
+                    add(*node, name, &mut out);
+                }
+            }
+            for (short, name) in crate::seed::SHORT {
+                let whole = text
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|t| t == *short);
+                if whole && let Some(node) = reg.find(name) {
+                    add(node, short, &mut out);
+                }
+            }
+            for (name, latex) in crate::profile::named_in(&text) {
+                let Ok(sig) = crate::signature::sign(latex) else {
+                    continue;
+                };
+                let family = crate::profile::family_name(sig.family);
+                let id = format!("equation:{family}");
+                if !out.iter().any(|c| c.node == id) {
+                    out.push(Concept {
+                        kind: TopicKind::Equation,
+                        node: id,
+                        name: crate::profile::equation_title(family),
+                        written: crate::profile::shown_name(name),
+                    });
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// What a link is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// The method, the equation or the phrase.
+    pub name: String,
+    /// What kind of thing it is.
+    pub kind: TopicKind,
+    /// How the first work names it, when the two differ.
+    pub a: Option<String>,
+    /// How the second work names it.
+    pub b: Option<String>,
+    /// For two related methods: how the first's stands to the second's.
+    pub relation: Option<Relation>,
+}
+
+/// The method or equation two works both name, or two related methods (design §19.5): the one
+/// fewest works of the walk name, the same method before two related ones.
+#[allow(clippy::cast_precision_loss)] // work counts
+fn shared_concept(
+    first: &[Concept],
+    second: &[Concept],
+    df: &HashMap<&str, usize>,
+    works: usize,
+) -> Option<About> {
+    let reg = known();
+    let rare = |c: &Concept| {
+        1.0 + (works as f64 / df.get(c.node.as_str()).copied().unwrap_or(1) as f64).ln()
+    };
+    let mut best: Option<(f64, About)> = None;
+    for x in first {
+        for y in second {
+            let (weight, relation) = if x.node == y.node {
+                (1.0, None)
+            } else if x.kind == TopicKind::Method && y.kind == TopicKind::Method {
+                let (Some(one), Some(other)) = (reg.by_id(&x.node), reg.by_id(&y.node)) else {
+                    continue;
+                };
+                match reg.between(one, other) {
+                    Some((Relation::SameFamily, _)) => (0.4, Some(Relation::SameFamily)),
+                    Some((stated, _)) => (0.6, Some(stated)),
+                    None => continue,
+                }
+            } else {
+                continue;
+            };
+            let score = weight * rare(x).min(rare(y));
+            if best.as_ref().is_none_or(|(top, _)| score > *top) {
+                let differ = relation.is_some() || topic_key(&x.written) != topic_key(&y.written);
+                best = Some((
+                    score,
+                    About {
+                        name: x.name.clone(),
+                        kind: x.kind,
+                        a: differ.then(|| x.written.clone()),
+                        b: differ.then(|| y.written.clone()),
+                        relation,
+                    },
+                ));
+            }
+        }
+    }
+    best.map(|(_, about)| about)
 }
 
 /// Whether one phrase holds the other as whole words ("predictive control" in "model
@@ -476,21 +722,56 @@ pub fn work_phrases(works: &[Walked]) -> Vec<Vec<String>> {
                 }
                 told.push((k.to_owned(), s.to_owned()));
             }
-            told.into_iter().map(|(_, s)| readable(&s)).collect()
+            told.into_iter()
+                .map(|(_, s)| readable(&s))
+                .collect::<Vec<String>>()
+        })
+        .zip(concepts(works))
+        .map(|(phrases, named)| {
+            // The methods and equations a work names come first; a phrase one of them holds
+            // (or that holds one) is not told again.
+            let mut out: Vec<String> = named.into_iter().take(3).map(|c| c.name).collect();
+            for p in phrases {
+                if out.len() >= MOST_PHRASES {
+                    break;
+                }
+                if !out.iter().any(|o| holds(&topic_key(o), &topic_key(&p))) {
+                    out.push(p);
+                }
+            }
+            out
         })
         .collect()
 }
 
-/// What each link is about (design §18.8): the phrase both works use and few others of the walk
-/// do, `None` when they share none. `pairs` are works' indexes.
+/// What each link is about (design §18.8, §19.5): a method or an equation both works name
+/// (or two related methods); else the phrase both use and few others of the walk do; `None`
+/// when they share none. `pairs` are works' indexes. A journal's name is never a topic.
 #[must_use]
-pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<String>> {
+pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<About>> {
     let texts = texts_of(works);
+    let named = concepts(works);
+    let mut df: HashMap<&str, usize> = HashMap::new();
+    for cs in &named {
+        for c in cs {
+            *df.entry(c.node.as_str()).or_default() += 1;
+        }
+    }
+    let phrase = |name: String| About {
+        name,
+        kind: TopicKind::Phrase,
+        a: None,
+        b: None,
+        relation: None,
+    };
     pairs
         .iter()
         .map(|&(a, b)| {
             if a >= texts.len() || b >= texts.len() || a == b {
                 return None;
+            }
+            if let Some(c) = shared_concept(&named[a], &named[b], &df, works.len()) {
+                return Some(c);
             }
             // The best phrase both share, run on into others both share ("physics informed
             // neural" and "informed neural network").
@@ -517,7 +798,7 @@ pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<Str
                     })
                     .collect();
                 pair.sort();
-                return (!pair.is_empty()).then(|| pair.join(" · "));
+                return (!pair.is_empty()).then(|| phrase(pair.join(" · ")));
             };
             let mut best = first.clone();
             for (k, other) in &shared {
@@ -525,7 +806,7 @@ pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<Str
                     best = j;
                 }
             }
-            Some(readable(&best.1))
+            Some(phrase(readable(&best.1)))
         })
         .collect()
 }

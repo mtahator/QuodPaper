@@ -619,6 +619,40 @@ export type ConnectionEvidence = {
   source: EvidenceSource;
 };
 
+/**
+ * One thing two papers share, behind an edge (design §19): a method, an equation, a term of
+ * their texts, their closest sections, or their sources.
+ */
+export type ConnectionShared = {
+  /**
+   * How paper `a` writes it, when that differs from `name` or says more (its own name of a
+   * method, the equation as it gives it, its section).
+   */
+  a?: string | null;
+  /** How paper `b` writes it. */
+  b?: string | null;
+  /** The channel that found it. */
+  channel: Channel;
+  /** For sources: one paper cites the other. */
+  cites?: boolean;
+  /** For sources: how many references both list. */
+  count?: number;
+  /**
+   * What it is: the method's name, the equation's name, the term. Empty for the closest
+   * sections (`a` and `b` name them) and for sources.
+   */
+  name: string;
+  /** For two related methods, or two forms of an equation: how `a`'s stands to `b`'s. */
+  relation?: unknown & (Relation | null);
+  /** How much it counts, 0–1. */
+  score: number;
+  /**
+   * For an equation: the special cases taken until the two forms are one, in words
+   * ("steady state"); empty when they are the same form.
+   */
+  steps?: string[];
+};
+
 /** Output of `document.contents`: what the paper contains, for navigation. */
 export interface Contents {
   /** Numbered equations in order. */
@@ -1026,6 +1060,8 @@ export type Edge = {
   id: string;
   /** The type. */
   kind: EdgeKind;
+  /** What the two papers share, the strongest first (design §19). */
+  shared?: ConnectionShared[];
 };
 
 /** The type of a connection (design §10.3), strongest kinds first. */
@@ -1133,7 +1169,7 @@ export interface Evidence {
 }
 
 /** Where a quote comes from. */
-export type EvidenceSource = "paper" | "pack" | "source";
+export type EvidenceSource = "paper" | "pack" | "source" | "known";
 
 /** How deep an explanation goes. */
 export type ExplainDepth = "simpler" | "normal" | "deeper";
@@ -1782,11 +1818,24 @@ export type LinkTo = {
 export type LinkTopic = {
   /** One work (an index into `works`); for a citation, the citing one. */
   a: number;
+  /** How work `a` names it, when the two name it differently or name related methods. */
+  a_name?: string | null;
   /** The other; for a citation, the cited one. */
   b: number;
+  /** How work `b` names it. */
+  b_name?: string | null;
   /** One cites the other (else they are linked by meaning). */
   cites: boolean;
-  /** The phrase both works use and few others of the walk do; none when they share none. */
+  /** What kind of thing the topic is. */
+  kind?: unknown & (TopicKind | null);
+  /** For two related methods: how `a`'s stands to `b`'s. */
+  relation?: unknown & (Relation | null);
+  /** Works of the walk both cite. */
+  shared_refs?: number;
+  /**
+   * What both works are about: a method or an equation both name, else the phrase both use
+   * and few others of the walk do; none when they share none.
+   */
   topic?: string | null;
 };
 
@@ -4259,12 +4308,17 @@ export interface ThumbnailsRequest {
 export type Tool = "find_in_paper" | "search" | "read_section";
 
 /** A topic and how many links of the walk are about it. */
-export interface TopicCount {
+export type TopicCount = {
+  /** What kind of thing it is. */
+  kind?: unknown & (TopicKind | null);
   /** Links about it. */
   links: number;
   /** The topic, as written. */
   name: string;
-}
+};
+
+/** What kind of thing a link of a walk is about (design §19.5). */
+export type TopicKind = "method" | "equation" | "phrase";
 
 /** `connections.trace` input. */
 export interface TraceMention {

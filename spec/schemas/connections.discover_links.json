@@ -48,18 +48,65 @@
             "minimum": 0,
             "type": "integer"
           },
+          "a_name": {
+            "default": null,
+            "description": "How work `a` names it, when the two name it differently or name related methods.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "b": {
             "description": "The other; for a citation, the cited one.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
           },
+          "b_name": {
+            "default": null,
+            "description": "How work `b` names it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cites": {
             "description": "One cites the other (else they are linked by meaning).",
             "type": "boolean"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TopicKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What kind of thing the topic is."
+          },
+          "relation": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Relation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For two related methods: how `a`'s stands to `b`'s."
+          },
+          "shared_refs": {
+            "default": 0,
+            "description": "Works of the walk both cite.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "topic": {
-            "description": "The phrase both works use and few others of the walk do; none when they share none.",
+            "description": "What both works are about: a method or an equation both name, else the phrase both use\nand few others of the walk do; none when they share none.",
             "type": [
               "string",
               "null"
@@ -73,9 +120,51 @@
         ],
         "type": "object"
       },
+      "Relation": {
+        "description": "How one method node stands to another (design §7).",
+        "oneOf": [
+          {
+            "const": "equivalent",
+            "description": "The same method under another name.",
+            "type": "string"
+          },
+          {
+            "const": "special_case_of",
+            "description": "A special case of the other.",
+            "type": "string"
+          },
+          {
+            "const": "generalisation_of",
+            "description": "A generalisation of the other.",
+            "type": "string"
+          },
+          {
+            "const": "variant_of",
+            "description": "A close method that differs in a named way.",
+            "type": "string"
+          },
+          {
+            "const": "same_family",
+            "description": "Only the meaning is close.",
+            "type": "string"
+          }
+        ]
+      },
       "TopicCount": {
         "description": "A topic and how many links of the walk are about it.",
         "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TopicKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What kind of thing it is."
+          },
           "links": {
             "description": "Links about it.",
             "format": "uint",
@@ -92,6 +181,26 @@
           "links"
         ],
         "type": "object"
+      },
+      "TopicKind": {
+        "description": "What kind of thing a link of a walk is about (design §19.5).",
+        "oneOf": [
+          {
+            "const": "method",
+            "description": "A method both works name (or two methods that are related).",
+            "type": "string"
+          },
+          {
+            "const": "equation",
+            "description": "An equation both works name.",
+            "type": "string"
+          },
+          {
+            "const": "phrase",
+            "description": "A phrase of their titles and abstracts.",
+            "type": "string"
+          }
+        ]
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",

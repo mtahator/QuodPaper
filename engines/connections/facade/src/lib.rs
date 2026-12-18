@@ -189,6 +189,7 @@ impl Connections {
             "Papers and the typed edges between them, strongest first",
             Permission::read(),
             |me, cx, i: GraphQuery| {
+                me.fresh_edges(cx).await?;
                 graph::graph(me.tables(cx).await?.edges().map_err(store_failed)?, &i)
                     .map_err(bad_input)
             }
@@ -198,6 +199,7 @@ impl Connections {
             "The strongest connections of one paper",
             Permission::read(),
             |me, cx, i: RelatedQuery| {
+                me.fresh_edges(cx).await?;
                 graph::related(
                     me.tables(cx)
                         .await?

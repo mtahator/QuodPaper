@@ -17,7 +17,9 @@ use ep_connections::contract::profile::ProfileInfo;
 use ep_connections::contract::work::{
     Discovery, LibraryMap, LinkTopics, MethodCard, PackNear, Reached, SourceRead,
 };
-use ep_connections::contract::{Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd};
+use ep_connections::contract::{
+    Channel, Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd,
+};
 use ep_connections_adapter_pack::Library;
 use ep_connections_core::fake::MemoryTables;
 use parking_lot::Mutex;
@@ -284,6 +286,14 @@ async fn profiling_the_library_finds_bem_and_steady_heat_on_one_equation() {
         e.evidence
             .iter()
             .any(|q| q.quote.contains("Laplace's equation"))
+    );
+    // The link says what it stands on.
+    assert!(
+        e.shared
+            .iter()
+            .any(|s| s.channel == Channel::Equation && s.name.contains("Laplace")),
+        "{:?}",
+        e.shared
     );
     let uses: Vec<MethodUse> = call(&bus, cmd::METHODS, json!({ "paper": BEM }))
         .await

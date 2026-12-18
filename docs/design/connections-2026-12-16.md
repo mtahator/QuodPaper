@@ -1385,3 +1385,82 @@ no phrase in common is told by two words both use. Facade: more is walked from o
 every old work kept, levels counted on, `via` set, out-of-range choices refused; every link says
 what it is about and the topic counts add up. Reader: standing among neighbours, filters, phrase
 choices.
+
+## 19. What a link stands on (founder request, 2026-12-18)
+
+A link said its kind and little else: on the map one line ("Same method · Strong"), in Discover a
+phrase that could be a journal's name ("AIAA Journal"). The founder asked that every link say what
+kind of connection it is and what it rests on — above all links of content: the shared key
+concepts, methods, equations, references or problem — that one equation under two fields' names
+links their papers (the Laplacian in electrostatics and in heat conduction), that one method under
+two names does (the names differ, the procedure is one), and that journals are never what links
+two works: journals are a view of their own, off until asked for.
+
+### 19.1 What a link carries (`Edge.shared`)
+
+Every edge carries a list of what its two papers share, made with the edge from the same channels
+(no model): the equation they meet in (its usual name, each paper's own name of it, and the
+special cases taken until the two forms are one: "steady state", "no source"); up to six methods
+both use (each paper's own name where they differ; for two related methods how the first stands to
+the second); what both cite (one cites the other, the number of references in common); up to four
+terms of both texts; and their closest sections. Terms are phrases of two words or more that both
+papers use at least twice and few other papers of the library do; a piece of a method either paper
+names ("eddy simulation") and the phrases every paper writes ("numerical simulation", "loss
+function") are not told. Two forms that meet only after two special cases are told only when both
+papers dwell on them. The equation decides the kind when it clearly beats the method.
+
+### 19.2 Named equations
+
+The table of named equations knows the names fields give one form: Darcy flow and the pressure
+equation with Poisson's; screened Poisson and Debye–Hückel; Fick's second law, groundwater flow
+and the heat equation; the acoustic wave equation with the wave equation; the Gross–Pitaevskii and
+nonlinear Schrödinger equations; advection– and convection–diffusion. The longest name wins where
+names overlap ("Navier–Stokes equations" is not also "Stokes equations"), a possessive is not a
+word of the text ("Fick's" reads as "fick"), and names that only look alike ("reaction–diffusion
+equation") name nothing.
+
+### 19.3 Names known without a pack
+
+With no knowledge pack installed the registry knew only what the papers themselves say. It now
+starts from a small built-in table (`core/src/seed.rs`): about forty methods under the names
+different fields give them (proper orthogonal decomposition = principal component analysis =
+Karhunen–Loève = empirical orthogonal functions; Gaussian process regression = kriging; Tikhonov =
+ridge; automatic = algorithmic differentiation; model predictive = receding horizon control), about
+thirty stated relations (the finite element method is a special case of the Galerkin method; the
+Smagorinsky model of the eddy-viscosity model; Fick's, Darcy's and Ohm's laws are of the family of
+Fourier's), and common single-name methods so that papers meet on them. A pack still wins: two
+pack pages are never joined, only related, and evidence of a built-in relation says "Known
+relation", not "Knowledge pack".
+
+### 19.4 Remaking the links
+
+Edges are kept. They are made again, once, when the way they are made has changed (a version
+number kept beside them), the first time the graph, the related list or the map is read.
+
+### 19.5 Discover: concepts, and journals as a view
+
+A link of a walk is told by, in order: a method both works name (or two names of one method, or
+two related methods); an equation both name; else the phrase both use and few others do. The topics
+are listed with their kind, methods and equations first. A journal's name is never a topic, a
+phrase of a work or a group's name: phrases that hold a venue word or are held in any work's venue
+are left out. Pointing at a drawn link shows a card: citation or closeness of meaning, the two
+works, and what the link is about.
+
+Journals are a view of their own, off by default. Turned on, the ten journals with the most works
+are listed with their counts and the groups they sit in, each work wears a band in its journal's
+colour, and choosing a journal lights its works.
+
+### 19.6 How it looks
+
+Library map: pointing at a link shows a card with its kind and strength, the two papers, and up to
+five lines of what they share, each with a tag (Method, One method two names, Related methods,
+Equation, Sources, Shared terms, Closest sections). The link's pane has the full list under "What
+they share", above the model's sentence and the quotes; a paper's links name their first shared
+method or equation; the Connected panel of a paper shows the same list under each link.
+
+**Proof.** Core: one method under two names links two papers with no pack and each paper's name is
+told; one equation under two fields' names is told with the step between the forms; shared terms
+are phrases, never single words or plain talk; built-in names join one method, relate its special
+cases and never join two pack pages; the longest equation name wins; a journal's name is never
+what links two works; a shared method or equation is told before a phrase. Facade: the Laplace
+link of the fixture library says its equation.

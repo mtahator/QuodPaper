@@ -11,6 +11,7 @@ fn w(title: &str, v: Option<[f32; 2]>) -> Walked {
             let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
             vec![v[0] / n, v[1] / n]
         }),
+        venue: String::new(),
     }
 }
 
@@ -407,6 +408,7 @@ fn titled(title: &str, summary: &str) -> Walked {
         title: title.into(),
         summary: summary.into(),
         vector: None,
+        venue: String::new(),
     }
 }
 
@@ -491,11 +493,11 @@ fn a_link_is_about_the_phrase_both_works_use_and_few_others_do() {
     ];
     let t = link_topics(&works, &[(0, 1), (2, 3), (0, 4), (1, 1)]);
     assert_eq!(
-        t[0].as_deref().map(str::to_lowercase).as_deref(),
+        t[0].as_ref().map(|t| t.name.to_lowercase()).as_deref(),
         Some("model predictive control")
     );
     assert_eq!(
-        t[1].as_deref().map(str::to_lowercase).as_deref(),
+        t[1].as_ref().map(|t| t.name.to_lowercase()).as_deref(),
         Some("reinforcement learning")
     );
     assert_eq!(t[2], None, "they share nothing");
@@ -524,9 +526,10 @@ fn phrases_that_run_into_each_other_are_told_as_one() {
         ),
     ];
     let p = work_phrases(&works);
+    // The method's known name stands for the phrase.
     assert!(
         p[0].iter()
-            .any(|x| x.eq_ignore_ascii_case("physics informed neural networks")),
+            .any(|x| x.eq_ignore_ascii_case("physics-informed neural network")),
         "{:?}",
         p[0]
     );
@@ -545,9 +548,10 @@ fn phrases_that_run_into_each_other_are_told_as_one() {
     );
     let t = link_topics(&works, &[(0, 1)]);
     assert_eq!(
-        t[0].as_deref().map(str::to_lowercase).as_deref(),
-        Some("physics informed neural networks")
+        t[0].as_ref().map(|t| t.name.to_lowercase()).as_deref(),
+        Some("physics-informed neural network")
     );
+    assert_eq!(t[0].as_ref().map(|t| t.kind), Some(TopicKind::Method));
 }
 
 #[test]
@@ -560,5 +564,94 @@ fn a_link_with_no_phrase_in_common_is_told_by_two_words_both_use() {
         titled("Graph theory", ""),
     ];
     let t = link_topics(&works, &[(0, 1)]);
-    assert_eq!(t[0].as_deref(), Some("buildings · control"));
+    assert_eq!(
+        t[0].as_ref().map(|t| t.name.as_str()),
+        Some("buildings · control")
+    );
+}
+
+fn in_venue(title: &str, summary: &str, venue: &str) -> Walked {
+    Walked::of(title, Some(summary), Some(venue), None)
+}
+
+#[test]
+fn a_journals_name_is_never_what_links_two_works() {
+    let works = [
+        in_venue(
+            "Wall pressure under a turbulent boundary layer",
+            "AIAA Journal",
+            "AIAA Journal",
+        ),
+        in_venue(
+            "Turbulent boundary layer over a rough plate",
+            "Published in the AIAA Journal",
+            "AIAA Journal",
+        ),
+        in_venue("Jet noise at high speed", "AIAA Journal", "AIAA Journal"),
+        in_venue("Protein folding pathways", "", "Journal of Fluid Mechanics"),
+    ];
+    let t = link_topics(&works, &[(0, 1), (0, 2)]);
+    for about in t.iter().flatten() {
+        let n = about.name.to_lowercase();
+        assert!(!n.contains("aiaa") && !n.contains("journal"), "{about:?}");
+    }
+    for p in work_phrases(&works).iter().flatten() {
+        let n = p.to_lowercase();
+        assert!(!n.contains("aiaa") && !n.contains("journal"), "{p}");
+    }
+}
+
+#[test]
+fn a_shared_method_or_equation_is_told_before_a_shared_phrase() {
+    let works = [
+        titled(
+            "Large eddy simulation of the flow in an office room",
+            "We use LES with a wall model for the office room.",
+        ),
+        titled(
+            "Wall-modelled LES of a channel",
+            "Large-eddy simulation of the flow in an office room is costly.",
+        ),
+        titled(
+            "Heat conduction in a slab",
+            "The heat equation is solved in a slab.",
+        ),
+        titled(
+            "Diffusion of a dye",
+            "Fick's second law gives the spreading of the dye.",
+        ),
+    ];
+    let c = concepts(&works);
+    assert!(
+        c[0].iter().any(|x| x.kind == TopicKind::Method),
+        "{:?}",
+        c[0]
+    );
+    let t = link_topics(&works, &[(0, 1), (2, 3)]);
+    let les = t[0].as_ref().unwrap();
+    assert_eq!(les.kind, TopicKind::Method, "{les:?}");
+    assert!(
+        les.name.to_lowercase().contains("eddy simulation"),
+        "{les:?}"
+    );
+    // One equation under two fields' names.
+    let heat = t[1].as_ref().unwrap();
+    assert_eq!(heat.kind, TopicKind::Equation, "{heat:?}");
+    assert!(heat.a.is_some() || heat.b.is_some(), "{heat:?}");
+}
+
+#[test]
+fn one_method_under_two_names_links_two_works() {
+    let works = [
+        titled("Proper orthogonal decomposition of a cylinder wake", ""),
+        titled("Principal component analysis of flow snapshots", ""),
+    ];
+    let t = link_topics(&works, &[(0, 1)]);
+    let about = t[0].as_ref().unwrap();
+    assert_eq!(about.kind, TopicKind::Method, "{about:?}");
+    let names = format!("{:?} {:?}", about.a, about.b).to_lowercase();
+    assert!(
+        names.contains("proper orthogonal") && names.contains("principal component"),
+        "{about:?}"
+    );
 }

@@ -346,6 +346,18 @@ pub struct DiscoverLinksQuery {
     pub per_work: u32,
 }
 
+/// What kind of thing a link of a walk is about (design §19.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TopicKind {
+    /// A method both works name (or two methods that are related).
+    Method,
+    /// An equation both works name.
+    Equation,
+    /// A phrase of their titles and abstracts.
+    Phrase,
+}
+
 /// What one link of a walk is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LinkTopic {
@@ -355,8 +367,24 @@ pub struct LinkTopic {
     pub b: usize,
     /// One cites the other (else they are linked by meaning).
     pub cites: bool,
-    /// The phrase both works use and few others of the walk do; none when they share none.
+    /// What both works are about: a method or an equation both name, else the phrase both use
+    /// and few others of the walk do; none when they share none.
     pub topic: Option<String>,
+    /// What kind of thing the topic is.
+    #[serde(default)]
+    pub kind: Option<TopicKind>,
+    /// How work `a` names it, when the two name it differently or name related methods.
+    #[serde(default)]
+    pub a_name: Option<String>,
+    /// How work `b` names it.
+    #[serde(default)]
+    pub b_name: Option<String>,
+    /// For two related methods: how `a`'s stands to `b`'s.
+    #[serde(default)]
+    pub relation: Option<crate::Relation>,
+    /// Works of the walk both cite.
+    #[serde(default)]
+    pub shared_refs: u32,
 }
 
 /// A topic and how many links of the walk are about it.
@@ -366,6 +394,9 @@ pub struct TopicCount {
     pub name: String,
     /// Links about it.
     pub links: usize,
+    /// What kind of thing it is.
+    #[serde(default)]
+    pub kind: Option<TopicKind>,
 }
 
 /// What the links of a walk are about (design §18.8).

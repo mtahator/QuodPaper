@@ -11,6 +11,7 @@ import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount }
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
 import { DiscoverView } from "./DiscoverView";
+import { SharedList } from "./Shared";
 import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 
@@ -110,6 +111,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
       <span class="connected-kind small">
         {kindLabel(props.edge.kind)} · {strength(props.edge.confidence)}
       </span>
+      <SharedList shared={props.edge.shared} most={open() ? undefined : 3} />
       <Show when={sentence()}>
         {(text) => (
           <p class="connected-sentence">
@@ -123,7 +125,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
           <For each={props.edge.evidence ?? []}>
             {(q) => (
               <li>
-                <span class="muted small">{q.side === mine() ? t("connections.quote_here") : q.source === "pack" ? t("connections.quote_pack") : t("connections.quote_there")}</span>
+                <span class="muted small">{q.side === mine() ? t("connections.quote_here") : q.source === "pack" ? t("connections.quote_pack") : q.source === "known" ? t("connections.quote_known") : t("connections.quote_there")}</span>
                 <Show
                   when={q.side === mine() && q.page}
                   fallback={<blockquote>{q.quote}</blockquote>}

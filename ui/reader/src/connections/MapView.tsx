@@ -13,6 +13,7 @@ import { For, type JSX, Show, createEffect, createMemo, createResource, createSi
 
 import { bus } from "../host";
 import { type Camera, DEFAULT_CAMERA, clamp, pick, project, toSegment } from "./scene";
+import { SharedList, sharedBrief } from "./Shared";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, type View, fitTo, hull, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "./view2d";
 
@@ -545,8 +546,12 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     if (s.kind === "paper") return title(m.papers[s.index]?.paper ?? "");
     if (s.kind === "field") return t("map.topic_of", { name: m.fields[s.index]?.name ?? "", n: m.fields[s.index]?.papers.length ?? 0 });
     if (s.kind === "mark") return m.marks[s.index]?.names.join(" · ") ?? "";
-    const e = m.edges[s.index];
-    return e ? `${kindLabel(e.kind)} · ${strength(e.confidence)} — ${short(e.a, 30)} ↔ ${short(e.b, 30)}` : "";
+    // A link has a card of its own: what kind it is and what it stands on.
+    return "";
+  };
+  const hoverEdge = (): Edge | null => {
+    const s = hover();
+    return s?.kind === "edge" && !drag ? (map()?.edges[s.index] ?? null) : null;
   };
   const summary = (): string => {
     const m = map();
@@ -602,6 +607,23 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
           />
           <Show when={hoverText()}>
             <div class="map-hover-text">{hoverText()}</div>
+          </Show>
+          <Show when={hoverEdge()}>
+            {(e) => (
+              <div class="map-hover-card" role="status">
+                <div class="map-hover-head" style={{ color: KIND_COLOUR[e().kind] }}>
+                  <span class="map-swatch" classList={{ dashed: e().kind === "related" }} style={{ background: KIND_COLOUR[e().kind] }} />
+                  {kindLabel(e().kind)} · {strength(e().confidence)}
+                </div>
+                <div class="map-hover-pair muted small">
+                  {short(e().a, 40)} ↔ {short(e().b, 40)}
+                </div>
+                <SharedList shared={e().shared} most={5} />
+                <Show when={!e().shared?.length}>
+                  <span class="muted small">{t("connections.shared.none")}</span>
+                </Show>
+              </div>
+            )}
           </Show>
           <div class="map-zoom">
             <IconButton icon="zoom-in" size="sm" label={t("map.zoom_in")} onClick={() => zoomBy(1.3)} />
@@ -663,7 +685,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
               {p.field !== undefined && p.field !== null ? ` (${map()?.fields[p.field]?.name ?? ""})` : ""}:{" "}
               {(map()?.edges ?? [])
                 .filter((e) => e.a === p.paper || e.b === p.paper)
-                .map((e) => `${kindLabel(e.kind)} ${title(e.a === p.paper ? e.b : e.a)}`)
+                .map((e) => `${kindLabel(e.kind)} ${title(e.a === p.paper ? e.b : e.a)}${sharedBrief(e.shared) ? ` (${sharedBrief(e.shared)})` : ""}`)
                 .join("; ")}
             </li>
           )}
@@ -791,6 +813,9 @@ function EdgeRow(props: { edge: Edge; from: string; short: (id: string, max?: nu
           <span class="muted small">
             {kindLabel(props.edge.kind)} · {strength(props.edge.confidence)}
           </span>
+          <Show when={sharedBrief(props.edge.shared)}>
+            <span class="small map-edge-shared">{sharedBrief(props.edge.shared)}</span>
+          </Show>
           <Show when={props.edge.explanation}>
             <span class="map-edge-why small">
               <For each={parts()}>{(s) => (s.side ? <em>{s.text}</em> : s.text)}</For>
@@ -869,7 +894,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
   );
   const a = (): string => props.short(props.edge.a, 48);
   const b = (): string => props.short(props.edge.b, 48);
-  const side = (s: string): string => (s === "a" ? a() : s === "b" ? b() : t("connections.quote_pack"));
+  const side = (s: string, source: string): string => (s === "a" ? a() : s === "b" ? b() : source === "known" ? t("connections.quote_known") : t("connections.quote_pack"));
   return (
     <>
       <p class="map-box-kind" style={{ color: KIND_COLOUR[props.edge.kind] }}>
@@ -888,6 +913,10 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
           )}
         </For>
       </ul>
+      <h4 class="map-pane-sub">{t("connections.shared.head")}</h4>
+      <Show when={props.edge.shared?.length} fallback={<p class="muted small">{t("connections.shared.none")}</p>}>
+        <SharedList shared={props.edge.shared} />
+      </Show>
       <h4 class="map-pane-sub">{t("map.why")}</h4>
       <div class="map-why">
         <Show when={!why.loading} fallback={<p class="muted">{t("connections.explaining")}</p>}>
@@ -903,7 +932,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
           {(q) => (
             <li>
               <span class="muted small">
-                {side(q.side)}
+                {side(q.side, q.source)}
                 {q.page ? ` · ${t("map.page", { n: q.page })}` : ""}
               </span>
               <blockquote>{q.quote}</blockquote>

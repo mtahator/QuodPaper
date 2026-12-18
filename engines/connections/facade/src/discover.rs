@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::work::{
     CiteLink, DiscoverLinksQuery, DiscoverMore, DiscoverRequest, DiscoveredWork, Discovery,
-    LinkTopic, LinkTopics, NearLink, Reached, TopicCount, WorkKind,
+    LinkTopic, LinkTopics, NearLink, Reached, TopicCount, TopicKind, WorkKind,
 };
 use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
@@ -223,10 +223,13 @@ impl Connections {
         let works: Vec<Walked> = d
             .works
             .iter()
-            .map(|w| Walked {
-                title: w.work.title.clone(),
-                summary: w.work.r#abstract.clone().unwrap_or_default(),
-                vector: None,
+            .map(|w| {
+                Walked::of(
+                    &w.work.title,
+                    w.work.r#abstract.as_deref(),
+                    w.work.venue.as_deref(),
+                    None,
+                )
             })
             .collect();
         let mut seen: BTreeSet<(usize, usize)> = BTreeSet::new();
@@ -245,21 +248,52 @@ impl Connections {
         let topics = discover::link_topics(&works, &ab);
         let mut count: Vec<TopicCount> = Vec::new();
         for t in topics.iter().flatten() {
-            let k = discover::topic_key(t);
+            let k = discover::topic_key(&t.name);
             match count.iter_mut().find(|c| discover::topic_key(&c.name) == k) {
                 Some(c) => c.links += 1,
                 None => count.push(TopicCount {
-                    name: t.clone(),
+                    name: t.name.clone(),
                     links: 1,
+                    kind: Some(t.kind),
                 }),
             }
         }
-        count.sort_by(|a, b| b.links.cmp(&a.links).then(a.name.cmp(&b.name)));
+        // Methods and equations before phrases; among each, the most links first.
+        count.sort_by(|a, b| {
+            let phrase = |c: &TopicCount| c.kind == Some(TopicKind::Phrase);
+            phrase(a)
+                .cmp(&phrase(b))
+                .then(b.links.cmp(&a.links))
+                .then(a.name.cmp(&b.name))
+        });
+        // The works of the walk each work cites, to tell the references two works share.
+        let mut cited: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); d.works.len()];
+        for l in &d.links {
+            if let Some(c) = cited.get_mut(l.from) {
+                c.insert(l.to);
+            }
+        }
         Ok(LinkTopics {
             links: pairs
                 .into_iter()
                 .zip(topics)
-                .map(|((a, b, cites), topic)| LinkTopic { a, b, cites, topic })
+                .map(|((a, b, cites), about)| {
+                    let both = cited
+                        .get(a)
+                        .zip(cited.get(b))
+                        .map_or(0, |(x, y)| x.intersection(y).count());
+                    LinkTopic {
+                        a,
+                        b,
+                        cites,
+                        shared_refs: u32::try_from(both).unwrap_or(u32::MAX),
+                        kind: about.as_ref().map(|t| t.kind),
+                        a_name: about.as_ref().and_then(|t| t.a.clone()),
+                        b_name: about.as_ref().and_then(|t| t.b.clone()),
+                        relation: about.as_ref().and_then(|t| t.relation),
+                        topic: about.map(|t| t.name),
+                    }
+                })
                 .collect(),
             topics: count,
         })
@@ -487,10 +521,13 @@ impl Connections {
             .works
             .iter()
             .zip(&vectors)
-            .map(|(w, v)| Walked {
-                title: w.work.title.clone(),
-                summary: w.work.r#abstract.clone().unwrap_or_default(),
-                vector: v.clone(),
+            .map(|(w, v)| {
+                Walked::of(
+                    &w.work.title,
+                    w.work.r#abstract.as_deref(),
+                    w.work.venue.as_deref(),
+                    v.clone(),
+                )
             })
             .collect();
         let links: Vec<CiteLink> = walk
