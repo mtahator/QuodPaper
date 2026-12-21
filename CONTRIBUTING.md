@@ -8,6 +8,10 @@ Read before changing anything:
 4. The phase plan you are working in (`../plans/phase-*.md`) and the task's id.
 5. The `CONTRACT.md` and `DEVELOPING.md` of the engine you touch, and `docs/adr/`.
 
+## Licence and contributions
+
+QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts live in the private QuodLab repository (`docs/adr/ADR-018-open-core-and-two-repositories.md`). Outside contributions are accepted only with a signed contributor licence agreement (CLA), so the project can still be licensed commercially; ask before opening a pull request. Nothing in this repository may depend on, name or expect QuodLab.
+
 ## Never
 
 - Change a stable contract's inputs, outputs, meaning or guarantees without a new major version (§8.4).
@@ -99,7 +103,7 @@ Each prints a JSON report and exits non-zero on a failed check; screenshots go t
 
 ## Environment notes (this PC)
 
-- Windows 11, 16 GB RAM, 4 GB GPU — the minimum hardware. Measure budgets here.
+- Windows 11, 16 GB RAM, 4 GB GPU — the machine budgets are measured on. A GPU is optional for users (Plan: minimum hardware is 16 GB RAM, GPU optional); without one, local models run on the processor, slower.
 - Repository path contains a space (`D:\local LLM\…`). If a native build tool fails because of it, record it and use a short path.
 - Native libraries (PDFium, ONNX Runtime, llama.cpp) are fetched prebuilt with `cargo xtask fetch-natives`, never compiled here.
 - Page models are fetched with `cargo xtask fetch-models` into `.natives/models` (the OCR models, which ship with the app; `--all` adds the layout model). Every file is pinned by SHA-256.

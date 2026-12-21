@@ -2,6 +2,7 @@
   "name": "@electropaper/reader-ui",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "The Reader UI (library, viewer); hosted by hosts/reader (and later hosts/desktop)",
   "type": "module",
   "exports": {

@@ -2,6 +2,7 @@
   "name": "@electropaper/kit",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Design tokens, themes, icons, components, English string table and keymap shared by every UI (docs/design/design-language.md)",
   "type": "module",
   "exports": {
