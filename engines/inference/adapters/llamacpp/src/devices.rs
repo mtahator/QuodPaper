@@ -25,7 +25,8 @@ pub struct Device {
 
 impl Device {
     /// Part of the processor: it shares the computer's memory and is slow.
-    fn integrated(&self) -> bool {
+    #[must_use]
+    pub fn integrated(&self) -> bool {
         let n = self.name.to_lowercase();
         [
             "radeon(tm) graphics",

@@ -47,11 +47,15 @@
       "../../../.natives/models/ppocrv5-rec-en/inference.yml": "models/ppocrv5-rec-en/inference.yml",
       "icons/pdf.ico": "icons/pdf.ico"
     },
-    "shortDescription": "Read, annotate and understand research papers",
+    "shortDescription": "The paper reader that shows its work",
+    "licenseFile": "../../../LICENSE",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerHooks": "./windows/installer-hooks.nsh"
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
+        "headerImage": "windows/header.bmp"
       }
     },
     "fileAssociations": [

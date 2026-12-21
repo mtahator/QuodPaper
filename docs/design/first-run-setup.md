@@ -1,0 +1,65 @@
+# Installer and first-run setup
+
+Decided 2026-12-21 (founder): the installer looks like QuodPaper, and the choices (which AI, which
+models to download, online sources, theme) are asked step by step on the first start, inside the
+app, with the app's own theme.
+
+## Why the choices live in the app, not in the installer
+
+- The installer stays small (about 50 MB) and never fails half-way because a download failed.
+- Linux packages (`.deb`, AppImage) have no installer pages; the first-run setup works the same
+  on every system.
+- Downloads reuse the app's pinned, resumable, SHA-256-checked model download (ADR-007), with
+  progress, and every choice can be changed later in Settings.
+
+## Windows installer (NSIS)
+
+| Page | What it shows |
+|---|---|
+| Welcome | Side image (the Quod mark on the dark theme, the name and the tagline), a short welcome text |
+| Licence | Apache-2.0 |
+| Folder | Where to install (per user, no administrator rights) |
+| Installing | Progress, with the header image (mark and name) |
+| Finish | Same side image; "Create desktop shortcut", "Run QuodPaper" |
+
+Images are generated from the brand marks (`hosts/reader/src-tauri/windows/make-images.py`):
+`sidebar.bmp` 164×314 and `header.bmp` 150×57, 24-bit, colours from `docs/brand/README.md` and the
+dark theme tokens. The installer no longer asks about the layout model in a message box; the
+first-run setup asks instead. The old flag (`get-layout-model`) is still honoured.
+
+## First-run setup (the app)
+
+Shown once, on the first start (key `setup.done` in the app's settings), and again from the
+command palette ("Run setup again"). A large dialog in the current theme: a step rail on the left
+(dots and names), one subject per step, Back / Next, and "Skip setup" at any step.
+
+1. **Welcome.** The mark, "The paper reader that shows its work", three short points (cited
+   answers, Explain, Discover).
+2. **Look.** Light, Sepia, Dark, Night as four preview cards; a click applies the theme at once.
+3. **AI model.** Three cards:
+   - *Connect a service*: OpenAI, Anthropic, Ollama or OpenAI-compatible, with address, key and
+     model name; the key goes to the key store.
+   - *Download a model to this computer*: the card names the computer's memory and graphics card
+     and lists seven models, smallest first (Qwen3 1.7B, Phi-4 mini, Qwen3 4B Instruct, Qwen3 8B,
+     Qwen3 14B, gpt-oss 20B, Qwen3 30B-A3B Instruct; GGUF, Apache-2.0 or MIT, each pinned to a
+     revision and its SHA-256). Each says how it would run here: *on the graphics card*, *runs
+     well* (small enough for the processor), *runs, but slowly*, or *too big*. A model needs about
+     its size, a fifth more for the conversation and half a gigabyte for the runtime; it runs
+     well when that fits in 90 % of the card's memory, and at all when it fits in that plus 70 %
+     of the computer's. The largest that runs well is suggested. *A model of your own* takes an
+     https link to one `.gguf` file; it has no known checksum, so it is kept only when it begins
+     as a GGUF file does. Models go into the app's models folder, which is then searched.
+   - *Later*: the app works without AI; chat and Explain say how to add one.
+4. **Page understanding.** Checkboxes with sizes: the layout model (figures, tables, equations,
+   78 MB, on by default) and equations as LaTeX (optional). OCR for scanned pages (English) is
+   already included.
+5. **Online sources.** One switch: allow scholarly lookups (OpenAlex, Semantic Scholar, arXiv,
+   Crossref, Europe PMC) for references, citing works and Discover. Off by default; nothing about
+   the papers is sent, only titles and identifiers.
+6. **Ready.** A summary of what is being downloaded, with live progress; "Open a paper" and
+   "Start reading". Downloads go on in the background; the status line shows them.
+
+The dialog reads only from existing commands (`inference.add_server`, `inference.add_folder`,
+`knowledge.set_network`, `model_fetch`), plus three new host commands: `llm_offer` (the models, the
+memory and the graphics card, asked of the llama.cpp build), `fetch_llm` (one offered model, with
+the same checked download as the page models) and `fetch_llm_url` (a link of the user's own).

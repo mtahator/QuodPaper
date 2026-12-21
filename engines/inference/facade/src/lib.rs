@@ -524,6 +524,30 @@ impl Inference {
         }
     }
 
+    /// The graphics card a model would run on, with its memory: asked of the build now (it takes
+    /// about a second). Nothing when models run on the processor, or the only card is part of it.
+    pub async fn graphics_card(&self) -> Option<Memory> {
+        let (backend, exe) = self.runtime();
+        if matches!(backend, Backend::Cpu | Backend::None) {
+            return None;
+        }
+        let spawner = self.spawner.clone()?;
+        let file = self.log_file.as_ref()?.with_file_name("llama-devices.log");
+        let all = devices::ask(&exe?, &spawner, &file).await;
+        let d = devices::best(&all).filter(|d| !d.integrated())?;
+        Some(Memory {
+            device: d.name.clone(),
+            total: d.total,
+            free: d.free,
+        })
+    }
+
+    /// Memory of the computer (RAM), when the machine says.
+    #[must_use]
+    pub fn computer_memory(&self) -> Option<u64> {
+        self.machine.read().as_ref().and_then(|m| m.memory())
+    }
+
     /// Free memory of the graphics card, measured now (it takes about a second, and may not answer).
     async fn measure(&self, exe: &Path) -> Option<(Memory, String)> {
         let spawner = self.spawner.clone()?;

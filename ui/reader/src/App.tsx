@@ -78,6 +78,7 @@ import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
+import { Setup, setupDone } from "./shell/Setup";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -118,6 +119,8 @@ export function App(): JSX.Element {
   const [findFocus, setFindFocus] = createSignal(0);
   const [palette, setPalette] = createSignal(false);
   const [keymap, setKeymap] = createSignal(false);
+  /** The first-run setup: once on a new computer, and again from the palette. */
+  const [setup, setSetup] = createSignal(!setupDone());
   const [confirm, setConfirm] = createSignal<{ message: string; detail?: string; answer: (ok: boolean) => void } | null>(null);
   const [urlPrompt, setUrlPrompt] = createSignal(false);
   const [savingPdf, setSavingPdf] = createSignal(false);
@@ -441,6 +444,7 @@ export function App(): JSX.Element {
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
+    { id: "setup", title: () => t("setup.again"), run: () => setSetup(true) },
     { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => openFindBar() },
     { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", run: openFind },
     { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
@@ -1060,6 +1064,9 @@ export function App(): JSX.Element {
       </Show>
       <Show when={settings()}>
         <Settings onClose={() => setSettings(false)} onModelReady={prepareAll} />
+      </Show>
+      <Show when={setup()}>
+        <Setup onClose={() => setSetup(false)} onModelReady={prepareAll} />
       </Show>
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />

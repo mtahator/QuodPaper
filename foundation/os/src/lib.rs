@@ -215,6 +215,10 @@ pub trait Machine: Send + Sync {
     fn graphics_used(&self) -> Option<u64>;
     /// It runs on its battery, and less than half of it is left.
     fn low_on_power(&self) -> Option<bool>;
+    /// Memory of the computer (RAM), in bytes.
+    fn memory(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// App updates.
