@@ -1064,10 +1064,12 @@ pub fn ranked_uses(
     p: &Profile,
     mut uses: Vec<ep_connections_contract::MethodUse>,
 ) -> Vec<ep_connections_contract::MethodUse> {
+    // By key: the list may give a name as a heading wrote it ("FOURIER NEURAL OPERATOR").
     let score = |name: &str| {
+        let key = names::key(name);
         p.mentions
             .iter()
-            .filter(|m| m.name == name)
+            .filter(|m| m.key == key)
             .map(|m| ownness(p, m))
             .fold(-1.0_f64, f64::max)
     };

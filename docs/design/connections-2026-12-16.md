@@ -1582,6 +1582,9 @@ Discover could not ask the sources about the paper. Now, when a paper has no tit
   link (prompt 4: the answer's fields are filled in the order of their names, so they are
   `explanation`, `quotes`, `shown`; a verdict asked first is a guess); the meaning of two papers is half their best pair of paragraphs and half
   the papers as a whole, so one pair of results paragraphs makes no link.
+- A paper's method list puts its own methods first whatever case the list writes a name in
+  (they are matched by key), and a name read by its shape goes on past its head when the next
+  word carries it ("scientific machine learning" is no "scientific machine").
 - A preprint known only by its arXiv id is looked up in OpenAlex by the DOI arXiv gives it, so
   its citing works are found.
 

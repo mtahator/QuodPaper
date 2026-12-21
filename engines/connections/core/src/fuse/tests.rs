@@ -537,3 +537,35 @@ fn a_paragraph_of_plot_numbers_tells_nothing() {
         "We train for 100 epochs on 8 GPUs and keep the model with the lowest validation error."
     ));
 }
+
+#[test]
+fn the_papers_own_method_leads_its_list_however_the_list_writes_it() {
+    let reg = Registry::default();
+    let mut p = prof(
+        1,
+        &[(
+            ParagraphRole::Method,
+            "We compare with the finite element method on a mesh.",
+        )],
+        &[],
+        &reg,
+    );
+    crate::own::merge(
+        &mut p,
+        &[crate::own::Said {
+            name: "finite element method".into(),
+            quote: "We compare with the finite element method on a mesh.".into(),
+        }],
+    );
+    let other = |name: &str| ep_connections_contract::MethodUse {
+        node: format!("m:{}", names::key(name)),
+        name_here: name.into(),
+        page: 1,
+        quote: String::new(),
+    };
+    let ranked = ranked_uses(
+        &p,
+        vec![other("spectral method"), other("FINITE ELEMENT METHOD")],
+    );
+    assert_eq!(ranked[0].name_here, "FINITE ELEMENT METHOD");
+}

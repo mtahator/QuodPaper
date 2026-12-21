@@ -434,3 +434,20 @@ fn a_method_is_quoted_from_the_text_not_from_the_title_and_authors() {
         .unwrap();
     assert_eq!(bem.paragraph, 1, "{}", bem.quote);
 }
+
+#[test]
+fn a_name_that_goes_on_past_its_head_is_not_cut_there() {
+    let t = text(vec![para(
+        0,
+        ParagraphRole::Abstract,
+        "",
+        1,
+        "The essential tools of scientific machine learning are new. A support vector machine is trained.",
+    )]);
+    let p = profile(&t, &[], &KnownNames::default(), 0);
+    assert!(
+        !p.mentions.iter().any(|m| m.key == "scientific machine"),
+        "{:?}",
+        p.mentions
+    );
+}

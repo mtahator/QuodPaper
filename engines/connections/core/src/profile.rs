@@ -772,10 +772,26 @@ fn abbreviation(sentence: &str, after: usize, name: &str) -> Option<String> {
     ok.then(|| ab.to_owned())
 }
 
+/// Words that carry a name on past its head word ("scientific machine learning" is no
+/// "scientific machine").
+const GOES_ON: &[&str] = &[
+    "learning",
+    "translation",
+    "intelligence",
+    "vision",
+    "readable",
+];
+
 fn shape_mentions(sentence: &str, toks: &[Token<'_>], out: &mut Vec<Found>) {
     for (i, t) in toks.iter().enumerate() {
         let head = names::singular(&t.low);
         if !HEADS.contains(&head.as_str()) {
+            continue;
+        }
+        // "machine learning", "machine translation": the name goes on past the head.
+        if toks.get(i + 1).is_some_and(|n| {
+            GOES_ON.contains(&n.low.as_str()) && sentence[t.end..n.start].trim().is_empty()
+        }) {
             continue;
         }
         // Walk left over modifiers.
