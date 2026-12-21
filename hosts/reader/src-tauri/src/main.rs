@@ -25,6 +25,7 @@ use uuid::Uuid;
 struct AppState {
     bus: Arc<Bus>,
     document: Arc<Document>,
+    inference: Arc<ep_inference::Inference>,
     /// Where downloaded page models are kept.
     models_dir: PathBuf,
     /// Every folder with page models (bundled first).
@@ -296,6 +297,7 @@ fn main() -> anyhow::Result<()> {
         .manage(AppState {
             bus,
             document: document.clone(),
+            inference: inference.clone(),
             models_dir,
             model_dirs,
             allowed: allowed_commands()?,
@@ -318,6 +320,9 @@ fn main() -> anyhow::Result<()> {
             models::fetch_model,
             models::remove_model,
             models::take_install_choice,
+            models::llm_offer,
+            models::fetch_llm,
+            models::fetch_llm_url,
             shell::save_text_file,
             shell::save_paper_copy,
             host_bridges

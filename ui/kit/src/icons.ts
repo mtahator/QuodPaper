@@ -13,6 +13,8 @@ import FlaskConical from "lucide-solid/icons/flask-conical";
 import Funnel from "lucide-solid/icons/funnel";
 import Languages from "lucide-solid/icons/languages";
 import Zap from "lucide-solid/icons/zap";
+import Clock from "lucide-solid/icons/clock";
+import CircleX from "lucide-solid/icons/circle-x";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
@@ -122,6 +124,8 @@ export const ICONS = {
   "flask-conical": FlaskConical,
   funnel: Funnel,
   zap: Zap,
+  clock: Clock,
+  "circle-x": CircleX,
   image: ImageIcon,
   history: History,
   keyboard: Keyboard,

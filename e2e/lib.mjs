@@ -20,7 +20,7 @@ function ownModels(shared, data) {
 }
 
 /** Start the app. `consoleLog` collects page errors and warnings. */
-export async function launch({ exe, args, data, webview, port, out, consoleLog }) {
+export async function launch({ exe, args, data, webview, port, out, consoleLog, setup = false }) {
   const shared = process.env.EP_MODELS_DIR;
   const models = shared ? { EP_MODELS_DIR: ownModels(shared, data) } : {};
   const app = spawn(exe, args, {
@@ -83,5 +83,10 @@ export async function launch({ exe, args, data, webview, port, out, consoleLog }
   const scrollerKey = (k, mods) => keyOn(`document.querySelector(".pane.focused .scroller")`, k, mods);
   /** A bus call from the page, as the UI makes it. */
   const call = (command, input) => js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: ${JSON.stringify(command)}, input: ${JSON.stringify(input)}, deadlineMs: null, approved: [] })`);
+  // The first-run setup (shell/Setup.tsx) covers a new profile; tests skip it unless they test it.
+  if (!setup) {
+    await js(`(() => { try { localStorage.setItem("ep.setup-done", "true"); } catch {} })()`);
+    if (await until(`document.querySelector(".setup-skip") ? true : null`, 2000)) await js(`document.querySelector(".setup-skip").click()`);
+  }
   return { app, ws, js, until, shot, key, scrollerKey, call, send };
 }
