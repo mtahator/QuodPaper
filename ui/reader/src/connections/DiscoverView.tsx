@@ -9,10 +9,10 @@
 // how they were reached. "What links them" is an action of its own: it names each link by the
 // phrase both works share. 3D is one click away.
 
-import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import type { MessageKey } from "@electropaper/kit";
-import { Button, Icon, IconButton, Segmented, showToast, t } from "@electropaper/kit";
+import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import type { MessageKey } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";

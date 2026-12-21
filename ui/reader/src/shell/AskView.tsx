@@ -1,8 +1,8 @@
 // Asking the library (design language §17.11): a question or a description; the papers it can be in
 // and the nearest places, filled as they are found. Works with words alone when there is no model.
 
-import type { Paper, Place } from "@electropaper/bindings";
-import { Button, EmptyState, Icon, type MessageKey, t } from "@electropaper/kit";
+import type { Paper, Place } from "@quodpaper/bindings";
+import { Button, EmptyState, Icon, type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onMount } from "solid-js";
 
 import { ask, askError, askResult, askStep, asking, digestStatus, digests, enterAsk, library, makeDigests, question, setQuestion, stopAsk, stopDigests } from "../assistant/ask";

@@ -1,7 +1,7 @@
 // The app's own state classes (focus mode, its top bar shown) are on the element that holds every
 // part, so no part may use one of their names: the hover card's `.peek { position: fixed }` once
 // applied to the whole window when focus mode showed its top bar, and the page went blank.
-// Run with `pnpm --filter @electropaper/reader-ui test`.
+// Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -4,7 +4,7 @@
 //
 // Starts the app with a private data folder (EP_DATA_DIR) and WebView2's DevTools port, drives
 // it through the DOM, prints a JSON report and saves screenshots. Needs the fixture papers
-// (`cargo xtask fetch-fixtures`) and a release build (`pnpm --filter @electropaper/reader-host
+// (`cargo xtask fetch-fixtures`) and a release build (`pnpm --filter @quodpaper/reader-host
 // tauri build --no-bundle`).
 
 import { mkdirSync, rmSync } from "node:fs";

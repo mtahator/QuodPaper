@@ -1,8 +1,8 @@
-import "@electropaper/kit/tokens.css";
-import "@electropaper/kit/kit.css";
+import "@quodpaper/kit/tokens.css";
+import "@quodpaper/kit/kit.css";
 import "./reader.css";
 
-import { Gallery, MenuHost, ToastHost, applySettings, applyTheme, installKeymap, installTooltips } from "@electropaper/kit";
+import { Gallery, MenuHost, ToastHost, applySettings, applyTheme, installKeymap, installTooltips } from "@quodpaper/kit";
 import { render } from "solid-js/web";
 
 import { App } from "./App";

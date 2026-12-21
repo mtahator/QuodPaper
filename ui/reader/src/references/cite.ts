@@ -1,7 +1,7 @@
 // Citing (plan C1): pure helpers of the Cite sheet. The citations themselves are made by the
 // Publishing engine (`publishing.cite`, `publishing.export`).
 
-import type { Format, Item, Style } from "@electropaper/bindings";
+import type { Format, Item, Style } from "@quodpaper/bindings";
 
 export const STYLES: Style[] = ["apa", "ieee", "chicago", "acs", "vancouver", "harvard", "mla"];
 export const FORMATS: Format[] = ["bibtex", "ris", "csl_json", "endnote_xml"];

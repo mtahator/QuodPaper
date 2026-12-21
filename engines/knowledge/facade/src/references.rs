@@ -516,7 +516,7 @@ impl Knowledge {
         if !bytes.starts_with(b"%PDF") {
             return Err(failed(errors::NOT_OPEN_ACCESS, "the copy is not a PDF"));
         }
-        let dir = std::env::temp_dir().join("electropaper-fetched");
+        let dir = std::env::temp_dir().join("quodpaper-fetched");
         tokio::fs::create_dir_all(&dir)
             .await
             .map_err(|e| failed("io", e.to_string()))?;

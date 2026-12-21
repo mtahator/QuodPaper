@@ -1,7 +1,7 @@
 // Open tabs and panes (P1.M2.SH.1), restored on the next start. The layout is a per-viewer
 // convenience, so it lives in browser storage; the papers themselves live in the library.
 
-import type { Paper } from "@electropaper/bindings";
+import type { Paper } from "@quodpaper/bindings";
 import { createStore, produce } from "solid-js/store";
 
 export interface Tab {

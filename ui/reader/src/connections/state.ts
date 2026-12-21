@@ -1,8 +1,8 @@
 // Connections (Stage E, design connections-2026-12-16 §16.9): what the side panel, the map and
 // Settings ask of the engine. Papers are named by their library title.
 
-import type { Edge, EdgeKind, Graph, MethodCard, MethodNode, MethodSource, MethodUse, NearPage, PackInfo, Paper, PaperProfileInfo, Status } from "@electropaper/bindings";
-import { type MessageKey, t } from "@electropaper/kit";
+import type { Edge, EdgeKind, Graph, MethodCard, MethodNode, MethodSource, MethodUse, NearPage, PackInfo, Paper, PaperProfileInfo, Status } from "@quodpaper/bindings";
+import { type MessageKey, t } from "@quodpaper/kit";
 
 import { bus } from "../host";
 

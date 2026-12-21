@@ -2,8 +2,8 @@
 // the language model and the graphics card, the page models, sources, knowledge packs. Every page stays in the
 // document (hidden when not shown), so a setting is found wherever it is looked for.
 
-import type { ModelInfo } from "@electropaper/bindings";
-import { Button, Dialog, Icon, type MessageKey, PAPERS, type PaperChoice, type SendKey, TEXT_SIZES, THEMES, type TextSize, type Theme, density, paperChoice, sendKey, setDensity, setPaper, setSendKey, setTextSize, setTheme, t, textSize, theme } from "@electropaper/kit";
+import type { ModelInfo } from "@quodpaper/bindings";
+import { Button, Dialog, Icon, type MessageKey, PAPERS, type PaperChoice, type SendKey, TEXT_SIZES, THEMES, type TextSize, type Theme, density, paperChoice, sendKey, setDensity, setPaper, setSendKey, setTextSize, setTheme, t, textSize, theme } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { type ChatMode, mode, setMode } from "../assistant/chat";

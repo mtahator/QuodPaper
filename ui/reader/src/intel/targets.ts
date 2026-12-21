@@ -1,7 +1,7 @@
 // The numbers a mention names, for the strip of its popover (plan 2026-12-12 A4b). Pure, so the
 // unit tests run it without a window.
 
-import type { MentionTarget } from "@electropaper/bindings";
+import type { MentionTarget } from "@quodpaper/bindings";
 
 /** "2B", "S3", "4". */
 export function targetName(x: MentionTarget): string {

@@ -6,9 +6,9 @@
 // beside it gives the topics, the methods and equations papers share, and, for what is chosen,
 // its connections with the quotes they stand on and the model's sentence on why.
 
-import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import { Button, Icon, IconButton, Segmented, t } from "@electropaper/kit";
+import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, Segmented, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus } from "../host";

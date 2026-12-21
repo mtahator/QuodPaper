@@ -1,7 +1,7 @@
 // Add papers to a project (P1.M7.BRG.1): choose the project's folder and tags; the papers are copied
 // there with their details and tags, and the library stays open.
 
-import { Button, Dialog, showToast, t } from "@electropaper/kit";
+import { Button, Dialog, showToast, t } from "@quodpaper/kit";
 import { type JSX, Show, createSignal } from "solid-js";
 
 import { bus, pickFolder } from "../host";

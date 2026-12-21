@@ -7,8 +7,8 @@
 //   answer its chat, an explanation or summary its page. An entry can be corrected; nothing is
 //   deleted here.
 
-import type { AnnotationHistory, AnnotationKind, HistoryStep, Paper, Provenance, ProvenanceKind } from "@electropaper/bindings";
-import { Button, Icon, IconButton, type IconName, type MessageKey, Segmented, Skeleton, showToast, t } from "@electropaper/kit";
+import type { AnnotationHistory, AnnotationKind, HistoryStep, Paper, Provenance, ProvenanceKind } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type IconName, type MessageKey, Segmented, Skeleton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { find, goToStep, savedAt } from "../annotations/state";

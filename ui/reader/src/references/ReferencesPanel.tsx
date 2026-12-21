@@ -2,8 +2,8 @@
 // of each; one click opens a cited paper that is in the library (or adds its free copy when the
 // network is allowed); papers citing this one and related papers.
 
-import type { Paper } from "@electropaper/bindings";
-import { Button, Icon, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { Button, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { openExternal } from "../host";

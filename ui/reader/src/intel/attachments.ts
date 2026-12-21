@@ -1,9 +1,9 @@
 // Supplementary files of papers (plan 2026-12-12 C7): kept here for the library and the viewer,
 // refreshed when the Workspace engine says they changed.
 
-import type { Attachment, BlobRef } from "@electropaper/bindings";
+import type { Attachment, BlobRef } from "@quodpaper/bindings";
 import { open } from "@tauri-apps/plugin-dialog";
-import { t } from "@electropaper/kit";
+import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";

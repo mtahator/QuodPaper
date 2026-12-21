@@ -2,8 +2,8 @@
 // the places that define it first, how often it stands on each page, then every use in page order.
 // A click goes to the place.
 
-import type { TermUsage, Use } from "@electropaper/bindings";
-import { Card, Skeleton, t } from "@electropaper/kit";
+import type { TermUsage, Use } from "@quodpaper/bindings";
+import { Card, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource } from "solid-js";
 
 import { bus } from "../host";

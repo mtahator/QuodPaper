@@ -1,5 +1,5 @@
 // Several files are added each on its own: one that fails is named (by its name, not its folder)
-// with why, and the others are still added. Run with `pnpm --filter @electropaper/reader-ui test`.
+// with why, and the others are still added. Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

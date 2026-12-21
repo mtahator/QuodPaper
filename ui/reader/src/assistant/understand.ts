@@ -4,7 +4,7 @@
 
 import { createSignal } from "solid-js";
 
-import { showToast, t } from "@electropaper/kit";
+import { showToast, t } from "@quodpaper/kit";
 
 import { onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";

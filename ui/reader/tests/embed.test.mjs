@@ -14,7 +14,7 @@ test("other hosts embed the paper view through the package's export", () => {
   assert.match(read(entry), /export \{ PaperView, type PaperViewProps \}/);
   // The test host embeds it through that export, with a method panel.
   const host = read("src/embed/TestHost.tsx");
-  assert.match(host, /from "@electropaper\/reader-ui\/embed"/);
+  assert.match(host, /from "@quodpaper\/reader-ui\/embed"/);
   assert.match(host, /<PaperView [^>]*showMethodPanel[^>]*methodPanel=/);
 });
 

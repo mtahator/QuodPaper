@@ -1,8 +1,8 @@
 // The Reader window (guideline §2): one-row top bar, tool rail, left panel (navigation), the
 // panes with the document, right panel (notes), status line; focus mode shows only the page.
 
-import type { Cite, Hit, Paper } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
+import type { Cite, Hit, Paper } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
 import {
   Banner,
   Button,
@@ -29,7 +29,7 @@ import {
   textSize,
   theme,
   primary,
-} from "@electropaper/kit";
+} from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 

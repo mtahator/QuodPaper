@@ -1,5 +1,5 @@
 // A comment typed into a mark's card is stored after a pause and at once when the card closes,
-// whatever closes it (design language §9.3). Run with `pnpm --filter @electropaper/reader-ui test`.
+// whatever closes it (design language §9.3). Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

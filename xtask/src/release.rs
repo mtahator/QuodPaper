@@ -25,7 +25,7 @@ fn step(name: &str, program: &'static str, args: &str) -> Step {
     }
 }
 
-const APP: &str = "target/release/electropaper-reader.exe";
+const APP: &str = "target/release/quodpaper-reader.exe";
 
 /// Every step of a release, in order.
 pub fn steps(root: &Path) -> Vec<Step> {
@@ -49,7 +49,7 @@ pub fn steps(root: &Path) -> Vec<Step> {
         step(
             "app",
             pnpm,
-            "--filter @electropaper/reader-host tauri build --no-bundle",
+            "--filter @quodpaper/reader-host tauri build --no-bundle",
         ),
     ];
     for s in practices::suites(root) {
@@ -67,7 +67,7 @@ pub fn steps(root: &Path) -> Vec<Step> {
     v.push(step(
         "installer",
         pnpm,
-        "--filter @electropaper/reader-host tauri build",
+        "--filter @quodpaper/reader-host tauri build",
     ));
     v
 }

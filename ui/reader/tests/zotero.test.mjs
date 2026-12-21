@@ -1,5 +1,5 @@
 // Import from Zotero (plan C2): collections are shown as a tree. Run with
-// `pnpm --filter @electropaper/reader-ui test`.
+// `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

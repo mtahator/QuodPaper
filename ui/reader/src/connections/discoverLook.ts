@@ -3,7 +3,7 @@
 // among works cited less is drawn as large as one cited 30,000 times among its own. Which works
 // a filter leaves. Pure, so it is tested without a window.
 
-import type { DiscoveredWork, Discovery, WorkKind } from "@electropaper/bindings";
+import type { DiscoveredWork, Discovery, WorkKind } from "@quodpaper/bindings";
 
 /** One colour per kind of work; the same in every theme. */
 export const KIND_COLOUR: Record<WorkKind, string> = {

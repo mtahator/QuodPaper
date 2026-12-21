@@ -1,4 +1,4 @@
-// The Cite sheet's helpers (plan C1). Run with `pnpm --filter @electropaper/reader-ui test`.
+// The Cite sheet's helpers (plan C1). Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -1,7 +1,7 @@
 // Asking the library (engines/knowledge/CONTRACT.md): the question, what was found so far and the
 // summaries it uses. It is kept outside the view, so that going to a paper and back loses nothing.
 
-import { BusError, type DigestInfo, type DigestStatus, type FindResult, type Paper } from "@electropaper/bindings";
+import { BusError, type DigestInfo, type DigestStatus, type FindResult, type Paper } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";

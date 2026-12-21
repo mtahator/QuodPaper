@@ -1,6 +1,6 @@
 // "Add to notes" hands its quote to the notes editor of the paper, which takes it once: an editor
 // opened again (the panel closed and opened, another paper and back) adds nothing.
-// Run with `pnpm --filter @electropaper/reader-ui test`.
+// Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -61,7 +61,7 @@ fn download(url: &str, to: &Path) -> anyhow::Result<()> {
             "--retry",
             "3",
             "--user-agent",
-            "electropaper-xtask",
+            "quodpaper-xtask",
             "--output",
         ])
         .arg(&partial)

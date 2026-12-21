@@ -2,7 +2,7 @@
 // the query, "n / m" (growing while pages are searched), previous, next, the full list, close.
 // It is a view of the one search (`find.ts`), shared with the Find list in the side panel.
 
-import { IconButton, t } from "@electropaper/kit";
+import { IconButton, t } from "@quodpaper/kit";
 import { type JSX, Show, onMount } from "solid-js";
 
 import { find, setFind, showFindMarks, stepFind } from "./find";

@@ -1,7 +1,7 @@
 // Where models run (plan 2026-12-12 C3): the kinds of work, where each goes by default, and the
 // choices the routing table offers. Pure, so it is tested without the app.
 
-import type { LlmRuns, LlmServer } from "@electropaper/bindings";
+import type { LlmRuns, LlmServer } from "@quodpaper/bindings";
 
 /** The kinds of work the routing table shows, in its order. */
 export const KINDS = ["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"] as const;

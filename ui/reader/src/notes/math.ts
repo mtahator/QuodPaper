@@ -5,8 +5,8 @@
 import { type Completion, type CompletionContext, type CompletionResult, autocompletion, snippet } from "@codemirror/autocomplete";
 import { type Extension, StateEffect } from "@codemirror/state";
 import { type EditorView, WidgetType } from "@codemirror/view";
-import type { BlobRef, DrawnFormula } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { BlobRef, DrawnFormula } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 
 import { bus } from "../host";
 import { drawing } from "../text/math";

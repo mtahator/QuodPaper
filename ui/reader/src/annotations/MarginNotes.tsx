@@ -2,8 +2,8 @@
 // small cards in a column beside it, aligned to their spot, stacked without overlap, with a thin
 // leader line to the page edge. Off by default; switched per paper.
 
-import type { Annotation } from "@electropaper/bindings";
-import { Icon, t } from "@electropaper/kit";
+import type { Annotation } from "@quodpaper/bindings";
+import { Icon, t } from "@quodpaper/kit";
 import { For, type JSX, createMemo } from "solid-js";
 
 import { KIND_ICON } from "./Editor";

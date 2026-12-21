@@ -1,4 +1,4 @@
-// How Discover draws its works (design connections §18.7). Run with `pnpm --filter @electropaper/reader-ui test`
+// How Discover draws its works (design connections §18.7). Run with `pnpm --filter @quodpaper/reader-ui test`
 // (Node 24 runs the TypeScript module directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";

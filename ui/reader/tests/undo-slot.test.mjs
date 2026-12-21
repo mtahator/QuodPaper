@@ -1,5 +1,5 @@
 // The Library's last change (a removal, a move) is undone once: by the Undo in its toast or by
-// Ctrl+Z on the Library, whichever comes first. Run with `pnpm --filter @electropaper/reader-ui test`.
+// Ctrl+Z on the Library, whichever comes first. Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

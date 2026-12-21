@@ -2,7 +2,7 @@
 // colours first, then other marks, comment, add to notes, copy and cite — icons with tooltips.
 // One click makes the mark; it is stored at once. Explain (AI) comes first after the colours.
 
-import { IconButton, t } from "@electropaper/kit";
+import { IconButton, t } from "@quodpaper/kit";
 import { For, type JSX } from "solid-js";
 
 import { COLORS, colorNames } from "./state";

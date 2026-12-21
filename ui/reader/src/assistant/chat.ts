@@ -1,7 +1,7 @@
 // Chatting with papers (P1.M6.UI.1–3, design §17.14): the chat in view, its answer while it is
 // made, and Stop. State lives outside the view so closing the panel does not lose an answer.
 
-import type { BusError, Chat, ChatInfo, ChatTurn, PaperScope } from "@electropaper/bindings";
+import type { BusError, Chat, ChatInfo, ChatTurn, PaperScope } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";

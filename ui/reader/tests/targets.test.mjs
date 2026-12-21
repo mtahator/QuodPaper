@@ -1,5 +1,5 @@
 // The numbers strip of a mention's popover (plan 2026-12-12 A4b). Run with
-// `pnpm --filter @electropaper/reader-ui test`.
+// `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

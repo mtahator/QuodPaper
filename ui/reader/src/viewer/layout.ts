@@ -1,7 +1,7 @@
 // The one conversion module between page space (PDF points, top-left origin, ADR-003) and screen
 // pixels in the scroll area. Nothing else does this arithmetic.
 
-import type { PageSize } from "@electropaper/bindings";
+import type { PageSize } from "@quodpaper/bindings";
 
 export type ViewMode = "continuous" | "single" | "two_page";
 

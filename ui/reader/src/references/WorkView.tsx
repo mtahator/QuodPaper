@@ -1,11 +1,11 @@
 // One cited work (P1.M6.UI.4, design §17.15): what is known of it — offline from the entry, enriched
 // when scholarly sources may be asked — its links, and what can be done with it.
 
-import { Button, IconButton, t } from "@electropaper/kit";
+import { Button, IconButton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { openExternal } from "../host";
-import type { Source } from "@electropaper/bindings";
+import type { Source } from "@quodpaper/bindings";
 
 import { itemOfWork } from "./cite";
 import { CiteSheet } from "./CiteSheet";

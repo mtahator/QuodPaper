@@ -1,6 +1,6 @@
 // The one place that talks to the Tauri host. Everything else uses typed `bus` calls.
 
-import { type CallOptions, type CommandName, type Commands, call } from "@electropaper/bindings";
+import { type CallOptions, type CommandName, type Commands, call } from "@quodpaper/bindings";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";

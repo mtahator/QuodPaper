@@ -49,7 +49,7 @@ impl Runtime {
     pub fn load(library: &Path) -> Result<Self, String> {
         let env = ort::init_from(library)
             .map_err(err)?
-            .with_name("electropaper")
+            .with_name("quodpaper")
             .build()
             .map_err(err)?;
         Ok(Self { env })

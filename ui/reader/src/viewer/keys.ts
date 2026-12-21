@@ -2,7 +2,7 @@
 // annotation cards, replies, free text). A field being typed in keeps typing and caret keys, as in
 // the keymap; a focused button keeps Space and Enter, which press it (design language §13).
 
-import { fieldKeeps, isTextField, type KeyLike } from "@electropaper/kit/keymap";
+import { fieldKeeps, isTextField, type KeyLike } from "@quodpaper/kit/keymap";
 
 export type KeyTarget = { tagName: string; isContentEditable?: boolean; getAttribute?: (name: string) => string | null } | null;
 

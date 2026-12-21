@@ -1,8 +1,8 @@
 // The Notes tab of the right panel (guideline §10.2): the paper's notebook, its history, and the
 // margin view switch for sticky notes.
 
-import type { Paper } from "@electropaper/bindings";
-import { IconButton, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { IconButton, t } from "@quodpaper/kit";
 import { type JSX, Show, createEffect, createSignal, on } from "solid-js";
 import { Portal } from "solid-js/web";
 

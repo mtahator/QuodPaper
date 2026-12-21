@@ -1,7 +1,7 @@
 // Settings → Scholarly sources (P1.M6.UI.7, design §17.15): whether references may be looked up
 // online, and the log of every request — what was asked, of which source, when, and the answer.
 
-import { t } from "@electropaper/kit";
+import { t } from "@quodpaper/kit";
 import { For, type JSX, Show, onMount } from "solid-js";
 
 import { loadNetLog, netLog, network, setNetwork } from "./state";

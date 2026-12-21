@@ -1,6 +1,6 @@
 // Keys pressed in the page area (the viewer's scroller and what floats in it). A comment, a reply
 // or free text being typed keeps typing and caret keys; a focused button keeps Space; the page
-// takes the rest. Run with `pnpm --filter @electropaper/reader-ui test`.
+// takes the rest. Run with `pnpm --filter @quodpaper/reader-ui test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

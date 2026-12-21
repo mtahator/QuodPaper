@@ -8,8 +8,8 @@
 // PDF.js draws only for the recoloured themes (dark, night, high contrast), which need its page
 // colours; its drawing runs on the main thread.
 
-import type { BlobRef, Link, PageRect, PageText } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { BlobRef, Link, PageRect, PageText } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { clean, selectionRows } from "../annotations/geometry";
 import { type CharRange, selectionRanges } from "../annotations/selection";
 import { fitX } from "./textfit";

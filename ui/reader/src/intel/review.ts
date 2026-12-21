@@ -3,7 +3,7 @@
 // there. It runs in the background lane and gives way to a person; what it changes is kept by the
 // Document engine as link overrides, shown with a sparkles mark, Why and Undo.
 
-import type { BlobRef, LinkOverride } from "@electropaper/bindings";
+import type { BlobRef, LinkOverride } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { canExplain } from "../assistant/explain";

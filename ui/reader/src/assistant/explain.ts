@@ -3,7 +3,7 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@electropaper/bindings";
+import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";

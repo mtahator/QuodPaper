@@ -3,8 +3,8 @@
 // Manager) with the models each is to use and the work each model does, and, in API only and
 // Hybrid, which model does each kind of work.
 
-import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@electropaper/bindings";
-import { Button, IconButton, type MessageKey, t } from "@electropaper/kit";
+import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
+import { Button, IconButton, type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { addServer, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";

@@ -1,8 +1,8 @@
 // Folders of the library (design language §17.10): the tree at the side, the tiles of the folders in
 // the one shown, the way back, and the menu to choose where papers go.
 
-import type { Collection } from "@electropaper/bindings";
-import { Button, Icon, IconButton, type MenuItem, openMenu, t } from "@electropaper/kit";
+import type { Collection } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type MenuItem, openMenu, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { childrenOf, collections, createCollection, deleteCollection, filter, moveCollection, pathOf, renameCollection, setAirGap, setFilter } from "../library";

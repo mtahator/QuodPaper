@@ -2,8 +2,8 @@
 // each cell from its paper only, with the quote it rests on, or "Not stated". It fills one cell at
 // a time and can be stopped; it copies or saves as CSV or Markdown.
 
-import type { Paper } from "@electropaper/bindings";
-import { Button, Dialog, type MessageKey, showToast, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { Button, Dialog, type MessageKey, showToast, t } from "@quodpaper/kit";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Show, createSignal, onCleanup } from "solid-js";

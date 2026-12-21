@@ -3,8 +3,8 @@
 // The Document engine stores every change at once (autosave, ADR-006); this module keeps the
 // latest `AnnotationSet` of each open paper, the current tool and its options, and the selection.
 
-import type { Annotation, AnnotationKind, AnnotationOp, AnnotationSet, Category, Paper } from "@electropaper/bindings";
-import { isTextField } from "@electropaper/kit/keymap";
+import type { Annotation, AnnotationKind, AnnotationOp, AnnotationSet, Category, Paper } from "@quodpaper/bindings";
+import { isTextField } from "@quodpaper/kit/keymap";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 

@@ -2,8 +2,8 @@
 // words; a click goes to the passage and flashes it. The outline is kept with the paper and shown
 // again when the panel or the app opens. Quick Read (UND.5) is a chat mode.
 
-import type { AiOutline, Paper, QuotedPoint } from "@electropaper/bindings";
-import { Button, Skeleton, t } from "@electropaper/kit";
+import type { AiOutline, Paper, QuotedPoint } from "@quodpaper/bindings";
+import { Button, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { bus } from "../host";

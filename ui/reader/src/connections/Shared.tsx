@@ -2,8 +2,8 @@
 // papers use, each paper's own name where they differ, what both cite, the terms of both texts
 // and their closest sections. One list for the map's hover card, the link pane and the side panel.
 
-import type { ConnectionShared, Edge, Relation } from "@electropaper/bindings";
-import { type MessageKey, t } from "@electropaper/kit";
+import type { ConnectionShared, Edge, Relation } from "@quodpaper/bindings";
+import { type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show } from "solid-js";
 
 /** One line of the list: what kind of thing is shared, the thing, and how the papers write it. */

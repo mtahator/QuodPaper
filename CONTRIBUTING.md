@@ -39,7 +39,7 @@ pnpm install                                   # once, and after UI dependency c
 pnpm -r typecheck
 pnpm -r test                                  # UI helpers and theme contrast (node --test)
 pnpm -r lint                                  # tokens only: no raw colours or fonts in CSS
-pnpm --filter @electropaper/reader-ui build    # the Reader host embeds the built UI
+pnpm --filter @quodpaper/reader-ui build    # the Reader host embeds the built UI
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
@@ -54,8 +54,8 @@ After changing a command's input or output: `cargo xtask gen`, review the diff i
 ## Run the Reader
 
 ```
-pnpm --filter @electropaper/reader-host dev       # development, with the UI dev server
-pnpm --filter @electropaper/reader-host bundle    # NSIS installer in target/release/bundle/nsis/
+pnpm --filter @quodpaper/reader-host dev       # development, with the UI dev server
+pnpm --filter @quodpaper/reader-host bundle    # NSIS installer in target/release/bundle/nsis/
 ```
 
 Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask connections-score`.
@@ -74,24 +74,24 @@ The CLI works on the same engines: `cargo run -p ep-cli -- commands`, `cargo run
 
 ## End-to-end checks on the built app
 
-After `pnpm --filter @electropaper/reader-host tauri build --no-bundle` and `cargo xtask fetch-fixtures`:
+After `pnpm --filter @quodpaper/reader-host tauri build --no-bundle` and `cargo xtask fetch-fixtures`:
 
 ```
-node e2e/reader.mjs      target/release/electropaper-reader.exe <scratch> <scratch>/out   # reading (M1–M2)
-node e2e/annotations.mjs target/release/electropaper-reader.exe <scratch> <scratch>/out   # annotations (M3)
-node e2e/perf.mjs        target/release/electropaper-reader.exe <scratch>                 # scrolling and memory
-node e2e/screens.mjs     target/release/electropaper-reader.exe <scratch> <scratch>/out   # design review: every screen in all five themes, control names
-node e2e/intel.mjs       target/release/electropaper-reader.exe <scratch> <scratch>/out   # document intelligence (M4): preparation, contents (pictures), mentions, citations, region, tables, scanned pages
-node e2e/selection.mjs   target/release/electropaper-reader.exe <scratch> <scratch>/out   # selecting and copying text
-node e2e/layout.mjs      target/release/electropaper-reader.exe <scratch> <scratch>/out   # every part of the interface at small windows and large text
-node e2e/pages.mjs       target/release/electropaper-reader.exe <scratch> <scratch>/out   # pages of different sizes and directions
-node e2e/folders.mjs     target/release/electropaper-reader.exe <scratch> <scratch>/out   # library folders, several papers at once; EP_LLM_DIR for suggested sorting
-node e2e/find.mjs        target/release/electropaper-reader.exe <scratch> <scratch>/out   # asking the library, summaries; EP_LLM_DIR for the part with a model, EP_FIND_PDF=<a real report> for the founder's question
-node e2e/understand.mjs  target/release/electropaper-reader.exe <scratch> <scratch>/out   # understanding papers by themselves; EP_LLM_DIR for the part with a model, EP_REAL_DATA=<copy of a library's data folder> to sort all its papers
-node e2e/models.mjs      target/release/electropaper-reader.exe <scratch> <scratch>/out   # automatic model search; EP_LLM_PARENT=<folder with real models below it>
-node e2e/connections.mjs target/release/electropaper-reader.exe <scratch> <scratch>/out   # connections: Connected panel, Discover, library map (folder and selection), Knowledge packs (Light and Dark)
-node e2e/explain.mjs     target/release/electropaper-reader.exe <scratch> <scratch>/out   # Explain (M5); EP_LLM_DIR=<folder with a known GGUF> for the part with a model
-node e2e/notes.mjs       target/release/electropaper-reader.exe <scratch> <scratch>/out   # writing notes: formatting, drawn formulas, hints; EP_LLM_DIR for Continue
+node e2e/reader.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # reading (M1–M2)
+node e2e/annotations.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # annotations (M3)
+node e2e/perf.mjs        target/release/quodpaper-reader.exe <scratch>                 # scrolling and memory
+node e2e/screens.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # design review: every screen in all five themes, control names
+node e2e/intel.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # document intelligence (M4): preparation, contents (pictures), mentions, citations, region, tables, scanned pages
+node e2e/selection.mjs   target/release/quodpaper-reader.exe <scratch> <scratch>/out   # selecting and copying text
+node e2e/layout.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # every part of the interface at small windows and large text
+node e2e/pages.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # pages of different sizes and directions
+node e2e/folders.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # library folders, several papers at once; EP_LLM_DIR for suggested sorting
+node e2e/find.mjs        target/release/quodpaper-reader.exe <scratch> <scratch>/out   # asking the library, summaries; EP_LLM_DIR for the part with a model, EP_FIND_PDF=<a real report> for the founder's question
+node e2e/understand.mjs  target/release/quodpaper-reader.exe <scratch> <scratch>/out   # understanding papers by themselves; EP_LLM_DIR for the part with a model, EP_REAL_DATA=<copy of a library's data folder> to sort all its papers
+node e2e/models.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # automatic model search; EP_LLM_PARENT=<folder with real models below it>
+node e2e/connections.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # connections: Connected panel, Discover, library map (folder and selection), Knowledge packs (Light and Dark)
+node e2e/explain.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # Explain (M5); EP_LLM_DIR=<folder with a known GGUF> for the part with a model
+node e2e/notes.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # writing notes: formatting, drawn formulas, hints; EP_LLM_DIR for Continue
 # intel.mjs options: EP_MODELS_DIR=<folder with egret-medium/ (and latex-ocr/)>, EP_FORMULA=1 (equation LaTeX check), EP_SCANNED_PDF=<image-only PDF>
 ```
 

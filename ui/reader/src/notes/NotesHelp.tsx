@@ -1,7 +1,7 @@
 // Help on what can be written in the notebook (notes-writing §8): every command with one sentence,
 // what to type (with Copy) and how it looks, drawn by the shared text engine. A search filters.
 
-import { Button, Dialog, IconButton, showToast, t } from "@electropaper/kit";
+import { Button, Dialog, IconButton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { RichText, copyText } from "../text/RichText";

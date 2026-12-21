@@ -1,5 +1,5 @@
 // One Markdown for notes and answers (design-language §17.18). Run with
-// `pnpm --filter @electropaper/reader-ui test` (Node 24 runs the TypeScript module directly).
+// `pnpm --filter @quodpaper/reader-ui test` (Node 24 runs the TypeScript module directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
