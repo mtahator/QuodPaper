@@ -1,11 +1,12 @@
 //! Narrow judges (KNO.10): a grade becomes yes or no at the asset's threshold; agreement with the
-//! hand labels is measured with the real model (`--ignored`, `EP_LLM_DIR`).
+//! hand labels is measured with the real model (`--ignored`, `EP_LLM_DIR`; the labels are read from
+//! `EP_QUALITY_DIR`, kept in the private `QuodLab` repository by ADR-018).
 
 mod common;
 
 use std::sync::Arc;
 
-use common::{lib, no_model, real_model, root};
+use common::{lib, no_model, real_model};
 use ep_inference::{Inference, Replay};
 use ep_knowledge_contract::Verdict;
 use serde_json::json;
@@ -88,8 +89,14 @@ struct Case {
 }
 
 #[tokio::test]
-#[ignore = "needs a model (EP_LLM_DIR)"]
+#[ignore = "needs a model (EP_LLM_DIR) and the labels (EP_QUALITY_DIR)"]
 async fn judges_agree_with_the_labels() {
+    // The hand labels are a quality asset kept outside this repository (ADR-018): point
+    // EP_QUALITY_DIR at the folder that holds `judges/<name>.labels.toml`.
+    let Some(quality) = std::env::var_os("EP_QUALITY_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: EP_QUALITY_DIR is not set");
+        return;
+    };
     let Some(inference) = real_model() else {
         return;
     };
@@ -98,10 +105,8 @@ async fn judges_agree_with_the_labels() {
     };
     let mut all = (0, 0);
     for judge in ["answers_question", "supports_claim", "is_definition"] {
-        let raw = std::fs::read_to_string(
-            root().join(format!("engines/knowledge/judges/{judge}.labels.toml")),
-        )
-        .unwrap();
+        let raw =
+            std::fs::read_to_string(quality.join(format!("judges/{judge}.labels.toml"))).unwrap();
         let labels: Labels = toml::from_str(&raw).unwrap();
         let mut agree = 0;
         for c in &labels.case {

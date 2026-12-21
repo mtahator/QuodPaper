@@ -25,7 +25,7 @@ The repository is public, `Cargo.toml` says `LicenseRef-Proprietary`, and there 
    | Realization **contract** and stub only | Group sync, lab server, shared libraries |
    | Hosts: Reader, CLI, MCP | Enterprise: lockable offline policy, SSO, audit log, signed MSI and support, private deployment |
    | UI kit and the Reader (`<PaperView>` export) | Pro: curated field packs (PINN, CFD, …) and their updates, our hosted "most alike works" index (later), cloud credits and remote-model plans |
-   | A simple "offline only" switch | Large evaluation sets and the judges (fixtures needed by QuodPaper's own tests stay here) |
+   | A simple "offline only" switch | Large evaluation sets and the judges' hand labels (the judge questions themselves run in the free Reader and stay here, as do the fixtures and golden sets QuodPaper's own tests need) |
 
 4. **One-way dependency.** QuodLab depends on QuodPaper, never the reverse. Nothing in QuodPaper may name, load or expect a QuodLab crate or package. QuodLab uses QuodPaper only through engine contracts, facades, the bus and the exported UI (`<PaperView>`, the kit).
 5. **Core changes go to QuodPaper first.** If the Lab needs something from the core, it is added and tested in QuodPaper, released with a tag, then QuodLab moves its pin. If the feature must be paid, it becomes a QuodLab engine, not a change to the core.
@@ -44,7 +44,11 @@ The repository is public, `Cargo.toml` says `LicenseRef-Proprietary`, and there 
 ## Consequences
 - Everything pushed before the licence change stays visible in history. It is "all rights reserved" until the Apache-2.0 `LICENSE` is added, and then covered by it.
 - Launch steps, in order (tracked in the Phase 1 plan):
-  1. Move the large evaluation sets and the judges (`engines/knowledge/judges/`, the larger parts of `fixtures/golden/`) and any curated pack beyond the small Core pack to QuodLab; keep what QuodPaper's tests need.
+  1. Move the quality assets that are not part of the free product to QuodLab. **Done 2026-12-21:**
+     - the judges' hand labels (`engines/knowledge/judges/*.labels.toml`) are now in QuodLab `quality/judges/`; the agreement test reads them through `EP_QUALITY_DIR`;
+     - the judge questions (`engines/knowledge/judges/<name>.toml`) stay: the knowledge engine compiles them in and the free Reader uses them;
+     - `fixtures/golden/` stays (about 110 KB; it drives QuodPaper's own tests and scores: chat, explain, intel, connections);
+     - no large evaluation set or curated field pack exists yet; when one is made, it is made in QuodLab.
   2. Add `LICENSE` (Apache-2.0) and `NOTICE`; set `license = "Apache-2.0"` in `Cargo.toml` and `package.json`; add the CLA note to `CONTRIBUTING.md`.
   3. Write a product `README.md` (what it is, screenshots, honest status, install, what is local and what goes online).
   4. Protect `main` (green CI only).
