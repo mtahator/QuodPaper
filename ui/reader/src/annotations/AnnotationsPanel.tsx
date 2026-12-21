@@ -1,8 +1,8 @@
 // The Annotations tab of the left panel (P1.M3.UI.7, guideline §10.4): every mark and comment of the paper, filtered by
 // colour, category, page or author, searchable; a click goes to the mark and opens its card.
 
-import type { Annotation, Category, Paper } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { Annotation, Category, Paper } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { categoryLabel, kindLabel } from "./Editor";

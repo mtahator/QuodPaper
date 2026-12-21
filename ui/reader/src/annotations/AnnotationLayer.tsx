@@ -3,8 +3,8 @@
 // state machine (idle → dragging → committing) kept in this component; nothing is shared between
 // tools except the options in `state.ts`.
 
-import type { Annotation, PagePoint, PageRect } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { Annotation, PagePoint, PageRect } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { Editor, PendingEditor } from "./Editor";

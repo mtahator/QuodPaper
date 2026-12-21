@@ -1,7 +1,7 @@
 // Every user action in one table (P1.M2.SH.6): the command palette lists them, the keymap binds
 // them, and the keymap settings page lets the user change the keys.
 
-import { bind } from "@electropaper/kit";
+import { bind } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 export interface Action {

@@ -3,8 +3,8 @@
 // chips to the passages; simpler or deeper; copy and pin to notes. The consent dialog for looking
 // at pictures is here too.
 
-import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@electropaper/bindings";
-import { Button, Card, Dialog, IconButton, showToast, t } from "@electropaper/kit";
+import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@quodpaper/bindings";
+import { Button, Card, Dialog, IconButton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 import { setSettingsOpen } from "../intel/state";

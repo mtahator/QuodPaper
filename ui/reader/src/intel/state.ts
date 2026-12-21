@@ -1,7 +1,7 @@
 // Document intelligence in the UI (P1.M4): background preparation of open papers, page models,
 // and the one popover that shows a figure, table, equation or reference in place.
 
-import type { BlobRef, CitationMarker, DocObject, Mention, ModelInfo, PaperSymbol, Paper, Preparation, StageState } from "@electropaper/bindings";
+import type { BlobRef, CitationMarker, DocObject, Mention, ModelInfo, PaperSymbol, Paper, Preparation, StageState } from "@quodpaper/bindings";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";

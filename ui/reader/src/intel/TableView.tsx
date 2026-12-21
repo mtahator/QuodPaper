@@ -4,8 +4,8 @@
 // cell whose text is not found on the page is marked. Asking it (P1.M5.UND.6; design language §17.13): the answer is worked out by code from the
 // cells, which are marked; a click on the answer goes to its cell.
 
-import { type BlobRef, BusError, type Cell, type DocObject, type Table, type TableAnswer } from "@electropaper/bindings";
-import { Button, Icon, IconButton, Skeleton, openMenu, showToast, t } from "@electropaper/kit";
+import { type BlobRef, BusError, type Cell, type DocObject, type Table, type TableAnswer } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, Skeleton, openMenu, showToast, t } from "@quodpaper/kit";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";

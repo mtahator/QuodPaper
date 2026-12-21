@@ -56,10 +56,10 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.15
         version: 6.43.15
-      '@electropaper/bindings':
+      '@quodpaper/bindings':
         specifier: workspace:*
         version: link:../bindings
-      '@electropaper/kit':
+      '@quodpaper/kit':
         specifier: workspace:*
         version: link:../kit
       '@lezer/highlight':

@@ -2,7 +2,7 @@
 // work, size is citations relative to the most cited, as in Connected Papers. Pure, so it is
 // tested without a window.
 
-import type { Discovery, WorkKind } from "@electropaper/bindings";
+import type { Discovery, WorkKind } from "@quodpaper/bindings";
 
 /** One colour per kind of work; the same in every theme. */
 export const KIND_COLOUR: Record<WorkKind, string> = {

@@ -1,4 +1,4 @@
-//! Repository automation for `ElectroPaper Lab`.
+//! Repository automation for `QuodPaper`.
 //!
 //! ```text
 //! cargo xtask arch-check      dependency rules + OS isolation (technical-structure.md §3.3)

@@ -1,6 +1,6 @@
 // Zotero's collections as a tree for the import sheet (plan C2). Pure, so it is tested alone.
 
-import type { ZoteroCollection } from "@electropaper/bindings";
+import type { ZoteroCollection } from "@quodpaper/bindings";
 
 /** Collections in tree order with their depth. */
 export function tree(collections: ZoteroCollection[]): { c: ZoteroCollection; depth: number }[] {

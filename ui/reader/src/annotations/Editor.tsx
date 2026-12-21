@@ -2,8 +2,8 @@
 // comment, replies and resolve, text size or line width, add to notes, delete. Changes are stored
 // as soon as a field is left.
 
-import type { Annotation, AnnotationKind, Category } from "@electropaper/bindings";
-import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t, primary } from "@electropaper/kit";
+import type { Annotation, AnnotationKind, Category } from "@quodpaper/bindings";
+import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";

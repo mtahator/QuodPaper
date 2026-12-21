@@ -9,8 +9,8 @@ import { languages } from "@codemirror/language-data";
 import { EditorSelection, EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, MatchDecorator, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { classHighlighter, tags } from "@lezer/highlight";
-import type { BlobRef } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { BlobRef } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { type JSX, createEffect, on, onCleanup, onMount } from "solid-js";
 
 import { goToPlace } from "../shell/frame";

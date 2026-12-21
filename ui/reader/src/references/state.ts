@@ -1,7 +1,7 @@
 // References and scholarly sources (P1.M6.UI.4–7, design §17.15): a paper's reference list with
 // what is known of each entry, the person's network choice, and the log of what was asked.
 
-import type { NetworkEntry, NetworkSetting, ReferenceEntry, ScholarName, Work as WorkData, WorkIds, WorkLinks } from "@electropaper/bindings";
+import type { NetworkEntry, NetworkSetting, ReferenceEntry, ScholarName, Work as WorkData, WorkIds, WorkLinks } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";

@@ -2,8 +2,8 @@
 // only the rows in view are drawn, so 200 000 rows scroll smoothly; search, a filter per column,
 // sort by a column (numbers as numbers).
 
-import type { Attachment } from "@electropaper/bindings";
-import { Icon, IconButton, Skeleton, t } from "@electropaper/kit";
+import type { Attachment } from "@quodpaper/bindings";
+import { Icon, IconButton, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createResource, createSignal, onMount } from "solid-js";
 
 import { blobUrl } from "../host";

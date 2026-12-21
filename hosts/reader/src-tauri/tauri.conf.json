@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../../../ui/reader/dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "pnpm --filter @electropaper/reader-ui dev",
-    "beforeBuildCommand": "pnpm --filter @electropaper/reader-ui build"
+    "beforeDevCommand": "pnpm --filter @quodpaper/reader-ui dev",
+    "beforeBuildCommand": "pnpm --filter @quodpaper/reader-ui build"
   },
   "app": {
     "windows": [

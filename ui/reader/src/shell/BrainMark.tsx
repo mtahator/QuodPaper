@@ -1,8 +1,8 @@
 // The mark of a paper the app has understood (design language §17.12): a brain; it pulses while the
 // paper is being read. Nothing is shown for a paper whose turn has not come.
 
-import type { Paper } from "@electropaper/bindings";
-import { Icon, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { Icon, t } from "@quodpaper/kit";
 import { type JSX, Show } from "solid-js";
 
 import { digestStatus, digests } from "../assistant/ask";

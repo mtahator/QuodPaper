@@ -2,7 +2,7 @@
 // §2), one cache for the whole window: notes and answers ask for what they show, every formula of
 // a moment in one call, and each formula is made once.
 
-import type { DrawnFormula } from "@electropaper/bindings";
+import type { DrawnFormula } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus } from "../host";

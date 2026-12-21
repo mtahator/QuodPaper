@@ -2,8 +2,8 @@
 // time with a strip of their numbers: arrows or ← / → step through them (plan 2026-12-12 A4b).
 // A number outside this PDF (supplementary material) or past the paper's last one says so.
 
-import type { DocObject, MentionTarget } from "@electropaper/bindings";
-import { Button, Card, IconButton, Skeleton, t } from "@electropaper/kit";
+import type { DocObject, MentionTarget } from "@quodpaper/bindings";
+import { Button, Card, IconButton, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { attachmentsOf, supplements } from "./attachments";

@@ -1,7 +1,7 @@
 // A figure, table or equation as it looks on the page (P1.M4.OBJ.6): cut from the page by the engine
 // in the paper's colours, loaded when it scrolls into view.
 
-import type { Paper } from "@electropaper/bindings";
+import type { Paper } from "@quodpaper/bindings";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, renderUrl } from "../host";

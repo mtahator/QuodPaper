@@ -2,8 +2,8 @@
 // OBJ.5, EQ.3, TAB.2; the citation card of P1.M6.UI.4). One at a time; Esc or a click elsewhere closes it; "Go to" moves the view
 // and Back returns to the sentence.
 
-import type { BlobRef, DocObject, Reference, RegionHit } from "@electropaper/bindings";
-import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t } from "@electropaper/kit";
+import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindings";
+import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { canExplain, explain } from "../assistant/explain";

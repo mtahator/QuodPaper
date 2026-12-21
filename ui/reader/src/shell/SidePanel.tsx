@@ -1,9 +1,9 @@
 // Side panels (P1.M2.SH.3): contents, page thumbnails, find results, bookmarks, annotations,
 // references (P1.M6.UI.5), connections (Stage E).
 
-import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import { Button, Icon, IconButton, showToast, t } from "@electropaper/kit";
+import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";

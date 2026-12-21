@@ -3,7 +3,7 @@
 // kept between sessions: a figure pinned in one paper is there while another is read. The list
 // logic is pure (tested without the app); the store below holds and keeps it.
 
-import type { BlobRef } from "@electropaper/bindings";
+import type { BlobRef } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 export interface PinRect {

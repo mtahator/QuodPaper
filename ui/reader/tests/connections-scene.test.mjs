@@ -1,4 +1,4 @@
-// The library map's 3D view (design connections §17.3). Run with `pnpm --filter @electropaper/reader-ui test`
+// The library map's 3D view (design connections §17.3). Run with `pnpm --filter @quodpaper/reader-ui test`
 // (Node 24 runs the TypeScript module directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -1,8 +1,8 @@
 // The language models part of Settings: the folders that are searched, the order in which
 // models are tried, and every model found (engines/inference/CONTRACT.md, automatic model search).
 
-import type { LlmFolder, LlmModel, LlmModels, LlmStatus } from "@electropaper/bindings";
-import { Button, Icon, IconButton, type MessageKey, t } from "@electropaper/kit";
+import type { LlmFolder, LlmModel, LlmModels, LlmStatus } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { addModelFolder, chooseModels, languageModels, removeModelFolder, searchModels } from "../assistant/explain";

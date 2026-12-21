@@ -1,7 +1,7 @@
 // Pure helpers for annotations (no DOM, no Solid): quads from the engine's character boxes,
 // stroke simplification, hit testing, and citation text. Tested with `node --test`.
 
-import type { Annotation, PagePoint, PageQuad, PageRect, PageText } from "@electropaper/bindings";
+import type { Annotation, PagePoint, PageQuad, PageRect, PageText } from "@quodpaper/bindings";
 
 /** Characters `start..end` of a page, as one quad per line piece (P1.M3.UI.2: marks follow the
  *  engine's character boxes, not the DOM selection rectangles). */

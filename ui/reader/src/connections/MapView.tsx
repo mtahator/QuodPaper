@@ -3,9 +3,9 @@
 // clouds are fields; diamonds are the methods and equations papers share. Hover names a thing; a
 // click opens its box, and for a connection the box asks the model why the two connect.
 
-import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import { Button, Icon, t } from "@electropaper/kit";
+import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import { Button, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus } from "../host";

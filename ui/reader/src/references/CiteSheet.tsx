@@ -1,8 +1,8 @@
 // The Cite sheet (plan C1): a paper or a reference in one of seven styles, copied with its italics,
 // or saved as a reference file. The citations are made by the Publishing engine.
 
-import type { Entry, Format, Source, Style } from "@electropaper/bindings";
-import { Button, Dialog, type MessageKey, openMenu, showToast, t } from "@electropaper/kit";
+import type { Entry, Format, Source, Style } from "@quodpaper/bindings";
+import { Button, Dialog, type MessageKey, openMenu, showToast, t } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { For, type JSX, Show, createEffect, createSignal, on } from "solid-js";

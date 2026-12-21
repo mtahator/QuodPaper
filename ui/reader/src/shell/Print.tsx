@@ -3,8 +3,8 @@
 // drawn sharp at their own size, placed in a print-only layer, and the standard print dialog
 // then shows exactly those pages.
 
-import type { BlobRef, Paper } from "@electropaper/bindings";
-import { Button, Dialog, t } from "@electropaper/kit";
+import type { BlobRef, Paper } from "@quodpaper/bindings";
+import { Button, Dialog, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 

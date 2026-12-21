@@ -2,8 +2,8 @@
 // History panel. Versions grouped by day, one line each (time, plain words, length and change);
 // a click opens one, formatted and read-only, with Restore. Nothing changes until Restore.
 
-import type { NotesVersion } from "@electropaper/bindings";
-import { Button, Icon, IconButton, Skeleton, showToast, t } from "@electropaper/kit";
+import type { NotesVersion } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, Skeleton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus } from "../host";

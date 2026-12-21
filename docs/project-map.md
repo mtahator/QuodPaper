@@ -38,7 +38,7 @@ practice: test release
 - UI: `npm run build`/`lint` in `ui/`; design tokens only (a raw colour fails the lint).
 - End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; one `.mjs` per suite in `e2e/` (`lib.mjs` is shared).
 - Test runs of the app set `EP_DATA_DIR` (own data, no single-instance).
-- PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF`, a file type of its own (`tauri.conf.json`), not a shared "PDF document".
+- PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF` (the first working name, kept so the file type survives updates), a file type of its own (`tauri.conf.json`), not a shared "PDF document".
 - best: what started the app is in its log — `test:the_program_that_started_the_tests_is_found`
 - best: recipes are complete, proven and followed — `test:practices_are_complete_and_proven`
 - best: the map stays true: paths, connections and tests it names exist — `test:project_map_is_current`
@@ -302,7 +302,7 @@ connects: #add-to-project
 practice: engine
 - `realization.from_selection` (`engines/realization/contract`, contract 0.1.0, experimental; `engines/realization/CONTRACT.md`): the Phase 1 stub `ep-realization` answers `not_available`; the CLI registers it (schema in `spec/schemas`), the Reader does not.
 - The Reader asks its host which bridges are on (`host_bridges` in `hosts/reader/src-tauri/src/main.rs`, `ui/reader/src/shell/bridges.ts`); *Make an experiment from this method* shows only when the Lab's engine is on the bus.
-- `<PaperView>` (`ui/reader/src/embed/PaperView.tsx`, package export `@electropaper/reader-ui/embed`) with a method panel slot, hidden unless the host shows it; a test host embeds it (`ui/reader/src/embed/TestHost.tsx`).
+- `<PaperView>` (`ui/reader/src/embed/PaperView.tsx`, package export `@quodpaper/reader-ui/embed`) with a method panel slot, hidden unless the host shows it; a test host embeds it (`ui/reader/src/embed/TestHost.tsx`).
 - best: from selection is on the bus and waits for the lab — `test:from_selection_is_on_the_bus_and_waits_for_the_lab`
 - best: other hosts embed the paper view through the package's export — `test:other hosts embed the paper view through the package's export`
 - best: the Reader keeps the method panel hidden — `test:the Reader keeps the method panel hidden`
@@ -382,7 +382,7 @@ practice: engine
 - best: folders follow the XDG rules — `test:folders_follow_the_xdg_rules`
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
 - best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
-check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `electropaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
+check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
 - Not yet: PDFium and llama.cpp for Linux are listed but not pinned (their hashes need the archives); the secret store on Linux (keys of model servers) is not wired.
 
 ## #library-files The library as files (C10)
@@ -612,7 +612,7 @@ practice: command engine dialog
 - best: BibTeX keys are `surnameYEARfirstword` and told apart with a letter — `test:keys_are_stable_and_told_apart`
 - best: a paper, an entry of its reference list and a matched work are all citable; what is missing is read from the printed entry — `test:a_library_paper_and_a_reference_are_cited_and_exported` `test:details_are_read_from_the_printed_entry`
 - best: copied citations keep their italics, and the entry's HTML is read as runs, never as a page — `test:an entry's italics and bold are runs of text, and its escapes are undone`
-check: `cargo test -p ep-publishing-core -p ep-publishing` · `pnpm --filter @electropaper/reader-ui test`
+check: `cargo test -p ep-publishing-core -p ep-publishing` · `pnpm --filter @quodpaper/reader-ui test`
 
 ## #terms Where a term is used, narrow judges (M6)
 tags: term, where is it used, where else, used elsewhere, definition, defined, abbreviation, written-out form, per page, occurrences, judge, judges, yes or no, threshold, labels, agreement

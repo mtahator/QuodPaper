@@ -2,8 +2,8 @@
 // grouped; the chosen tool's options (colour, category, line width) in a small flyout next to it.
 // At the bottom: undo, redo, show/hide annotations and Save into PDF.
 
-import type { Category } from "@electropaper/bindings";
-import { IconButton, type IconName, Segmented, Swatches, t } from "@electropaper/kit";
+import type { Category } from "@quodpaper/bindings";
+import { IconButton, type IconName, Segmented, Swatches, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { categoryLabel } from "./Editor";

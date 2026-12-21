@@ -66,7 +66,7 @@ Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md) for the toolchain, the chec
 ```powershell
 cargo xtask fetch-natives
 pnpm install
-pnpm --filter @electropaper/reader-host tauri build
+pnpm --filter @quodpaper/reader-host tauri build
 ```
 
 ## How it is built

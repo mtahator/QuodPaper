@@ -1,8 +1,8 @@
 // Every highlight and comment of the library in one place (P1.M7.UI.4): filter by paper, colour,
 // category or words; a click opens the paper at the passage.
 
-import type { Paper } from "@electropaper/bindings";
-import { EmptyState, type MessageKey, Skeleton, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { EmptyState, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onMount } from "solid-js";
 
 import { bus } from "../host";

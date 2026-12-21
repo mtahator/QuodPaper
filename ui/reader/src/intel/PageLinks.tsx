@@ -4,8 +4,8 @@
 // has a sparser underline. They sit above the PDF's own links, so the popover wins over a jump.
 // Ctrl+drag (or Ctrl+click) picks a region of the page (P1.M4.OBJ.5).
 
-import type { BlobRef, CitationMarker, Mention, PageQuad } from "@electropaper/bindings";
-import { t, primary } from "@electropaper/kit";
+import type { BlobRef, CitationMarker, Mention, PageQuad } from "@quodpaper/bindings";
+import { t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";

@@ -20,7 +20,7 @@ fn alive(pid: u32) -> bool {
 
 #[test]
 fn credential_store_round_trip() {
-    let ks = CredentialStore::new("ElectroPaper-test");
+    let ks = CredentialStore::new("QuodPaper-test");
     let name = format!("unit-{}", std::process::id());
     assert_eq!(ks.get(&name).expect("get"), None);
     ks.set(&name, "sk-test-كلید").expect("set");
@@ -57,7 +57,7 @@ fn child_output_goes_to_the_log_file() {
     let spawner = JobSpawner::new().expect("job");
     let spec = ProcessSpec {
         program: "cmd.exe".into(),
-        args: vec!["/c".into(), "echo electropaper".into()],
+        args: vec!["/c".into(), "echo quodpaper".into()],
         log_file: Some(log.clone()),
         ..ProcessSpec::default()
     };
@@ -69,13 +69,13 @@ fn child_output_goes_to_the_log_file() {
     assert!(
         std::fs::read_to_string(&log)
             .expect("log")
-            .contains("electropaper")
+            .contains("quodpaper")
     );
 }
 
 #[test]
 fn dirs_are_per_user_and_shell_refuses_non_web_urls() {
-    let d = WinDirs::new("ElectroPaper-test").expect("dirs");
+    let d = WinDirs::new("QuodPaper-test").expect("dirs");
     assert!(d.data().is_absolute() && d.logs().starts_with(d.cache()));
     assert!(WinShell.open_url("file:///C:/Windows/notepad.exe").is_err());
     assert!(
@@ -89,7 +89,7 @@ fn dirs_are_per_user_and_shell_refuses_non_web_urls() {
 async fn bus_over_a_named_pipe_passes_conformance() {
     let bus = Arc::new(ep_bus::Bus::default());
     ep_bus::testing::register_fixture_commands(&bus).expect("register");
-    let name = format!("electropaper-test-{}-{}", std::process::id(), uuid_like());
+    let name = format!("quodpaper-test-{}-{}", std::process::id(), uuid_like());
     let server = {
         let name = name.clone();
         tokio::spawn(async move {

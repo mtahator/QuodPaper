@@ -5,8 +5,8 @@
 // it. A click on a pinned picture or text goes to where it was pinned (its paper opened when
 // closed). Pictures are drawn again at the window's width and zoom, so they stay sharp.
 
-import type { RegionHit } from "@electropaper/bindings";
-import { Icon, IconButton, type IconName, t } from "@electropaper/kit";
+import type { RegionHit } from "@quodpaper/bindings";
+import { Icon, IconButton, type IconName, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, renderUrl } from "../host";

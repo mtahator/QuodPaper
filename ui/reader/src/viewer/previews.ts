@@ -7,7 +7,7 @@
 // - Drawn pages: the last sharp drawing of recently shown pages, so scrolling back to a page shows
 //   it at once instead of asking for it again.
 
-import type { BlobRef } from "@electropaper/bindings";
+import type { BlobRef } from "@quodpaper/bindings";
 import { createStore } from "solid-js/store";
 
 import { bus, renderUrl } from "../host";

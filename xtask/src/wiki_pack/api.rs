@@ -16,7 +16,7 @@ use super::source::{BATCH, Head, Item, Members, RawPage, Source};
 pub const WIKIPEDIA: &str = "https://en.wikipedia.org/w/api.php";
 pub const WIKIDATA: &str = "https://www.wikidata.org/w/api.php";
 /// A generic client name (no personal details).
-pub const AGENT: &str = "electropaper-wiki-pack/0.1 (knowledge pack builder)";
+pub const AGENT: &str = "quodpaper-wiki-pack/0.1 (knowledge pack builder)";
 /// Tries for one request before giving up.
 const TRIES: u32 = 8;
 /// First wait after a 429 without `Retry-After`; doubled up to [`LONGEST_WAIT`].

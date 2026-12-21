@@ -3,8 +3,8 @@
 // from the Document engine; reading position and reading time saved per paper; annotations
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
-import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@electropaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t, primary } from "@electropaper/kit";
+import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
+import { type MenuItem, openMenu, paper, showToast, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 

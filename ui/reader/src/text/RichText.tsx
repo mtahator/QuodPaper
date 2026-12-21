@@ -2,7 +2,7 @@
 // elements — never as HTML — with formulas, coloured code, copyable inline code, lists, tasks and
 // tables. Cites are drawn by the caller.
 
-import { Icon, IconButton, showToast, t } from "@electropaper/kit";
+import { Icon, IconButton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createMemo, createResource } from "solid-js";
 
 import { openExternal } from "../host";

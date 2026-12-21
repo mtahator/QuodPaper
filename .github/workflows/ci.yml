@@ -39,7 +39,7 @@ jobs:
       - name: ui tokens only
         run: pnpm -r lint
       - name: ui build
-        run: pnpm --filter @electropaper/reader-ui build
+        run: pnpm --filter @quodpaper/reader-ui build
       # PDFium for the Document engine tests and the installer (llama.cpp is not needed here).
       - name: natives (PDFium)
         run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
@@ -60,7 +60,7 @@ jobs:
       - name: tests
         run: cargo nextest run --workspace --no-tests=warn
       - name: installer (NSIS, unsigned)
-        run: pnpm --filter @electropaper/reader-host bundle
+        run: pnpm --filter @quodpaper/reader-host bundle
       - uses: actions/upload-artifact@v4
         with:
           name: reader-installer
@@ -81,7 +81,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: ui build
-        run: pnpm install --frozen-lockfile && pnpm --filter @electropaper/reader-ui build
+        run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
       # Only the libraries pinned for linux-x64 in natives.toml are fetched; tests that need one that
       # is not pinned yet say "skipped".
       - name: natives (pinned for Linux)
@@ -96,10 +96,10 @@ jobs:
         if: hashFiles('.natives/pdfium/lib/libpdfium.so') != ''
         env:
           EP_KEYSTORE: memory
-        run: EP_DATA_DIR="$RUNNER_TEMP/selftest" xvfb-run -a target/debug/electropaper-reader --self-test fixtures/documents/product-manual.pdf
+        run: EP_DATA_DIR="$RUNNER_TEMP/selftest" xvfb-run -a target/debug/quodpaper-reader --self-test fixtures/documents/product-manual.pdf
       - name: bundles (.deb, .AppImage)
         if: hashFiles('.natives/pdfium/lib/libpdfium.so') != ''
-        run: pnpm --filter @electropaper/reader-host bundle
+        run: pnpm --filter @quodpaper/reader-host bundle
 
   portability:
     name: macos (compile + core tests)

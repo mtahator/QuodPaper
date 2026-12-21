@@ -1,8 +1,8 @@
 // What things on a page are called, which one is under a point, and copying them (used by the
 // popover, the right-click menu and the Explain card).
 
-import type { BlobRef, DocObject } from "@electropaper/bindings";
-import { showToast, t } from "@electropaper/kit";
+import type { BlobRef, DocObject } from "@quodpaper/bindings";
+import { showToast, t } from "@quodpaper/kit";
 
 import type { ThingKind } from "../assistant/explain";
 import { bus, renderUrl } from "../host";

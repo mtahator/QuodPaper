@@ -1,8 +1,8 @@
 // A paper's files to keep elsewhere (P1.M7.PUB.1–2): a copy of the PDF with its annotations, and
 // its highlights and notes as Markdown or Typst with a .bib beside them.
 
-import type { Paper } from "@electropaper/bindings";
-import { showToast, t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { showToast, t } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 

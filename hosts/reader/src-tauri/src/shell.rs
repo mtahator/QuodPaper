@@ -87,7 +87,7 @@ pub fn on_second_instance(app: &tauri::AppHandle, args: &[String]) {
 
 /// Where downloads wait until they are added to the library (emptied at start-up).
 pub fn downloads_dir() -> PathBuf {
-    std::env::temp_dir().join("electropaper-downloads")
+    std::env::temp_dir().join("quodpaper-downloads")
 }
 
 /// Download a PDF from a web address the user gave (P1.M2.SH.7) with the system `curl`

@@ -1,8 +1,8 @@
 // Paper notes in the UI (P1.MD.NOTE.1–3, guideline §10.2): the notebook of each open paper,
 // saved shortly after typing stops, and "Add to notes" with location chips.
 
-import { BusError, type PaperNotes } from "@electropaper/bindings";
-import { showToast, t } from "@electropaper/kit";
+import { BusError, type PaperNotes } from "@quodpaper/bindings";
+import { showToast, t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 

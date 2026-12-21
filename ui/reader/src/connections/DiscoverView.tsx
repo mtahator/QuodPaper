@@ -2,10 +2,10 @@
 // references and the works citing it, as many levels as chosen; the works most alike to it are
 // kept and drawn in 3D, coloured by kind, sized by citations, linked to their nearest in meaning.
 
-import type { DiscoveredWork, Discovery, WorkKind } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import type { MessageKey } from "@electropaper/kit";
-import { Button, Icon, Segmented, showToast, t } from "@electropaper/kit";
+import type { DiscoveredWork, Discovery, WorkKind } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import type { MessageKey } from "@quodpaper/kit";
+import { Button, Icon, Segmented, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";

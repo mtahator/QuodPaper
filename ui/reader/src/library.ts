@@ -1,8 +1,8 @@
 // Library state and the import flow (the host chains two engines, Draft 2.2 §6.3):
 // workspace.add_file → document.metadata → workspace.set_paper_metadata.
 
-import type { Collection, Paper, PaperSort, ProjectInfo, TagCount } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
+import type { Collection, Paper, PaperSort, ProjectInfo, TagCount } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus } from "./host";

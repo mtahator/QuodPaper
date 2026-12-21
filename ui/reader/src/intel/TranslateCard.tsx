@@ -1,9 +1,9 @@
 // A selection in English (P1.M7.UI.2): the model's translation, by the selection, with the numbers
 // it lost named so it is read with care.
 
-import type { Translation } from "@electropaper/bindings";
-import { BusError } from "@electropaper/bindings";
-import { IconButton, Skeleton, t } from "@electropaper/kit";
+import type { Translation } from "@quodpaper/bindings";
+import { BusError } from "@quodpaper/bindings";
+import { IconButton, Skeleton, t } from "@quodpaper/kit";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus } from "../host";

@@ -2,8 +2,8 @@
 // opened, tags; search by title, authors or DOI; sort; several papers at once: select, move by menu
 // or by dragging, remove with Undo, and suggested sorting (design language §17.10).
 
-import type { Paper, PaperSort } from "@electropaper/bindings";
-import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary } from "@electropaper/kit";
+import type { Paper, PaperSort } from "@quodpaper/bindings";
+import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, pickFolder, renderUrl } from "../host";

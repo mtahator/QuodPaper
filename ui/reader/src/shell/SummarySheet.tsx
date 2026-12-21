@@ -1,8 +1,8 @@
 // The summary of a paper (design language §17.11): what it is, its subjects, and every section with its
 // own summary and tags. It can be read while it is being made.
 
-import type { Digest, Glossary, MethodsCard, Paper, SectionDigest } from "@electropaper/bindings";
-import { Button, Dialog, type MessageKey, Skeleton, t } from "@electropaper/kit";
+import type { Digest, Glossary, MethodsCard, Paper, SectionDigest } from "@quodpaper/bindings";
+import { Button, Dialog, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { digestStatus, digests, makeDigests, stopDigests } from "../assistant/ask";

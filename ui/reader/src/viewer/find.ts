@@ -3,7 +3,7 @@
 // one set of options, one result, one current hit. Results stream in while pages are searched
 // (§17.1), pages near the one in view first.
 
-import type { Hit, Paper, SearchResult } from "@electropaper/bindings";
+import type { Hit, Paper, SearchResult } from "@quodpaper/bindings";
 import { createStore } from "solid-js/store";
 
 import { bus, onBusEvent } from "../host";

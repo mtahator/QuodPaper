@@ -4,7 +4,7 @@ Decision: [ADR-010](../docs/adr/ADR-010-project-folder-format.md). Owner: Worksp
 
 ```
 <folder>/
-├─ electropaper-project.toml   manifest (below)
+├─ electropaper-project.toml   manifest (below; the first working name, kept so libraries stay readable)
 ├─ workspace.sqlite            Workspace database (+ -wal, -shm while open)
 ├─ document.sqlite             Document engine database: annotations (ADR-010 amendment 1)
 ├─ blobs/
@@ -17,7 +17,7 @@ Decision: [ADR-010](../docs/adr/ADR-010-project-folder-format.md). Owner: Worksp
 ## Manifest
 
 ```toml
-# ElectroPaper library/project folder. Do not edit by hand.
+# QuodPaper library/project folder. Do not edit by hand.
 format = 1
 id = "0190f5a2-…"           # UUID, stable across moves
 kind = "library"            # library | project

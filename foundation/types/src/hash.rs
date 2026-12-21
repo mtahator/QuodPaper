@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn hex_round_trip_and_strictness() {
-        let h = Hash::of(b"electropaper");
+        let h = Hash::of(b"quodpaper");
         assert_eq!(h.to_hex().parse::<Hash>(), Ok(h));
         assert!(h.to_hex().to_uppercase().parse::<Hash>().is_err());
         assert!("abc".parse::<Hash>().is_err());

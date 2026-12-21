@@ -1,5 +1,5 @@
 {
-  "name": "@electropaper/reader-ui",
+  "name": "@quodpaper/reader-ui",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -25,8 +25,8 @@
     "@codemirror/language-data": "^6.5.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
-    "@electropaper/bindings": "workspace:*",
-    "@electropaper/kit": "workspace:*",
+    "@quodpaper/bindings": "workspace:*",
+    "@quodpaper/kit": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.1",
     "@tauri-apps/api": "^2.9.0",

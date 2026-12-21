@@ -1,5 +1,5 @@
 // Pure helpers for writing notes (docs/design/notes-writing.md). Run with
-// `pnpm --filter @electropaper/reader-ui test` (Node 24 runs the TypeScript module directly).
+// `pnpm --filter @quodpaper/reader-ui test` (Node 24 runs the TypeScript module directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

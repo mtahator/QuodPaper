@@ -2,8 +2,8 @@
 // is, with a slot for the method panel. The slot is hidden unless the host shows it (Reader 1.0
 // never does; the Lab fills it in Phase 2, UND.H).
 
-import type { Paper } from "@electropaper/bindings";
-import { t } from "@electropaper/kit";
+import type { Paper } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { type JSX, Show } from "solid-js";
 
 import { type Marks, Viewer, type ViewerApi, type ViewerStatus } from "../viewer/Viewer";

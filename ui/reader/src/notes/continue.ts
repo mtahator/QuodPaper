@@ -5,8 +5,8 @@
 
 import { Annotation, type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap } from "@codemirror/view";
-import { type BlobRef, BusError, type Evidence } from "@electropaper/bindings";
-import { showToast, t } from "@electropaper/kit";
+import { type BlobRef, BusError, type Evidence } from "@quodpaper/bindings";
+import { showToast, t } from "@quodpaper/kit";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { chip } from "./state";

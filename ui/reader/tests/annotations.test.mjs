@@ -1,4 +1,4 @@
-// Pure annotation helpers (P1.M3.UI.2, UI.5, UI.8). Run with `pnpm --filter @electropaper/reader-ui test`
+// Pure annotation helpers (P1.M3.UI.2, UI.5, UI.8). Run with `pnpm --filter @quodpaper/reader-ui test`
 // (Node 24 runs the TypeScript module directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";

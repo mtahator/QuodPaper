@@ -1,7 +1,7 @@
 // The text selection as character ranges of the Document engine's text (not DOM rectangles),
 // and text-mark annotations made from it (P1.M3.UI.2, UI.9).
 
-import type { Annotation, AnnotationKind, PageText } from "@electropaper/bindings";
+import type { Annotation, AnnotationKind, PageText } from "@quodpaper/bindings";
 
 import { boundsOf, charIndex, quadsFor, textFor } from "./geometry";
 import { draft } from "./state";

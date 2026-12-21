@@ -3,8 +3,8 @@
 // on request; the methods this paper names, with their other names, their cited sources and a
 // method card; pages of the knowledge packs near the paper.
 
-import type { MessageKey } from "@electropaper/kit";
-import { Button, Icon, showToast, t } from "@electropaper/kit";
+import type { MessageKey } from "@quodpaper/kit";
+import { Button, Icon, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { onBusEvent } from "../host";

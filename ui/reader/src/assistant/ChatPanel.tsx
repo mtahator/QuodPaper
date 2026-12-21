@@ -2,8 +2,8 @@
 // §17.14, §17.18). Answers are formatted Markdown; every [n] is a chip — to the passage it stands
 // on, or, in the web colour, to the web page it comes from.
 
-import type { ChatTurn, Cite, LlmStatus, Paper, PaperScope, WebSource } from "@electropaper/bindings";
-import { Button, Dialog, Icon, IconButton, sendKey, sends, showToast, t, primary } from "@electropaper/kit";
+import type { ChatTurn, Cite, LlmStatus, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
+import { Button, Dialog, Icon, IconButton, sendKey, sends, showToast, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { bus, openExternal } from "../host";

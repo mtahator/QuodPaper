@@ -1,7 +1,7 @@
 // Settings → Knowledge packs (design connections-2026-12-16 §16.5): the installed packs, add one
 // from a folder the pack builder made, remove one.
 
-import { Button, Icon, t } from "@electropaper/kit";
+import { Button, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { pickFolder } from "../host";

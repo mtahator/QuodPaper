@@ -1,7 +1,7 @@
 // Command palette and keyboard-shortcut settings (P1.M2.SH.6), and a one-line prompt; built on
 // the kit's dialog (guideline §8).
 
-import { Button, Dialog, Icon, Kbd, chord, t } from "@electropaper/kit";
+import { Button, Dialog, Icon, Kbd, chord, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { type Action, actions, keysOf, setKeys } from "./actions";

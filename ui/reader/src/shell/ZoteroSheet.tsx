@@ -1,8 +1,8 @@
 // Import from Zotero (plan C2): the running Zotero through its local API, or a copy of its data
 // folder; collections chosen with check boxes; Zotero is never written.
 
-import type { ZoteroImported, ZoteroLibrary, ZoteroStatus } from "@electropaper/bindings";
-import { Button, Dialog, t } from "@electropaper/kit";
+import type { ZoteroImported, ZoteroLibrary, ZoteroStatus } from "@quodpaper/bindings";
+import { Button, Dialog, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { bus, pickFolder } from "../host";
