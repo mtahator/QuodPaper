@@ -3,18 +3,58 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::pack::SectionRole;
 use ep_connections_contract::profile::ParagraphRole;
 use ep_connections_contract::work::{CardOf, CardRequest, ExplainRequest, MethodCard};
-use ep_connections_contract::{Edge, PaperId, errors};
-use ep_connections_core::{card, explain};
+use ep_connections_contract::{Edge, ExplanationDropped, PaperId, errors};
+use ep_connections_core::ports::Tables;
+use ep_connections_core::{card, explain, own};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role, Sensitivity};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::{Connections, failed, store_failed};
+
+/// Of a paper's method sections, the one that names its own methods most, when one does.
+fn own_section(
+    p: &ep_connections_contract::profile::Profile,
+    mut sections: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    if sections.len() < 2 {
+        return sections;
+    }
+    let names: Vec<String> = ep_connections_core::fuse::own_methods(p)
+        .into_iter()
+        .take(3)
+        .flat_map(|m| std::iter::once(m.name.to_lowercase()).chain(m.short.clone()))
+        .collect();
+    let said = |s: &str| {
+        let l = s.to_lowercase();
+        names
+            .iter()
+            .map(|n| l.matches(n.as_str()).count())
+            .sum::<usize>()
+    };
+    let best = (0..sections.len()).max_by(|&a, &b| {
+        said(&sections[a].1)
+            .cmp(&said(&sections[b].1))
+            .then_with(|| b.cmp(&a))
+    });
+    match best {
+        Some(i) if said(&sections[i].1) > 0 => vec![sections.swap_remove(i)],
+        _ => sections,
+    }
+}
+
+/// Room for an explanation's answer: one sentence and its quote numbers.
+const EXPLAIN_TOKENS: u32 = 400;
+/// Room for the answer of the paper's own methods: six names and their sentences.
+const OWN_TOKENS: u32 = 700;
+/// Room for a method card's answer (design §20.7).
+const CARD_TOKENS: u32 = 2000;
 
 /// FNV-1a of a text, for memo keys.
 fn hash(s: &str) -> String {
@@ -43,9 +83,9 @@ struct CardAnswerLine {
 
 #[derive(Deserialize)]
 struct ExplainAnswer {
-    #[serde(default)]
+    #[serde(default, alias = "shown")]
     related: bool,
-    #[serde(default)]
+    #[serde(default, alias = "explanation")]
     sentence: String,
     #[serde(default)]
     quotes: Vec<i64>,
@@ -72,15 +112,17 @@ impl Connections {
     }
 
     /// One structured model call.
+    /// `answer`: the answer's JSON schema and the room it is given, in tokens.
     async fn complete(
         &self,
         cx: &Cx,
         system: String,
         user: String,
         data: String,
-        schema: &str,
+        answer: (&str, u32),
         sensitivity: Sensitivity,
     ) -> Result<LlmResponse, CommandError> {
+        let (schema, max_tokens) = answer;
         let mut req = LlmRequest::new(
             "connections",
             vec![
@@ -98,7 +140,7 @@ impl Connections {
         req.schema = serde_json::from_str(schema).ok();
         req.sensitivity = sensitivity;
         req.background = true;
-        req.limits.max_tokens = 900;
+        req.limits.max_tokens = max_tokens;
         req.limits.temperature = 0.0;
         self.call(
             cx,
@@ -112,6 +154,74 @@ impl Connections {
             }
             other => other,
         })
+    }
+
+    /// The paper's own methods as the local model reads them (design §20.8), merged into its
+    /// profile; asked once per text and kept. With no model, or a failed call, the profile
+    /// stays as code read it.
+    pub(crate) async fn read_own_methods(
+        &self,
+        cx: &Cx,
+        t: &Arc<dyn Tables>,
+        p: &mut ep_connections_contract::profile::Profile,
+    ) -> Result<(), CommandError> {
+        #[derive(Deserialize)]
+        struct Answer {
+            #[serde(default)]
+            methods: Vec<Line>,
+        }
+        #[derive(Deserialize)]
+        struct Line {
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            quote: String,
+        }
+        if !own::worth_asking(p) {
+            return Ok(());
+        }
+        let (user, data) = own::prompt(p);
+        let key = format!(
+            "{}:{}",
+            own::PROMPT_VERSION,
+            hash(&format!("{user}\n{data}"))
+        );
+        let answer = if let Some(kept) = t.memo("own_methods", &key).map_err(store_failed)? {
+            kept
+        } else {
+            let sensitivity = self.sensitivity(cx, &[p.paper]).await;
+            match self
+                .complete(
+                    cx,
+                    own::system(),
+                    user,
+                    data,
+                    (own::SCHEMA, OWN_TOKENS),
+                    sensitivity,
+                )
+                .await
+            {
+                Ok(r) => {
+                    t.put_memo("own_methods", &key, &r.content)
+                        .map_err(store_failed)?;
+                    r.content
+                }
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                Err(_) => return Ok(()),
+            }
+        };
+        if let Ok(a) = serde_json::from_str::<Answer>(&answer) {
+            let said: Vec<own::Said> = a
+                .methods
+                .into_iter()
+                .map(|l| own::Said {
+                    name: l.name,
+                    quote: l.quote,
+                })
+                .collect();
+            own::merge(p, &said);
+        }
+        Ok(())
     }
 
     /// The sections a card is made from: (title, text).
@@ -146,7 +256,14 @@ impl Connections {
                         s.push_str(&x.text);
                     }
                 }
-                Ok(by.into_iter().map(|((_, t), s)| (t, s)).collect())
+                let mut sections: Vec<(String, String)> =
+                    by.into_iter().map(|((_, t), s)| (t, s)).collect();
+                // The whole method part is many long calls: the section that describes the
+                // paper's own method is the card (design §20.7).
+                if paragraph.is_none() {
+                    sections = own_section(&p, sections);
+                }
+                Ok(sections)
             }
             CardOf::Page { pack, title } => {
                 let pages = self
@@ -246,7 +363,8 @@ impl Connections {
                         card::system(),
                         card::user(title),
                         w.to_owned(),
-                        card::SCHEMA,
+                        // A card asks for ten fields, each with its quote (design §20.7).
+                        (card::SCHEMA, CARD_TOKENS),
                         sensitivity,
                     )
                     .await?;
@@ -297,7 +415,14 @@ impl Connections {
         if !i.force
             && let Some(kept) = t.memo("explanation", &key).map_err(store_failed)?
         {
-            e.explanation = (!kept.is_empty()).then_some(kept);
+            // A kept drop is "!" and its reason (design §20.7).
+            match kept.strip_prefix('!') {
+                Some(why) => {
+                    e.explanation = None;
+                    e.explanation_dropped = serde_json::from_value(json!(why)).ok();
+                }
+                None => e.explanation = (!kept.is_empty()).then_some(kept),
+            }
             return Ok(e);
         }
         let sensitivity = self.sensitivity(cx, &[e.a, e.b]).await;
@@ -307,17 +432,33 @@ impl Connections {
                 explain::system(),
                 user,
                 data,
-                explain::SCHEMA,
+                (explain::SCHEMA, EXPLAIN_TOKENS),
                 sensitivity,
             )
             .await?;
-        let a: ExplainAnswer = serde_json::from_str(&r.content).unwrap_or(ExplainAnswer {
-            related: false,
-            sentence: String::new(),
-            quotes: vec![],
-        });
-        e.explanation = explain::checked(&e, a.related, &a.sentence, &a.quotes);
-        t.put_memo("explanation", &key, e.explanation.as_deref().unwrap_or(""))
+        let verdict = match serde_json::from_str::<ExplainAnswer>(&r.content) {
+            Ok(a) => explain::checked(&e, a.related, &a.sentence, &a.quotes),
+            Err(_) => Err(ExplanationDropped::Unreadable),
+        };
+        let kept = match verdict {
+            Ok(s) => {
+                e.explanation = Some(s.clone());
+                e.explanation_dropped = None;
+                s
+            }
+            Err(why) => {
+                e.explanation = None;
+                e.explanation_dropped = Some(why);
+                format!(
+                    "!{}",
+                    serde_json::to_value(why)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default()
+                )
+            }
+        };
+        t.put_memo("explanation", &key, &kept)
             .map_err(store_failed)?;
         t.put_edge(&e).map_err(store_failed)?;
         Ok(e)

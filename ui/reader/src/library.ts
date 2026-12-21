@@ -3,6 +3,7 @@
 
 import type { Collection, Paper, PaperSort, ProjectInfo, TagCount } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus } from "./host";
@@ -64,6 +65,33 @@ export async function refresh(): Promise<void> {
   setPapers(p);
   setCollections(c);
   setTags(t);
+  void fillFromFirstPages(p);
+}
+
+/** Papers already asked for their first page in this session. */
+const asked = new Set<string>();
+
+/** Papers whose file names no title or DOI (most arXiv files carry none) get them from their
+ *  first page, one at a time in the background (connections design §20.6); a title the person
+ *  gave is never touched. */
+async function fillFromFirstPages(list: Paper[]): Promise<void> {
+  const missing = list.filter((p) => (!p.title || !p.doi) && p.metadata_source !== "user" && p.metadata_source !== "pdf-page" && !asked.has(p.id));
+  if (missing.length === 0) return;
+  let changed = false;
+  for (const p of missing) {
+    asked.add(p.id);
+    try {
+      const meta = await bus("document.metadata", { file: p.file });
+      const title = p.title ? null : (meta.title ?? null);
+      const doi = p.doi ? null : (meta.doi ?? null);
+      if (title === null && doi === null) continue;
+      await bus("workspace.set_paper_metadata", { id: p.id, title, authors: null, doi, pages: null, source: "pdf-page" });
+      changed = true;
+    } catch {
+      // A file that cannot be read keeps its name.
+    }
+  }
+  if (changed) await refresh();
 }
 
 let timer: number | undefined;
@@ -88,6 +116,15 @@ export async function importPdf(path: string, sourceUrl: string | null = null): 
     source: "pdf-info",
   });
 }
+
+/** Why a file was not taken, in a few words, from the engine's error; `unsupported` names what
+ *  the file should have been. */
+export const whyNot =
+  (unsupported: string) =>
+  (e: unknown): string => {
+    const kind = e instanceof BusError && e.error.code === "failed" ? e.error.kind : "";
+    return kind === "unsupported_file" ? unsupported : kind === "not_found" ? t("file.not_found") : t("file.unreadable");
+  };
 
 /** What to call a paper. */
 export const titleOf = (p: Paper | undefined): string => p?.title ?? p?.original_name ?? "";

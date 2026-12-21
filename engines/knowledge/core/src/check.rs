@@ -45,13 +45,49 @@ pub fn numbers(s: &str) -> HashSet<String> {
     out
 }
 
-/// Numbers of `said` that do not stand in `source`.
+/// The names a text is about: words written with a capital inside a sentence (not its first
+/// word), four letters or more, lower case ("Schrödinger", "Allen", "Cahn").
+fn names_in(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for sentence in crate::split::sentences(text) {
+        for w in sentence.split_whitespace().skip(1) {
+            let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+            let starts_upper = w.chars().next().is_some_and(char::is_uppercase);
+            let lower = w.to_lowercase();
+            if starts_upper && w.chars().count() >= 4 && !is_stop(&lower) && !out.contains(&lower) {
+                out.push(lower);
+            }
+        }
+    }
+    out
+}
+
+/// Numbers of `said` that do not stand in `source`, or stand there only far from every name
+/// `said` gives them (connections design §20.8): "the Schrödinger error is 6.99e-3" is wrong
+/// when the source gives 6.99e-3 for Allen–Cahn. Near is the sentence with the number and the
+/// sentences on either side.
 #[must_use]
 pub fn wrong_numbers(said: &str, source: &str) -> Vec<String> {
     let have = numbers(source);
+    let names = names_in(said);
+    let windows: Vec<String> = if names.is_empty() {
+        Vec::new()
+    } else {
+        crate::split::sentences(source)
+    };
+    let near_a_name = |n: &str| {
+        windows.iter().enumerate().any(|(i, w)| {
+            numbers(w).contains(n) && {
+                let from = i.saturating_sub(1);
+                let to = (i + 2).min(windows.len());
+                let around = windows[from..to].join(" ").to_lowercase();
+                names.iter().any(|x| around.contains(x.as_str()))
+            }
+        })
+    };
     let mut v: Vec<String> = numbers(said)
         .into_iter()
-        .filter(|n| !have.contains(n))
+        .filter(|n| !have.contains(n) || (!names.is_empty() && !near_a_name(n)))
         .collect();
     v.sort();
     v
@@ -211,6 +247,32 @@ mod tests {
             "It saves 7,250 t of CO2."
         );
         assert!(numbers("CO2 and E5 in 007").contains("7") && !numbers("CO2").contains("2"));
+    }
+
+    #[test]
+    fn a_number_given_for_another_name_is_wrong() {
+        let source = "For the Schrödinger equation the relative error is 1.97e-3 after training. \
+                      Several other details follow here. The Allen-Cahn equation is harder. \
+                      Its relative error reaches 6.99e-3 at the end.";
+        assert_eq!(
+            wrong_numbers(
+                "The relative error for the Schrödinger equation is 6.99e-3.",
+                source
+            ),
+            ["6.99"]
+        );
+        let none: [&str; 0] = [];
+        assert_eq!(
+            wrong_numbers(
+                "The relative error for the Schrödinger equation is 1.97e-3.",
+                source
+            ),
+            none
+        );
+        assert_eq!(
+            wrong_numbers("For Allen-Cahn the error reaches 6.99e-3.", source),
+            none
+        );
     }
 
     #[test]

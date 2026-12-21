@@ -175,9 +175,30 @@ fn named_equations_sign_and_steady_heat_meets_laplace() {
 
 #[test]
 fn every_named_form_signs_to_its_family() {
+    // Equations of design §20.8 have no family of their own: they meet by their exact form.
+    let by_form = [
+        "allen cahn equation",
+        "cahn hilliard equation",
+        "oberbeck boussinesq equation",
+        "boussinesq approximation",
+        "boussinesq equation of convection",
+        "hamilton jacobi bellman equation",
+        "hjb equation",
+        "fokker planck equation",
+        "kolmogorov forward equation",
+        "smoluchowski equation",
+        "korteweg de vries equation",
+        "kdv equation",
+        "compressible euler equation",
+        "incompressible euler equation",
+        "maxwell equation",
+        "maxwell s equation",
+    ];
     for (name, latex) in named_forms() {
         let s = sign(latex).unwrap_or_else(|e| panic!("{name}: {latex}: {e}"));
-        assert_ne!(s.family, Family::Unknown, "{name}: {}", s.normal);
+        if !by_form.contains(&name) {
+            assert_ne!(s.family, Family::Unknown, "{name}: {}", s.normal);
+        }
     }
 }
 
@@ -266,5 +287,167 @@ fn section_roles_come_from_knowledge_and_headings() {
     assert_eq!(
         role_of("other", "Related work", 3),
         ParagraphRole::Background
+    );
+}
+
+#[test]
+fn the_longest_equation_name_wins_and_plurals_read_as_one() {
+    let n = named_in("The incompressible Navier-Stokes equations are solved.");
+    assert_eq!(n.len(), 1, "{n:?}");
+    assert!(n[0].0.contains("navier"), "{n:?}");
+    assert_eq!(
+        named_in("A reaction diffusion equation models the front."),
+        Vec::new()
+    );
+}
+
+#[test]
+fn one_equation_named_by_two_fields_has_one_form() {
+    let form = |s: &str| named_in(s).first().map(|x| x.1);
+    assert!(form("Darcy flow in the aquifer.").is_some());
+    assert_eq!(
+        form("We solve the screened Poisson equation."),
+        form("The Debye-Huckel equation gives the potential.")
+    );
+    assert_eq!(
+        form("Fick's second law describes the species."),
+        form("The heat equation describes the temperature.")
+    );
+}
+
+#[test]
+fn equation_families_and_surnames_are_shown_as_a_reader_writes_them() {
+    assert_eq!(equation_title("poisson"), "Poisson's equation");
+    assert_eq!(equation_title("navier_stokes"), "Navier–Stokes equations");
+    assert!(shown_name("navier-stokes equations").starts_with("Navier"));
+}
+
+#[test]
+fn a_bibliography_reads_as_one_and_a_citing_paragraph_does_not() {
+    use super::bibliography_like;
+    assert!(bibliography_like(
+        "[12] M. Raissi, P. Perdikaris, G. E. Karniadakis, Physics-informed neural networks, J. Comput. Phys. 378 (2019) 686–707. [13] C. Johnson, Numerical Solution of PDEs by the Finite Element Method, Computer Methods in Applied Mechanics, vol. 4, pp. 11–20, 1987."
+    ));
+    assert!(!bibliography_like(
+        "Following Raissi et al. (2019), we train a physics-informed neural network on the residual of Burgers' equation and compare it with a finite element solution on a uniform mesh of the unit square, refined until the error stops changing."
+    ));
+}
+
+#[test]
+fn a_journal_in_the_reference_list_is_no_method() {
+    let t = PaperText {
+        paper: paper(9),
+        title: None,
+        doi: None,
+        paragraphs: vec![
+            TextParagraph {
+                n: 0,
+                role: ParagraphRole::Method,
+                section: "Method".into(),
+                pages: [1, 1],
+                text: "We use the boundary element method. The boundary element method needs only the boundary.".into(),
+            },
+            TextParagraph {
+                n: 1,
+                role: ParagraphRole::Other,
+                section: "Bibliography".into(),
+                pages: [9, 9],
+                text: "[1] A. Smith, Galerkin approximations, Computer Methods in Applied Mechanics and Engineering 12 (1990) 1–20. [2] B. Jones, On the Computer Methods in Applied Mechanics and Engineering, vol. 3, pp. 5–9, 1991. [3] C. Lee, Computer Methods in Applied Mechanics and Engineering 7 (1999) 2–4.".into(),
+            },
+        ],
+        formulas: vec![],
+        markers: vec![],
+        references: vec![],
+    };
+    let p = profile(&t, &[], &KnownNames::default(), 0);
+    assert!(
+        p.mentions
+            .iter()
+            .any(|m| m.key == "boundary element method")
+    );
+    assert!(
+        p.mentions
+            .iter()
+            .all(|m| !m.key.contains("computer method")),
+        "{:?}",
+        p.mentions
+    );
+    assert_eq!(p.paragraphs.len(), 1);
+}
+
+#[test]
+fn the_equations_the_evaluation_missed_are_named() {
+    for (sentence, name) in [
+        (
+            "We consider the Schr\u{fffd}odinger equation with periodic boundaries.",
+            "schrodinger equation",
+        ),
+        (
+            "The Allen-Cahn equation is a reaction-diffusion problem.",
+            "allen cahn equation",
+        ),
+        (
+            "Convection follows the Oberbeck-Boussinesq equations.",
+            "oberbeck boussinesq equation",
+        ),
+        (
+            "It solves the Hamilton-Jacobi-Bellman equation in high dimension.",
+            "hamilton jacobi bellman equation",
+        ),
+        (
+            "The density obeys the Fokker-Planck equation.",
+            "fokker planck equation",
+        ),
+    ] {
+        assert!(
+            named_in(sentence).iter().any(|(n, _)| *n == name),
+            "{sentence}: {:?}",
+            named_in(sentence)
+        );
+    }
+}
+
+#[test]
+fn a_method_is_quoted_from_the_text_not_from_the_title_and_authors() {
+    let mut t = text(vec![
+        para(
+            0,
+            ParagraphRole::Abstract,
+            "",
+            1,
+            "Boundary elements for the Dirichlet problem on a disk Jane Roe1, John Doe2 We study the boundary element method here.",
+        ),
+        para(
+            1,
+            ParagraphRole::Method,
+            "Method",
+            2,
+            "The boundary element method reduces the problem to the boundary of the disk.",
+        ),
+    ]);
+    t.title = Some("Boundary elements for the Dirichlet problem on a disk".into());
+    let p = profile(&t, &[], &KnownNames::default(), 0);
+    let bem = p
+        .mentions
+        .iter()
+        .find(|m| m.key == "boundary element method")
+        .unwrap();
+    assert_eq!(bem.paragraph, 1, "{}", bem.quote);
+}
+
+#[test]
+fn a_name_that_goes_on_past_its_head_is_not_cut_there() {
+    let t = text(vec![para(
+        0,
+        ParagraphRole::Abstract,
+        "",
+        1,
+        "The essential tools of scientific machine learning are new. A support vector machine is trained.",
+    )]);
+    let p = profile(&t, &[], &KnownNames::default(), 0);
+    assert!(
+        !p.mentions.iter().any(|m| m.key == "scientific machine"),
+        "{:?}",
+        p.mentions
     );
 }

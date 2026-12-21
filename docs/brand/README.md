@@ -1,11 +1,11 @@
-# Brand (placeholder name: QuodPaper)
+# Brand: QuodPaper
 
-The name is not final (founder, 2026-12-13); it is shown from `product.toml` and changed with
+The name was decided on 2026-12-21 (ADR-018); it is shown from `product.toml` and can be changed with
 `cargo xtask set-name "<Name>"`. Data never moves with it: folders, the key store and the window's
 storage follow `storage` in `product.toml`.
 
 Mark "C4 — golden-ratio notch": a ring with a notch and a dot. All SVGs are plain boolean paths (no
-masks), so they render the same in browsers, Windows and `resvg`.
+masks, no text: the word in the lockups is outlined from Inter Bold), so they render the same in browsers, Windows and `resvg`.
 
 | File | Use |
 |---|---|

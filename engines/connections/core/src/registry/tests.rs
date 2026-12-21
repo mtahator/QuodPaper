@@ -16,8 +16,89 @@ fn page(title: &str, id: u64, redirects: &[&str]) -> PackPage {
         sections: vec![],
         redirects: redirects.iter().map(|s| (*s).to_owned()).collect(),
         aliases: vec![],
-        reason: String::new(),
+        reason: "class: numerical method".into(),
     }
+}
+
+fn page_as(title: &str, id: u64, reason: &str, names: &[&str]) -> PackPage {
+    PackPage {
+        reason: reason.into(),
+        aliases: names.iter().map(|s| (*s).to_owned()).collect(),
+        ..page(title, id, &[])
+    }
+}
+
+#[test]
+fn only_pages_of_a_way_of_doing_are_nodes_and_only_real_names_join_them() {
+    let mut r = Registry::new();
+    r.add_pack(
+        "core",
+        &[
+            page_as(
+                "A* search algorithm",
+                1,
+                "class: pathfinding algorithm",
+                &["A* algorithm", "A*"],
+            ),
+            page_as(
+                "Estimation",
+                2,
+                "class: technique",
+                &["Estimated", "Estimate"],
+            ),
+            page_as(
+                "Galaxy effective radius",
+                3,
+                "class: formula",
+                &["R_e", "half-light radius"],
+            ),
+            page_as(
+                "Initial condition",
+                4,
+                "formulas: 18, defined as: equation",
+                &[],
+            ),
+            page_as(
+                "Partial differential equation",
+                5,
+                "formulas: 50, title: equation",
+                &["PDE"],
+            ),
+            page_as(
+                "Quantum harmonic oscillator",
+                6,
+                "class: scientific model",
+                &[],
+            ),
+            page_as("Adaptive Simpson's method", 7, "class: formula", &[]),
+            page_as(
+                "Principal component analysis",
+                8,
+                "class: statistical method",
+                &["PCA", "KL transform"],
+            ),
+        ],
+    );
+    assert!(r.find("algorithm").is_none(), "A* is not every algorithm");
+    assert!(r.find("A* algorithm").is_some());
+    assert!(r.find("estimated").is_none());
+    assert!(r.find("estimation").is_some());
+    for gone in [
+        "Galaxy effective radius",
+        "R_e",
+        "Initial condition",
+        "Partial differential equation",
+        "PDE",
+        "Quantum harmonic oscillator",
+    ] {
+        assert!(r.find(gone).is_none(), "{gone}");
+    }
+    assert!(
+        r.find("adaptive Simpson's method").is_some(),
+        "a method by its title"
+    );
+    assert_eq!(r.find("PCA"), r.find("principal component analysis"));
+    assert!(r.find("KL transform").is_none());
 }
 
 fn profile_of(n: u128, text: &str, known: &KnownNames) -> Profile {
@@ -180,4 +261,39 @@ fn two_pack_pages_said_to_be_one_stay_two_and_are_related() {
     assert_ne!(a, b);
     assert_eq!(r.between(a, b).unwrap().0, Relation::Equivalent);
     let _ = mentions;
+}
+
+#[test]
+fn built_in_names_join_one_method_and_relate_its_special_cases() {
+    let mut r = Registry::new();
+    r.add_seed();
+    let pod = r.find("proper orthogonal decomposition").unwrap();
+    assert_eq!(r.find("principal component analysis"), Some(pod));
+    assert_eq!(r.find("Karhunen-Loeve decomposition"), Some(pod));
+    assert_eq!(r.find("kriging"), r.find("Gaussian process regression"));
+    assert!(r.find("kriging").is_some());
+    // Related, not joined.
+    let fem = r.find("finite element method").unwrap();
+    let galerkin = r.find("Galerkin method").unwrap();
+    assert_ne!(fem, galerkin);
+    assert!(r.between(fem, galerkin).is_some());
+}
+
+#[test]
+fn built_in_names_do_not_join_two_pack_pages() {
+    let mut r = Registry::new();
+    r.add_pack(
+        "core",
+        &[
+            page("Principal component analysis", 1, &[]),
+            page("Proper orthogonal decomposition", 2, &[]),
+        ],
+    );
+    r.add_seed();
+    let (a, b) = (
+        r.find("principal component analysis").unwrap(),
+        r.find("proper orthogonal decomposition").unwrap(),
+    );
+    assert_ne!(a, b);
+    assert_eq!(r.between(a, b).map(|s| s.0), Some(Relation::Equivalent));
 }

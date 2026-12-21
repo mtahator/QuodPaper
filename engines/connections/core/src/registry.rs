@@ -230,8 +230,13 @@ impl Registry {
 
     /// Two pack pages are one method only when a redirect or alias says so; distinct pages
     /// never join by name alone. Each page becomes a node `wiki:<page id>`.
+    /// Only pages that say a way of doing are nodes ([`method_page`]), and a redirect or alias
+    /// is a name only when [`crate::names::names_page`] says so (design §20.1).
     pub fn add_pack(&mut self, pack: &str, pages: &[PackPage]) {
         for (n, p) in pages.iter().enumerate() {
+            if !method_page(p) {
+                continue;
+            }
             let id = format!("wiki:{}", p.page_id);
             let i = if let Some(i) = self.by_id(&id) {
                 i
@@ -245,10 +250,73 @@ impl Registry {
             };
             for r in p.redirects.iter().chain(&p.aliases) {
                 // A redirect key already used by another page is not taken over.
-                if self.find(r).is_none() {
+                if crate::names::names_page(r, &p.title) && self.find(r).is_none() {
                     self.add_name(i, r, None, Some(&p.title));
                 }
             }
+        }
+    }
+
+    /// The names and relations known without a pack ([`crate::seed`]), added after the packs:
+    /// a name a pack page already holds stays with its page, and two pages a row calls one
+    /// method are related as equivalent, not joined.
+    pub fn add_seed(&mut self) {
+        use crate::seed::{RELATED, SAME, SEEN_IN};
+        for row in SAME {
+            let Some((first, _)) = row.first() else {
+                continue;
+            };
+            // The node the row lives in: one a pack page holds, else any that holds a name.
+            let held: Vec<usize> = row.iter().filter_map(|(n, _)| self.find(n)).collect();
+            let home = held
+                .iter()
+                .copied()
+                .find(|&i| self.node(i).page.is_some())
+                .or_else(|| held.first().copied())
+                .unwrap_or_else(|| {
+                    self.new_node(format!("m:{}", key(first)), first, Some(SEEN_IN))
+                });
+            for (name, field) in *row {
+                let home = self.root(home);
+                match self.find(name) {
+                    Some(i)
+                        if i != home
+                            && self.node(i).page.is_some()
+                            && self.node(home).page.is_some() =>
+                    {
+                        let said = format!("{} is also known as {}.", self.node(home).name, name);
+                        self.relate(home, i, Relation::Equivalent, &said, SEEN_IN);
+                    }
+                    _ => {
+                        self.add_name(home, name, Some(field), Some(SEEN_IN));
+                        // A name kept before without its field gets it.
+                        let k = key(name);
+                        let home = self.root(home);
+                        if let Some(n) = self.nodes[home]
+                            .names
+                            .iter_mut()
+                            .find(|n| key(&n.name) == k)
+                            && n.field.is_none()
+                        {
+                            n.field = Some((*field).to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        for name in crate::seed::KNOWN {
+            if self.find(name).is_none() {
+                self.new_node(format!("m:{}", key(name)), name, Some(SEEN_IN));
+            }
+        }
+        for (from, relation, to, sentence) in RELATED {
+            let a = self
+                .find(from)
+                .unwrap_or_else(|| self.new_node(format!("m:{}", key(from)), from, Some(SEEN_IN)));
+            let b = self
+                .find(to)
+                .unwrap_or_else(|| self.new_node(format!("m:{}", key(to)), to, Some(SEEN_IN)));
+            self.relate(a, b, *relation, sentence, SEEN_IN);
         }
     }
 
@@ -460,6 +528,51 @@ impl Registry {
 }
 
 /// Lower is stronger.
+/// Words that make a pack page a way of doing, in its class, its definition or its title.
+const DOING: &[&str] = &[
+    "algorithm",
+    "method",
+    "technique",
+    "scheme",
+    "procedure",
+    "decomposition",
+    "transform",
+    "filter",
+    "interpolation",
+    "quadrature",
+    "integrator",
+    "estimator",
+    "test",
+    "statistical model",
+    "regression",
+    "sampl",
+    "optimi",
+    "approximation",
+    "rule",
+    "analysis",
+    "solver",
+    "iteration",
+];
+
+/// Does a pack page say a way of doing (design §20.1): its class (`class: …`), its definition
+/// (`defined as: …`), the word of its title the builder kept (`title: …`), or the title itself
+/// names an algorithm, method, technique and the like. Equations, formulas, conditions and models
+/// of the world are not methods.
+#[must_use]
+pub fn method_page(p: &PackPage) -> bool {
+    let doing = |t: &str| {
+        let t = t.to_lowercase();
+        DOING.iter().any(|w| t.contains(w))
+    };
+    let said = p.reason.split(',').filter_map(|part| {
+        let (what, value) = part.split_once(':')?;
+        let what = what.trim();
+        (what == "class" || what == "title" || what == "defined as").then_some(value)
+    });
+    let title = p.title.split('(').next().unwrap_or(&p.title);
+    said.into_iter().any(doing) || doing(title)
+}
+
 fn strength(r: Relation) -> u8 {
     match r {
         Relation::Equivalent => 0,

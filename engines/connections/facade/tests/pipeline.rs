@@ -15,9 +15,11 @@ use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_connections::Connections;
 use ep_connections::contract::profile::ProfileInfo;
 use ep_connections::contract::work::{
-    Discovery, LibraryMap, MethodCard, PackNear, Reached, SourceRead,
+    Discovery, LibraryMap, LinkTopics, MethodCard, PackNear, Reached, SourceRead,
 };
-use ep_connections::contract::{Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd};
+use ep_connections::contract::{
+    Channel, Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd,
+};
 use ep_connections_adapter_pack::Library;
 use ep_connections_core::fake::MemoryTables;
 use parking_lot::Mutex;
@@ -171,7 +173,7 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
                 { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
             ] })
         } else {
-            json!({ "related": true, "sentence": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2] })
+            json!({ "explanation": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2], "shown": true })
         };
         Ok(
             json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",
@@ -284,6 +286,14 @@ async fn profiling_the_library_finds_bem_and_steady_heat_on_one_equation() {
         e.evidence
             .iter()
             .any(|q| q.quote.contains("Laplace's equation"))
+    );
+    // The link says what it stands on.
+    assert!(
+        e.shared
+            .iter()
+            .any(|s| s.channel == Channel::Equation && s.name.contains("Laplace")),
+        "{:?}",
+        e.shared
     );
     let uses: Vec<MethodUse> = call(&bus, cmd::METHODS, json!({ "paper": BEM }))
         .await
@@ -499,10 +509,11 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         "the most alike first"
     );
     assert!(one.near.iter().all(|l| l.a < l.b && l.b < one.works.len()));
+    // Its own bibliography read short, so the sources' whole list is asked (design §20.8).
     assert_eq!(
         world.lock().asked,
         vec![
-            "knowledge.work_references:10.1/start:5",
+            "knowledge.work_references:10.1/start:50",
             "knowledge.citing:10.1/start:5"
         ]
     );
@@ -534,7 +545,11 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         10,
         "the paper and its four works, twice each: {asked:?}"
     );
-    assert!(asked.iter().all(|a| a.ends_with(":5")));
+    assert!(
+        asked
+            .iter()
+            .all(|a| a.ends_with(":5") || a == "knowledge.work_references:10.1/start:50")
+    );
     let (r1, r2) = (at(&two, "10.1/r1"), at(&two, "10.1/r2"));
     assert!(
         two.links.iter().any(|l| l.from == r2 && l.to == r1),
@@ -593,5 +608,107 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         )
         .await
         .is_err()
+    );
+}
+
+#[tokio::test]
+async fn more_is_walked_from_one_work_and_added_and_every_link_says_what_it_is_about() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    world.lock().network = true;
+    let kept = json!({ "paper": BEM, "levels": 1, "per_work": 5 });
+    let one: Discovery = call(&bus, cmd::DISCOVER, kept.clone()).await.unwrap();
+    let at = |d: &Discovery, doi: &str| {
+        d.works
+            .iter()
+            .position(|w| w.work.ids.doi.as_deref() == Some(doi))
+    };
+    let r1 = at(&one, "10.1/r1").unwrap();
+    assert!(at(&one, "10.1/r11").is_none());
+
+    // Nothing kept for other choices: nothing to grow.
+    let none = call::<Discovery>(
+        &bus,
+        cmd::DISCOVER_MORE,
+        json!({ "paper": BEM, "levels": 2, "per_work": 5, "from": r1, "more_levels": 1, "more_per_work": 5 }),
+    )
+    .await;
+    assert_eq!(kind(&none.unwrap_err()), "not_found");
+
+    // Two levels from r1: its reference r11, then r11's reference r111.
+    world.lock().asked.clear();
+    let more: Discovery = call(
+        &bus,
+        cmd::DISCOVER_MORE,
+        json!({ "paper": BEM, "levels": 1, "per_work": 5, "from": r1, "more_levels": 2, "more_per_work": 5 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        world.lock().asked,
+        vec![
+            "knowledge.work_references:10.1/r1:5",
+            "knowledge.citing:10.1/r1:5",
+            "knowledge.work_references:10.1/r11:5",
+            "knowledge.citing:10.1/r11:5"
+        ]
+    );
+    for w in &one.works {
+        assert!(
+            at(&more, w.work.ids.doi.as_deref().unwrap()).is_some(),
+            "every work kept before stays"
+        );
+    }
+    let (r1, r11, r111) = (
+        at(&more, "10.1/r1").unwrap(),
+        at(&more, "10.1/r11").expect("r11 added"),
+        at(&more, "10.1/r111").expect("r111 added"),
+    );
+    assert!(more.works[r1].expanded);
+    assert_eq!(more.works.iter().filter(|w| w.expanded).count(), 1);
+    assert_eq!((more.works[r11].level, more.works[r111].level), (2, 3));
+    assert_eq!(more.works[r111].via, Some(r11));
+    assert_eq!(more.works[r111].reached, Reached::Reference);
+    assert!(more.links.iter().any(|l| l.from == r1 && l.to == r11));
+    assert_eq!(more.pool, one.pool + 2);
+    assert_eq!(more.levels, 1, "it is the same walk, grown");
+    // Kept: the walk read again is the grown one.
+    let again: Discovery = call(&bus, cmd::DISCOVER, kept.clone()).await.unwrap();
+    assert_eq!(again, more);
+
+    // Out of range.
+    let bad = call::<Discovery>(
+        &bus,
+        cmd::DISCOVER_MORE,
+        json!({ "paper": BEM, "levels": 1, "per_work": 5, "from": 999, "more_levels": 1, "more_per_work": 5 }),
+    )
+    .await;
+    assert_eq!(kind(&bad.unwrap_err()), "bad_input");
+
+    // What the links are about: every citation and link of meaning once, asking nothing.
+    world.lock().asked.clear();
+    let topics: LinkTopics = call(&bus, cmd::DISCOVER_LINKS, kept).await.unwrap();
+    assert_eq!(world.lock().asked, Vec::<String>::new());
+    let n = more.works.len();
+    assert!(
+        topics
+            .links
+            .iter()
+            .all(|l| l.a < n && l.b < n && l.a != l.b)
+    );
+    for c in &more.links {
+        assert!(
+            topics
+                .links
+                .iter()
+                .any(|l| l.cites && l.a == c.from && l.b == c.to),
+            "citation {c:?} is told"
+        );
+    }
+    let told: usize = topics.topics.iter().map(|t| t.links).sum();
+    assert_eq!(
+        told,
+        topics.links.iter().filter(|l| l.topic.is_some()).count()
     );
 }

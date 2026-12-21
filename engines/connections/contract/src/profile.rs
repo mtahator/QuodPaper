@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again.
-pub const PROFILE_VERSION: u32 = 1;
+pub const PROFILE_VERSION: u32 = 4;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -53,6 +53,9 @@ pub struct ProfileInfo {
     /// The embedding model of the vectors.
     #[serde(default)]
     pub embedder: Option<String>,
+    /// Paragraphs the embedding model refused even cut short: they have no vector (design §20.5).
+    #[serde(default)]
+    pub unembedded: usize,
     /// When it was made (Unix ms).
     pub made_ms: i64,
 }
@@ -278,7 +281,8 @@ pub struct Profile {
     pub own_keys: Vec<String>,
     /// Paragraphs kept.
     pub paragraphs: Vec<TextParagraph>,
-    /// One vector per paragraph, same order, unit length (empty without an embedder).
+    /// One vector per paragraph, same order, unit length (none without an embedder; an empty
+    /// one for a paragraph the model refused, design §20.5).
     #[serde(default)]
     pub vectors: Vec<Vec<f32>>,
     /// The embedder of the vectors.
@@ -331,7 +335,8 @@ impl Profile {
             paper: self.paper,
             version: self.version,
             paragraphs: self.paragraphs.len(),
-            vectors: self.vectors.len(),
+            vectors: self.vectors.iter().filter(|v| !v.is_empty()).count(),
+            unembedded: self.vectors.iter().filter(|v| v.is_empty()).count(),
             equations: self.equations.len(),
             mentions: self.mentions.len(),
             embedder: self.embedder.clone(),
