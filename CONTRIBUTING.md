@@ -8,6 +8,22 @@ Read before changing anything:
 4. The phase plan you are working in (`../plans/phase-*.md`) and the task's id.
 5. The `CONTRACT.md` and `DEVELOPING.md` of the engine you touch, and `docs/adr/`.
 
+## Branches
+
+| Branch | What it holds | Merged into |
+|---|---|---|
+| `main` | Released code only. Every release is a `v*` tag on `main`. Protected. | — |
+| `test` | The next release, being tested: installers are built and tried here. | `main` |
+| `develop` | Finished work, waiting for the next release. | `test` |
+| `feature/<name>` | One new feature, started from `develop`. | `develop` |
+| `fix/<name>` | One bug fix, started from `develop` (a fix to a release: from `main`, then merged back into `develop`). | `develop` |
+| `docs/<name>` | Documentation only, started from `develop`. | `develop` |
+
+- Names are short, lowercase, words joined by `-`: `feature/first-run-setup`, `fix/linux-download`.
+  A branch is named for its work, never for a person or a tool.
+- Every merge goes through a pull request, and CI must be green first.
+- A branch is deleted once it is merged.
+
 ## Licence and contributions
 
 QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts live in the private QuodLab repository (`docs/adr/ADR-018-open-core-and-two-repositories.md`). Outside contributions are accepted only with a signed contributor licence agreement (CLA), so the project can still be licensed commercially; ask before opening a pull request. Nothing in this repository may depend on, name or expect QuodLab.
