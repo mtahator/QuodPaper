@@ -376,3 +376,13 @@ fn the_flat_map_keeps_each_field_together_and_apart_from_the_others() {
         "the case is too easy: seen from one side, the topics are apart too"
     );
 }
+
+#[test]
+fn a_name_on_the_map_is_the_name_without_its_bracket() {
+    assert_eq!(
+        readable("Neural network (machine learning)"),
+        "Neural network"
+    );
+    assert_eq!(readable("PINNS (2019)"), "Pinns");
+    assert_eq!(readable("Finite element method"), "Finite element method");
+}

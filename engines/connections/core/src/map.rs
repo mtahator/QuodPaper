@@ -741,6 +741,12 @@ pub(crate) fn family_title(f: &str) -> String {
 /// A name as it reads best: a word of five letters or more written all in capitals ("FOUNDATION
 /// MODEL") gets small letters after its first; abbreviations ("PDE", "LES") stay.
 pub(crate) fn readable(name: &str) -> String {
+    // A pack page's title tells its field in brackets ("Neural network (machine learning)"):
+    // a name on the map is the name alone.
+    let name = match name.find(" (") {
+        Some(i) if name.ends_with(')') && i > 0 => &name[..i],
+        _ => name,
+    };
     name.split(' ')
         .map(|w| {
             let letters = w.chars().filter(|c| c.is_alphabetic()).count();
