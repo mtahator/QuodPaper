@@ -16,7 +16,7 @@ use crate::signature::{self, How};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 3;
+pub const FUSE_VERSION: u32 = 4;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -504,6 +504,7 @@ pub(crate) fn telling(p: &Profile) -> Vec<usize> {
         .filter(|(i, x)| {
             // A paragraph the model would not embed has an empty vector (design §20.5).
             p.vectors.get(*i).is_some_and(|v| !v.is_empty())
+                && !mostly_numbers(&x.text)
                 && matches!(
                     x.role,
                     ParagraphRole::Abstract | ParagraphRole::Method | ParagraphRole::Introduction
@@ -514,12 +515,32 @@ pub(crate) fn telling(p: &Profile) -> Vec<usize> {
         .collect();
     if v.is_empty() {
         (0..p.vectors.len())
-            .filter(|&i| !p.vectors[i].is_empty())
+            .filter(|&i| {
+                !p.vectors[i].is_empty()
+                    && p.paragraphs.get(i).is_none_or(|x| !mostly_numbers(&x.text))
+            })
             .take(8)
             .collect()
     } else {
         v
     }
+}
+
+/// A paragraph that is mostly numbers (a plot's axes, a table read as text) tells nothing of
+/// what a paper is about (design §20.8): a fifth of its words or more are numbers.
+#[must_use]
+pub fn mostly_numbers(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let numbers = words
+        .iter()
+        .filter(|w| {
+            let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+            !w.is_empty()
+                && w.chars()
+                    .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        })
+        .count();
+    words.len() >= 8 && numbers * 5 >= words.len()
 }
 
 /// The meaning channel: the highest cosine between the telling paragraphs, and the two.

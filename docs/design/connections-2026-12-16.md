@@ -1572,6 +1572,9 @@ Discover could not ask the sources about the paper. Now, when a paper has no tit
   method most of their papers call their own; a concept page is never a field's name.
 - A number in a model's summary counts only when the source gives it next to a name the sentence
   gives (the sentence with the number and those on either side).
+- Measured after the first fixes: a redirect of two words that shares no word (or stem) with its
+  page is not one of its names ("systematic error" is no bias of an estimator), and a paragraph
+  that is mostly numbers (a plot's axes read as text) is not read for meaning.
 - A preprint known only by its arXiv id is looked up in OpenAlex by the DOI arXiv gives it, so
   its citing works are found.
 

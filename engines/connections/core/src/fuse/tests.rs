@@ -527,3 +527,13 @@ fn one_weak_channel_reads_weak_and_agreeing_channels_add_up() {
     assert!(two > 0.5 && two < 0.75, "{two}");
     assert!(together(&[(1.0, 0.95), (1.0, 0.9)]) <= 1.0);
 }
+
+#[test]
+fn a_paragraph_of_plot_numbers_tells_nothing() {
+    assert!(mostly_numbers(
+        "Profiles at three times are shown. 0 4 8 12 16 0 1 2 3 4 5 6 Parameter value Iterations"
+    ));
+    assert!(!mostly_numbers(
+        "We train for 100 epochs on 8 GPUs and keep the model with the lowest validation error."
+    ));
+}

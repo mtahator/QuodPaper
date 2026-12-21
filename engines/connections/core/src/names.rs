@@ -156,9 +156,21 @@ pub fn names_page(name: &str, title: &str) -> bool {
             .collect();
         return initials == short.to_lowercase();
     }
+    // A name that shares a word with the page's title (or a stem: "Bayesian" and "Bayes") is
+    // one of its names; one that shares none must be a name of three words or more ("Gaussian
+    // process regression" for Kriging): two words alone are as often another thing
+    // ("systematic error" is no bias of an estimator).
     let plain = title.split('(').next().unwrap_or(title);
     let own = content(name);
-    own.len() >= 2 || !own.is_disjoint(&content(plain))
+    let page = content(plain);
+    let stem = |a: &str, b: &str| {
+        let n = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+        n >= 4 && (n == a.chars().count() || n == b.chars().count())
+    };
+    own.len() >= 3
+        || own
+            .iter()
+            .any(|w| page.iter().any(|t| w == t || stem(w, t)))
 }
 
 /// A letter without its accent (the common Latin ones).
@@ -474,6 +486,7 @@ mod tests {
         assert!(names_page("PCA", "Principal component analysis"));
         assert!(names_page("FEM", "Finite element method"));
         assert!(names_page("Finite elements", "Finite element method"));
+        assert!(!names_page("Systematic error", "Bias of an estimator"));
         assert!(names_page(
             "Neural nets",
             "Neural network (machine learning)"
