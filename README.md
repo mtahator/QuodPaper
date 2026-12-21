@@ -14,13 +14,13 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="Platform: Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4">
+  <img alt="Platform: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D4">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
   <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mtahator/QuodPaper/releases"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/mtahator/QuodPaper/releases"><b>Download for Windows and Linux</b></a> ·
   <a href="#chat-with-your-papers-every-answer-cites-its-page">See the AI chat</a> ·
   <a href="#use-any-ai-model-cloud-or-local">Use any AI model</a> ·
   <a href="#contributing">Contribute</a>
@@ -29,7 +29,7 @@
 QuodPaper reads scientific papers with you. Ask a question and each point of the answer links to the page it comes from; one click opens the passage, marked. When the papers don't say, it tells you so. Double-click any term, equation or figure for a short explanation in place. Pin figures and tables from several papers while you read, and follow the citation trail into the literature around a paper. It works with OpenAI, Anthropic, Ollama, any OpenAI-compatible server, or a model on your own computer.
 
 > [!NOTE]
-> **Alpha, Windows only.** Early but usable, and used every day by its author. macOS and Linux are on the [roadmap](#roadmap).
+> **Alpha, for Windows and Linux.** Early but usable, and used every day by its author. macOS is on the [roadmap](#roadmap).
 
 ## Chat with your papers. Every answer cites its page.
 
@@ -130,14 +130,17 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 
 ## Download and install
 
-1. Download the installer from [Releases](https://github.com/mtahator/QuodPaper/releases) and run it.
-2. The installer is not code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
+Download the latest version from [Releases](https://github.com/mtahator/QuodPaper/releases):
 
-**Requirements:** Windows 10 or 11 (64-bit) and 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: with 4 GB of VRAM, local models answer in seconds.
+- **Windows 10 or 11:** run `QuodPaper_…_x64-setup.exe`. The installer is not code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**.
+- **Debian or Ubuntu:** `sudo apt install ./QuodPaper_…_amd64.deb`
+- **Any Linux:** make `QuodPaper_…_amd64.AppImage` executable and run it.
+
+**Requirements:** a 64-bit system with 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: with 4 GB of VRAM, local models answer in seconds.
 
 ## Roadmap
 
-- macOS and Linux builds
+- macOS build
 - A code-signed installer
 - Team, lab and organisation features in **QuodLab**, a separate commercial product built on this open core
 
