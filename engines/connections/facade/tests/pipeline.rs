@@ -173,7 +173,7 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
                 { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
             ] })
         } else {
-            json!({ "related": true, "sentence": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2] })
+            json!({ "explanation": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2], "shown": true })
         };
         Ok(
             json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",

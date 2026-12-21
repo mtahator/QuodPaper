@@ -83,9 +83,9 @@ struct CardAnswerLine {
 
 #[derive(Deserialize)]
 struct ExplainAnswer {
-    #[serde(default)]
+    #[serde(default, alias = "shown")]
     related: bool,
-    #[serde(default)]
+    #[serde(default, alias = "explanation")]
     sentence: String,
     #[serde(default)]
     quotes: Vec<i64>,

@@ -1578,7 +1578,9 @@ Discover could not ask the sources about the paper. Now, when a paper has no tit
 - Measured on the final build: a method's quote is never the page-one header (the title run
   into the authors) when another sentence names it, and the explainer, told that the link was
   found by the papers' own words, says "not related" only when the quotes are about different
-  things (prompt 3); the meaning of two papers is half their best pair of paragraphs and half
+  things (prompt 3), and writes its sentence and quotes before it says whether they show the
+  link (prompt 4: the answer's fields are filled in the order of their names, so they are
+  `explanation`, `quotes`, `shown`; a verdict asked first is a guess); the meaning of two papers is half their best pair of paragraphs and half
   the papers as a whole, so one pair of results paragraphs makes no link.
 - A preprint known only by its arXiv id is looked up in OpenAlex by the DOI arXiv gives it, so
   its citing works are found.
