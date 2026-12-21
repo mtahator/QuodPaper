@@ -1,83 +1,178 @@
-# QuodPaper
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/quod-lockup-horizontal-dark.svg">
+    <img alt="QuodPaper, an AI PDF reader for research papers" src="docs/brand/quod-lockup-horizontal-light.svg" width="300">
+  </picture>
+</p>
 
-**A local-first reader for scientific papers.** Read, mark up and understand PDFs on your own computer, with AI that runs locally and always shows where in the paper an answer comes from.
+<h1 align="center">The paper reader that shows its work</h1>
 
-> **Status: alpha, Windows only.** It is used daily by its author, but expect rough edges. macOS and Linux are planned.
+<p align="center">
+  <b>QuodPaper</b> is an open-source AI PDF reader for research papers.<br>
+  Chat with one paper or your whole library, and every answer cites the page it came from.
+</p>
 
-## What it does
-- **Reading:**
-  - tabs, smooth scrolling and zoom;
-  - outline, find and links;
-  - light, dark and night themes, with the paper's own colours kept;
-  - focus mode.
-- **Annotations:**
-  - highlight, comment, draw, undo and redo;
-  - saved into the PDF so they open in Acrobat;
-  - your original file is never changed.
-- **Notes:**
-  - Markdown notes per paper;
-  - formulas drawn as you write;
-  - links to the exact place in the paper;
-  - AI "Continue" on request (Ctrl+J).
-- **Document intelligence:**
-  - figures, tables and equations recognised on the page;
-  - equations as LaTeX;
-  - OCR for scanned pages, offline.
-- **Explain:** right-click a term, a paragraph, a figure, a table or an equation for a short explanation, checked against the paper.
-- **Chat with your papers:**
-  - ask one paper, all open papers or your library;
-  - every answer cites the passages it used, and a click opens the page and marks the passage;
-  - when the papers don't say, it says so.
-- **References:**
-  - every reference and citation card;
-  - papers citing this one and related papers, from public scholarly sources, only when you allow it;
-  - where a term is used, with definitions first.
-- **Connections:**
-  - a 3D map of your own library;
-  - Discover, which follows a paper's references and citations.
-- **History:** a record of every question, answer, explanation and annotation change, which you can correct or delete.
-- **For tools and agents:**
-  - a command-line tool (`ep`, crate `ep-cli`);
-  - an MCP server (`hosts/mcp`).
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <img alt="Platform: Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
+  <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+</p>
 
-## Private by default
-- **Local:**
-  - your papers, notes and annotations stay on your computer;
-  - AI runs on local models through llama.cpp.
-- **Online only when you allow it:**
-  - scholarly lookups (OpenAlex, Semantic Scholar, arXiv, Crossref, Europe PMC);
-  - web sources in chat;
-  - remote models.
+<p align="center">
+  <a href="https://github.com/mtahator/QuodPaper/releases"><b>Download for Windows</b></a> ·
+  <a href="#chat-with-your-papers-every-answer-cites-its-page">See the AI chat</a> ·
+  <a href="#use-any-ai-model-cloud-or-local">Use any AI model</a> ·
+  <a href="#contributing">Contribute</a>
+</p>
 
-  Each is switched on in Settings, and every network request is logged there.
-- **Pinned:** every native library and model is pinned by its SHA-256 hash.
+QuodPaper reads scientific papers with you. Ask a question and each point of the answer links to the page it comes from; one click opens the passage, marked. When the papers don't say, it tells you so. Double-click any term, equation or figure for a short explanation in place. Pin figures and tables from several papers while you read, and follow the citation trail into the literature around a paper. It works with OpenAI, Anthropic, Ollama, any OpenAI-compatible server, or a model on your own computer.
 
-## Requirements
-- Windows 10 or 11, 64-bit.
-- 16 GB RAM.
-- A graphics card is optional. With a 4 GB GPU, local models answer in seconds; on the processor alone they are slower.
-- Local AI needs a GGUF model, for example Qwen3-4B. The app finds models in a folder you choose.
+> [!NOTE]
+> **Alpha, Windows only.** Early but usable, and used every day by its author. macOS and Linux are on the [roadmap](#roadmap).
 
-## Install
-Download the installer from [Releases](https://github.com/mtahator/QuodPaper/releases) and run it. The installer is not code-signed yet, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
+## Chat with your papers. Every answer cites its page.
 
-## Build from source
-Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md) for the toolchain, the checks and how to run the app. In short:
+![QuodPaper AI chat about a research paper: each point of the answer carries page citations, and the cited passage is marked on the page](docs/images/readme/chat.png)
+
+1. **Ask** one paper, all open papers, or your whole library, in plain language.
+2. **Check** each point of the answer: it carries page chips for the passages it stands on.
+3. **Click** a chip and the paper opens on that page with the passage marked.
+
+No made-up citations: when the papers don't answer the question, QuodPaper says so instead of guessing.
+
+### AI that shows its work, everywhere in the app
+
+- **Chat** with one paper, all open papers, or the whole library, cited to the page.
+- **Explain** any word, sentence, figure, table or equation in place, grounded in the paper, with **Simpler** and **Deeper**.
+- **AI outline** of the paper beside its own sections.
+- **Continue** writing in your notes on request (Ctrl+J).
+- **Discover** groups related work by topic and says why each work is linked.
+- **History** keeps every question, answer and explanation, so you can check, correct or delete any of them.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="#pin-figures-and-tables-from-several-papers"><img src="docs/images/readme/pins.png" alt="Figures and tables from two research papers pinned in a floating window"></a><br><sub><b>Pin</b> figures and tables from several papers</sub></td>
+    <td width="33%" align="center"><a href="#explain-any-term-figure-or-equation-in-place"><img src="docs/images/readme/explain.png" alt="An AI explanation of a term shown beside the paper"></a><br><sub><b>Explain</b> anything in place</sub></td>
+    <td width="33%" align="center"><a href="#discover-related-papers-and-citations"><img src="docs/images/readme/discover.png" alt="Citation map of the works a paper cites and the works citing it"></a><br><sub><b>Discover</b> the literature around a paper</sub></td>
+  </tr>
+</table>
+
+## Pin figures and tables from several papers
+
+Click "Fig. 1" or "Table 2" in the text and it opens on the spot, no scrolling back. Pin it, and it floats beside the page while you keep reading, even after you switch papers. Put a figure from one paper next to a results table from another and compare them directly. Resize, zoom or fold the window away.
+
+![A floating window holding a figure and tables pinned from two research papers, over the page being read](docs/images/readme/pins.png)
+
+## Explain any term, figure or equation in place
+
+Double-click a term, or select a sentence, figure, table or equation. A short explanation appears right beside it, grounded in the paper and linked to the page it relies on. **Simpler** or **Deeper** changes the level.
+
+![Explain: a selected term in a research paper with a short AI explanation beside it, citing the page it relies on](docs/images/readme/explain.png)
+
+## Discover related papers and citations
+
+Discover follows a paper's references and the works that cite it, groups them by topic and colours them by kind: simulation, experiment, theory, review. Pick a work to see why it is linked, then keep walking from it. A literature review starts from one paper instead of twenty tabs. Lookups use OpenAlex, Semantic Scholar, arXiv, Crossref and Europe PMC.
+
+![Discover: a citation map of the works a paper cites and the works citing it, grouped by topic and coloured by kind of study](docs/images/readme/discover.png)
+
+## Read two papers side by side
+
+Split the view to read two papers at once, or two places in the same paper: the method and its results, the theorem and its proof.
+
+![Two research papers open side by side in split view](docs/images/readme/side-by-side.png)
+
+## Markdown notes linked to the page
+
+Notes next to every paper. Formulas render as you type, and quotes link back to their exact place. Highlight in five colours. Annotations are saved into the PDF, so they open in any reader, and your original file is never changed.
+
+![Markdown reading notes with a rendered formula beside a paper with highlights](docs/images/readme/notes.png)
+
+## A map of your library
+
+The library map places your papers by topic and links papers that share a method or an equation, with the shared methods listed alongside.
+
+![Library map: research papers grouped by topic and linked by shared methods and equations](docs/images/readme/library-map.png)
+
+## Light, sepia, dark and night themes
+
+Read in the light that suits you, with the option to keep the paper's own colours. Focus mode hides everything but the page.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/readme/theme-light.png" alt="QuodPaper light theme" width="400"><br><sub>Light</sub></td>
+    <td align="center"><img src="docs/images/readme/theme-sepia.png" alt="QuodPaper sepia reading theme" width="400"><br><sub>Sepia</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/readme/theme-dark.png" alt="QuodPaper dark theme" width="400"><br><sub>Dark</sub></td>
+    <td align="center"><img src="docs/images/readme/theme-night.png" alt="QuodPaper night theme" width="400"><br><sub>Night</sub></td>
+  </tr>
+</table>
+
+## Use any AI model, cloud or local
+
+Connect the model you already use: **OpenAI**, **Anthropic**, **Ollama**, or any **OpenAI-compatible** server such as vLLM, LM Studio or your university's endpoint. Or run a GGUF model on your own computer through llama.cpp, with no account.
+
+Your papers, notes and annotations are kept on your computer, not on a QuodPaper server. Remote models, web sources and scholarly lookups are each switched on in Settings, and every network request is logged where you can see it.
+
+## Also inside
+
+- **Figures, tables and equations** recognised on the page, equations as LaTeX, and offline OCR for scanned PDFs.
+- **References:** a card for every citation, plus papers that cite this one.
+- **Terms:** see where a term is used across the paper, with its definition first.
+- **Annotations:** highlight, underline, comment and draw, with undo and redo.
+- **Reading:** tabs, outline, find, links, smooth zoom and focus mode.
+
+## For tools and agents: CLI and MCP server
+
+- **`ep`**, a command-line tool to import, search and query your papers from scripts.
+- **An MCP server**, so AI agents and assistants can read your library, with citations.
+
+## Download and install
+
+1. Download the installer from [Releases](https://github.com/mtahator/QuodPaper/releases) and run it.
+2. The installer is not code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
+
+**Requirements:** Windows 10 or 11 (64-bit) and 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: with 4 GB of VRAM, local models answer in seconds.
+
+## Roadmap
+
+- macOS and Linux builds
+- A code-signed installer
+- Team, lab and organisation features in **QuodLab**, a separate commercial product built on this open core
+
+## Contributing
+
+Contributions are welcome. Outside pull requests need a signed contributor licence agreement (CLA), so please open an issue first. [CONTRIBUTING.md](CONTRIBUTING.md) covers the toolchain, the checks and how to run the app.
+
+<details>
+<summary><b>Build from source</b></summary>
+
 ```powershell
-cargo xtask fetch-natives
+cargo xtask fetch-natives                       # PDFium, ONNX Runtime, llama.cpp (SHA-256 pinned)
 pnpm install
-pnpm --filter @quodpaper/reader-host tauri build
+pnpm --filter @quodpaper/reader-host dev        # run with the UI dev server
+pnpm --filter @quodpaper/reader-host bundle     # NSIS installer in target/release/bundle/nsis/
 ```
 
-## How it is built
-- **Rust workspace:** engines with stable, versioned contracts (document, workspace, inference, knowledge, understanding, publishing, connections) and hosts on top (Reader, CLI, MCP).
+</details>
+
+<details>
+<summary><b>How it is built</b></summary>
+
+- **Rust workspace:** engines with stable, versioned contracts (document, workspace, inference, knowledge, understanding, publishing, connections) and hosts on top of them (Reader, CLI, MCP).
 - **Desktop app:** Tauri and SolidJS.
-- **Deterministic first, model last:** PDFium, ONNX layout and OCR models, and Tantivy search do the work; the language model is asked only when needed.
+- **Deterministic first, model last:** PDFium, ONNX layout and OCR models and Tantivy search find the passages; the language model only writes the answer, which is why every point can name its page.
+- **Pinned dependencies:** every native library and model is pinned by its SHA-256 hash.
 
-Design records are in [docs/adr](docs/adr), and the map of the code in [docs/project-map.md](docs/project-map.md).
+Design records are in [docs/adr](docs/adr); the map of the code is in [docs/project-map.md](docs/project-map.md).
 
-## Licence
-- **Licence:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
-- **Not licensed:** the names "QuodPaper" and "QuodLab".
+</details>
+
+## License and credits
+
+- **Code:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). The QuodPaper and QuodLab names and logos are not covered by the licence.
 - **Fixtures** keep their own licences ([fixtures/README.md](fixtures/README.md)).
-- **Paid parts:** team, lab and organisation features are planned as a separate commercial product, QuodLab, built on this open core.
+- **Screenshots** show open-access papers from arXiv, each under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by its authors: [2111.12066](https://arxiv.org/abs/2111.12066), [2609.35538](https://arxiv.org/abs/2609.35538), [2207.11567](https://arxiv.org/abs/2207.11567), [2304.11247](https://arxiv.org/abs/2304.11247), [2311.07440](https://arxiv.org/abs/2311.07440) and [2401.11616](https://arxiv.org/abs/2401.11616).
+
+<p align="center"><sub>∎</sub></p>
