@@ -49,7 +49,7 @@ check: `cargo test -p xtask`
 tags: commit, push, hook, ci
 connects: #start #commands
 practice: release
-- Remote `mtahator/electrolab`, branch `main`. Never skip the hooks (`--no-verify`).
+- Remote `mtahator/QuodPaper` (public, renamed from `electrolab`; the private `mtahator/QuodLab` is ADR-018), branch `main`. Never skip the hooks (`--no-verify`).
 - CI: Windows full, Ubuntu and macOS compile + core tests. A job "not acquired by a runner" is capacity: re-run it.
 - best: an installer comes only from committed code that passed every check — `test:a_release_stops_at_the_first_failure` `test:every_suite_is_part_of_a_release`
 - best: the product name lives in one place — `test:slug_and_templates`
