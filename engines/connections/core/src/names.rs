@@ -40,6 +40,21 @@ pub fn words(text: &str) -> Vec<String> {
             // A soft hyphen joins the parts of one word.
             continue;
         }
+        if is_loose_accent(c) {
+            // "Schr¨odinger", "Schr\u{fffd}odinger": an accent the font set apart, or one it could
+            // not map, is no word break; one after a space belongs to the word before it.
+            if cur.is_empty()
+                && let Some(last) = out.pop()
+            {
+                cur = last;
+            }
+            continue;
+        }
+        if c == '*' && !cur.is_empty() {
+            // "A*" is a name of its own ("astar"), not the article "a" (design §20.1).
+            cur.push_str("star");
+            continue;
+        }
         if c.is_alphanumeric() {
             for l in plain(c).to_lowercase() {
                 cur.push(l);
@@ -51,7 +66,99 @@ pub fn words(text: &str) -> Vec<String> {
     if !cur.is_empty() {
         out.push(cur);
     }
+    for w in &mut out {
+        if let Some((_, whole)) = LOST.iter().find(|(cut, _)| cut == w) {
+            (*whole).clone_into(w);
+        }
+    }
     out
+}
+
+/// Words a PDF cut by losing its "fi" or "fl" ligature, made whole (design §20.4): "nite
+/// element" is "finite element". Only pieces that are no English word of their own.
+const LOST: &[(&str, &str)] = &[
+    ("nite", "finite"),
+    ("nitely", "finitely"),
+    ("nal", "final"),
+    ("nally", "finally"),
+    ("eld", "field"),
+    ("elds", "fields"),
+    ("rst", "first"),
+    ("gure", "figure"),
+    ("gures", "figures"),
+    ("xed", "fixed"),
+    ("lter", "filter"),
+    ("lters", "filters"),
+    ("ltering", "filtering"),
+    ("ltered", "filtered"),
+    ("tting", "fitting"),
+    ("uid", "fluid"),
+    ("uids", "fluids"),
+    ("ux", "flux"),
+    ("uxes", "fluxes"),
+    ("uctuation", "fluctuation"),
+    ("uctuations", "fluctuations"),
+];
+
+/// An accent set apart from its letter, a combining mark, or a glyph the font could not map.
+fn is_loose_accent(c: char) -> bool {
+    matches!(
+        c,
+        '\u{a8}'
+            | '\u{b4}'
+            | '`'
+            | '\u{2c6}'
+            | '\u{2dc}'
+            | '\u{b8}'
+            | '\u{2c7}'
+            | '\u{2d8}'
+            | '\u{2da}'
+            | '\u{fffd}'
+    ) || ('\u{300}'..='\u{36f}').contains(&c)
+}
+
+/// Words of content of a name: singular, stop words and one- or two-letter words out.
+#[must_use]
+pub fn content(name: &str) -> std::collections::BTreeSet<String> {
+    words(name)
+        .into_iter()
+        .filter(|w| w.chars().count() >= 3 && !is_stop(w))
+        .map(|w| singular(&w))
+        .collect()
+}
+
+/// Can a key stand as a name: not empty, and not only one- or two-letter pieces (`R_e` → "r e",
+/// "m.m" → "m m", "E.L" → "e l").
+#[must_use]
+pub fn holds(name: &str) -> bool {
+    let k = key(name);
+    !k.is_empty() && k.split(' ').any(|w| w.chars().count() >= 3)
+}
+
+/// Is `name`, a redirect or alias of the page `title`, a name of the page's method (design
+/// §20.1): a name of two words of content or more ("Gaussian process regression" of "Kriging"),
+/// one that shares a word of content with the title, or the title's abbreviation (three letters
+/// or more, the initials of its words). A single other word is no name: "Estimated" is none of
+/// "Estimation", "Eigenimage" none of "Principal component analysis".
+#[must_use]
+pub fn names_page(name: &str, title: &str) -> bool {
+    if !holds(name) {
+        return false;
+    }
+    let short = name.trim();
+    if short.chars().count() >= 3 && short.chars().all(|c| c.is_ascii_uppercase()) {
+        // The title without what its brackets say ("Neural network (machine learning)").
+        let plain = title.split('(').next().unwrap_or(title);
+        let initials: String = words(plain)
+            .iter()
+            .filter(|w| !is_stop(w))
+            .filter_map(|w| w.chars().next())
+            .collect();
+        return initials == short.to_lowercase();
+    }
+    let plain = title.split('(').next().unwrap_or(title);
+    let own = content(name);
+    own.len() >= 2 || !own.is_disjoint(&content(plain))
 }
 
 /// A letter without its accent (the common Latin ones).
@@ -342,6 +449,55 @@ mod tests {
         assert_eq!(key("Gaussian processes"), "gaussian process");
         assert_eq!(key("kinetic methods"), "kinetic method");
         assert_eq!(key("Navier-Stokes equations"), "navier stokes equation");
+    }
+
+    #[test]
+    fn a_symbol_is_kept_and_letters_cut_apart_are_no_name() {
+        assert_eq!(key("A* algorithm"), "astar algorithm");
+        assert_eq!(key("A* search algorithm"), "astar search algorithm");
+        assert!(!holds("R_e"));
+        assert!(!holds("m.m"));
+        assert!(!holds("E.L"));
+        assert!(holds("PCA"));
+        assert!(holds("k-means clustering"));
+    }
+
+    #[test]
+    fn a_redirect_names_a_page_only_by_its_words_or_its_initials() {
+        assert!(!names_page("Estimated", "Estimation"));
+        assert!(!names_page("Overestimate", "Estimation"));
+        assert!(!names_page("Eigenimage", "Principal component analysis"));
+        assert!(!names_page("R_e", "Galaxy effective radius"));
+        assert!(names_page("Gaussian process regression", "Kriging"));
+        assert!(names_page("Bayesian filtering", "Bayes filter"));
+        assert!(names_page("Steepest descent", "Gradient descent"));
+        assert!(names_page("PCA", "Principal component analysis"));
+        assert!(names_page("FEM", "Finite element method"));
+        assert!(names_page("Finite elements", "Finite element method"));
+        assert!(names_page(
+            "Neural nets",
+            "Neural network (machine learning)"
+        ));
+        assert!(!names_page("SNN", "Neural network (machine learning)"));
+        assert!(!names_page("MM", "Mathematical morphology"));
+    }
+
+    #[test]
+    fn a_loose_accent_or_an_unmapped_glyph_does_not_cut_a_word() {
+        assert_eq!(key("Schr\u{fffd}odinger equation"), "schrodinger equation");
+        assert_eq!(key("Schr\u{a8}odinger equation"), "schrodinger equation");
+        assert_eq!(key("Schr \u{a8}odinger equation"), "schrodinger equation");
+        assert_eq!(key("Schro\u{308}dinger equation"), "schrodinger equation");
+    }
+
+    #[test]
+    fn a_word_cut_by_a_lost_ligature_is_whole() {
+        assert_eq!(key("nite element method"), "finite element method");
+        assert_eq!(
+            key("computational uid dynamics"),
+            "computational fluid dynamic"
+        );
+        assert_eq!(words("the rst eld"), ["the", "first", "field"]);
     }
 
     #[test]

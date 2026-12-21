@@ -127,7 +127,8 @@ fn count_words(text: &str, weight: f64, into: &mut BTreeMap<String, f64>) {
 /// A paper's opening: its abstract, else the start of its introduction, else its first
 /// paragraphs; at most [`OPENING`] paragraphs and [`OPENING_CHARS`] characters, paragraphs
 /// apart by a full stop so no phrase runs across two.
-fn opening_text(p: &Profile) -> String {
+#[must_use]
+pub fn opening_text(p: &Profile) -> String {
     use ep_connections_contract::profile::ParagraphRole;
     let of = |role: ParagraphRole| -> Vec<&str> {
         p.paragraphs
@@ -246,9 +247,10 @@ fn median(mut v: Vec<f64>) -> f64 {
     v[v.len() / 2]
 }
 
-/// Distances between the papers (0–1): how unlike the words they are about are (a paper that
-/// shares none is unlike all); for a paper with no words to read, the cosine distance of their
-/// meaning; else shorter by their connections, from the median.
+/// Distances between the papers (0–1): how unlike the words they are about are and how unlike
+/// their meaning is, half each when both are known (design §20.8: words alone set a paper on
+/// the method it uses beside the papers on its problem); shorter by a strong connection; for
+/// a pair with neither, from the median by their connections.
 #[allow(clippy::needless_range_loop)] // a symmetric matrix, filled by index
 fn distances(
     profiles: &[Profile],
@@ -261,21 +263,30 @@ fn distances(
     let mut known = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
-            if let (Some(a), Some(b)) = (&topics[i], &topics[j]) {
-                let x = (1.0 - word_cosine(a, b)).clamp(0.0, 1.0);
-                d[i][j] = x;
-                d[j][i] = x;
-                known.push(x);
-            } else if let (Some(a), Some(b)) = (&vecs[i], &vecs[j])
-                && profiles[i].embedder == profiles[j].embedder
-            {
-                let x = (1.0 - cosine(a, b)).clamp(0.0, 1.0);
-                d[i][j] = x;
-                d[j][i] = x;
-                known.push(x);
-            } else {
-                d[i][j] = f64::NAN;
-            }
+            let words = match (&topics[i], &topics[j]) {
+                (Some(a), Some(b)) => Some((1.0 - word_cosine(a, b)).clamp(0.0, 1.0)),
+                _ => None,
+            };
+            let meaning = match (&vecs[i], &vecs[j]) {
+                (Some(a), Some(b)) if profiles[i].embedder == profiles[j].embedder => {
+                    // Vectors of one model are seldom far apart: spread them over 0–1.
+                    Some(((1.0 - cosine(a, b)) * 4.0).clamp(0.0, 1.0))
+                }
+                _ => None,
+            };
+            let x = match (words, meaning) {
+                (Some(w), Some(m)) => f64::midpoint(w, m),
+                (Some(x), None) | (None, Some(x)) => x,
+                (None, None) => {
+                    d[i][j] = f64::NAN;
+                    continue;
+                }
+            };
+            let s = strength.get(&(i, j)).copied().unwrap_or(0.0);
+            let x = x * 0.5f64.mul_add(-s, 1.0);
+            d[i][j] = x;
+            d[j][i] = x;
+            known.push(x);
         }
     }
     let mid = median(known);

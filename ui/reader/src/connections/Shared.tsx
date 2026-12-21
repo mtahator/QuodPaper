@@ -2,7 +2,7 @@
 // papers use, each paper's own name where they differ, what both cite, the terms of both texts
 // and their closest sections. One list for the map's hover card, the link pane and the side panel.
 
-import type { ConnectionShared, Relation } from "@electropaper/bindings";
+import type { ConnectionShared, Edge, Relation } from "@electropaper/bindings";
 import { type MessageKey, t } from "@electropaper/kit";
 import { For, type JSX, Show } from "solid-js";
 
@@ -16,6 +16,10 @@ export interface SharedRow {
 
 /** How one thing stands to another, between their two names. */
 export const relationWords = (r: Relation): string => t(`connections.rel.${r}` as MessageKey);
+
+/** Why a connection has no sentence of the model (design §20.7). */
+export const whyNoSentence = (e: Edge): string =>
+  e.explanation_dropped ? t(`connections.dropped.${e.explanation_dropped}` as MessageKey) : t("connections.no_explanation");
 
 const same = (x: string, y: string): boolean => x.trim().toLowerCase() === y.trim().toLowerCase();
 

@@ -13,7 +13,7 @@ import { For, type JSX, Show, createEffect, createMemo, createResource, createSi
 
 import { bus } from "../host";
 import { type Camera, DEFAULT_CAMERA, clamp, pick, project, toSegment } from "./scene";
-import { SharedList, sharedBrief } from "./Shared";
+import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, type View, fitTo, hull, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "./view2d";
 
@@ -885,7 +885,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
     async (id) => {
       try {
         const e = await explain(id);
-        return { text: e.explanation ?? t("connections.no_explanation"), made: !!e.explanation, failed: false };
+        return { text: e.explanation ?? whyNoSentence(e), made: !!e.explanation, failed: false };
       } catch (err) {
         const kind = err instanceof BusError ? (err.error.code === "failed" ? err.error.kind : err.error.code) : "";
         return { text: kind === "no_model" ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };

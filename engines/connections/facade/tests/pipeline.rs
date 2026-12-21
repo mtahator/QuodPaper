@@ -509,10 +509,11 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         "the most alike first"
     );
     assert!(one.near.iter().all(|l| l.a < l.b && l.b < one.works.len()));
+    // Its own bibliography read short, so the sources' whole list is asked (design §20.8).
     assert_eq!(
         world.lock().asked,
         vec![
-            "knowledge.work_references:10.1/start:5",
+            "knowledge.work_references:10.1/start:50",
             "knowledge.citing:10.1/start:5"
         ]
     );
@@ -544,7 +545,11 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         10,
         "the paper and its four works, twice each: {asked:?}"
     );
-    assert!(asked.iter().all(|a| a.ends_with(":5")));
+    assert!(
+        asked
+            .iter()
+            .all(|a| a.ends_with(":5") || a == "knowledge.work_references:10.1/start:50")
+    );
     let (r1, r2) = (at(&two, "10.1/r1"), at(&two, "10.1/r2"));
     assert!(
         two.links.iter().any(|l| l.from == r2 && l.to == r1),

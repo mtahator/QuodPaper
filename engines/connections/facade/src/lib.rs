@@ -222,10 +222,13 @@ impl Connections {
             "The methods a paper uses or names",
             Permission::read(),
             |me, cx, i: MethodsQuery| {
-                me.tables(cx)
-                    .await?
-                    .method_uses(i.paper)
-                    .map_err(store_failed)
+                let t = me.tables(cx).await?;
+                let uses = t.method_uses(i.paper).map_err(store_failed)?;
+                // The paper's own methods first (design §20.4).
+                Ok(match t.profile_data(i.paper).map_err(store_failed)? {
+                    Some(p) => ep_connections_core::fuse::ranked_uses(&p, uses),
+                    None => uses,
+                })
             }
         );
         reg!(

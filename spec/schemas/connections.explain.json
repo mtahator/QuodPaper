@@ -283,6 +283,46 @@
           }
         ]
       },
+      "ExplanationDropped": {
+        "description": "Why an explanation was not kept (design §20.7).",
+        "oneOf": [
+          {
+            "const": "not_related",
+            "description": "The model found that the quotes do not show the connection.",
+            "type": "string"
+          },
+          {
+            "const": "no_sentence",
+            "description": "The model wrote no sentence.",
+            "type": "string"
+          },
+          {
+            "const": "too_long",
+            "description": "The sentence was too long.",
+            "type": "string"
+          },
+          {
+            "const": "no_quotes",
+            "description": "The sentence named no quote it rests on.",
+            "type": "string"
+          },
+          {
+            "const": "unknown_quote",
+            "description": "It named a quote that was not given.",
+            "type": "string"
+          },
+          {
+            "const": "made_up_quote",
+            "description": "It put words in quotation marks that no quote has.",
+            "type": "string"
+          },
+          {
+            "const": "unreadable",
+            "description": "The answer was not complete JSON (cut off, or not JSON).",
+            "type": "string"
+          }
+        ]
+      },
       "PaperId": {
         "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
         "format": "uuid",
@@ -378,6 +418,17 @@
           "string",
           "null"
         ]
+      },
+      "explanation_dropped": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ExplanationDropped"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why the model's sentence was not kept, when it was asked and none was (design §20.7)."
       },
       "id": {
         "description": "Stable id of the edge.",

@@ -27,10 +27,10 @@ Fast, deterministic, notation-aware word search with context. Full design: [`doc
 
 ### document.metadata   (experimental, T1)
 - **Input:** `{ file: BlobRef }` (the file is read through the host's `BlobAccess` port).
-- **Output:** `PdfMetadata { title?, authors, doi?, pages, subject?, encrypted }` from the Info dictionary, cleaned: junk titles ("Microsoft Word - …", file names, template defaults) become `null`, authors are split, DOIs are found in custom keys, subject, keywords or title.
+- **Output:** `PdfMetadata { title?, authors, doi?, arxiv?, pages, subject?, encrypted }` from the Info dictionary, cleaned: junk titles ("Microsoft Word - …", file names, template defaults) become `null`, authors are split, DOIs are found in custom keys, subject, keywords or title.
 - **Errors:** `not_found`, `unreadable`.
 - **Permission:** read.
-- **Note:** many arXiv PDFs carry no Info metadata; first-page text (PDFium, M2) fills those gaps. Snapshot over the fixture papers: `engines/document/facade/tests/metadata-snapshot.json`.
+- **Note:** many arXiv PDFs carry no Info metadata; with PDFium, page one fills the gaps (0.8.0): the arXiv stamp gives `arxiv` (no version) and, when no DOI is printed, the DOI `10.48550/arxiv.<id>`; the title is the largest lines near the top of page one. Snapshot over the fixture papers: `engines/document/facade/tests/metadata-snapshot.json`.
 
 ### Reading commands (experimental, T1) — P1.M2.DOC.1–6
 All positions are in page space (points, top-left origin, rotation applied; ADR-003). Pages are 1-based. Errors: `not_found`, `unreadable`, `password_required`, `bad_page`, `timeout`. Permission: read.
@@ -162,6 +162,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.8.0 (2026-12-21): `PdfMetadata.arxiv`; `document.metadata` fills a missing title, DOI and arXiv id from page one (connections design §20.6, founder request 2026-12-21).
 - 0.7.1 (2026-12-17): `document.text` gives a line with right-to-left letters (Persian) in reading order, read from where its letters stand, with the pieces of a line broken around a raised citation joined again; a search hit is one box per line in either direction (ADR-003; spike S2, finding 3).
 - 0.7.0 (2026-12-14): the annotation history is a tree — `annotations_history`, `annotations_goto`, `annotations_mark`; an edit after Undo keeps the undone steps as a branch (founder request 2026-12-14).
 - 0.6.0 (2026-12-13): tables exactly (plan 2026-12-12 C6): `Cell.span`, `Cell.stars`, `Cell.found`; `Table.kinds`, `Table.notes`, `Table.regression`; model numbers are a header.

@@ -10,7 +10,7 @@ use ep_connections_contract::work::{
 };
 use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
-use ep_connections_core::map::meaning_vector;
+use ep_connections_core::map::{meaning_vector, opening_text};
 use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
 use ep_workspace_contract::Paper;
 use serde_json::json;
@@ -26,6 +26,8 @@ const MEMO: &str = "discovery-2";
 pub const KEEP: usize = 60;
 /// Bibliography entries read.
 const MAX_BIBLIOGRAPHY: usize = 60;
+/// A bibliography read with fewer entries than this is made up from the sources' list.
+const SHORT_BIBLIOGRAPHY: usize = 10;
 
 fn dot(a: &[f32], b: &[f32]) -> f64 {
     a.iter()
@@ -460,8 +462,16 @@ impl Connections {
                 } else {
                     let ask =
                         json!({ "work": walk.works[from].work.clone(), "limit": step.per_work });
+                    // A bibliography that read short (two-column pages, an odd style) is made
+                    // up from the sources' list of the paper's references (design §20.8).
+                    let short = own.is_some_and(|(b, _)| b.len() < SHORT_BIBLIOGRAPHY);
+                    let refs_ask = if short {
+                        json!({ "work": walk.works[from].work.clone(), "limit": 50 })
+                    } else {
+                        ask.clone()
+                    };
                     (
-                        self.call::<Vec<Work>>(cx, "knowledge.work_references", ask.clone())
+                        self.call::<Vec<Work>>(cx, "knowledge.work_references", refs_ask)
                             .await,
                         self.call::<Vec<Work>>(cx, "knowledge.citing", ask).await,
                     )
@@ -517,6 +527,16 @@ impl Connections {
         self.mark_library(cx, &mut walk).await?;
         let vectors = self.work_vectors(cx, &walk, done.paper).await?;
         let kinds = self.kind_vectors(cx, &vectors).await?;
+        // A paper of the library is read for its kind by its own opening: the sources often
+        // have no abstract of it (design §20.8).
+        let openings: HashMap<PaperId, String> = self
+            .tables(cx)
+            .await?
+            .profiles()
+            .map_err(store_failed)?
+            .iter()
+            .map(|p| (p.paper, opening_text(p)))
+            .collect();
         let walked: Vec<Walked> = walk
             .works
             .iter()
@@ -550,11 +570,18 @@ impl Connections {
                     .as_ref()
                     .map(|ks| ks.iter().map(|q| dot(v, q)).collect::<Vec<f64>>())
             });
-            d.kind = discover::work_kind(
-                &d.work.title,
-                d.work.r#abstract.as_deref().unwrap_or(""),
-                meaning.as_deref(),
-            );
+            let mine = if w == 0 {
+                Some(done.paper)
+            } else {
+                d.in_library
+            };
+            let opening = mine.and_then(|p| openings.get(&p)).map(String::as_str);
+            let text = match (d.work.r#abstract.as_deref(), opening) {
+                (Some(a), _) if !a.trim().is_empty() => a,
+                (_, Some(o)) => o,
+                (a, None) => a.unwrap_or(""),
+            };
+            d.kind = discover::work_kind(&d.work.title, text, meaning.as_deref());
             d.via = d.via.and_then(|v| kept_at.get(&v).copied());
             d.at = arranged.layout.at[k];
             d.flat = arranged.layout.flat[k];
@@ -635,45 +662,75 @@ impl Connections {
     /// The paper as scholarly sources know it: its DOI, else the work found by its title.
     /// `false` when no source knows it (it is then walked from its bibliography alone).
     async fn start_work(&self, cx: &Cx, p: &Paper) -> Result<(Work, bool), CommandError> {
-        let title = p.title.clone().unwrap_or_else(|| p.original_name.clone());
+        // What the library lacks, from the file's first page (design §20.6).
+        let page_one = self.page_one(cx, p).await;
+        let title = p
+            .title
+            .clone()
+            .or_else(|| page_one.as_ref().and_then(|m| m.title.clone()));
+        let arxiv = page_one.as_ref().and_then(|m| m.arxiv.clone());
         let doi = p
             .doi
+            .clone()
+            .or_else(|| page_one.as_ref().and_then(|m| m.doi.clone()))
+            .map(|d| d.trim().to_owned())
+            .filter(|d| !d.is_empty());
+        // arXiv's own DOI names the preprint; the published work, found by its title, has more
+        // of the citations.
+        let arxiv_doi = doi
             .as_deref()
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(str::to_string);
+            .is_some_and(|d| d.to_lowercase().starts_with("10.48550/"));
         let mine = Work {
             ids: WorkIds {
                 doi: doi.clone(),
+                arxiv: arxiv.clone(),
                 ..WorkIds::default()
             },
-            title: title.clone(),
+            title: title.clone().unwrap_or_else(|| p.original_name.clone()),
             authors: p.authors.clone(),
             ..Work::default()
         };
-        if doi.is_some() {
+        if doi.is_some() && !arxiv_doi {
             return Ok((mine, true));
         }
-        if p.title.is_none() {
-            return Ok((mine, false));
+        if let Some(title) = &title {
+            let found: Vec<Work> = match self
+                .call(
+                    cx,
+                    "knowledge.scholar_search",
+                    json!({ "query": title, "limit": 3 }),
+                )
+                .await
+            {
+                Ok(f) => f,
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                Err(_) => Vec::new(),
+            };
+            let want = work_key(None, None, None, title);
+            if let Some(w) = found
+                .into_iter()
+                .find(|w| work_key(None, None, None, &w.title) == want)
+            {
+                return Ok((w, true));
+            }
         }
-        let found: Vec<Work> = match self
-            .call(
-                cx,
-                "knowledge.scholar_search",
-                json!({ "query": title, "limit": 3 }),
-            )
+        // Known by its arXiv id (or arXiv's DOI) alone.
+        let known = arxiv.is_some() || doi.is_some();
+        Ok((mine, known))
+    }
+
+    /// `document.metadata` of a paper's file when the library lacks its title or DOI.
+    pub(crate) async fn page_one(
+        &self,
+        cx: &Cx,
+        p: &Paper,
+    ) -> Option<ep_document_contract::PdfMetadata> {
+        if p.title.is_some() && p.doi.is_some() {
+            return None;
+        }
+        self.call(cx, "document.metadata", json!({ "file": p.file }))
             .await
-        {
-            Ok(f) => f,
-            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-            Err(_) => Vec::new(),
-        };
-        let want = work_key(None, None, None, &title);
-        Ok(found
-            .into_iter()
-            .find(|w| work_key(None, None, None, &w.title) == want)
-            .map_or((mine, false), |w| (w, true)))
+            .ok()
     }
 
     /// The meaning of each kind's sentence, to tell the kind of a work (design §18.7).

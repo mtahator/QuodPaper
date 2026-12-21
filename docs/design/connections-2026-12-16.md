@@ -1464,3 +1464,123 @@ are phrases, never single words or plain talk; built-in names join one method, r
 cases and never join two pack pages; the longest equation name wins; a journal's name is never
 what links two works; a shared method or equation is told before a phrase. Facade: the Laplace
 link of the fixture library says its equation.
+
+## 20. After the evaluation of 3659b91 (founder request, 2026-12-21)
+
+Twenty papers (arXiv, with a ground truth written before the app ran) were read in the real app
+with the founder's local models (Qwen3‑4B for text, e5‑small for vectors), once without a pack and
+once with the Core pack. Without a pack, 44 % of the links were right in pair and kind, and 74 % of
+the pairs a researcher expects were found. With the pack, every such pair was found, but a third of
+the links were wrong, at confidences of 0.85–0.95. The founder asked for all of it to be fixed.
+What was found, and what changes, by part:
+
+### 20.1 Pack names are names, pack pages are methods
+
+- A name's key keeps what a symbol says: "A*" is the word "astar", not the article "a"; so the
+  alias "A* algorithm" no longer keys to "algorithm".
+- A redirect or an alias of a pack page becomes a name of its method only when it shares a word
+  of content with the page's title, or is its abbreviation (three letters or more, the initials
+  of the title's words). "Estimated" is no name of *Estimation*, "Quadratic potential" none of
+  the quantum oscillator, "R_e" none of the galaxy radius; "Steepest descent" stays a name of
+  *Gradient descent*, "PCA" of *Principal component analysis*.
+- A name whose key is one or two letters, or letters cut apart by symbols ("m.m", "E.L"), is no
+  name.
+- Only pages that say a way of doing are method nodes: their class or definition names an
+  algorithm, method, technique, scheme, procedure, decomposition, transform, filter,
+  interpolation, quadrature, integrator, estimator, test or statistical model. Equations,
+  formulas, conditions and models of the world ("Initial condition", "Partial differential
+  equation", "Quantum harmonic oscillator", "Galaxy effective radius") are not; equations keep to
+  the equation channel.
+
+### 20.2 A method common to the library is a weak link
+
+"The paper's own method" (§16.7) was any name said eight times. A name said that often by half
+the library ("neural network") linked every pair of them at 0.75. Now:
+- a name is a paper's own when its title or its abstract names it, or it is said eight times in
+  the method part;
+- a method both titles name links the two papers however common it is (a library of PINN papers
+  stays linked by PINN);
+- a method both only say in their abstracts or method parts links them by how rare it is: one that
+  half the library uses does not make a link by itself (with five papers or more);
+- each paper's node is named by its strongest mention, not its first.
+
+### 20.3 Kinds that mean what they say; confidence that separates
+
+- "One method, two names" only when the names differ in a word of content: "finite elements" and
+  "Finite Element Methods" are the same name.
+- Two methods of one family, or variants, are "Same method" family links; "Cross-field analogy"
+  only when the two papers' fields differ (the registry's fields of the two names).
+- Confidence is the channels taken together (each channel's score weighed by how much it is
+  worth: equation, method, sources, meaning, words, in that order), not the best channel plus a
+  tenth per channel: one weak method no longer reads 0.85.
+
+### 20.4 The reference list is not the paper's text
+
+Passages the Knowledge engine reads as references, and paragraphs that look like a bibliography
+(years, "et al.", volumes and pages in most sentences), give no method, term, equation, evidence
+or meaning; their journal names were read as methods ("Computer Methods", "Functional
+Analysis"). Words split by a lost ligature ("nite element", "uid", "eld") are made whole before
+names and terms are read. The methods of a paper are listed by how much they are its own (title
+and abstract, method part, times named), not by page.
+
+### 20.5 Every paper gets its vectors
+
+A paragraph is cut for embedding by an estimate of its tokens, not its characters: text full of
+symbols takes a token for one or two characters, and the model reads 512. A batch the model
+refuses is tried again text by text, cut shorter; only the texts it still refuses go without a
+vector, and the profile says how many (`ProfileInfo.unembedded`). A paper is never left without
+vectors because one paragraph was too long.
+
+### 20.6 A paper knows its title, DOI and arXiv id
+
+Most arXiv files have an empty information dictionary, so the library showed file names and
+Discover could not ask the sources about the paper. Now, when a paper has no title or no DOI:
+- its arXiv id comes from the stamp on page 1 ("arXiv:1711.10561v1 [cs.AI]") or the file name;
+  its DOI from page 1 ("doi:", "https://doi.org/…"); an arXiv paper with no DOI gets arXiv's
+  (`10.48550/arXiv.<id>`);
+- its title is the first large line of page 1 above the authors (the largest text of the page's
+  top half, not a running head, not "arXiv"), when it reads as a title;
+- Discover starts from the paper's DOI, else its arXiv id, else its title, and asks the sources
+  for references and citing works whenever one of them is known.
+
+### 20.7 Explanations and cards that come back
+
+- The explainer is given what the link stands on (§19.1) before its quotes, and quotes from the
+  abstract and method part, never from the reference list.
+- A dropped sentence keeps its reason (no quote given, the model said not related, too long) and
+  the pane says it ("The model found the quotes do not show it").
+- A method card is asked with room for its answer (2,000 tokens), each quote at most about 30
+  words (300 bytes), from the section that names the paper's own methods most (§20.4's order),
+  not its appendix.
+
+### 20.8 What the phrase finder cannot see
+
+- The paper's own methods are also asked of the local model once per text (its abstract and
+  method part, about 1,500 words), each with a quote: a method is kept only when its name is in
+  its quote and the quote is word for word in one paragraph; it joins the found names as a
+  mention of the abstract (the paper's own). With no model, nothing changes. Problems and
+  equations are left to the named equations below: the model added none the code could check.
+- More named equations: Schrödinger (with Allen–Cahn and Gross–Pitaevskii near it), Allen–Cahn,
+  Cahn–Hilliard, Boussinesq (Oberbeck–Boussinesq), Hamilton–Jacobi–Bellman, Fokker–Planck,
+  Korteweg–de Vries, Euler, Maxwell's.
+- A paper of the library is given its kind in Discover from its own opening (abstract, else the
+  start of its introduction) when the sources have no abstract of it. The sources give no type
+  that tells a simulation from an experiment, so a work's kind stays read from its words.
+- When a bibliography reads as far fewer entries than its markers say, Discover takes the
+  sources' list of the paper's references (§20.6 makes the paper known).
+- Library-map fields are made from meaning and the strong links together, and are named after the
+  method most of their papers call their own; a concept page is never a field's name.
+- A number in a model's summary counts only when the source gives it next to a name the sentence
+  gives (the sentence with the number and those on either side).
+- A preprint known only by its arXiv id is looked up in OpenAlex by the DOI arXiv gives it, so
+  its citing works are found.
+
+### 20.9 Proof
+
+The twenty papers and their ground truth are kept with the evaluation (`eval-3659b91`). After the
+fixes, with the pack: strict precision at least 45 %, no link touching a control paper, at least
+90 % of the expected pairs found; without it, recall kept; every paper with vectors; titles and
+arXiv ids for all twenty; Discover finds citing works of the PINN paper. Core tests: "A*", "R_e",
+"m.m" and "Estimated" are no names; a formula page is no method node; a method half the library
+uses links no pair by itself; a bibliography paragraph gives no mention; a lost ligature is made
+whole; inflected names are one name; the arXiv id, DOI and title of page 1 are read.

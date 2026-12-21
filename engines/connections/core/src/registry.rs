@@ -230,8 +230,13 @@ impl Registry {
 
     /// Two pack pages are one method only when a redirect or alias says so; distinct pages
     /// never join by name alone. Each page becomes a node `wiki:<page id>`.
+    /// Only pages that say a way of doing are nodes ([`method_page`]), and a redirect or alias
+    /// is a name only when [`crate::names::names_page`] says so (design §20.1).
     pub fn add_pack(&mut self, pack: &str, pages: &[PackPage]) {
         for (n, p) in pages.iter().enumerate() {
+            if !method_page(p) {
+                continue;
+            }
             let id = format!("wiki:{}", p.page_id);
             let i = if let Some(i) = self.by_id(&id) {
                 i
@@ -245,7 +250,7 @@ impl Registry {
             };
             for r in p.redirects.iter().chain(&p.aliases) {
                 // A redirect key already used by another page is not taken over.
-                if self.find(r).is_none() {
+                if crate::names::names_page(r, &p.title) && self.find(r).is_none() {
                     self.add_name(i, r, None, Some(&p.title));
                 }
             }
@@ -523,6 +528,51 @@ impl Registry {
 }
 
 /// Lower is stronger.
+/// Words that make a pack page a way of doing, in its class, its definition or its title.
+const DOING: &[&str] = &[
+    "algorithm",
+    "method",
+    "technique",
+    "scheme",
+    "procedure",
+    "decomposition",
+    "transform",
+    "filter",
+    "interpolation",
+    "quadrature",
+    "integrator",
+    "estimator",
+    "test",
+    "statistical model",
+    "regression",
+    "sampl",
+    "optimi",
+    "approximation",
+    "rule",
+    "analysis",
+    "solver",
+    "iteration",
+];
+
+/// Does a pack page say a way of doing (design §20.1): its class (`class: …`), its definition
+/// (`defined as: …`), the word of its title the builder kept (`title: …`), or the title itself
+/// names an algorithm, method, technique and the like. Equations, formulas, conditions and models
+/// of the world are not methods.
+#[must_use]
+pub fn method_page(p: &PackPage) -> bool {
+    let doing = |t: &str| {
+        let t = t.to_lowercase();
+        DOING.iter().any(|w| t.contains(w))
+    };
+    let said = p.reason.split(',').filter_map(|part| {
+        let (what, value) = part.split_once(':')?;
+        let what = what.trim();
+        (what == "class" || what == "title" || what == "defined as").then_some(value)
+    });
+    let title = p.title.split('(').next().unwrap_or(&p.title);
+    said.into_iter().any(doing) || doing(title)
+}
+
 fn strength(r: Relation) -> u8 {
     match r {
         Relation::Equivalent => 0,

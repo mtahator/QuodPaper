@@ -396,6 +396,50 @@ const NAMED: &[(&[&str], &str)] = &[
         &["stokes equation", "stokes flow", "creeping flow"],
         r"- \nabla p + \mu \nabla^2 \mathbf{u} = 0",
     ),
+    // Design §20.8: equations the evaluation's papers solve that had no name here.
+    (
+        &["allen cahn equation"],
+        r"\frac{\partial u}{\partial t} = \epsilon^2 \nabla^2 u - u^3 + u",
+    ),
+    (
+        &["cahn hilliard equation"],
+        r"\frac{\partial c}{\partial t} = D \nabla^2 (c^3 - c - \gamma \nabla^2 c)",
+    ),
+    (
+        &[
+            "oberbeck boussinesq equation",
+            "boussinesq approximation",
+            "boussinesq equation of convection",
+        ],
+        r"\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla) \mathbf{u} = - \nabla p + \nu \nabla^2 \mathbf{u} + g \beta T",
+    ),
+    (
+        &["hamilton jacobi bellman equation", "hjb equation"],
+        r"\frac{\partial V}{\partial t} + H(x, \nabla V) = 0",
+    ),
+    (
+        &[
+            "fokker planck equation",
+            "kolmogorov forward equation",
+            "smoluchowski equation",
+        ],
+        r"\frac{\partial p}{\partial t} = - \nabla \cdot (\mu p) + D \nabla^2 p",
+    ),
+    (
+        &["korteweg de vries equation", "kdv equation"],
+        r"\frac{\partial u}{\partial t} + 6 u \frac{\partial u}{\partial x} + \frac{\partial^3 u}{\partial x^3} = 0",
+    ),
+    (
+        &[
+            "compressible euler equation",
+            "incompressible euler equation",
+        ],
+        r"\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla) \mathbf{u} = - \nabla p",
+    ),
+    (
+        &["maxwell equation", "maxwell s equation"],
+        r"\nabla \times \mathbf{E} = - \frac{\partial \mathbf{B}}{\partial t}",
+    ),
 ];
 
 /// Names that hold a name of [`NAMED`] and are another equation: read, they keep the shorter
@@ -827,6 +871,10 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
         }
         for (s, e) in sentences(&p.text) {
             let sentence = &p.text[s..e];
+            // A reference entry inside a paragraph names journals, not methods.
+            if bibliography_like(sentence) {
+                continue;
+            }
             let toks = tokens(sentence);
             let mut found = Vec::new();
             known_mentions(sentence, &toks, known, &mut found);
@@ -1201,7 +1249,36 @@ pub fn sources(text: &PaperText) -> Vec<SourceKey> {
     v
 }
 
-/// The profile of a paper, without vectors (the facade adds them).
+/// Does a text read as a bibliography (design §20.4): years, "et al.", page ranges, volumes and
+/// DOIs in most of its lines; at least six such signs in a hundred words, and two in all. A
+/// paragraph that cites a work or two in passing does not.
+#[must_use]
+pub fn bibliography_like(text: &str) -> bool {
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    if toks.len() < 6 {
+        return false;
+    }
+    let mut signs = 0usize;
+    for (i, t) in toks.iter().enumerate() {
+        let core = t.trim_matches(|c: char| !c.is_alphanumeric());
+        let year = core.len() == 4
+            && core.chars().all(|c| c.is_ascii_digit())
+            && (core.starts_with("19") || core.starts_with("20"));
+        let digits = |x: &str| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit());
+        let range = core.split(['–', '-']).collect::<Vec<_>>().as_slice().len() == 2
+            && core.split(['–', '-']).all(digits);
+        let lower = core.to_lowercase();
+        let marker = matches!(lower.as_str(), "vol" | "pp" | "doi" | "proc" | "arxiv")
+            || (lower == "al" && i > 0 && toks[i - 1].eq_ignore_ascii_case("et"));
+        if year || range || marker {
+            signs += 1;
+        }
+    }
+    signs >= 2 && signs * 100 >= toks.len() * 6
+}
+
+/// The profile of a paper, without vectors (the facade adds them). Paragraphs that read as a
+/// bibliography are not the paper's text ([`bibliography_like`]).
 #[must_use]
 pub fn profile(
     text: &PaperText,
@@ -1209,6 +1286,16 @@ pub fn profile(
     known: &KnownNames,
     made_ms: i64,
 ) -> Profile {
+    let own_text = PaperText {
+        paragraphs: text
+            .paragraphs
+            .iter()
+            .filter(|p| !bibliography_like(&p.text))
+            .cloned()
+            .collect(),
+        ..text.clone()
+    };
+    let text = &own_text;
     let mut own_keys = Vec::new();
     if let Some(d) = text.doi.as_deref().filter(|d| !d.is_empty()) {
         own_keys.push(doi_key(d));

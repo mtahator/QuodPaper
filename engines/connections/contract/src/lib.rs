@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.8.0";
 
 /// Command names.
 pub mod commands {
@@ -267,12 +267,35 @@ pub struct Edge {
     /// The one sentence shown on hover, when it passed its check.
     #[serde(default)]
     pub explanation: Option<String>,
+    /// Why the model's sentence was not kept, when it was asked and none was (design §20.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explanation_dropped: Option<ExplanationDropped>,
     /// The quotes on both sides.
     #[serde(default)]
     pub evidence: Vec<Evidence>,
     /// What the two papers share, the strongest first (design §19).
     #[serde(default)]
     pub shared: Vec<Shared>,
+}
+
+/// Why an explanation was not kept (design §20.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExplanationDropped {
+    /// The model found that the quotes do not show the connection.
+    NotRelated,
+    /// The model wrote no sentence.
+    NoSentence,
+    /// The sentence was too long.
+    TooLong,
+    /// The sentence named no quote it rests on.
+    NoQuotes,
+    /// It named a quote that was not given.
+    UnknownQuote,
+    /// It put words in quotation marks that no quote has.
+    MadeUpQuote,
+    /// The answer was not complete JSON (cut off, or not JSON).
+    Unreadable,
 }
 
 /// `connections.status` input.

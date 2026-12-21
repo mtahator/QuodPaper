@@ -197,6 +197,7 @@ fn edges_where(c: &Connection, clause: &str, arg: &str) -> rusqlite::Result<Vec<
                     )
                 })?,
                 explanation: r.get(6)?,
+                explanation_dropped: None,
                 evidence: Vec::new(),
                 // A list an older build could not have written reads as empty.
                 shared: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(),

@@ -406,9 +406,15 @@ impl Scholar {
         if let Some(i) = &w.ids.openalex {
             return Some(i.clone());
         }
-        let d = w.ids.doi.as_ref()?;
+        // A preprint known by its arXiv id alone has the DOI arXiv gives it.
+        let d = w.ids.doi.clone().or_else(|| {
+            w.ids
+                .arxiv
+                .as_ref()
+                .map(|a| format!("10.48550/arxiv.{}", a.to_lowercase()))
+        })?;
         let b = self
-            .get(ScholarName::OpenAlex, &url::openalex_doi(d))
+            .get(ScholarName::OpenAlex, &url::openalex_doi(&d))
             .await
             .ok()??;
         parse::openalex(&json(Some(b)))?.ids.openalex

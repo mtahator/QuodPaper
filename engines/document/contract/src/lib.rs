@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.7.1";
+pub const VERSION: &str = "0.8.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -470,6 +470,9 @@ pub struct PdfMetadata {
     pub subject: Option<String>,
     /// The file is encrypted (fields may be missing).
     pub encrypted: bool,
+    /// The arXiv id, without its version, from the Info dictionary or the stamp on page 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arxiv: Option<String>,
 }
 
 /// Error kinds reported in `CommandError::Failed { kind }` by the Document engine.

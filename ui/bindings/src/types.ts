@@ -1056,6 +1056,8 @@ export type Edge = {
   evidence?: ConnectionEvidence[];
   /** The one sentence shown on hover, when it passed its check. */
   explanation?: string | null;
+  /** Why the model's sentence was not kept, when it was asked and none was (design §20.7). */
+  explanation_dropped?: ExplanationDropped | null;
   /** Stable id of the edge. */
   id: string;
   /** The type. */
@@ -1257,6 +1259,9 @@ export interface Explanation {
   /** Times. */
   timings: ExplainTimings;
 }
+
+/** Why an explanation was not kept (design §20.7). */
+export type ExplanationDropped = "not_related" | "no_sentence" | "too_long" | "no_quotes" | "unknown_quote" | "made_up_quote" | "unreadable";
 
 /** Input of `publishing.export`. */
 export interface ExportRequest {
@@ -3193,6 +3198,8 @@ export type PaperProfileInfo = {
   paper: PaperId;
   /** Paragraphs kept. */
   paragraphs: number;
+  /** Paragraphs the embedding model refused even cut short: they have no vector (design §20.5). */
+  unembedded?: number;
   /** Paragraph vectors (0 without an embedding model). */
   vectors: number;
   /** [`PROFILE_VERSION`] it was made with. */
@@ -3319,6 +3326,8 @@ export type PassageSearch = {
  * rather than guessed when the file's values look like junk.
  */
 export type PdfMetadata = {
+  /** The arXiv id, without its version, from the Info dictionary or the stamp on page 1. */
+  arxiv?: string | null;
   /** Authors in order. */
   authors: string[];
   /** DOI, lowercase. */

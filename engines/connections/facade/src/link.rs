@@ -207,7 +207,7 @@ impl Connections {
             .iter()
             .enumerate()
             .filter(|(i, x)| {
-                *i < p.vectors.len()
+                p.vectors.get(*i).is_some_and(|v| !v.is_empty())
                     && matches!(x.role, ParagraphRole::Method | ParagraphRole::Abstract)
             })
             .map(|(i, _)| i)

@@ -11,7 +11,7 @@ import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount }
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
 import { DiscoverView } from "./DiscoverView";
-import { SharedList } from "./Shared";
+import { SharedList, whyNoSentence } from "./Shared";
 import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 
@@ -94,7 +94,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
     setExplaining(true);
     try {
       const e = await explain(props.edge.id);
-      setSentence(e.explanation ?? t("connections.no_explanation"));
+      setSentence(e.explanation ?? whyNoSentence(e));
     } catch (e) {
       const kind = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
       showToast(kind === "no_model" ? t("map.no_model") : t("map.model_failed"));

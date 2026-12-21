@@ -16,7 +16,7 @@ use crate::signature::{self, How};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 2;
+pub const FUSE_VERSION: u32 = 3;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -118,15 +118,21 @@ impl SignText for ProfileEquation {
     }
 }
 
-/// A paper's method nodes, with the mention that names each.
+/// A paper's method nodes, each with its strongest mention ([`weight`]; design §20.2).
 fn nodes_of<'a>(
     p: &'a Profile,
     reg: &Registry,
 ) -> BTreeMap<usize, &'a ep_connections_contract::profile::Mention> {
-    let mut out = BTreeMap::new();
+    let mut out: BTreeMap<usize, &'a ep_connections_contract::profile::Mention> = BTreeMap::new();
     for m in &p.mentions {
         if let Some(i) = reg.find(&m.name) {
-            out.entry(i).or_insert(m);
+            out.entry(i)
+                .and_modify(|e| {
+                    if weight(m) > weight(e) {
+                        *e = m;
+                    }
+                })
+                .or_insert(m);
         }
     }
     out
@@ -164,15 +170,55 @@ fn weight(m: &ep_connections_contract::profile::Mention) -> f64 {
     role * times
 }
 
-/// Is the method the paper's own: named in its title, or eight times and more.
-fn own(p: &Profile, m: &ep_connections_contract::profile::Mention) -> bool {
+/// How much the method is the paper's own (design §20.2): its title names it, or else its
+/// abstract does, or its method part names it eight times and more.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Own {
+    No,
+    Said,
+    Titled,
+}
+
+/// See [`Own`].
+fn own(p: &Profile, m: &ep_connections_contract::profile::Mention) -> Own {
     // Every word singular on both sides ("physics" stays comparable however it is cut).
     let flat = |t: &str| {
         let w: Vec<String> = names::words(t).iter().map(|w| names::singular(w)).collect();
         format!(" {} ", w.join(" "))
     };
-    let title = p.title.as_deref().map(flat).unwrap_or_default();
-    m.count >= 8 || (!m.key.is_empty() && title.contains(&flat(&m.key)))
+    if m.key.is_empty() {
+        return Own::No;
+    }
+    let name = flat(&m.key);
+    let short = m.short.as_deref().map(flat);
+    let says = |t: &str| {
+        let t = flat(t);
+        t.contains(&name) || short.as_ref().is_some_and(|s| t.contains(s))
+    };
+    if p.title.as_deref().is_some_and(says) {
+        Own::Titled
+    } else if p
+        .paragraphs
+        .iter()
+        .any(|x| x.role == ParagraphRole::Abstract && says(&x.text))
+        || (m.count >= 8 && m.role == ParagraphRole::Method)
+    {
+        Own::Said
+    } else {
+        Own::No
+    }
+}
+
+/// How much a method each paper calls its own still links them, by how much of the library uses
+/// it (design §20.2): fully up to three papers in ten, down to 0.3 from half of them (with five
+/// papers or more; fewer say nothing of how common it is).
+fn common(d: usize, papers: usize) -> f64 {
+    if papers < 5 {
+        return 1.0;
+    }
+    #[allow(clippy::cast_precision_loss)] // paper counts
+    let share = d as f64 / papers as f64;
+    (1.0 - (share - 0.3) / 0.2 * 0.7).clamp(0.3, 1.0)
 }
 
 /// The method channel's best hit (see [`methods`]).
@@ -219,8 +265,18 @@ pub fn methods<'a>(
             };
             // A method that is each paper's own (in its title, or named again and again) joins
             // them however common it is in the library; otherwise rare methods count more.
-            let mut score = if own(a, ma) && own(b, mb) {
+            // Both titles name it: it joins them however common it is. Said in both abstracts
+            // (or again and again): it joins them by how rare it is in the library.
+            let (oa, ob) = (own(a, ma), own(b, mb));
+            let mut score = if oa == Own::Titled && ob == Own::Titled {
                 rel * 0.75
+            } else if oa != Own::No && ob != Own::No {
+                let d = df
+                    .get(ia)
+                    .copied()
+                    .unwrap_or(1)
+                    .max(df.get(ib).copied().unwrap_or(1));
+                rel * 0.75 * common(d, papers)
             } else {
                 rel * idf(ia).min(idf(ib)) * weight(ma).min(weight(mb))
             };
@@ -446,7 +502,8 @@ pub(crate) fn telling(p: &Profile) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(i, x)| {
-            *i < p.vectors.len()
+            // A paragraph the model would not embed has an empty vector (design §20.5).
+            p.vectors.get(*i).is_some_and(|v| !v.is_empty())
                 && matches!(
                     x.role,
                     ParagraphRole::Abstract | ParagraphRole::Method | ParagraphRole::Introduction
@@ -456,7 +513,10 @@ pub(crate) fn telling(p: &Profile) -> Vec<usize> {
         .take(40)
         .collect();
     if v.is_empty() {
-        (0..p.vectors.len().min(8)).collect()
+        (0..p.vectors.len())
+            .filter(|&i| !p.vectors[i].is_empty())
+            .take(8)
+            .collect()
     } else {
         v
     }
@@ -811,23 +871,20 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 continue;
             }
             let mut channels = Vec::new();
-            let mut agree = 0u32;
-            let mut push = |c: Channel, s: f64, on: bool| {
-                if s > 0.0 {
+            for (c, sc) in [
+                (Channel::Equation, p.equation),
+                (Channel::Method, p.method),
+                (Channel::Meaning, p.meaning),
+                (Channel::Words, p.words),
+                (Channel::Sources, p.sources),
+            ] {
+                if sc > 0.0 {
                     channels.push(ChannelScore {
                         channel: c,
-                        score: (s * 1000.0).round() / 1000.0,
+                        score: (sc * 1000.0).round() / 1000.0,
                     });
                 }
-                if on {
-                    agree += 1;
-                }
-            };
-            push(Channel::Equation, p.equation, p.equation >= 0.4);
-            push(Channel::Method, p.method, p.method >= 0.3);
-            push(Channel::Meaning, p.meaning, strong_meaning);
-            push(Channel::Words, p.words, p.words >= 0.3);
-            push(Channel::Sources, p.sources, p.sources >= 0.4);
+            }
             let mut evidence = Vec::new();
             let quote = |side, paper: &Profile, page, q: &str| Evidence {
                 side,
@@ -860,14 +917,16 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                     });
                 }
                 match m.relation {
-                    Relation::Equivalent if m.a.key == m.b.key => EdgeKind::SameMethod,
+                    Relation::Equivalent if one_name(&m.a.key, &m.b.key) => EdgeKind::SameMethod,
                     Relation::Equivalent => EdgeKind::SameMethodOtherNames,
                     Relation::SpecialCaseOf | Relation::GeneralisationOf => EdgeKind::SpecialCase,
                     Relation::VariantOf | Relation::SameFamily => {
                         if eq.is_some() {
                             EdgeKind::SameEquation
-                        } else {
+                        } else if fields_differ(reg, m.nodes) {
                             EdgeKind::CrossFieldAnalogy
+                        } else {
+                            EdgeKind::SameMethod
                         }
                     }
                 }
@@ -917,14 +976,18 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 evidence.push(quote(Side::A, a, e.a.page, &e.a.quote));
                 evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
             }
-            let best = p.equation.max(p.method).max(p.sources * 0.8);
             let meaning_part = if strong_meaning {
                 (zmean / 3.0).min(0.4)
             } else {
                 0.0
             };
-            let mut confidence =
-                (best.max(meaning_part) + 0.1 * f64::from(agree.saturating_sub(1))).min(1.0);
+            let mut confidence = together(&[
+                (p.equation, 0.95),
+                (p.method, 0.9),
+                (p.sources, 0.75),
+                (meaning_part, 0.6),
+                (if p.words >= 0.3 { p.words } else { 0.0 }, 0.4),
+            ]);
             if kind == EdgeKind::Related {
                 confidence = confidence.min(0.5);
             }
@@ -937,6 +1000,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 confidence: (confidence * 1000.0).round() / 1000.0,
                 channels,
                 explanation: None,
+                explanation_dropped: None,
                 evidence,
                 shared: shared_of(
                     a,
@@ -957,6 +1021,82 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
             .then_with(|| x.id.cmp(&y.id))
     });
     out
+}
+
+/// A paper's methods in the order of how much they are its own (design §20.4): named in its
+/// title, then in its abstract or again and again in its method part, then by the weight of
+/// their strongest mention; a name the profile does not know goes last, by page.
+#[must_use]
+pub fn ranked_uses(
+    p: &Profile,
+    mut uses: Vec<ep_connections_contract::MethodUse>,
+) -> Vec<ep_connections_contract::MethodUse> {
+    let score = |name: &str| {
+        p.mentions
+            .iter()
+            .filter(|m| m.name == name)
+            .map(|m| ownness(p, m))
+            .fold(-1.0_f64, f64::max)
+    };
+    uses.sort_by(|x, y| {
+        score(&y.name_here)
+            .total_cmp(&score(&x.name_here))
+            .then_with(|| x.page.cmp(&y.page))
+            .then_with(|| x.name_here.cmp(&y.name_here))
+    });
+    uses
+}
+
+/// How much a mention is the paper's own method: 2 for its title, 1 for its abstract or method
+/// part, plus its [`weight`].
+fn ownness(p: &Profile, m: &ep_connections_contract::profile::Mention) -> f64 {
+    let level = match own(p, m) {
+        Own::Titled => 2.0,
+        Own::Said => 1.0,
+        Own::No => 0.0,
+    };
+    level + weight(m)
+}
+
+/// A paper's methods, its own first (design §20.4, §20.7).
+#[must_use]
+pub fn own_methods(p: &Profile) -> Vec<&ep_connections_contract::profile::Mention> {
+    let mut v: Vec<_> = p.mentions.iter().collect();
+    v.sort_by(|x, y| {
+        ownness(p, y)
+            .total_cmp(&ownness(p, x))
+            .then_with(|| x.key.cmp(&y.key))
+    });
+    v
+}
+
+/// The channels taken together (design §20.3): each score weighed by what its channel is worth,
+/// as independent signs (`1 − Π(1 − w·s)`).
+fn together(scores: &[(f64, f64)]) -> f64 {
+    1.0 - scores
+        .iter()
+        .map(|(s, w)| 1.0 - (s.clamp(0.0, 1.0) * w))
+        .product::<f64>()
+}
+
+/// Are two keys one name (design §20.3): one's words of content are all the other's ("finite
+/// element" and "finite element method").
+fn one_name(a: &str, b: &str) -> bool {
+    let set = |k: &str| -> BTreeSet<String> {
+        names::words(k)
+            .into_iter()
+            .filter(|w| !names::is_stop(w) && w != "method" && w != "methods")
+            .map(|w| names::singular(&w))
+            .collect()
+    };
+    let (x, y) = (set(a), set(b));
+    x.is_subset(&y) || y.is_subset(&x)
+}
+
+/// Do the two nodes' names come from different fields (the fields the registry gives their names).
+fn fields_differ(reg: &Registry, (a, b): (usize, usize)) -> bool {
+    let field = |i: usize| reg.node(i).names.iter().find_map(|n| n.field.clone());
+    matches!((field(a), field(b)), (Some(x), Some(y)) if x != y)
 }
 
 /// Does one paper develop a method for a problem the other states: one paper's equation is met

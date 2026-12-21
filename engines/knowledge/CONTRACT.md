@@ -169,6 +169,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.13.1 (2026-12-21): a number of a summary or an answer that names something counts only when the source gives it near that name (connections design §20.8); a preprint known only by its arXiv id is found in OpenAlex by its arXiv DOI, so its citing works and references are read.
 - 0.13.0 (2026-12-17): `work_references { work, limit? }` → `[Work]` (read · network): the works a work cites, for Discover in Connections. Founder request 2026-12-17.
 - 0.12.0 (2026-12-14): `kept_outline { paper }` → `AiOutline?` (read): the outline kept with the paper, nothing made; outlines are kept with the paper (`workspace.save_outline`, by file hash) and survive a restart. Chat mode `quick_read`: one paper, answered as Quick read (overview, Answers, Approach, Considerations, each point cited `[n]` with its quote); more than one paper is answered in Understanding. Founder request 2026-12-14.
 - 0.11.0 (2026-12-13): `outline` (AI outline: bullets per key section, each with a quote that stands in its passage; kept by paper file) and `quick_read` (Answers, Approach, Considerations with quotes, or not addressed) — P1.M7.UND.4–5, plan C12.

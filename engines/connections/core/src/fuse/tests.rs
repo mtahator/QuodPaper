@@ -476,3 +476,54 @@ fn shared_terms_are_phrases_never_single_words_or_plain_talk() {
         e.shared
     );
 }
+
+#[test]
+fn a_method_most_of_the_library_says_links_no_pair_by_itself() {
+    let mut reg = Registry::new();
+    let ab = ParagraphRole::Abstract;
+    let ps: Vec<Profile> = (1..=8)
+        .map(|i| {
+            prof(
+                i,
+                &[
+                    (ab, "We train a neural network (NN) on the data."),
+                    (
+                        ParagraphRole::Method,
+                        "The neural network has four layers. The neural network is trained.",
+                    ),
+                ],
+                &[],
+                &reg,
+            )
+        })
+        .collect();
+    for p in &ps {
+        for mm in &p.mentions {
+            reg.add_mention(p.paper, mm);
+        }
+    }
+    let e = edges(&ps, &reg);
+    assert!(
+        e.iter().all(|x| x.kind != EdgeKind::SameMethod),
+        "said in every abstract, it links none: {e:?}"
+    );
+}
+
+#[test]
+fn inflected_names_are_one_name_and_two_names_are_two() {
+    assert!(one_name("finite element", "finite element method"));
+    assert!(one_name("finite element method", "finite element"));
+    assert!(!one_name(
+        "proper orthogonal decomposition",
+        "principal component analysis"
+    ));
+}
+
+#[test]
+fn one_weak_channel_reads_weak_and_agreeing_channels_add_up() {
+    let weak = together(&[(0.3, 0.9)]);
+    assert!(weak < 0.3, "{weak}");
+    let two = together(&[(0.3, 0.9), (0.5, 0.95)]);
+    assert!(two > 0.5 && two < 0.75, "{two}");
+    assert!(together(&[(1.0, 0.95), (1.0, 0.9)]) <= 1.0);
+}

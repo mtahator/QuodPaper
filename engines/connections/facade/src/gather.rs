@@ -22,22 +22,65 @@ const BATCH: usize = 64;
 /// Display equations read for their LaTeX, at most.
 const EQUATIONS: usize = 40;
 
-/// Characters of a paragraph embedded: text full of formulas takes many tokens, and the
-/// embedding model reads 512 (Inference cuts at 1,500 characters, which a page of symbols
-/// exceeds).
-const EMBED_CHARS: usize = 900;
+/// Tokens of a paragraph embedded, by estimate: the embedding model reads 512 with its prefix,
+/// and text full of formulas takes a token for one or two characters (design §20.5).
+const EMBED_TOKENS: f64 = 400.0;
 
-/// A paragraph cut for embedding, at a word end.
-fn cut(text: &str) -> String {
-    if text.len() <= EMBED_CHARS {
-        return text.to_owned();
+/// Where a text must be cut to take about `budget` tokens, by an estimate in the way of the
+/// model's word pieces: a run of letters takes one token for each four letters (one at least, so
+/// a lone variable is a token), a run of digits one for each three, any other sign one, a space
+/// none.
+fn cut_at(text: &str, budget: f64) -> usize {
+    #[derive(PartialEq)]
+    enum Run {
+        None,
+        Letters,
+        Digits,
     }
-    let mut end = EMBED_CHARS;
-    while !text.is_char_boundary(end) {
-        end -= 1;
+    let mut used = 0.0;
+    let mut run = Run::None;
+    let mut len = 0u32;
+    for (i, c) in text.char_indices() {
+        let now = if c.is_alphabetic() {
+            Run::Letters
+        } else if c.is_ascii_digit() {
+            Run::Digits
+        } else {
+            Run::None
+        };
+        if now == run && now != Run::None {
+            len += 1;
+            let per = if now == Run::Letters { 4 } else { 3 };
+            if len % per == 1 {
+                used += 1.0;
+            }
+        } else {
+            len = 1;
+            if !c.is_whitespace() {
+                used += 1.0;
+            }
+        }
+        run = now;
+        if used > budget {
+            return i;
+        }
+    }
+    text.len()
+}
+
+/// A paragraph cut for embedding to about `budget` tokens, at a word end.
+fn cut_to(text: &str, budget: f64) -> String {
+    let end = cut_at(text, budget);
+    if end == text.len() {
+        return text.to_owned();
     }
     let head = &text[..end];
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
+}
+
+/// A paragraph cut for embedding.
+fn cut(text: &str) -> String {
+    cut_to(text, EMBED_TOKENS)
 }
 
 /// The same embedding model, whatever its path or extension.
@@ -88,6 +131,46 @@ impl Connections {
         Ok(model.map(|m| (m, out)))
     }
 
+    /// Vectors of a paper's paragraphs (design §20.5): a batch the model refuses is tried again
+    /// text by text, then cut to half; a text it still refuses gets an empty vector, so one long
+    /// paragraph never leaves the paper without vectors. `None` without a model.
+    async fn embed_paragraphs(
+        &self,
+        cx: &Cx,
+        texts: &[String],
+    ) -> Result<Option<(String, Vec<Vec<f32>>)>, CommandError> {
+        let mut model: Option<String> = None;
+        let mut out = Vec::with_capacity(texts.len());
+        for chunk in texts.chunks(BATCH) {
+            match self.embed(cx, chunk, "passage").await? {
+                Some((m, v)) if v.len() == chunk.len() => {
+                    model = Some(m);
+                    out.extend(v);
+                }
+                _ => {
+                    for t in chunk {
+                        let mut got = None;
+                        for text in [t.clone(), cut_to(t, EMBED_TOKENS / 2.0)] {
+                            if let Some((m, mut v)) = self
+                                .embed(cx, std::slice::from_ref(&text), "passage")
+                                .await?
+                                && v.len() == 1
+                            {
+                                model = Some(m);
+                                got = v.pop();
+                                break;
+                            }
+                        }
+                        out.push(got.unwrap_or_default());
+                    }
+                }
+            }
+        }
+        // The profile tells how many were refused (`ProfileInfo.unembedded`).
+        let refused = out.iter().filter(|v| v.is_empty()).count();
+        Ok(model.filter(|_| refused < out.len()).map(|m| (m, out)))
+    }
+
     /// What the other engines know of a paper (design §16.1).
     #[allow(clippy::too_many_lines)] // one call per engine, in the order of the design's table
     async fn paper_text(
@@ -110,6 +193,8 @@ impl Connections {
             .await?;
         let paragraphs = passages
             .iter()
+            // The reference list is not the paper's text (design §20.4).
+            .filter(|p| p.role != ep_knowledge_contract::Role::References)
             .map(|p| {
                 let role = serde_json::to_value(p.role)
                     .ok()
@@ -206,11 +291,21 @@ impl Connections {
                 }
             }
         }
+        // A title and DOI the library lacks, from the first page (design §20.6).
+        let page_one = self.page_one(cx, &item).await;
+        let title = item
+            .title
+            .clone()
+            .or_else(|| page_one.as_ref().and_then(|m| m.title.clone()));
+        let doi = item
+            .doi
+            .clone()
+            .or_else(|| page_one.as_ref().and_then(|m| m.doi.clone()));
         Ok((
             PaperText {
                 paper,
-                title: item.title,
-                doi: item.doi,
+                title,
+                doi,
                 paragraphs,
                 formulas,
                 markers,
@@ -248,9 +343,10 @@ impl Connections {
         }
         let known = self.registry(cx).await?.known();
         let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
+        self.read_own_methods(cx, &t, &mut p).await?;
         let texts: Vec<String> = p.paragraphs.iter().map(|x| cut(&x.text)).collect();
         if embedder.is_some()
-            && let Some((model, v)) = self.embed(cx, &texts, "passage").await?
+            && let Some((model, v)) = self.embed_paragraphs(cx, &texts).await?
             && v.len() == texts.len()
         {
             p.vectors = v;
@@ -258,5 +354,25 @@ impl Connections {
         }
         t.put_profile_data(&p).map_err(store_failed)?;
         Ok(p.info())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut;
+
+    #[test]
+    fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {
+        let words = "the flow past a cylinder is computed again ".repeat(80);
+        let symbols = "u_t + (u·∇)u = −∇p/ρ + ν∇²u, ∇·u = 0; ".repeat(80);
+        let (w, s) = (cut(&words), cut(&symbols));
+        assert!(s.len() * 3 < w.len() * 2, "{} {}", w.len(), s.len());
+        // Every sign of the formula is a token at most: within the model's 512.
+        assert!(
+            s.chars().filter(|c| !c.is_whitespace()).count() <= 512,
+            "{}",
+            s.len()
+        );
+        assert_eq!(cut("short text"), "short text");
     }
 }

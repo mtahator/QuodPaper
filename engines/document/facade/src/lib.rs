@@ -555,10 +555,22 @@ impl Document {
         i: MetadataRequest,
     ) -> Result<PdfMetadata, CommandError> {
         let path = self.path(&i.file)?;
+        let me = self.clone();
         blocking(move || {
             let raw = ep_document_adapter_lopdf::read_metadata(&path)
                 .map_err(|e| CommandError::failed(errors::UNREADABLE, e))?;
-            Ok(ep_document_core::metadata::clean(&raw))
+            let mut m = ep_document_core::metadata::clean(&raw);
+            // What the Info dictionary lacks, from the first page (connections design §20.6).
+            if (m.title.is_none() || m.doi.is_none() || m.arxiv.is_none())
+                && me.pdf.is_some()
+                && let Ok((sizes, _)) = me.sizes(i.file.hash, &path)
+                && let Some(size) = sizes.first()
+                && let Ok(geom) = me.geom_of(i.file.hash, &path, 0)
+                && let Ok(page) = me.page_text_of(&i.file.hash, &path, &geom, 0)
+            {
+                ep_document_core::metadata::fill_from_page_one(&mut m, &page, size.height);
+            }
+            Ok(m)
         })
         .await
     }

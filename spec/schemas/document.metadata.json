@@ -55,6 +55,13 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Output of `document.metadata`: what the file says about itself, cleaned. Fields are `None`\nrather than guessed when the file's values look like junk.",
     "properties": {
+      "arxiv": {
+        "description": "The arXiv id, without its version, from the Info dictionary or the stamp on page 1.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "authors": {
         "description": "Authors in order.",
         "items": {

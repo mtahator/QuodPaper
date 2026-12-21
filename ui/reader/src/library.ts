@@ -65,6 +65,33 @@ export async function refresh(): Promise<void> {
   setPapers(p);
   setCollections(c);
   setTags(t);
+  void fillFromFirstPages(p);
+}
+
+/** Papers already asked for their first page in this session. */
+const asked = new Set<string>();
+
+/** Papers whose file names no title or DOI (most arXiv files carry none) get them from their
+ *  first page, one at a time in the background (connections design §20.6); a title the person
+ *  gave is never touched. */
+async function fillFromFirstPages(list: Paper[]): Promise<void> {
+  const missing = list.filter((p) => (!p.title || !p.doi) && p.metadata_source !== "user" && p.metadata_source !== "pdf-page" && !asked.has(p.id));
+  if (missing.length === 0) return;
+  let changed = false;
+  for (const p of missing) {
+    asked.add(p.id);
+    try {
+      const meta = await bus("document.metadata", { file: p.file });
+      const title = p.title ? null : (meta.title ?? null);
+      const doi = p.doi ? null : (meta.doi ?? null);
+      if (title === null && doi === null) continue;
+      await bus("workspace.set_paper_metadata", { id: p.id, title, authors: null, doi, pages: null, source: "pdf-page" });
+      changed = true;
+    } catch {
+      // A file that cannot be read keeps its name.
+    }
+  }
+  if (changed) await refresh();
 }
 
 let timer: number | undefined;

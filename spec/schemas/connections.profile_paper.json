@@ -73,6 +73,13 @@
         "minimum": 0,
         "type": "integer"
       },
+      "unembedded": {
+        "default": 0,
+        "description": "Paragraphs the embedding model refused even cut short: they have no vector (design §20.5).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "vectors": {
         "description": "Paragraph vectors (0 without an embedding model).",
         "format": "uint",
