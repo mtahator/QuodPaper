@@ -38,7 +38,7 @@ practice: test release
 - UI: `npm run build`/`lint` in `ui/`; design tokens only (a raw colour fails the lint).
 - End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; one `.mjs` per suite in `e2e/` (`lib.mjs` is shared).
 - Test runs of the app set `EP_DATA_DIR` (own data, no single-instance).
-- PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF`, a file type of its own (`tauri.conf.json`), not a shared "PDF document".
+- PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF` (the first working name, kept so the file type survives updates), a file type of its own (`tauri.conf.json`), not a shared "PDF document".
 - best: what started the app is in its log — `test:the_program_that_started_the_tests_is_found`
 - best: recipes are complete, proven and followed — `test:practices_are_complete_and_proven`
 - best: the map stays true: paths, connections and tests it names exist — `test:project_map_is_current`
@@ -49,7 +49,7 @@ check: `cargo test -p xtask`
 tags: commit, push, hook, ci
 connects: #start #commands
 practice: release
-- Remote `mtahator/electrolab`, branch `main`. Never skip the hooks (`--no-verify`).
+- Remote `mtahator/QuodPaper` (public, renamed from `electrolab`; the private `mtahator/QuodLab` is ADR-018), branch `main`. Never skip the hooks (`--no-verify`).
 - CI: Windows full, Ubuntu and macOS compile + core tests. A job "not acquired by a runner" is capacity: re-run it.
 - best: an installer comes only from committed code that passed every check — `test:a_release_stops_at_the_first_failure` `test:every_suite_is_part_of_a_release`
 - best: the product name lives in one place — `test:slug_and_templates`
@@ -637,7 +637,7 @@ check: `cargo test -p ep-publishing-core -p ep-publishing` · `pnpm --filter @qu
 tags: term, where is it used, where else, used elsewhere, definition, defined, abbreviation, written-out form, per page, occurrences, judge, judges, yes or no, threshold, labels, agreement
 connects: #passages #search #knowledge #inference
 practice: command engine ai page
-- Contract `engines/knowledge/CONTRACT.md` (*Where a term is used*, *Judges*). Term usage: `engines/knowledge/facade/src/terms.rs` (`forms` adds the abbreviation or written-out form, one `document.search` for all forms, references left out, definitions first). Judges: assets `engines/knowledge/judges/<name>.toml` with hand labels `<name>.labels.toml`, read by `engines/knowledge/facade/src/judges.rs` (grade 0–3 with a schema, task `judge.<name>`).
+- Contract `engines/knowledge/CONTRACT.md` (*Where a term is used*, *Judges*). Term usage: `engines/knowledge/facade/src/terms.rs` (`forms` adds the abbreviation or written-out form, one `document.search` for all forms, references left out, definitions first). Judges: assets `engines/knowledge/judges/<name>.toml` with hand labels `<name>.labels.toml` in QuodLab `quality/judges/` (ADR-018, test needs `EP_QUALITY_DIR`), read by `engines/knowledge/facade/src/judges.rs` (grade 0–3 with a schema, task `judge.<name>`).
 - Reader: *Where is it used* on the selection bar (`ui/reader/src/annotations/SelectionBar.tsx`, `usageSelection` in `viewer/Viewer.tsx`) opens `ui/reader/src/intel/TermPeek.tsx` (design §17.16).
 - best: a term is looked for with its abbreviation, page by page, definitions first — `test:a_term_is_looked_for_with_its_abbreviation` `test:a_term_is_found_with_its_written_out_form_page_by_page` `test:term_usage_lists_every_place`
 - best: a judge's grade becomes yes or no at its versioned threshold — `test:a_grade_becomes_yes_or_no_at_the_threshold` `test:every_judge_asset_reads`

@@ -1,4 +1,4 @@
-# Contributing to ElectroPaper Lab
+# Contributing to QuodPaper
 
 Read before changing anything:
 
@@ -7,6 +7,10 @@ Read before changing anything:
 3. `../plans/technical-structure.md` — where code lives and how it talks.
 4. The phase plan you are working in (`../plans/phase-*.md`) and the task's id.
 5. The `CONTRACT.md` and `DEVELOPING.md` of the engine you touch, and `docs/adr/`.
+
+## Licence and contributions
+
+QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts live in the private QuodLab repository (`docs/adr/ADR-018-open-core-and-two-repositories.md`). Outside contributions are accepted only with a signed contributor licence agreement (CLA), so the project can still be licensed commercially; ask before opening a pull request. Nothing in this repository may depend on, name or expect QuodLab.
 
 ## Never
 
@@ -60,7 +64,7 @@ pnpm --filter @quodpaper/reader-host bundle    # NSIS installer in target/releas
 
 Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask connections-score`.
 
-**Product name.** "ElectroPaper" is a placeholder until the founder decides. The name lives only in `product.toml`; rename with `cargo xtask set-name "<Name>"` (window title, installer, app id, data folder, UI title). `arch-check` fails if any of those places is edited by hand. The data folder follows the name, so an existing library under the old name is not moved.
+**Product name.** The product is **QuodPaper** (the paid QuodLab is a separate, private repository: ADR-018). The name lives only in `product.toml`; `cargo xtask set-name "<Name>"` changes it everywhere it is shown (window title, installer, UI title), and `arch-check` fails if one of those places is edited by hand. Some identifiers keep the first working name, ElectroPaper, on purpose, because changing them would lose what people already have: the data folder (`storage` in `product.toml`), the app id `app.electropaper.reader` (window state), the PDF file type `ElectroPaper.PDF` and the library manifest `electropaper-project.toml`. They are never shown.
 
 The CLI works on the same engines: `cargo run -p ep-cli -- commands`, `cargo run -p ep-cli -- import paper.pdf`.
 
@@ -99,7 +103,7 @@ Each prints a JSON report and exits non-zero on a failed check; screenshots go t
 
 ## Environment notes (this PC)
 
-- Windows 11, 16 GB RAM, 4 GB GPU — the minimum hardware. Measure budgets here.
+- Windows 11, 16 GB RAM, 4 GB GPU — the machine budgets are measured on. A GPU is optional for users (Plan: minimum hardware is 16 GB RAM, GPU optional); without one, local models run on the processor, slower.
 - Repository path contains a space (`D:\local LLM\…`). If a native build tool fails because of it, record it and use a short path.
 - Native libraries (PDFium, ONNX Runtime, llama.cpp) are fetched prebuilt with `cargo xtask fetch-natives`, never compiled here.
 - Page models are fetched with `cargo xtask fetch-models` into `.natives/models` (the OCR models, which ship with the app; `--all` adds the layout model). Every file is pinned by SHA-256.

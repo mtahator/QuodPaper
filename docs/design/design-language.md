@@ -1,6 +1,6 @@
-# ElectroPaper design language and UX guideline
+# QuodPaper design language and UX guideline
 
-Version 1.8 · 2026-12-17 · applies to **every ElectroPaper app**: the Reader, the Lab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
+Version 1.8 · 2026-12-17 · applies to **every QuodPaper and QuodLab app**: the Reader, the QuodLab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
 
 > **In one sentence:** the paper is the hero; the app is a quiet, well-made desk around it that shows tools when you reach for them and puts them away when you don't.
 

@@ -1,0 +1,8 @@
+QuodPaper
+Copyright 2026 Taha Torbati
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The names "QuodPaper" and "QuodLab" are not licensed by this file or by LICENSE.
+Fixtures keep their own licences, listed in fixtures/papers.toml and fixtures/README.md.
+Third-party code and models keep their own licences (checked by cargo-deny; see natives.toml).

@@ -57,7 +57,7 @@ fn child_output_goes_to_the_log_file() {
     let spawner = JobSpawner::new().expect("job");
     let spec = ProcessSpec {
         program: "cmd.exe".into(),
-        args: vec!["/c".into(), "echo electropaper".into()],
+        args: vec!["/c".into(), "echo quodpaper".into()],
         log_file: Some(log.clone()),
         ..ProcessSpec::default()
     };
@@ -69,7 +69,7 @@ fn child_output_goes_to_the_log_file() {
     assert!(
         std::fs::read_to_string(&log)
             .expect("log")
-            .contains("electropaper")
+            .contains("quodpaper")
     );
 }
 

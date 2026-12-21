@@ -1,4 +1,4 @@
-//! `ElectroPaper` Reader — the Tauri host (P1.M1.HST.1).
+//! `QuodPaper` Reader — the Tauri host (P1.M1.HST.1).
 //!
 //! Builds the engines on one bus, exposes the bus to the window through two Tauri commands
 //! (`bus_call`, `bus_cancel`) limited by `allowed-commands.json`, forwards hub events to the

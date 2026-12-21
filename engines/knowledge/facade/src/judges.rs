@@ -1,6 +1,7 @@
 //! Narrow judges (KNO.10, CONTRACT.md *Judges*): one yes/no question each, asked of the model with
 //! an enforced grade (0–3). The questions and thresholds are versioned assets in
-//! `engines/knowledge/judges/`, with labelled cases measured by `tests/judges.rs`.
+//! `engines/knowledge/judges/`; their hand-labelled cases live outside this repository (ADR-018)
+//! and are measured by `tests/judges.rs` with `EP_QUALITY_DIR`.
 
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message};
