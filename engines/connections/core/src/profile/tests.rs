@@ -406,3 +406,31 @@ fn the_equations_the_evaluation_missed_are_named() {
         );
     }
 }
+
+#[test]
+fn a_method_is_quoted_from_the_text_not_from_the_title_and_authors() {
+    let mut t = text(vec![
+        para(
+            0,
+            ParagraphRole::Abstract,
+            "",
+            1,
+            "Boundary elements for the Dirichlet problem on a disk Jane Roe1, John Doe2 We study the boundary element method here.",
+        ),
+        para(
+            1,
+            ParagraphRole::Method,
+            "Method",
+            2,
+            "The boundary element method reduces the problem to the boundary of the disk.",
+        ),
+    ]);
+    t.title = Some("Boundary elements for the Dirichlet problem on a disk".into());
+    let p = profile(&t, &[], &KnownNames::default(), 0);
+    let bem = p
+        .mentions
+        .iter()
+        .find(|m| m.key == "boundary element method")
+        .unwrap();
+    assert_eq!(bem.paragraph, 1, "{}", bem.quote);
+}

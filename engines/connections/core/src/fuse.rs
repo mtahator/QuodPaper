@@ -16,7 +16,7 @@ use crate::signature::{self, How};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 4;
+pub const FUSE_VERSION: u32 = 5;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -840,6 +840,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
     let n = profiles.len();
     let df = node_df(profiles, reg);
     let idf = term_idf(profiles);
+    let whole: Vec<Option<Vec<f64>>> = profiles.iter().map(crate::map::meaning_vector).collect();
     let mut pair: HashMap<(usize, usize), Pair> = HashMap::new();
     for i in 0..n {
         for j in i + 1..n {
@@ -847,7 +848,18 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
             let p = Pair {
                 equation: equation(a, b).map_or(0.0, |h| h.score),
                 method: method(a, b, reg, &df, n).map_or(0.0, |h| h.score),
-                meaning: meaning(a, b).map_or(0.0, |m| m.0),
+                meaning: meaning(a, b).map_or(0.0, |best| {
+                    // The best pair of paragraphs and the whole papers, half each: one pair of
+                    // results paragraphs ("Table 3 shows…") is no likeness of two papers
+                    // (design §20.8).
+                    match (&whole[i], &whole[j]) {
+                        (Some(wa), Some(wb)) => f64::midpoint(
+                            best.0,
+                            wa.iter().zip(wb).map(|(u, v)| u * v).sum::<f64>(),
+                        ),
+                        _ => best.0,
+                    }
+                }),
                 words: words(a, b, &idf).0,
                 sources: sources(a, b).0,
             };

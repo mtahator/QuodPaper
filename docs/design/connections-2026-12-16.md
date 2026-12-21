@@ -1575,6 +1575,11 @@ Discover could not ask the sources about the paper. Now, when a paper has no tit
 - Measured after the first fixes: a redirect of two words that shares no word (or stem) with its
   page is not one of its names ("systematic error" is no bias of an estimator), and a paragraph
   that is mostly numbers (a plot's axes read as text) is not read for meaning.
+- Measured on the final build: a method's quote is never the page-one header (the title run
+  into the authors) when another sentence names it, and the explainer, told that the link was
+  found by the papers' own words, says "not related" only when the quotes are about different
+  things (prompt 3); the meaning of two papers is half their best pair of paragraphs and half
+  the papers as a whole, so one pair of results paragraphs makes no link.
 - A preprint known only by its arXiv id is looked up in OpenAlex by the DOI arXiv gives it, so
   its citing works are found.
 

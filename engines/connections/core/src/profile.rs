@@ -865,6 +865,10 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
     let mut by_key: BTreeMap<String, Mention> = BTreeMap::new();
     let mut shorts: BTreeMap<String, String> = BTreeMap::new();
     let mut known_keys: BTreeSet<String> = BTreeSet::new();
+    // Keys whose quote is still the page-one header (the title run into the authors): any
+    // other sentence that names it is the better quote (design §20.7).
+    let mut header_quote: BTreeSet<String> = BTreeSet::new();
+    let title_key = text.title.as_deref().map(names::key).unwrap_or_default();
     for p in &text.paragraphs {
         if p.role == ParagraphRole::Other && p.section.to_lowercase().contains("reference") {
             continue;
@@ -893,6 +897,9 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                 }
             }
             let cites = cites_in(sentence, p, text);
+            let header = is_front_matter(sentence)
+                || (title_key.split(' ').count() >= 3
+                    && names::key(sentence).contains(title_key.as_str()));
             let mut seen = BTreeSet::new();
             for f in found {
                 if !seen.insert(f.key.clone()) {
@@ -905,42 +912,48 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                     shorts.entry(sh.clone()).or_insert_with(|| f.key.clone());
                 }
                 let page = page_of(p, s, e);
-                let better = |m: &Mention| rank(p.role) > rank(m.role);
-                match by_key.get_mut(&f.key) {
-                    Some(m) => {
-                        m.count += 1;
-                        if m.short.is_none() {
-                            m.short.clone_from(&f.short);
-                        }
-                        if better(m) {
-                            sentence.clone_into(&mut m.quote);
-                            m.page = page;
-                            m.paragraph = p.n;
-                            m.role = p.role;
-                        }
-                        // Every sentence that names it may cite its source.
-                        for c in &cites {
-                            if !m.cites.contains(c) {
-                                m.cites.push(*c);
-                            }
+                let was_header = header_quote.contains(&f.key);
+                let better = |m: &Mention| {
+                    (was_header && !header) || (header == was_header && rank(p.role) > rank(m.role))
+                };
+                if let Some(m) = by_key.get_mut(&f.key) {
+                    m.count += 1;
+                    if m.short.is_none() {
+                        m.short.clone_from(&f.short);
+                    }
+                    if better(m) {
+                        sentence.clone_into(&mut m.quote);
+                        m.page = page;
+                        m.paragraph = p.n;
+                        m.role = p.role;
+                        if !header {
+                            header_quote.remove(&f.key);
                         }
                     }
-                    None => {
-                        by_key.insert(
-                            f.key.clone(),
-                            Mention {
-                                name: f.name,
-                                key: f.key,
-                                short: f.short,
-                                page,
-                                paragraph: p.n,
-                                role: p.role,
-                                quote: sentence.to_owned(),
-                                cites: cites.clone(),
-                                count: 1,
-                            },
-                        );
+                    // Every sentence that names it may cite its source.
+                    for c in &cites {
+                        if !m.cites.contains(c) {
+                            m.cites.push(*c);
+                        }
                     }
+                } else {
+                    if header {
+                        header_quote.insert(f.key.clone());
+                    }
+                    by_key.insert(
+                        f.key.clone(),
+                        Mention {
+                            name: f.name,
+                            key: f.key,
+                            short: f.short,
+                            page,
+                            paragraph: p.n,
+                            role: p.role,
+                            quote: sentence.to_owned(),
+                            cites: cites.clone(),
+                            count: 1,
+                        },
+                    );
                 }
             }
         }

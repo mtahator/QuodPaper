@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again.
-pub const PROFILE_VERSION: u32 = 2;
+pub const PROFILE_VERSION: u32 = 3;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
