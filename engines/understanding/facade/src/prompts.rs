@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use ep_inference_client::{Prompt, Prompts as Asset};
+use ep_inference_client::PromptAsset;
 use ep_understanding_contract::{Depth, ExplainedKind};
 use serde::Deserialize;
 
@@ -122,38 +122,31 @@ pub(crate) fn prompts() -> &'static Prompts {
     &P
 }
 
-/// The prompt of a task that answers in JSON.
-pub(crate) fn asked(name: &str) -> &'static Prompt {
-    static P: LazyLock<Asset> = LazyLock::new(|| {
-        Asset::read(include_str!("../assets/prompts.toml"))
-            .unwrap_or_else(|_| unreachable!("an asset of this crate, read by a test"))
-    });
-    P.get(name)
-        .unwrap_or_else(|_| unreachable!("a prompt of this asset, read by a test"))
-}
+/// The prompts of the tasks that answer in JSON, by task.
+pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
+    /// Every prompt named in the code of this engine is in the asset, and no other.
     #[test]
     fn every_question_has_its_prompt() {
-        for task in [
-            "links.check",
-            "links.confirm",
-            "refs.parse",
-            "links.find",
-            "sort.names",
-            "sort.assign",
-            "table.plan",
-            "methods.card",
-            "translate.selection",
-        ] {
-            let p = asked(task);
-            assert!(
-                p.version >= 1 && p.tokens > 0 && p.system.len() > 80,
-                "{task}"
-            );
+        let code = [
+            include_str!("links.rs"),
+            include_str!("sorting.rs"),
+            include_str!("tables.rs"),
+            include_str!("methods.rs"),
+            include_str!("translate.rs"),
+        ]
+        .concat();
+        let names: Vec<&str> = PROMPTS.all().unwrap().names().collect();
+        assert_eq!(names.len(), 9);
+        for name in names {
+            assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
+            let p = PROMPTS.get(name).unwrap();
+            assert!(p.version >= 1 && p.system.len() > 80, "{name}");
         }
     }
 

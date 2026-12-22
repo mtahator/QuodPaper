@@ -15,7 +15,7 @@ use ep_understanding_contract::{
 };
 use serde_json::{Map, Value, json};
 
-use super::prompts::asked;
+use super::prompts::PROMPTS;
 use super::{Understanding, head, ms, squash};
 
 /// Where a paper goes that fits nowhere.
@@ -158,7 +158,7 @@ impl Understanding {
         let mut answer = Err(CommandError::failed("bad_output", "no folder names"));
         for width in [width, LEAST] {
             let data: Vec<&str> = sample.iter().map(|l| head(l, width)).collect();
-            let ask = Ask::prompt("sort.names", asked("sort.names"), question.clone())
+            let ask = Ask::prompt("sort.names", PROMPTS.get("sort.names")?, question.clone())
                 .data(data.join("\n"))
                 .schema(schema.clone());
             answer = self.model.json::<Value>(cx, ask).await;
@@ -190,7 +190,7 @@ impl Understanding {
                 let tokens = u32::try_from(part.len() * 16 + 40).unwrap_or(600);
                 let ask = Ask::prompt(
                     "sort.assign",
-                    asked("sort.assign"),
+                    PROMPTS.get("sort.assign")?,
                     format!("Folders: {}", choices.join("; ")),
                 )
                 .data(part.join("\n"))

@@ -26,7 +26,7 @@ use ep_types::{PageQuad, PageRect};
 use ep_understanding_contract::{LinksReviewed, ReviewLinks};
 use serde_json::{Value, json};
 
-use super::prompts::asked;
+use super::prompts::PROMPTS;
 use super::{Understanding, head, ms, squash};
 
 /// Items in one question (plan §4.2: at most 12).
@@ -314,10 +314,14 @@ impl Understanding {
         schema: Value,
         background: bool,
     ) -> Result<(Value, String), CommandError> {
-        let ask = Ask::prompt(task, asked(task), "Answer for the items in the data.")
-            .data(data)
-            .schema(schema)
-            .background(background);
+        let ask = Ask::prompt(
+            task,
+            PROMPTS.get(task)?,
+            "Answer for the items in the data.",
+        )
+        .data(data)
+        .schema(schema)
+        .background(background);
         let Said { value, model } = self.model.json(cx, ask).await?;
         Ok((value, model))
     }

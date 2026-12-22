@@ -8,7 +8,7 @@ use ep_understanding_core::translate::numbers_lost;
 use serde_json::{Value, json};
 
 use super::Understanding;
-use super::prompts::asked;
+use super::prompts::PROMPTS;
 
 /// Most characters translated at once.
 const MOST: usize = 4_000;
@@ -49,7 +49,7 @@ impl Understanding {
         let tokens = u32::try_from(text.chars().count() / 2 + 200).unwrap_or(2_200);
         let ask = Ask::prompt(
             "translate.selection",
-            asked("translate.selection"),
+            PROMPTS.get("translate.selection")?,
             "Translate the passage in the data.",
         )
         .data(text.clone())

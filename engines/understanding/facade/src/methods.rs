@@ -12,7 +12,7 @@ use ep_understanding_core::methods::{self, Field, Found};
 use serde_json::{Value, json};
 
 use super::equations::Pages;
-use super::prompts::asked;
+use super::prompts::PROMPTS;
 use super::{Understanding, head, ms};
 use ep_text::squash;
 
@@ -177,7 +177,7 @@ impl Understanding {
             "required": ["lines"],
             "additionalProperties": false
         });
-        let ask = Ask::prompt("methods.card", asked("methods.card"), question)
+        let ask = Ask::prompt("methods.card", PROMPTS.get("methods.card")?, question)
             .data(shown)
             .schema(schema);
         let Said { value: v, model } = self.model.json::<Value>(cx, ask).await?;

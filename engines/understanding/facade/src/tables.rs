@@ -14,7 +14,7 @@ use ep_understanding_contract::{
 use ep_understanding_core::table::{ALL, Grid, Op, Plan, Refusal, Test, Where};
 use serde_json::{Value, json};
 
-use super::prompts::asked;
+use super::prompts::PROMPTS;
 use super::{Understanding, head, ms, squash};
 
 /// Longest question, and cell in the table shown to the model.
@@ -205,7 +205,7 @@ impl Understanding {
         let caption = table.object.text.as_deref().map(squash).unwrap_or_default();
         let ask = Ask::prompt(
             "table.plan",
-            asked("table.plan"),
+            PROMPTS.get("table.plan")?,
             format!("Question: {question}"),
         )
         .data(format!("{}\n{}", head(&caption, 400), shown(&g)))
