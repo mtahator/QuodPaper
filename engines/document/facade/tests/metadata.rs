@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ep_bus::{Bus, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_document_contract::PdfMetadata;
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::json;
 
@@ -37,10 +38,6 @@ async fn read(path: &Path) -> PdfMetadata {
         .await
         .expect("metadata");
     serde_json::from_value(v).expect("contract")
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[tokio::test]

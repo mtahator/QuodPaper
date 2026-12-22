@@ -1483,6 +1483,7 @@ dependencies = [
  "ep-document-contract",
  "ep-document-core",
  "ep-store",
+ "ep-testkit",
  "ep-types",
  "lopdf",
  "parking_lot 0.13.0",
@@ -1509,6 +1510,7 @@ name = "ep-document-adapter-onnx"
 version = "0.1.0"
 dependencies = [
  "ep-document-core",
+ "ep-testkit",
  "ort",
  "parking_lot 0.13.0",
  "png",
@@ -1520,6 +1522,7 @@ name = "ep-document-adapter-pdfium"
 version = "0.1.0"
 dependencies = [
  "ep-document-core",
+ "ep-testkit",
  "lopdf",
  "pdfium-render",
  "tempfile",
@@ -1573,6 +1576,7 @@ dependencies = [
  "ep-inference-remote",
  "ep-os",
  "ep-policy",
+ "ep-testkit",
  "ep-types",
  "futures",
  "parking_lot 0.13.0",
@@ -1611,6 +1615,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml 0.8.2",
+ "tracing",
 ]
 
 [[package]]
@@ -1658,12 +1663,15 @@ dependencies = [
  "ep-document",
  "ep-document-contract",
  "ep-inference",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-knowledge-adapter-scholar",
  "ep-knowledge-adapter-tantivy",
  "ep-knowledge-contract",
  "ep-knowledge-core",
  "ep-os",
+ "ep-testkit",
+ "ep-text",
  "ep-types",
  "ep-workspace",
  "ep-workspace-contract",
@@ -1720,6 +1728,7 @@ name = "ep-knowledge-core"
 version = "0.1.0"
 dependencies = [
  "ep-knowledge-contract",
+ "ep-text",
  "ep-types",
  "half",
  "unicode-normalization",
@@ -1800,6 +1809,7 @@ dependencies = [
  "ep-os",
  "ep-publishing-contract",
  "ep-publishing-core",
+ "ep-testkit",
  "ep-types",
  "ep-workspace",
  "ep-workspace-contract",
@@ -1899,6 +1909,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-testkit"
+version = "0.1.0"
+
+[[package]]
 name = "ep-text"
 version = "0.1.0"
 dependencies = [
@@ -1929,6 +1943,7 @@ dependencies = [
  "ep-inference",
  "ep-inference-contract",
  "ep-os",
+ "ep-testkit",
  "ep-types",
  "ep-understanding-contract",
  "ep-understanding-core",

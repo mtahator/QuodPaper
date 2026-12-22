@@ -24,6 +24,7 @@ serde_json.workspace = true
 png = "=0.18.1"
 
 [dev-dependencies]
+ep-testkit = { path = "../../../testkit" }
 lopdf.workspace = true
 uuid.workspace = true
 tempfile.workspace = true

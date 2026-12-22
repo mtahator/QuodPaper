@@ -52,6 +52,7 @@ members = [
     "engines/connections/adapters/store",
     "engines/connections/adapters/pack",
     "engines/connections/facade",
+    "testkit",
 ]
 
 [workspace.package]

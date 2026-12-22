@@ -20,6 +20,7 @@ use std::sync::Arc;
 use ep_bus::{Bus, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_document_contract::{CitationMarker, Mention, ObjectKind, PageObjects, Reference};
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -347,10 +348,6 @@ fn the_scorer_counts_hits_misses_and_extras() {
 /// A paper's file name without its extension: its folder in a kept cache.
 fn stem(paper: &str) -> String {
     paper.trim_end_matches(".pdf").to_string()
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 struct OneFile(PathBuf);
@@ -700,11 +697,7 @@ async fn score_paper(
 #[tokio::test]
 #[ignore = "slow: runs the engine on the golden papers; cargo xtask intel-score"]
 async fn intel_score() {
-    let dir = root().join(".natives/pdfium/bin");
-    assert!(
-        dir.exists(),
-        "PDFium not fetched (cargo xtask fetch-natives pdfium)"
-    );
+    let dir = ep_testkit::pdfium().expect("PDFium not fetched (cargo xtask fetch-natives pdfium)");
     let pdfium = ep_document::start_pdfium(&dir).expect("pdfium");
     let only = std::env::var("EP_INTEL_PAPER").ok();
     let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("fixtures/golden/intel"))

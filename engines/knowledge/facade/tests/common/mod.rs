@@ -2,13 +2,14 @@
 
 #![allow(dead_code, clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_document::{BlobAccess, Document};
 use ep_inference::Inference;
 use ep_knowledge::Knowledge;
+pub use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_workspace::Workspace;
 use serde_json::{Value, json};
@@ -17,10 +18,6 @@ pub const MANUAL: &str = "fixtures/documents/product-manual.pdf";
 pub const REPORT: &str = "fixtures/documents/report-business.pdf";
 /// The chat step saying the passages found are enough (task `chat.step`).
 pub const ENOUGH: &str = r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#;
-
-pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 pub struct Blobs(Arc<Workspace>);
 impl BlobAccess for Blobs {
@@ -58,9 +55,8 @@ pub type Instead = Vec<(&'static str, fn(Value) -> Value)>;
 /// The same, with some commands of the Document engine answered by the test (the layout model is
 /// not on every machine).
 pub async fn lib_with(files: &[&str], inference: Arc<Inference>, instead: &Instead) -> Option<Lib> {
-    let natives = root().join(".natives/pdfium/bin");
-    if !natives.exists() || files.iter().any(|f| !root().join(f).exists()) {
-        eprintln!("skipped: PDFium or a fixture is missing");
+    let natives = ep_testkit::pdfium()?;
+    if files.iter().any(|f| ep_testkit::file(f).is_none()) {
         return None;
     }
     PDF.get_or_init(|| ep_document::start_pdfium(&natives).unwrap());

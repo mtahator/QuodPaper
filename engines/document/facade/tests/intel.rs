@@ -21,12 +21,9 @@ use ep_document_contract::{
     CitationMarker, Contents, Mention, MentionKind, ObjectKind, PageObjects, Preparation,
     Reference, RegionHit, StageStatus, Table,
 };
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct OneFile(PathBuf);
 impl BlobAccess for OneFile {
@@ -49,9 +46,7 @@ fn pdfium() -> Option<Arc<dyn ep_document::Backend>> {
     static P: std::sync::OnceLock<Option<Arc<dyn ep_document::Backend>>> =
         std::sync::OnceLock::new();
     P.get_or_init(|| {
-        let dir = root().join(".natives/pdfium/bin");
-        dir.exists()
-            .then(|| ep_document::start_pdfium(&dir).expect("pdfium"))
+        ep_testkit::pdfium().map(|dir| ep_document::start_pdfium(&dir).expect("pdfium"))
     })
     .clone()
 }

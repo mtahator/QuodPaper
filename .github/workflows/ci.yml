@@ -125,7 +125,10 @@ jobs:
         run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
       - name: lint
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Everything was fetched above: a test that finds a library missing fails here.
       - name: engine tests
+        env:
+          EP_TEST_REQUIRE: 1
         run: cargo test --workspace --exclude ep-reader
       # Keys of model servers go to the desktop's keyring; a real one is started for the test.
       - name: keyring

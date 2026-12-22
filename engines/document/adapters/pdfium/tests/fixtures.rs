@@ -2,23 +2,16 @@
 //! for the full set, `cargo xtask fetch-fixtures`; missing pieces are skipped with a note.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)] // tests and their helpers stop loudly
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use ep_document_adapter_pdfium::PdfiumBackend;
 use ep_document_core::pdf::{BackendError, PdfBackend, outline, page_text, target};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
-}
+use ep_testkit::root;
 
 fn backend() -> Option<PdfiumBackend> {
-    let dir = root().join(".natives/pdfium/bin");
-    if !dir.exists() {
-        eprintln!("skipped: PDFium not fetched (cargo xtask fetch-natives)");
-        return None;
-    }
+    let dir = ep_testkit::pdfium()?;
     Some(PdfiumBackend::start(&dir).expect("load pdfium"))
 }
 

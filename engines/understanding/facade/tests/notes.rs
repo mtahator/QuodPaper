@@ -7,7 +7,7 @@
     clippy::items_after_statements
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Envelope};
@@ -17,10 +17,6 @@ use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
 use ep_understanding::contract::{Continuation, MathDrawn, MathWords};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct OneFile(PathBuf);
 impl BlobAccess for OneFile {
@@ -43,12 +39,8 @@ fn bus_with(replay: Replay) -> Arc<Bus> {
 
 /// The engines on one paper; `None` when `PDFium` or the paper is missing.
 fn setup(replay: Replay) -> Option<(Arc<Bus>, BlobRef)> {
-    let src = root().join(".fixtures/papers/arxiv-2111.12066v2.pdf");
-    let dir = root().join(".natives/pdfium/bin");
-    if !src.exists() || !dir.exists() {
-        eprintln!("skipped: PDFium or the fixture paper is missing");
-        return None;
-    }
+    let src = ep_testkit::file(".fixtures/papers/arxiv-2111.12066v2.pdf")?;
+    let dir = ep_testkit::pdfium()?;
     static P: std::sync::OnceLock<Arc<dyn ep_document::Backend>> = std::sync::OnceLock::new();
     let pdf = P
         .get_or_init(|| ep_document::start_pdfium(&dir).unwrap())
