@@ -233,9 +233,13 @@ try {
   check("a_quote_goes_into_the_notes_once", quoted === 1 && reopened === 1, { quoted, reopened });
   await s.scrollerKey("End");
   await s.until(`document.querySelector(".page-box").value !== "1"`);
+  await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`);
+  // The mark at the place is shown for a moment only: watched from before the click.
+  await s.js(`(() => { const seen = () => { if (document.querySelector(".pane.focused .flash-band")) window.__t.flashed = true; }; window.__t.flashed = false; new MutationObserver(seen).observe(document.body, { childList: true, subtree: true }); })()`);
   await s.js(`document.querySelector(".side.right .loc-chip").click()`);
-  const back = await s.until(`document.querySelector(".page-box").value === "1" && document.querySelector(".pane.focused .flash-band") ? true : null`);
-  check("notes_quote_type_and_jump", !!chipShown && !!stored && !!back, { chipShown, stored, back });
+  const back = await s.until(`document.querySelector(".page-box").value === "1" ? true : null`);
+  const flashed = await s.until(`window.__t.flashed || null`);
+  check("notes_quote_type_and_jump", !!chipShown && !!stored && !!back && !!flashed, { chipShown, stored, back, flashed });
 
   // 9. Margin view, hide all marks, focus mode.
   await s.key("m", { ctrl: true, shift: true });
