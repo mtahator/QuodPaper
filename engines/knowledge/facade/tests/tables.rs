@@ -208,3 +208,103 @@ async fn an_answer_does_not_wait_for_the_list_of_all_tables() {
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
     assert_eq!(t.answer, "The report gives its results [1].", "{t:?}");
 }
+
+/// A table of 80 rows, far too long for the evidence: the model sees the rows asked for only, and
+/// the person is told so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_table_is_shown_in_the_part_asked_for() {
+    fn long(_: Value) -> Value {
+        let cell = |t: String| json!({ "text": t, "rect": rect(1), "span": 1 });
+        let head = ["Site", "Porosity", "Yield"].map(|t| cell(t.into()));
+        let mut rows = vec![head.to_vec()];
+        rows.extend((1..=80).map(|i| {
+            vec![
+                cell(format!("Well {i} of the northern field")),
+                cell(format!("{i}.25")),
+                cell(format!("{i}.75")),
+            ]
+        }));
+        json!({
+            "object": object(1), "page": 1, "rows": rows, "header_rows": 1,
+            "units": [null, null, null], "csv": "",
+        })
+    }
+    let mut instead = faked();
+    instead[2].1 = long;
+    let model = Inference::with_backend(Arc::new(
+        Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.table_part", None, |p| {
+                let all: String = p.messages.iter().map(|m| m.content.as_str()).collect();
+                assert!(all.contains("r64: Well 64 of the northern field"), "{all}");
+                assert!(all.contains("c1: Porosity"), "{all}");
+                assert!(!all.contains("64.25"), "no values: {all}");
+                r#"{"rows":["r64"],"columns":["c1"]}"#.into()
+            })
+            .on_with("chat.answer", None, |p| {
+                let shown = p
+                    .messages
+                    .iter()
+                    .flat_map(|m| m.content.lines())
+                    .find(|l| l.contains("Table 2, cell by cell (1 of its 80 rows):"))
+                    .unwrap_or_else(|| panic!("{:?}", p.messages));
+                assert!(!shown.contains("Well 63"), "{shown}");
+                let n = shown[1..].split_once(']').unwrap().0;
+                let v = if shown.contains("64.25") {
+                    "64.25"
+                } else {
+                    "7.25"
+                };
+                format!("The porosity is {v} [{n}].")
+            }),
+    ));
+    let Some(l) = lib_with(&[REPORT], model, &instead).await else {
+        return;
+    };
+    let mut said = l.bus.events().subscribe("knowledge.chatting");
+    // Its name is said: no model is needed. The deepest one: the model picks.
+    for (question, value, by_model) in [
+        ("What is the porosity of well 7 in Table 2?", "7.25", false),
+        (
+            "What is the porosity of the deepest one in Table 2?",
+            "64.25",
+            true,
+        ),
+    ] {
+        let t: ChatTurn = serde_json::from_value(
+            l.ok(
+                "knowledge.paper_chat",
+                json!({ "question": question, "scope": { "papers": [l.ids[0]] }, "stream": { "id": "s" } }),
+            )
+            .await,
+        )
+        .unwrap();
+        assert!(t.answer.contains(value), "{t:?}");
+        assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+        let part = t.looked.iter().find(|k| k.tool == "table_part").unwrap();
+        assert_eq!(
+            (part.facts, part.asked.is_some()),
+            (1, by_model),
+            "{part:?}"
+        );
+        let mut lines = vec![];
+        while let Ok(ep_bus::Recv::Event(e)) =
+            tokio::time::timeout(std::time::Duration::from_millis(200), said.recv()).await
+        {
+            if let Some(d) = e.data["detail"].as_str() {
+                lines.push(d.to_string());
+            }
+        }
+        for want in [
+            "Reading Table 2 (page 1, 80 rows)",
+            "Using 1 of 80 rows of Table 2",
+            "Checking every number against the passages and Table 2",
+        ] {
+            assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+        }
+        let asked = lines
+            .iter()
+            .any(|l| l.starts_with("Finding the rows and columns"));
+        assert_eq!(asked, by_model, "{lines:?}");
+    }
+}

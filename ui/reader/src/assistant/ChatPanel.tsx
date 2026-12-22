@@ -343,13 +343,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     );
   };
 
-  const stepText = (): string => {
-    const a = asking();
-    if (!a) return "";
-    if (a.detail && a.step !== "answering") return `${a.detail}…`;
-    return a.step === "finding" ? t("chat.step.finding_any") : t(`chat.step.${a.step === "done" ? "checking" : a.step}`);
-  };
-
   return (
     <div class="chat-panel">
       <div class="chat-head row">
@@ -396,13 +389,23 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             <div class="chat-turn">
               <p class="chat-question">{a().question}</p>
               <div class="chat-answer ai-text">
+                <ol class="chat-steps muted">
+                  <For each={a().steps.slice(0, -1)}>
+                    {(s) => (
+                      <li>
+                        <Icon name="check" size={12} />
+                        <span>{s}</span>
+                      </li>
+                    )}
+                  </For>
+                  <li role="status">
+                    <span class="spinner" aria-hidden="true" />
+                    <span>{a().steps.at(-1)}…</span>
+                  </li>
+                </ol>
                 <Show when={a().text}>
                   <RichText text={a().text} />
                 </Show>
-                <p class="chat-status muted" role="status">
-                  <span class="spinner" aria-hidden="true" />
-                  {stepText()}
-                </p>
               </div>
             </div>
           )}

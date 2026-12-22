@@ -13,17 +13,19 @@ are open-access; the questions and their expected answers are in the repository.
 | Model and version | Right, of 22 | Wrong | Refused though the paper answers | Rightly refused, of 4 | Each |
 |---|---|---|---|---|---|
 | Qwen3-4B, before the changes below | 13 | 8 | 1 | 4 | 22 s |
-| Qwen3-4B, with them | **19** | 3 | 0 | 3 | 30 s |
+| Qwen3-4B, with them | 19 | 3 | 0 | 3 | 30 s |
+| Qwen3-4B, and with the rows asked for of long tables | **21** | 1 | 0 | 4 | 29 s |
 | LFM2.5-1.2B, with them | **0** | 15 | 7 | 0 | 6 s |
 
 What changed after 0.1.0-alpha: the app looks up tables cell by cell before the model writes, works out differences
 itself, and checks every number of the answer against its own row and column. This needs the page models
-(Settings, or the first-run setup); without them a table is only text.
+(Settings, or the first-run setup); without them a table is only text. Since then a table too long for the
+model is no longer left out: it gets the rows and columns the question asks for.
 
 ## Other questions
 
 63 questions on what papers say, with Qwen3-4B: the page that holds the answer is cited in 52 of 55, the
-expected words are in 52 of 55, and all 8 the papers cannot answer are refused.
+expected words are in 51 of 55, and all 8 the papers cannot answer are refused.
 
 ## What still goes wrong
 
@@ -31,11 +33,10 @@ expected words are in 52 of 55, and all 8 the papers cannot answer are refused.
   Open the page for anything you will use.
 - "Supported" means that the numbers and pages passed the checks. A weak model can write sentences that
   pass and answer nothing: LFM2.5-1.2B did so often.
-- One question a paper does not answer was answered: asked for the error of a model it does not test, the
-  chat gave that of another model.
 - Of two training times both were right, but the difference asked for was not given.
-- An entry of a table with several panels was read wrongly, and the highest value of a column was not
-  used although it had been found.
+- Asked for one entry of a table with several panels, the chat gave the right one and, beside it, a number
+  from another part of the paper.
+- Some right answers are marked "not supported by the passages": the check is stricter than it should be.
 
 ## Memory and small computers
 
@@ -70,4 +71,4 @@ node e2e/memory.mjs <reader.exe> <scratch-dir> <out-dir>
 ```
 
 The design behind it: [table numbers](design/table-numbers-2026-12-22.md),
-[tools over papers](design/harness-2026-12-22.md).
+[rows of long tables](design/table-rows-2026-12-22.md), [tools over papers](design/harness-2026-12-22.md).

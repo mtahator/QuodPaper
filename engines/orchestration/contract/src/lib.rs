@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this contract.
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 /// Command names.
 pub mod commands {
@@ -22,6 +22,12 @@ pub mod commands {
 }
 
 /// Error kinds.
+pub mod events {
+    /// What a tool is doing for a question of a chat, for the person: `Looking`.
+    pub const LOOKING: &str = "orchestration.looking";
+}
+
+/// Kinds of errors.
 pub mod errors {
     /// No tool of that name.
     pub const NO_TOOL: &str = "no_tool";
@@ -122,6 +128,15 @@ pub enum ChosenBy {
     Rules,
     /// The language model, from the tools not used yet.
     Model,
+}
+
+/// Event `orchestration.looking`, while the tools look for a question of `orchestration.chat`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Looking {
+    /// The stream id of the question.
+    pub id: String,
+    /// What is being done: "Reading Table 1 (page 14)".
+    pub detail: String,
 }
 
 /// One use of a tool, as the trace keeps it.

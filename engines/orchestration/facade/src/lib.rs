@@ -174,6 +174,7 @@ impl Orchestration {
 
     /// Use one tool. Only a tool that does not exist, an empty query or a cancelled call is an
     /// error; what goes wrong inside the tool is `unavailable`, with the reason.
+    #[allow(clippy::too_many_arguments)] // one use: what, where, how much, until when, for whom
     async fn run(
         &self,
         cx: &Cx,
@@ -182,6 +183,7 @@ impl Orchestration {
         papers: &[PaperItem],
         limit: u32,
         until: i64,
+        stream: Option<&str>,
     ) -> Result<ToolResult, CommandError> {
         let tool = self
             .tools
@@ -203,6 +205,7 @@ impl Orchestration {
             .find(Ask {
                 cx,
                 link: self.link(),
+                stream,
                 query,
                 papers,
                 limit,
@@ -239,6 +242,7 @@ impl Orchestration {
             &papers,
             i.limit.unwrap_or(FACTS),
             until,
+            None,
         )
         .await
     }
@@ -249,7 +253,7 @@ impl Orchestration {
     /// An empty question, or the library cannot be read.
     pub async fn gather(&self, cx: &Cx, i: GatherRequest) -> Result<Gathered, CommandError> {
         let papers = self.papers(cx, i.papers.as_deref(), None).await?;
-        self.collect(cx, &i.question, &papers, true).await
+        self.collect(cx, &i.question, &papers, true, None).await
     }
 
     /// The tools of the rules, then those the model chooses while nothing is found. `passages`:
@@ -260,6 +264,7 @@ impl Orchestration {
         question: &str,
         papers: &[PaperItem],
         passages: bool,
+        stream: Option<&str>,
     ) -> Result<Gathered, CommandError> {
         let question = question.trim();
         if question.is_empty() {
@@ -277,8 +282,17 @@ impl Orchestration {
             first.push((route::SEARCH.into(), question.into()));
         }
         for (tool, query) in first {
-            self.step(cx, &mut out, &tool, &query, ChosenBy::Rules, papers, until)
-                .await?;
+            self.step(
+                cx,
+                &mut out,
+                &tool,
+                &query,
+                ChosenBy::Rules,
+                papers,
+                until,
+                stream,
+            )
+            .await?;
         }
         // A question no rule is sure of is one for the passages, not for a choice that costs seconds.
         if known && out.facts.is_empty() {
@@ -296,8 +310,17 @@ impl Orchestration {
                 else {
                     break;
                 };
-                self.step(cx, &mut out, &tool, &query, ChosenBy::Model, papers, until)
-                    .await?;
+                self.step(
+                    cx,
+                    &mut out,
+                    &tool,
+                    &query,
+                    ChosenBy::Model,
+                    papers,
+                    until,
+                    stream,
+                )
+                .await?;
                 if !out.facts.is_empty() {
                     break;
                 }
@@ -316,8 +339,11 @@ impl Orchestration {
         chosen_by: ChosenBy,
         papers: &[PaperItem],
         until: i64,
+        stream: Option<&str>,
     ) -> Result<(), CommandError> {
-        let r = self.run(cx, tool, query, papers, FACTS, until).await?;
+        let r = self
+            .run(cx, tool, query, papers, FACTS, until, stream)
+            .await?;
         out.trace.push(ToolCall {
             tool: r.tool,
             query: query.to_string(),
@@ -439,7 +465,10 @@ impl Orchestration {
         let papers = self
             .papers(cx, scope.papers.as_deref(), scope.collection.as_deref())
             .await?;
-        let got = self.collect(cx, &i.question, &papers, false).await?;
+        let stream = i.stream.as_ref().map(|s| s.id.as_str());
+        let got = self
+            .collect(cx, &i.question, &papers, false, stream)
+            .await?;
         let mut tables = 0;
         let facts = got
             .facts

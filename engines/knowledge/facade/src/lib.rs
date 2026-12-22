@@ -818,6 +818,7 @@ mod prompt_tests {
             include_str!("find.rs"),
             include_str!("matrix.rs"),
             include_str!("reading.rs"),
+            include_str!("tables.rs"),
         ]
         .concat();
         let prompts = PROMPTS.all().unwrap();

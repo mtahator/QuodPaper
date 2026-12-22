@@ -250,10 +250,31 @@ async fn answers_with_the_real_model() {
     let (mut right, mut wrong, mut n, mut refused, mut not, mut ms) = (0, 0, 0, 0, 0, 0);
     for c in &all {
         let t0 = Instant::now();
-        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] } });
+        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "stream": { "id": "s" } });
+        let mut said = l.bus.events().subscribe("");
+        let steps = tokio::spawn(async move {
+            let mut out = vec![];
+            loop {
+                match said.recv().await {
+                    ep_bus::Recv::Event(e) => {
+                        if let Some(d) = e.data["detail"].as_str() {
+                            out.push(format!("{:>6} ms  {d}", t0.elapsed().as_millis()));
+                        }
+                        if e.kind == "knowledge.chatting" && e.data["step"] == "done" {
+                            return out;
+                        }
+                    }
+                    ep_bus::Recv::Missed(_) => {}
+                    ep_bus::Recv::Closed => return out,
+                }
+            }
+        });
         let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
         let took = t0.elapsed().as_millis();
         ms += took;
+        for s in steps.await.unwrap() {
+            println!("     {s}");
+        }
         let declined = t.status == TurnStatus::CannotAnswer;
         let ok = if c.answerable {
             n += 1;

@@ -5,6 +5,10 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 
+mod part;
+
+pub use part::{Keyed, Part};
+
 use crate::cites::{cites, without_cites};
 use crate::markdown::{line_mark, prose};
 use crate::squash;
@@ -23,6 +27,8 @@ pub struct CellTable {
     pub rows: Vec<String>,
     /// Cells by rows, the headings left out.
     pub cells: Vec<Vec<String>>,
+    /// Headings over the first rows that name no column: "Panel A".
+    over: Vec<String>,
     /// Words for a name, from the caption: "room temperature (Tr)".
     aliases: Vec<(String, String)>,
 }
@@ -202,6 +208,15 @@ impl CellTable {
             filled.collect::<HashSet<_>>().len() > 1
         };
         let heads: Vec<&Vec<String>> = grid[..from].iter().filter(several).collect();
+        // It may be said once, or in every column it spans.
+        let lone =
+            |r: &&Vec<String>| !several(r) && r.first().is_some_and(|c| !c.trim().is_empty());
+        let over = grid[..from]
+            .iter()
+            .filter(lone)
+            .map(|r| squash(&r[0]))
+            .filter(|h| label.is_empty() || !h.starts_with(&squash(label)))
+            .collect();
         let columns: Vec<String> = (0..width)
             .map(|j| {
                 let above = heads
@@ -228,6 +243,7 @@ impl CellTable {
             columns,
             rows,
             cells,
+            over,
             aliases,
         })
     }
@@ -287,9 +303,14 @@ impl CellTable {
                 }
             }
         };
+        // "At T = 1.5 the error is 68.4" says nothing about a T of 68.4.
+        let settings = self.settings();
         let axes = [(Axis::Column, &self.columns, 1), (Axis::Row, &self.rows, 0)];
         for (axis, list, skip) in axes {
             for (id, name) in list.iter().enumerate().skip(skip) {
+                if matches!(axis, Axis::Column) && settings.contains(&id) {
+                    continue;
+                }
                 add(name, axis, id);
                 for (alias, of) in &self.aliases {
                     if same(of, name) {
