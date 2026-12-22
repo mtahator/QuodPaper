@@ -92,7 +92,8 @@ test("the notebook and the answers read the same formulas", () => {
     ["from $5-$10 a day", []],
     ["$1.2 billion (in 2015 US$) in all", []],
     ["a \\$ sign, $a \\$ b$", ["a \\$ b"]],
-    ["$$x $$ is not closed", []],
+    ["so $$ x $$ is shown", ["x"]],
+    ["$$ $$ is empty", []],
   ];
   for (const [line, latex] of cases) {
     assert.deepEqual(formulasIn(line).map((f) => f.latex), latex, `notebook: ${line}`);
