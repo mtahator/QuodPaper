@@ -36,7 +36,8 @@ practice: test release
 - `cargo xtask fetch-natives <name…>` and `cargo xtask fetch-models` fill `.natives/`; `cargo xtask gen` writes schemas and TypeScript bindings; `cargo xtask arch-check` checks layering.
 - Lint is `-D warnings`, clippy pedantic, unsafe forbidden; also `cargo machete` and `cargo deny check`.
 - UI: `npm run build`/`lint` in `ui/`; design tokens only (a raw colour fails the lint).
-- End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; one `.mjs` per suite in `e2e/` (`lib.mjs` is shared).
+- End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; a suite is a file of `e2e/` that calls `suite()` (#harness).
+- Every check of a change: `cargo xtask check` (`--fast` while working), the one list (#harness).
 - Test runs of the app set `EP_DATA_DIR` (own data, no single-instance).
 - PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF` (the first working name, kept so the file type survives updates), a file type of its own (`tauri.conf.json`), not a shared "PDF document".
 - best: what started the app is in its log — `test:the_program_that_started_the_tests_is_found`
@@ -795,6 +796,20 @@ practice: engine command data panel dialog setting ai longwork
 - best: the paper's own methods by the model are kept only on its own words — `test:the_prompt_gives_the_abstract_then_the_method_part` `test:a_method_is_taken_only_with_its_name_in_a_quote_of_the_paper`
 - best: page one gives the title and the arXiv id, and a summary's number is checked next to its name — `test:the_arxiv_stamp_gives_the_id_without_its_version` `test:the_title_is_the_largest_lines_of_the_top_of_page_one` `test:a_template_sentence_is_no_title` `test:a_number_given_for_another_name_is_wrong`
 check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections-adapter-pack -p ep-connections` · `cargo xtask arch-check` · `cargo xtask eval connections` · `cargo xtask wiki-pack sample` · `node e2e/connections.mjs` · `node e2e/connections-fixtures.mjs` (measures the fixture papers for `eval connections`)
+
+## #harness One harness of the suites, one list of checks
+tags: e2e, suite, harness, check, release, ci, budgets, perf, chromium, page driver
+connects: #commands #golden #viewer
+practice: test release
+- `e2e/lib.mjs` `suite(name, run)` owns the arguments, clean folders, port, app, checks, pictures, report and exit code; the page driver is `e2e/lib/page.mjs` (keys, real clicks, theme, text selection), the start of the app `e2e/lib/app.mjs`. A tool in `e2e/` that is not a suite (`connections-fixtures.mjs`) calls no `suite(` and is run by nobody else.
+- `cargo xtask check` (`xtask/src/checks.rs`) is the list of checks; `cargo xtask release` runs it, then the app, every suite and the installer. Quality figures are `cargo xtask eval` (#golden).
+- The harness is tested without the app, on a stand-in one (the computer's Chromium, `EP_CHROMIUM`): `node --test e2e/tests/*.test.mjs`. On Windows those tests are skipped; the Linux CI runs them.
+- best: a failed check, a thrown error, an exception of the page or a run without a check fails the suite, and the app is closed in every case — `test:a_passing_suite_exits_zero_and_closes_the_app` `test:a_failed_check_fails_the_run` `test:a_thrown_error_fails_the_run_and_closes_the_app` `test:an_error_outside_the_flow_fails_the_run` `test:an_uncaught_exception_of_the_page_fails_the_run` `test:a_run_without_a_check_fails` `test:an_app_that_does_not_start_fails_the_run`
+- best: a part that fails leaves the next to run, and a check that failed once stays failed — `test:a_failing_phase_leaves_the_next_one_to_run` `test:a_check_that_failed_once_stays_failed`
+- best: only a file that calls `suite(` is run as a suite — `test:a_tool_in_e2e_is_not_a_suite` `test:a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer`
+- best: a check must be able to fail: a measurement that failed is over budget, page code keeps its backslashes, a tool gives the quotes there are — `test:a_measurement_that_failed_is_over_budget` `test:no_pattern_loses_its_backslash_in_page_code` `test:a_newline_is_looked_for_as_a_newline` `test:the_fixtures_tool_carries_the_quotes_of_the_methods`
+- best: CI runs every check of the list — `test:ci_runs_every_check_of_the_list` `test:every_check_runs_and_the_failed_ones_are_named`
+check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha
