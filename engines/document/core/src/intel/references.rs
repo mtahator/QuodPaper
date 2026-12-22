@@ -57,6 +57,13 @@ fn start(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
     found
 }
 
+/// The heading the reference list was found after ("References", "Literature Cited" …).
+#[must_use]
+pub fn heading(pages: &[Vec<Line>]) -> Option<&Line> {
+    let (page, after) = start(pages)?;
+    pages.get(page)?.get(after.checked_sub(1)?)
+}
+
 /// Lines of the reference list, in order, until the appendix.
 fn list_lines(pages: &[Vec<Line>]) -> Vec<Line> {
     let Some((p0, l0)) = start(pages) else {
@@ -322,7 +329,8 @@ fn entry(index: u32, g: &[Line], st: Style) -> Reference {
     });
     let doi = DOI
         .captures(&joined)
-        .map(|c| c[1].trim_end_matches(['.', ')']).to_lowercase());
+        .and_then(|c| ep_text::ids::doi(c[1].trim_end_matches(['.', ')'])));
+    // Not `ep_text::ids::arxiv`: an entry keeps the version it cites ("2111.12066v2").
     let arxiv = ARXIV.captures(&text).map(|c| c[1].to_string());
     let url = URL
         .find(&text)

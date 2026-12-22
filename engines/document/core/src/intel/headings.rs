@@ -49,7 +49,7 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap_or_else(|_| unreachable!())
 });
 
-fn roman_value(s: &str) -> u32 {
+pub(super) fn roman_value(s: &str) -> u32 {
     let v = |c| match c {
         'I' => 1,
         'V' => 5,

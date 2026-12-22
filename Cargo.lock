@@ -1484,6 +1484,7 @@ dependencies = [
  "ep-document-core",
  "ep-store",
  "ep-testkit",
+ "ep-text",
  "ep-types",
  "lopdf",
  "parking_lot 0.13.0",
@@ -1543,6 +1544,7 @@ name = "ep-document-core"
 version = "0.1.0"
 dependencies = [
  "ep-document-contract",
+ "ep-text",
  "ep-types",
  "proptest",
  "regex",

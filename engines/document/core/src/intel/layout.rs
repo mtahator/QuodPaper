@@ -296,7 +296,7 @@ pub fn clean_math_text(t: &str) -> String {
             }
         })
         .collect();
-    let out = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let out = ep_text::squash(&kept);
     if out.chars().any(char::is_alphanumeric) {
         out
     } else {
