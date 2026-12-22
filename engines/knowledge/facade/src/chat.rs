@@ -1278,7 +1278,7 @@ impl Knowledge {
         let papers: Vec<PaperId> =
             papers.unwrap_or_else(|| turn.cites.iter().map(|c| c.paper).collect());
         self.save_chat(&chat, &papers).await?;
-        self.remember_turn(cx, &turn, &papers).await;
+        self.remember_turn(cx, &chat.id, &turn, &papers).await;
         self.say_chat(
             cx,
             sid,

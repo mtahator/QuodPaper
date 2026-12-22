@@ -3152,6 +3152,22 @@ export interface PaperFile {
   paper: PaperId;
 }
 
+/** A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading. */
+export interface PaperHeading {
+  /** 1 for top level. */
+  depth: number;
+  /** One past the last character of the heading line (of its first line, if it wraps). */
+  end: number;
+  /** "4.2", "II", "A", or empty for unnumbered names. */
+  number: string;
+  /** 1-based page of the heading line. */
+  page: number;
+  /** First character of the heading line in that page's text. */
+  start: number;
+  /** Heading text without the number. */
+  title: string;
+}
+
 /**
  * A paper (a PDF in the library or a project).
  * 
@@ -3184,6 +3200,35 @@ export type PaperNotes = {
   text: string;
   /** Increases with every save; 0 when nothing was written yet. */
   version: number;
+};
+
+/** One page of `PaperText`: the fields of `PageText`, and what is known about them. */
+export type PaperPage = {
+  /**
+   * One box per character (`[x0, y0, x1, y1]`), or `None` for generated characters such as
+   * line breaks.
+   */
+  boxes: (number[] | null)[];
+  /**
+   * Running heads and feet, page numbers, side strips and print notes, as ranges of `text`,
+   * in order.
+   */
+  furniture: TextRange[];
+  /** Lines. */
+  lines: TextSpan[];
+  /** 1-based page. */
+  page: number;
+  /** Where the text came from. */
+  source: TextSource;
+  /**
+   * The characters, in content order, except that a line holding right-to-left letters is in
+   * reading order. Line ends are `\n`; a soft hyphen is U+00AD.
+   */
+  text: string;
+  /** Characters the font could not map to text (U+FFFD, private use); never quote these. */
+  unknown: number;
+  /** Words. */
+  words: TextSpan[];
 };
 
 /** What a profile holds, in numbers (`connections.profile_paper` output). */
@@ -3256,6 +3301,32 @@ export interface PaperSymbol {
   preview: string;
   /** As the paper prints it. */
   printed: string;
+}
+
+/** Output of `document.paper_text`: the text of a whole paper. */
+export interface PaperText {
+  /** Section headings, in order. */
+  headings: PaperHeading[];
+  /** Every page, in order. */
+  pages: PaperPage[];
+  /**
+   * Changes exactly when the text does (a scanned page was recognised, or the rules changed):
+   * key what is derived from this text by it.
+   */
+  text_version: string;
+}
+
+/** Input of `document.paper_text`. */
+export interface PaperTextRequest {
+  /** Nobody is waiting: pages that are looked at go first. */
+  background?: boolean;
+  /** The stored PDF. */
+  file: BlobRef;
+  /**
+   * Leave out the character boxes and words (much smaller): each page's `boxes` and `words`
+   * come back empty.
+   */
+  text_only?: boolean;
 }
 
 /** A few sentences of a paper with their place on the page. */
@@ -3460,6 +3531,8 @@ export type Provenance = {
   assets?: string[];
   /** When. */
   at_ms: number;
+  /** The chat a question or an answer belongs to. */
+  chat?: string | null;
   /** The person's correction, kept beside the original. */
   edited?: string | null;
   /** Letters, digits and `-`. */
@@ -4294,6 +4367,17 @@ export interface TermUsage {
   /** The other places, in page order. */
   uses: Use[];
 }
+
+/** Characters `[start, end)` of one page's text (characters, as `TextSpan`, not bytes). */
+export interface TextRange {
+  /** One past the last character. */
+  end: number;
+  /** First character. */
+  start: number;
+}
+
+/** Where the text of a page came from. */
+export type TextSource = "pdf" | "ocr" | "unread";
 
 /** A run of characters (a word or a line) and its box. */
 export interface TextSpan {

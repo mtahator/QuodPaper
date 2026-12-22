@@ -18,8 +18,10 @@ const PAGES: [&str; 2] = [
     "Methods\n\nWe ran a prospective cohort study of 312 households in Uppsala. Survey answers came from the Swedish Housing Panel 2019 wave. Analyses used R 4.3.0 with a linear mixed-effects model; p values were Bonferroni-corrected.",
 ];
 
-fn text(page: usize) -> Value {
-    let t = PAGES[page - 1];
+const GREEK: &str = "αβγδεζηθικλμνξοπρστυφχψω αβγδεζηθικλμνξοπρστυφχψω αβγδεζηθικλμνξοπρστυφχψω";
+
+fn text(pages: [&str; 2], page: usize) -> Value {
+    let t = pages[page - 1];
     let boxes: Vec<Value> = (0..t.chars().count())
         .map(|i| {
             let x = f32::from(u16::try_from(i % 100).unwrap()) * 5.0;
@@ -48,14 +50,19 @@ fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sy
 }
 
 fn world(replay: Replay) -> Arc<Bus> {
+    world_of(PAGES, replay)
+}
+
+fn world_of(pages: [&'static str; 2], replay: Replay) -> Arc<Bus> {
     let bus = Arc::new(Bus::default());
-    on(
-        &bus,
-        "document.info",
-        |_| json!({ "pages": 2, "sizes": [{ "width": 600.0, "height": 800.0 }, { "width": 600.0, "height": 800.0 }], "encrypted": false }),
-    );
-    on(&bus, "document.text", |i| {
-        text(usize::try_from(i["page"].as_u64().unwrap()).unwrap())
+    on(&bus, "document.paper_text", move |_| {
+        let page = |n| {
+            let mut p = text(pages, n);
+            p["source"] = json!("pdf");
+            p["furniture"] = json!([]);
+            p
+        };
+        json!({ "text_version": "1", "pages": [page(1), page(2)], "headings": [] })
     });
     Inference::with_backend(Arc::new(replay))
         .register(&bus)
@@ -128,4 +135,18 @@ async fn every_line_has_a_quote_from_the_paper() {
         assert!(squash(&all).contains(&squash(&l.quote)), "{l:?}");
         assert!(l.quote.contains(&l.value), "{l:?}");
     }
+}
+
+/// The part shown to the model begins at the methods, also after letters of more than one byte.
+#[tokio::test]
+async fn the_model_is_shown_the_methods_first() {
+    let replay = Replay::new().on("methods.card", r#"{"lines":[]}"#);
+    let bus = world_of([GREEK, PAGES[1]], replay.clone());
+    card(&bus, true).await;
+    let asked = replay.seen().pop().unwrap();
+    let said: String = asked.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(
+        said.contains("Methods\n\nWe ran a prospective cohort study"),
+        "{said}"
+    );
 }

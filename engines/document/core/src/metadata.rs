@@ -26,12 +26,11 @@ pub struct RawMetadata {
 }
 
 fn tidy(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    ep_text::squash(
+        &s.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>(),
+    )
 }
 
 /// A title worth showing, or `None`.
@@ -115,7 +114,7 @@ pub fn split_authors(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// The first DOI in `text`, lowercase, without a resolver prefix.
+/// The first DOI in `text`, in its one spelling (`ep_text::ids::doi`).
 #[must_use]
 pub fn find_doi(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
@@ -147,8 +146,8 @@ pub fn find_doi(text: &str) -> Option<String> {
                 _ => break,
             }
         }
-        if !suffix.is_empty() {
-            return Some(format!("10.{}/{}", &rest[..digits], suffix));
+        if let Some(doi) = ep_text::ids::doi(&format!("10.{}/{}", &rest[..digits], suffix)) {
+            return Some(doi);
         }
     }
     None
@@ -168,31 +167,8 @@ pub fn find_arxiv(text: &str) -> Option<String> {
             .chars()
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '-'))
             .collect();
-        let id = id.trim_end_matches('.');
-        // Without its version ("v1").
-        let id = match id.rfind('v') {
-            Some(v)
-                if v > 0 && id[v + 1..].chars().all(|c| c.is_ascii_digit()) && v + 1 < id.len() =>
-            {
-                &id[..v]
-            }
-            _ => id,
-        };
-        let new = id.split_once('.').is_some_and(|(a, b)| {
-            a.len() == 4
-                && a.chars().all(|c| c.is_ascii_digit())
-                && (4..=5).contains(&b.len())
-                && b.chars().all(|c| c.is_ascii_digit())
-        });
-        let old = id.split_once('/').is_some_and(|(a, b)| {
-            !a.is_empty()
-                && a.chars()
-                    .all(|c| c.is_ascii_lowercase() || c == '-' || c == '.')
-                && b.len() == 7
-                && b.chars().all(|c| c.is_ascii_digit())
-        });
-        if new || old {
-            return Some(id.to_owned());
+        if let Some(id) = ep_text::ids::arxiv(&id) {
+            return Some(id);
         }
     }
     None

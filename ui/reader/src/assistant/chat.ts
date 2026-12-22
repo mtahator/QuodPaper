@@ -95,13 +95,14 @@ export async function loadChats(paper: string): Promise<void> {
   setChats(await bus("knowledge.chats", { scope: { papers: [paper] } }).catch(() => []));
 }
 
-/** Show a kept chat. */
-export async function openChat(id: string): Promise<void> {
+/** Show a kept chat; whether it is still there. */
+export async function openChat(id: string): Promise<boolean> {
   stopAnswer();
   const c = await bus("knowledge.chat", { id }).catch(() => null);
   setChat(c);
   if (c) setScope(c.scope);
   setFailure(null);
+  return c !== null;
 }
 
 /** Ask a question in the chat in view (a new chat when none); `outside`: the papers could not answer

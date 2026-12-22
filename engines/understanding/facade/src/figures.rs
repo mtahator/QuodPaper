@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::objects::Target;
 use super::prompts::prompts;
-use super::{Understanding, failed, head, ms, squash};
+use super::{Understanding, head, ms, squash};
 
 /// Most pictures at once.
 const MOST: usize = 60;
@@ -54,6 +54,7 @@ impl Understanding {
     /// What is kept for this file; nothing when it was seen in another one.
     async fn stored(&self, cx: &Cx, paper: &str, file: &BlobRef) -> Vec<Kept> {
         let all: Vec<Value> = self
+            .link()
             .call(cx, "workspace.get_figures", json!({ "papers": [paper] }))
             .await
             .unwrap_or_default();
@@ -89,18 +90,20 @@ impl Understanding {
             file: file.hash.to_string(),
             figures,
         };
-        self.call::<Value>(
-            cx,
-            "workspace.save_figures",
-            json!({ "paper": paper, "data": data }),
-        )
-        .await
-        .map(|_| ())
+        self.link()
+            .call::<Value>(
+                cx,
+                "workspace.save_figures",
+                json!({ "paper": paper, "data": data }),
+            )
+            .await
+            .map(|_| ())
     }
 
     /// Every figure of the paper, in its order.
     async fn figures(&self, cx: &Cx, file: &BlobRef) -> Result<Vec<DocObject>, CommandError> {
         let c: Contents = self
+            .link()
             .call(cx, "document.contents", json!({ "file": file }))
             .await?;
         Ok(c.figures)
@@ -144,6 +147,7 @@ impl Understanding {
         let mut out = vec![];
         for r in objects.iter().take(MOST) {
             let here: PageObjects = self
+                .link()
                 .call(
                     cx,
                     "document.objects",
@@ -151,7 +155,9 @@ impl Understanding {
                 )
                 .await?;
             let o = here.objects.into_iter().find(|o| o.id == r.id);
-            out.push(o.ok_or_else(|| failed(errors::NO_OBJECT, "this figure is not there"))?);
+            out.push(o.ok_or_else(|| {
+                CommandError::failed(errors::NO_OBJECT, "this figure is not there")
+            })?);
         }
         Ok(out)
     }
@@ -167,7 +173,7 @@ impl Understanding {
     ) -> Result<FiguresSeen, CommandError> {
         let started = Instant::now();
         if !i.consent {
-            return Err(failed(
+            return Err(CommandError::failed(
                 "consent_needed",
                 "pictures are only looked at when the user agrees",
             ));
@@ -178,7 +184,7 @@ impl Understanding {
             let mut pictures = vec![];
             for o in &wanted {
                 let input = json!({ "file": i.file, "page": o.rect.page, "rect": o.rect, "exact": true, "width_px": WIDTH });
-                let hit: RegionHit = self.call(cx, "document.region", input).await?;
+                let hit: RegionHit = self.link().call(cx, "document.region", input).await?;
                 let caption = o.text.as_deref().map(squash).filter(|t| !t.is_empty());
                 pictures.push(Picture {
                     image: hit.image,
@@ -212,7 +218,10 @@ impl Understanding {
     ) -> Result<String, CommandError> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = format!("figures:{}", NEXT.fetch_add(1, Ordering::Relaxed));
-        let models: Value = self.call(cx, "inference.models", Value::Null).await?;
+        let models: Value = self
+            .link()
+            .call(cx, "inference.models", Value::Null)
+            .await?;
         let model = models["vision"]["id"]
             .as_str()
             .unwrap_or_default()
@@ -223,7 +232,7 @@ impl Understanding {
             wanted,
         };
         say.looking(self, cx, 0, "");
-        let mut sub = self.bus()?.events().subscribe("inference.");
+        let mut sub = self.link().bus()?.events().subscribe("inference.");
         let request = VisionRead {
             pictures,
             consent: true,
@@ -232,7 +241,9 @@ impl Understanding {
             stream: Some(Stream { id: id.clone() }),
         };
         let request = serde_json::to_value(&request).unwrap_or_default();
-        let call = self.call::<VisionAnswer>(cx, "inference.vision_read", request);
+        let call = self
+            .link()
+            .call::<VisionAnswer>(cx, "inference.vision_read", request);
         tokio::pin!(call);
         let (mut done, mut text) = (0, String::new());
         let answer = loop {
@@ -286,12 +297,7 @@ impl Understanding {
         model: &str,
     ) {
         // The call may have been cancelled; keeping is not.
-        let own = Cx::new(
-            cx.actor.clone(),
-            cx.correlation,
-            cx.clock.clone(),
-            cx.ids.clone(),
-        );
+        let own = cx.detached();
         let mut left = wanted.iter();
         while let Ok(Recv::Event(e)) =
             tokio::time::timeout(std::time::Duration::from_millis(20), sub.recv()).await
@@ -343,12 +349,12 @@ struct Say<'a> {
 
 impl Say<'_> {
     fn looking(&self, u: &Understanding, cx: &Cx, done: usize, text: &str) {
-        if let (Some(id), Ok(bus)) = (self.id, u.bus()) {
+        if let Some(id) = self.id {
             let label = self.wanted.get(done).and_then(|o| o.label.clone());
-            bus.events().publish(
+            u.link().publish(
+                cx,
                 events::LOOKING,
                 json!({ "id": id, "done": done, "total": self.wanted.len(), "label": label, "text": text }),
-                cx.clock.now_ms(),
             );
         }
     }

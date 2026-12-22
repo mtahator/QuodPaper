@@ -3,6 +3,9 @@
 
 use std::collections::BTreeSet;
 
+pub use ep_text::cites::{cites, without_cites};
+use ep_text::markdown::{line_mark, prose};
+
 use crate::check::wrong_numbers;
 use crate::split::sentences;
 use crate::tables::Fault;
@@ -102,64 +105,6 @@ pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (St
     (text, shown)
 }
 
-/// The numbers an answer cites: `[3]`, `[2, 5]`, `[2-4]`, `[2–4]`, in order, each once.
-#[must_use]
-pub fn cites(answer: &str) -> Vec<u32> {
-    let mut out: Vec<u32> = vec![];
-    for inner in brackets(answer) {
-        for part in inner.split(',') {
-            let part = part.trim();
-            if let Some((a, b)) = part.split_once(['-', '–']) {
-                if let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>())
-                    && a <= b
-                    && b - a < 20
-                {
-                    for n in a..=b {
-                        if !out.contains(&n) {
-                            out.push(n);
-                        }
-                    }
-                }
-            } else if let Ok(n) = part.parse::<u32>()
-                && !out.contains(&n)
-            {
-                out.push(n);
-            }
-        }
-    }
-    out
-}
-
-/// What is inside `[...]` that holds only digits, commas, dashes and spaces.
-fn brackets(s: &str) -> Vec<&str> {
-    let mut out = vec![];
-    let mut rest = s;
-    while let Some(a) = rest.find('[') {
-        let after = &rest[a + 1..];
-        let Some(b) = after.find(']') else { break };
-        let inner = &after[..b];
-        if !inner.is_empty()
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | '–' | ' '))
-        {
-            out.push(inner);
-        }
-        rest = &after[b + 1..];
-    }
-    out
-}
-
-/// The answer without its cite marks.
-#[must_use]
-pub fn without_cites(answer: &str) -> String {
-    let mut s = answer.to_string();
-    for inner in brackets(answer) {
-        s = s.replace(&format!("[{inner}]"), "");
-    }
-    crate::squash(&s.replace(" .", ".").replace(" ,", ","))
-}
-
 /// The answer checked against what it cites: a sentence holding a number that none of its cites
 /// (or, without cites of its own, none of the answer's cites) holds is taken out. Returns the kept
 /// answer and the cites whose numbers were wrongly taken.
@@ -197,75 +142,6 @@ pub struct Checked {
     pub wrong: BTreeSet<u32>,
     /// Paragraphs and list items citing nothing.
     pub uncited: u32,
-}
-
-/// The mark a Markdown line starts with (indent, quote, bullet, number, task box) and the rest.
-pub(crate) fn line_mark(line: &str) -> (&str, &str) {
-    let b = line.as_bytes();
-    let mut i = 0;
-    let skip_spaces = |i: &mut usize| {
-        while *i < b.len() && b[*i] == b' ' {
-            *i += 1;
-        }
-    };
-    skip_spaces(&mut i);
-    while i < b.len() && b[i] == b'>' {
-        i += 1;
-        skip_spaces(&mut i);
-    }
-    if i + 1 < b.len() && matches!(b[i], b'-' | b'*' | b'+') && b[i + 1] == b' ' {
-        i += 2;
-    } else {
-        let d = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if d > 0
-            && d < 4
-            && i + d + 1 < b.len()
-            && matches!(b[i + d], b'.' | b')')
-            && b[i + d + 1] == b' '
-        {
-            i += d + 2;
-        }
-    }
-    let rest = &line[i..];
-    for box_ in ["[ ] ", "[x] ", "[X] "] {
-        if rest.starts_with(box_) {
-            i += 4;
-        }
-    }
-    line.split_at(i)
-}
-
-/// What a sentence says in words: formulas and inline code taken out (their digits are not
-/// claims taken from a source).
-pub(crate) fn prose(s: &str) -> String {
-    let mut out = String::new();
-    let mut skip: Option<char> = None;
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match skip {
-            Some(end) => {
-                if c == end {
-                    skip = None;
-                    if end == '$' && chars.peek() == Some(&'$') {
-                        chars.next();
-                    }
-                }
-            }
-            None if c == '`'
-                || (c == '$'
-                    && chars
-                        .peek()
-                        .is_some_and(|n| !n.is_ascii_digit() && *n != ' ')) =>
-            {
-                skip = Some(c);
-                if c == '$' && chars.peek() == Some(&'$') {
-                    chars.next();
-                }
-            }
-            None => out.push(c),
-        }
-    }
-    out
 }
 
 /// The answer checked line by line: fenced code, display formulas, headings and rules are kept

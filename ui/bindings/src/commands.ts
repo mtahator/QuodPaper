@@ -87,6 +87,8 @@ export interface Commands {
   "document.ocr": { input: T.FileOnly; output: T.Ocred };
   /** The PDF's bookmarks */
   "document.outline": { input: T.FileRequest; output: T.OutlineItem[] };
+  /** The text of every page at once, with furniture and section headings */
+  "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */

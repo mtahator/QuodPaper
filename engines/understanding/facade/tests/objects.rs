@@ -571,6 +571,27 @@ async fn a_table_and_a_paragraph_are_explained() {
     );
 }
 
+/// The numbers of a table explanation are those of the row they are said of, whatever the model's
+/// own check says: corrected once, and taken out when still wrong.
+#[tokio::test]
+async fn what_is_said_of_a_table_agrees_with_its_cells() {
+    let wrong = " the error of two models. The RMSE of PINN is 0.52 K.";
+    let explained = async |again: &str| {
+        let replay = Replay::new()
+            .on("explain.table", wrong)
+            .on("explain.table.check", "OK")
+            .on("explain.table.correct", again);
+        world(None, replay).explain("p1-table-1").await
+    };
+    let r = explained("Table 1 gives the error of two models. The RMSE of PINN is 0.31 K.").await;
+    assert!(r.text.contains("PINN is 0.31 K"), "{}", r.text);
+    assert_eq!((r.status, r.left_out), (ExplainStatus::Corrected, 0));
+    let r = explained("Table 1 gives the error of two models. The RMSE of PINN is 0.52 K.").await;
+    assert!(!r.text.contains("0.52"), "{}", r.text);
+    assert!(r.text.contains("the error of two models."), "{}", r.text);
+    assert_eq!((r.status, r.left_out), (ExplainStatus::Corrected, 1));
+}
+
 #[tokio::test]
 async fn an_equation_has_its_symbols_and_its_units() {
     let w = world(

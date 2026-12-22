@@ -14,17 +14,18 @@ mod methods;
 mod notes;
 mod objects;
 mod prompts;
-mod sensitivity;
 mod sorting;
 mod tables;
 mod translate;
 
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Instant;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
-use ep_document_contract::{Hit, PageText, SearchResult};
+use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
+use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
+use ep_inference_client::{Marked, Model, Sensitivity};
+use ep_text::{head, squash, tail};
 use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
 use ep_understanding_contract::{
@@ -33,8 +34,6 @@ use ep_understanding_contract::{
     commands as cmd, errors, events,
 };
 use ep_understanding_core::{abbreviations, numbers};
-use parking_lot::RwLock;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use draft::Draft;
@@ -47,42 +46,16 @@ const PASSAGE_CHARS: usize = 400;
 /// The engine.
 #[derive(Default)]
 pub struct Understanding {
-    bus: RwLock<Weak<Bus>>,
-    /// Where each call's text may go.
-    marks: sensitivity::Marks,
+    /// The language models, and through their link the other engines.
+    model: Model,
     /// What was seen in figures is kept by one at a time.
     keeping: tokio::sync::Mutex<()>,
     /// The symbols each paper defines, by file hash, once they are read.
     symbols: parking_lot::Mutex<std::collections::HashMap<String, Vec<contract::PaperSymbol>>>,
 }
 
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 fn ms(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Collapse runs of white space, for comparing text from different extractions.
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn tail(s: &str, n: usize) -> &str {
-    let start = s
-        .char_indices()
-        .rev()
-        .nth(n.saturating_sub(1))
-        .map_or(0, |(i, _)| i);
-    &s[start..]
-}
-
-fn head(s: &str, n: usize) -> &str {
-    s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 
 /// Where a hit stands in its page, found by its letters and digits (spaces, line ends and
@@ -151,17 +124,15 @@ impl Understanding {
         Arc::new(Self::default())
     }
 
-    fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
+    /// The bus, as the engine was registered on it.
+    fn link(&self) -> &Link {
+        self.model.link()
     }
 
-    /// Call another engine's command; cancelling `cx` cancels it too.
     /// Mark this call with the papers whose text it sends to a model (Knowledge decides).
-    async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> sensitivity::Marked {
+    async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> Marked {
         let s = self
+            .link()
             .call::<Value>(
                 cx,
                 "knowledge.sensitivity",
@@ -171,40 +142,19 @@ impl Understanding {
             .ok()
             .and_then(|v| v.get("local_only").and_then(Value::as_bool));
         let s = if s == Some(false) {
-            ep_inference_contract::Sensitivity::Any
+            Sensitivity::Any
         } else {
-            ep_inference_contract::Sensitivity::LocalOnly
+            Sensitivity::LocalOnly
         };
-        self.marks.set(cx, s)
-    }
-
-    async fn call<T: DeserializeOwned>(
-        &self,
-        cx: &Cx,
-        command: &str,
-        input: Value,
-    ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let env = Envelope::new(command, input);
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
+        self.model.mark(cx, s)
     }
 
     fn publish(&self, cx: &Cx, id: &str, phase: &str, text: &str) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(
-                events::EXPLAINING,
-                json!({ "id": id, "phase": phase, "text": text }),
-                cx.clock.now_ms(),
-            );
-        }
+        self.link().publish(
+            cx,
+            events::EXPLAINING,
+            json!({ "id": id, "phase": phase, "text": text }),
+        );
     }
 
     /// `understanding.explained`: an explanation was made (kept as provenance by the Knowledge
@@ -216,28 +166,44 @@ impl Understanding {
         file: &BlobRef,
         paper: Option<&str>,
         page: u32,
-        kind: &str,
+        what: Option<ExplainedKind>,
         about: &str,
         text: &str,
         model: &str,
         evidence: &[Evidence],
     ) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(
+        let version = prompts::prompts().version;
+        let mut assets = match what {
+            None => vec![
+                format!("explain.draft@{version}"),
+                format!("explain.check@{version}"),
+            ],
+            Some(k) => {
+                let name = objects::kind_name(k);
+                vec![
+                    format!("explain.{name}@{version}"),
+                    format!("explain.{name}.check@{version}"),
+                ]
+            }
+        };
+        if what == Some(ExplainedKind::Table) {
+            assets.push(prompts::PROMPTS.used("explain.table.correct"));
+        }
+        self.link().publish(
+                cx,
                 events::EXPLAINED,
                 json!({
                     "file": file.hash.to_string(),
                     "paper": paper,
                     "page": page,
-                    "kind": kind,
+                    "kind": if what.is_some() { "object" } else { "selection" },
+                    "assets": assets,
                     "about": about,
                     "text": text,
                     "model": model,
                     "sources": evidence.iter().map(|e| json!({ "page": e.page, "quote": e.quote })).collect::<Vec<_>>(),
                 }),
-                cx.clock.now_ms(),
-            );
-        }
+        );
     }
 
     /// The text around the selection on its page.
@@ -249,6 +215,7 @@ impl Understanding {
             );
         }
         let Ok(t) = self
+            .link()
             .call::<PageText>(
                 cx,
                 "document.text",
@@ -334,15 +301,30 @@ impl Understanding {
             "limits": { "max_hits": most, "max_hits_per_term": 40 },
             "matching": { "mode": "exact" },
         });
-        self.call::<SearchResult>(cx, "document.search", req)
+        self.link()
+            .call::<SearchResult>(cx, "document.search", req)
             .await
             .map(|r| r.hits)
             .unwrap_or_default()
     }
 
+    /// The first `most` pages of a paper without their running heads and page numbers.
+    async fn paper(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        most: usize,
+        text_only: bool,
+    ) -> Result<Vec<PaperPage>, CommandError> {
+        let input = json!({ "file": file, "text_only": text_only });
+        let read: PaperText = self.link().call(cx, "document.paper_text", input).await?;
+        Ok(read.pages.into_iter().take(most).collect())
+    }
+
     /// The text of a page; empty when it cannot be read.
     async fn page(&self, cx: &Cx, file: &BlobRef, page: u32) -> PageText {
-        self.call(cx, "document.text", json!({ "file": file, "page": page }))
+        self.link()
+            .call(cx, "document.text", json!({ "file": file, "page": page }))
             .await
             .unwrap_or(PageText {
                 page,
@@ -402,7 +384,7 @@ impl Understanding {
         let started = Instant::now();
         let sel = i.selection.trim().to_string();
         if sel.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::EMPTY_SELECTION,
                 "select a word or a sentence first",
             ));
@@ -506,7 +488,7 @@ impl Understanding {
     /// Duplicate names.
     #[allow(clippy::too_many_lines)] // a list
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         let me = self.clone();
         bus.register(
             Spec {
@@ -522,7 +504,7 @@ impl Understanding {
                     let (file, page) = (i.file.clone(), i.page);
                     let r = me.explain_span(&cx, i).await;
                     if let Ok(e) = &r {
-                        me.explained(&cx, &file, None, page, "selection", &e.selection, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, None, page, None, &e.selection, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -596,7 +578,7 @@ impl Understanding {
                     let r = me.explain_region(&cx, i, None).await;
                     if let Ok(e) = &r {
                         let about = e.label.clone().unwrap_or_default();
-                        me.explained(&cx, &file, paper.as_deref(), page, "object", &about, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, paper.as_deref(), page, Some(e.kind), &about, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -631,7 +613,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,
@@ -669,7 +651,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,

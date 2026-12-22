@@ -60,6 +60,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "chat": {
+            "description": "The chat a question or an answer belongs to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "edited": {
             "description": "The person's correction, kept beside the original.",
             "type": [

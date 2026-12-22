@@ -42,7 +42,7 @@ pub fn scan(text: &str) -> Vec<Number> {
         while digit(i) || (matches!(c.get(i), Some('.' | ',')) && digit(i + 1)) {
             i += 1;
         }
-        if start > 0 && (c[start - 1].is_alphabetic() || c[start - 1] == '_') {
+        if start > 0 && names(c[start - 1]) {
             continue;
         }
         let body: String = c[start..i].iter().collect();
@@ -80,6 +80,14 @@ pub fn missing(said: &str, source: &str) -> Vec<String> {
         .into_iter()
         .filter(|n| !have.contains(n))
         .collect()
+}
+
+/// Whether digits after it are part of a name ("CO2", `x_1`). Persian, Chinese and other scripts
+/// without capitals write a number against its word: there it is a number.
+fn names(before: char) -> bool {
+    before == '_'
+        || (before.is_alphabetic()
+            && !matches!(before, '\u{0590}'..='\u{1cff}' | '\u{2e80}'..='\u{d7ff}' | '\u{f900}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'))
 }
 
 /// Persian and Arabic digits as 0–9, their decimal sign as a point.
@@ -252,6 +260,11 @@ mod tests {
         let values: Vec<f64> = n.iter().filter_map(|n| n.value).collect();
         assert_eq!(values, [1234.5, 3.0, 14.0, 15.0, 0.035]);
         assert_eq!(scan("2.7.10")[0].value, None);
+    }
+
+    #[test]
+    fn digits_against_a_word_without_capitals_are_numbers() {
+        assert_eq!(numbers("提高了35%，دمای۲۵"), ["35", "25"]);
     }
 
     #[test]

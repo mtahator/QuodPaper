@@ -4,10 +4,11 @@
 
 use std::sync::LazyLock;
 
+use ep_text::squash;
 use regex::Regex;
 
 pub use crate::latex::{Symbol, symbols as from_latex};
-use crate::{latex, numbers, units};
+use crate::{latex, units};
 
 /// Where a paper says what a symbol means.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,10 +175,7 @@ impl Norm {
 /// One line: white space collapsed, words cut at line ends joined.
 fn join(raw: &str) -> String {
     static CUT: LazyLock<Regex> = LazyLock::new(|| crate::re(r"(\p{Ll})-\s*\n\s*(\p{Ll})"));
-    CUT.replace_all(raw, "$1$2")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    squash(&CUT.replace_all(raw, "$1$2"))
 }
 
 /// Short words that look like a symbol.
@@ -579,8 +577,9 @@ pub fn stands(text: &str, symbol: &Symbol, meaning: &str) -> Option<String> {
     if wanted.chars().filter(|c| c.is_alphabetic()).count() < 4 {
         return None;
     }
-    numbers::sentences(&flat)
+    ep_text::sentences(&flat)
         .into_iter()
+        .map(|r| &flat[r])
         .find(|s| {
             s.contains(&wanted) && {
                 let w = words(s);
@@ -589,7 +588,7 @@ pub fn stands(text: &str, symbol: &Symbol, meaning: &str) -> Option<String> {
                         && w.windows(2).any(|p| p.concat() == symbol.key))
             }
         })
-        .map(|s| s.trim().to_string())
+        .map(str::to_string)
 }
 
 #[cfg(test)]

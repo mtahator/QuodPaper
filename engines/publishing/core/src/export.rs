@@ -15,6 +15,9 @@ const STOP_WORDS: &[&str] = &[
 ];
 
 /// Plain lower-case Latin letters of `s` (marks taken off: "Núñez" → "nunez").
+///
+/// Not `ep_text::fold`, on purpose: that also spells out letters such as "ø", and the keys name
+/// the files of an exported library, so they stay as they were.
 fn fold(s: &str) -> String {
     s.nfd()
         .filter(char::is_ascii_alphanumeric)
@@ -93,6 +96,8 @@ fn pages(item: &Item, dash: &str) -> Option<String> {
     })
 }
 
+/// The DOI as it is written into a reference file. Not `ep_text::ids::doi`, on purpose: that is
+/// the spelling to compare records by (lower case); a file keeps the DOI as given.
 fn doi(item: &Item) -> Option<String> {
     item.doi.as_ref().map(|d| {
         d.trim()
@@ -170,7 +175,7 @@ fn bibtex(items: &[Item], keys: &[String]) -> String {
 
 fn ris(items: &[Item], keys: &[String]) -> String {
     fn line(out: &mut String, tag: &str, v: &str) {
-        let v = v.split_whitespace().collect::<Vec<_>>().join(" ");
+        let v = ep_text::squash(v);
         if !v.is_empty() {
             let _ = write!(out, "{tag}  - {v}\r\n");
         }

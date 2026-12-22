@@ -31,17 +31,18 @@ impl Publishing {
             .map(|e| e.text)
             .unwrap_or_default();
         let set: AnnotationSet = self
+            .link
             .call(
                 cx,
                 doc::ANNOTATIONS,
-                serde_json::to_value(PaperFile {
+                PaperFile {
                     paper: p.id,
                     file: p.file.clone(),
-                })
-                .unwrap_or_default(),
+                },
             )
             .await?;
         let n: PaperNotes = self
+            .link
             .call(cx, ws::GET_NOTES, json!({ "paper": p.id }))
             .await?;
         let title = p.title.clone().unwrap_or_else(|| p.original_name.clone());

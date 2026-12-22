@@ -1,6 +1,7 @@
 //! Seven citation styles, written by hand. Each item is made into text and the same text with
 //! `<i>`/`<b>` (HTML-escaped otherwise).
 
+use ep_text::squash;
 use std::fmt::Write as _;
 
 use ep_publishing_contract::{Entry, Item, Kind, Style};
@@ -74,8 +75,7 @@ struct Parts {
 }
 
 fn tidy(s: Option<&String>) -> Option<String> {
-    s.map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|v| !v.is_empty())
+    s.map(|v| squash(v)).filter(|v| !v.is_empty())
 }
 
 fn parts(item: &Item) -> Parts {
@@ -97,13 +97,7 @@ fn parts(item: &Item) -> Parts {
     });
     Parts {
         names: item.authors.iter().filter_map(|a| parse(a)).collect(),
-        title: item
-            .title
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .trim_end_matches('.')
-            .to_string(),
+        title: squash(&item.title).trim_end_matches('.').to_string(),
         year: tidy(item.year.as_ref()),
         container: tidy(item.container.as_ref()),
         volume: tidy(item.volume.as_ref()),

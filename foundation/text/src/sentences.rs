@@ -11,6 +11,10 @@ const BEFORE_NUMBER: &[&str] = &[
     "no", "nos", "p", "pp", "vol", "art", "app", "v", "sec", "secs", "tab", "tabs", "ch",
 ];
 
+/// Units written with one capital. After a number, J is more often the initial of a name
+/// ("In 2019 J. Smith"), and so are the letters not here.
+const UNITS: &str = "KCVWAFNTL";
+
 /// The sentences of a text as byte ranges, in order, without the white space around them.
 ///
 /// A sentence ends at `.`, `?`, `!` (or `؟`, `۔`, `。`) followed by white space, unless the next
@@ -107,8 +111,17 @@ fn abbreviated(before: &str, next: Option<char>) -> bool {
         .rsplit(|c: char| c.is_whitespace() || matches!(c, '(' | '[' | '~'))
         .next()
         .unwrap_or("");
-    let mut letters = last.chars();
+    let mut letters = last
+        .trim_start_matches(|c: char| c.is_ascii_digit() || c == '°')
+        .chars();
+    let head = before[..before.len() - last.len()].trim_end();
+    let measured = last.starts_with(|c: char| c.is_ascii_digit() || c == '°')
+        || (head.ends_with(|c: char| c.is_ascii_digit() || c == '°') && !year(head));
     if let (Some(one), None) = (letters.next(), letters.next()) {
+        // A unit after its number ends a sentence ("0.31 K. It fell"); an initial does not.
+        if measured && UNITS.contains(one) {
+            return false;
+        }
         return one.is_uppercase() || (one.is_alphabetic() && next.is_some_and(is_digit));
     }
     // "J.-P. Sartre", "U.S. Army": letters with stops between them.
@@ -122,6 +135,17 @@ fn abbreviated(before: &str, next: Option<char>) -> bool {
     let low = last.to_lowercase();
     INSIDE.contains(&low.as_str())
         || (BEFORE_NUMBER.contains(&low.as_str()) && next.is_some_and(is_digit))
+}
+
+/// Whether a text ends with a year: "In 2019 K. Smith" names a person.
+fn year(text: &str) -> bool {
+    let last = text
+        .rsplit(|c: char| !c.is_ascii_digit())
+        .next()
+        .unwrap_or("");
+    last.len() == 4
+        && (last.starts_with("19") || last.starts_with("20"))
+        && !text[..text.len() - 4].ends_with(['.', ','])
 }
 
 fn is_digit(c: char) -> bool {
@@ -180,6 +204,20 @@ mod tests {
         ] {
             assert_eq!(cut(text), wanted);
         }
+    }
+
+    #[test]
+    fn a_unit_ends_a_sentence_and_an_initial_does_not() {
+        assert_eq!(
+            cut("It rose by 0.31 K. It was 20 °C. Then 31K. Later 1.2 V. In 2019 K. Smith left."),
+            [
+                "It rose by 0.31 K.",
+                "It was 20 °C.",
+                "Then 31K.",
+                "Later 1.2 V.",
+                "In 2019 K. Smith left."
+            ]
+        );
     }
 
     #[test]

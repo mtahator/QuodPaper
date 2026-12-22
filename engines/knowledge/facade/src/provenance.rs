@@ -15,9 +15,6 @@ use uuid::Uuid;
 
 use super::{Knowledge, PROMPTS};
 
-/// The prompts of an explanation.
-const EXPLAIN_ASSETS: &[&str] = &["explain.draft@1", "explain.check@1"];
-
 /// The prompts an answer of this kind is made with, by name and version.
 fn asked(turn: &ChatTurn) -> Vec<String> {
     let names: &[&str] = match turn.mode {
@@ -59,12 +56,10 @@ fn sources(turn: &ChatTurn) -> Vec<SourceRef> {
         .collect()
 }
 
+/// An id no other entry has. The whole id counts: the first digits of one are its time, the same
+/// for two entries of one moment.
 fn entry_id(cx: &Cx) -> String {
-    format!(
-        "p-{}-{}",
-        cx.clock.now_ms(),
-        &cx.ids.next().simple().to_string()[..8]
-    )
+    format!("p-{}-{}", cx.clock.now_ms(), cx.ids.next().simple())
 }
 
 /// A short line for what an annotation edit did ("added highlight on p. 3: “…”").
@@ -97,7 +92,13 @@ impl Knowledge {
     }
 
     /// A chat turn: the question and the answer (with the passages or works it stands on).
-    pub(crate) async fn remember_turn(&self, cx: &Cx, turn: &ChatTurn, papers: &[PaperId]) {
+    pub(crate) async fn remember_turn(
+        &self,
+        cx: &Cx,
+        chat: &str,
+        turn: &ChatTurn,
+        papers: &[PaperId],
+    ) {
         let paper = turn
             .cites
             .first()
@@ -115,6 +116,7 @@ impl Knowledge {
                 model: None,
                 assets: vec![],
                 sources: vec![],
+                chat: Some(chat.to_string()),
                 edited: None,
             },
         )
@@ -133,6 +135,7 @@ impl Knowledge {
                 model: turn.model.clone(),
                 assets: asked(turn),
                 sources: sources(turn),
+                chat: Some(chat.to_string()),
                 edited: None,
             },
         )
@@ -196,8 +199,14 @@ impl Knowledge {
                         at_ms,
                         text,
                         model: data["model"].as_str().map(str::to_string),
-                        assets: EXPLAIN_ASSETS.iter().map(|a| (*a).to_string()).collect(),
+                        assets: data["assets"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|a| a.as_str().map(str::to_string))
+                            .collect(),
                         sources,
+                        chat: None,
                         edited: None,
                     },
                 )
@@ -227,6 +236,7 @@ impl Knowledge {
                         model: None,
                         assets: vec![],
                         sources: vec![],
+                        chat: None,
                         edited: None,
                     },
                 )
@@ -329,6 +339,18 @@ mod ep_annotation_events {
 mod tests {
     use super::*;
     use ep_knowledge_contract::{OutsideSource, WebSource};
+
+    #[test]
+    fn entries_of_one_moment_have_their_own_ids() {
+        let cx = Cx::new(
+            Actor::System,
+            Uuid::nil(),
+            Arc::new(SystemClock),
+            Arc::new(RandomIds),
+        );
+        let ids: std::collections::HashSet<String> = (0..1000).map(|_| entry_id(&cx)).collect();
+        assert_eq!(ids.len(), 1000);
+    }
 
     #[test]
     fn an_answer_is_kept_with_what_it_was_made_from() {

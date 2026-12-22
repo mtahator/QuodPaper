@@ -4,9 +4,9 @@
 //! engine (the PDF's subject line, for journal and year); everything else is the pure core.
 #![deny(missing_docs)]
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{MetadataRequest, PdfMetadata, Reference};
 use ep_publishing_contract::{
     CiteRequest, Cited, ExportRequest, Exported, Item, LibraryExport, Source, commands as cmd,
@@ -14,8 +14,7 @@ use ep_publishing_contract::{
 };
 use ep_workspace_contract::Paper;
 use parking_lot::RwLock;
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 
 mod library;
 mod notes;
@@ -26,15 +25,8 @@ pub type FilePath = Arc<dyn Fn(&ep_types::Hash) -> Option<std::path::PathBuf> + 
 /// The engine.
 #[derive(Default)]
 pub struct Publishing {
-    bus: RwLock<Weak<Bus>>,
+    link: Link,
     files: RwLock<Option<FilePath>>,
-}
-
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
 }
 
 impl Publishing {
@@ -49,34 +41,11 @@ impl Publishing {
         *self.files.write() = Some(files);
     }
 
-    async fn call<T: DeserializeOwned>(
-        &self,
-        cx: &Cx,
-        command: &str,
-        input: Value,
-    ) -> Result<T, CommandError> {
-        let bus = self
-            .bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))?;
-        let env = Envelope::new(command, input);
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
-    }
-
     /// The items of `sources`, in order: papers read from the library, given items completed
     /// from their printed entry.
     async fn items(&self, cx: &Cx, sources: Vec<Source>) -> Result<Vec<Item>, CommandError> {
         if sources.is_empty() {
-            return Err(failed(errors::EMPTY, "nothing to cite"));
+            return Err(CommandError::failed(errors::EMPTY, "nothing to cite"));
         }
         let mut items = Vec::with_capacity(sources.len());
         for s in sources {
@@ -88,16 +57,16 @@ impl Publishing {
                 Source::Reference { paper, index } => {
                     let p = self.paper(cx, paper).await?;
                     let list: Vec<Reference> = self
+                        .link
                         .call(
                             cx,
                             ep_document_contract::commands::REFERENCES,
                             json!({ "file": p.file }),
                         )
                         .await?;
-                    let r = list
-                        .into_iter()
-                        .find(|r| r.index == index)
-                        .ok_or_else(|| failed(errors::NOT_FOUND, format!("no entry {index}")))?;
+                    let r = list.into_iter().find(|r| r.index == index).ok_or_else(|| {
+                        CommandError::failed(errors::NOT_FOUND, format!("no entry {index}"))
+                    })?;
                     let mut item = Item {
                         title: r.title.clone().unwrap_or_else(|| r.text.clone()),
                         authors: r.authors,
@@ -113,13 +82,13 @@ impl Publishing {
                 Source::Paper { paper } => {
                     let p = self.paper(cx, paper).await?;
                     let meta: Option<PdfMetadata> = self
+                        .link
                         .call(
                             cx,
                             ep_document_contract::commands::METADATA,
-                            serde_json::to_value(MetadataRequest {
+                            MetadataRequest {
                                 file: p.file.clone(),
-                            })
-                            .unwrap_or_default(),
+                            },
                         )
                         .await
                         .ok();
@@ -143,13 +112,14 @@ impl Publishing {
     }
 
     async fn paper(&self, cx: &Cx, paper: ep_types::PaperId) -> Result<Paper, CommandError> {
-        self.call(
-            cx,
-            ep_workspace_contract::commands::GET_PAPER,
-            json!({ "id": paper }),
-        )
-        .await
-        .map_err(|e| failed(errors::NOT_FOUND, e.to_string()))
+        self.link
+            .call(
+                cx,
+                ep_workspace_contract::commands::GET_PAPER,
+                json!({ "id": paper }),
+            )
+            .await
+            .map_err(|e| CommandError::failed(errors::NOT_FOUND, e.to_string()))
     }
 
     async fn cite(&self, cx: &Cx, i: CiteRequest) -> Result<Cited, CommandError> {
@@ -169,7 +139,7 @@ impl Publishing {
     /// # Errors
     /// A command of the same name is already registered.
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.link.set(bus);
         let me = self.clone();
         bus.register(
             Spec {

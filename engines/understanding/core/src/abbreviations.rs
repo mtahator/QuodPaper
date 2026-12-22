@@ -2,8 +2,6 @@
 //! core (PVC)", "PVC (precessing vortex core)". The letters must fit the words (Schwartz and
 //! Hearst 2003), so a wrong expansion is never made up.
 
-use crate::numbers;
-
 /// The abbreviation a selection is, without the "s" of a plural ("`PINNs`" → "PINN"); `None` for
 /// anything else.
 #[must_use]
@@ -52,7 +50,7 @@ pub fn all(text: &str, most: usize) -> Vec<String> {
 #[must_use]
 pub fn faithful(answer: &str, known: &[(String, String)]) -> (String, u32, bool) {
     let (mut kept, mut left, mut changed) = (String::new(), 0, false);
-    for s in numbers::sentences(answer) {
+    for s in ep_text::sentences_whole(answer) {
         if let Some(t) = known
             .iter()
             .try_fold(s.to_string(), |s, (abbr, words)| expanded(&s, abbr, words))
@@ -170,7 +168,7 @@ fn words_for(abbr: &str, text: &str) -> Option<String> {
         .filter(|w| !w.is_empty())
         .count();
     let most = (short.len() + 5).min(2 * short.len());
-    let squashed = found.split_whitespace().collect::<Vec<_>>().join(" ");
+    let squashed = ep_text::squash(&found);
     // Words are longer than their letters, and more than one; most letters begin a word.
     let first = squashed
         .split(|c: char| !c.is_alphanumeric())

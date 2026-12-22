@@ -4,6 +4,8 @@
 
 use std::fmt::Write as _;
 
+use ep_text::squash;
+
 /// One mark of a paper, as written in `highlights/<key>.md`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mark {
@@ -54,7 +56,7 @@ pub fn notes_file(text: &str, key: &str) -> String {
 pub fn highlights_file(title: &str, key: &str, marks: &[Mark]) -> String {
     let mut marks: Vec<&Mark> = marks.iter().collect();
     marks.sort_by(|a, b| a.page.cmp(&b.page).then(a.y.total_cmp(&b.y)));
-    let mut out = format!("# {}\n\n", one_line(title));
+    let mut out = format!("# {}\n\n", squash(title));
     for m in marks {
         let _ = write!(
             out,
@@ -64,10 +66,10 @@ pub fn highlights_file(title: &str, key: &str, marks: &[Mark]) -> String {
             m.page,
             m.kind
         );
-        if let Some(t) = m.text.as_deref().map(one_line).filter(|t| !t.is_empty()) {
+        if let Some(t) = m.text.as_deref().map(squash).filter(|t| !t.is_empty()) {
             let _ = write!(out, ": “{t}”");
         }
-        let body = one_line(&m.body);
+        let body = squash(&m.body);
         if !body.is_empty() {
             let _ = write!(out, " — {body}");
         }
@@ -108,10 +110,6 @@ pub fn readme(papers: usize) -> String {
          - `highlights/`: what was marked in each paper, page by page.\n\n\
          A file is named by the paper's BibTeX key, so exporting again into this folder rewrites the same files.\n"
     )
-}
-
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn lf(s: &str) -> String {

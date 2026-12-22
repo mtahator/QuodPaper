@@ -128,7 +128,7 @@ pub fn terms_in(text: &str) -> Vec<Entry> {
             let Some(term) = term_of(t.as_str()) else {
                 continue;
             };
-            let meaning = m.as_str().split_whitespace().collect::<Vec<_>>().join(" ");
+            let meaning = ep_text::squash(m.as_str());
             if !out.iter().any(|e| e.term.eq_ignore_ascii_case(&term)) {
                 out.push(Entry {
                     term,

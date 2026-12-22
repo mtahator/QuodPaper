@@ -37,7 +37,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `workspace.save_chat` | `{ id, papers, data }` → `null`: a chat with papers, kept as `chats/<id>.json` (`id`: letters, digits and `-`; at most 4 MB; `papers` its scope; stays when a paper is purged) | create |
 | `workspace.get_chats` | `{ ids?, paper? }` → `[KeptChat { id, papers, data }]` (all, those named, or those about a paper) | read |
 | `workspace.remove_chat` | `{ id }` → `null` (asked in the interface, as removing a paper) | create |
-| `workspace.add_provenance` | `Provenance { id, paper?, kind: question \| answer \| explanation \| summary \| annotation, at_ms, text, model?, assets: ["task@version"], sources: [SourceRef { paper?, page, quote }], edited? }` → `null`: one AI output or annotation change, kept as `provenance/<id>.json` in the library folder (`id`: letters, digits and `-`; text at most 20 000 characters) | create |
+| `workspace.add_provenance` | `Provenance { id, paper?, kind: question \| answer \| explanation \| summary \| annotation, at_ms, text, model?, assets: ["task@version"], sources: [SourceRef { paper?, page, quote }], chat?, edited? }` → `null`: one AI output or annotation change, kept as `provenance/<id>.json` in the library folder (`id`: letters, digits and `-`; text at most 20 000 characters) | create |
 | `workspace.provenance` | `{ paper?, limit? }` → `[Provenance]` (newest first; 500 when no limit) | read |
 | `workspace.edit_provenance` | `{ id, text }` → `Provenance` (the person's correction kept in `edited`, beside the original; an empty text takes it back) | create |
 | `workspace.forget_provenance` | `{ ids }` → `null` | destructive |
