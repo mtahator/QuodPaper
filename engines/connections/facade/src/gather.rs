@@ -6,7 +6,7 @@ use ep_connections_contract::profile::{
     PROFILE_VERSION, PaperText, Profile, ProfileInfo, TextFormula, TextMarker, TextParagraph,
     TextReference,
 };
-use ep_connections_core::profile::{self, looks_like_equation};
+use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
 use ep_document_contract::PageText;
 use ep_document_contract::{CitationMarker, Contents, Equation};
 use ep_inference_contract::{Embedded, Embedder};
@@ -81,15 +81,6 @@ fn cut_to(text: &str, budget: f64) -> String {
 /// A paragraph cut for embedding.
 fn cut(text: &str) -> String {
     cut_to(text, EMBED_TOKENS)
-}
-
-/// The same embedding model, whatever its path or extension.
-pub(crate) fn same_embedder(a: &str, b: &str) -> bool {
-    let stem = |s: &str| {
-        let s = s.rsplit(['/', '\\']).next().unwrap_or(s).to_lowercase();
-        s.strip_suffix(".gguf").map(str::to_owned).unwrap_or(s)
-    };
-    stem(a) == stem(b)
 }
 
 impl Connections {

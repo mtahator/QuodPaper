@@ -52,6 +52,12 @@ struct World {
     network: bool,
     model: Option<String>,
     asked: Vec<String>,
+    /// A library of 201 papers, of which only the last has text.
+    many: bool,
+    /// The model says an edge is not shown by its quotes.
+    unrelated: bool,
+    /// The language models in the order they are tried.
+    order: Vec<String>,
 }
 
 fn reg(
@@ -86,13 +92,35 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         };
         Ok(paper_json(&p, title))
     });
-    reg(&bus, "workspace.list_papers", |_| {
-        Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]))
+    let w = Arc::clone(&world);
+    reg(&bus, "workspace.list_papers", move |i| {
+        if !w.lock().many {
+            return Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]));
+        }
+        // As the workspace does: 200 unless asked for more.
+        let limit = usize::try_from(i["limit"].as_u64().unwrap_or(200).min(10_000)).unwrap();
+        let offset = usize::try_from(i["offset"].as_u64().unwrap_or(0)).unwrap();
+        let mut all: Vec<Value> = (0..200)
+            .map(|n| paper_json(&format!("00000000-0000-0000-0001-{n:012}"), "scan"))
+            .collect();
+        all.push(paper_json(HEAT, "b"));
+        Ok(json!(
+            all.into_iter().skip(offset).take(limit).collect::<Vec<_>>()
+        ))
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "inference.models", move |_| {
+        Ok(
+            json!({ "models": [], "folders": [], "order": w.lock().order, "own_order": false,
+            "keep_ready": false, "runtime": { "backend": "cpu" }, "runs": "local" }),
+        )
     });
     reg(&bus, "knowledge.index_paper", |_| Ok(json!({})));
     reg(&bus, "knowledge.passages", |i| {
         let p = i["paper"].as_str().unwrap();
-        Ok(if p == BEM {
+        Ok(if p != BEM && p != HEAT && p != NO_DOI {
+            json!([])
+        } else if p == BEM {
             json!([
                 passage(
                     p,
@@ -172,6 +200,8 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
                 { "field": "core", "value": "a boundary integral equation", "quote": "turns the problem into a boundary integral" },
                 { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
             ] })
+        } else if w.lock().unrelated {
+            json!({ "explanation": "Not so.", "quotes": [1], "shown": false })
         } else {
             json!({ "explanation": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2], "shown": true })
         };
@@ -710,5 +740,67 @@ async fn more_is_walked_from_one_work_and_added_and_every_link_says_what_it_is_a
     assert_eq!(
         told,
         topics.links.iter().filter(|l| l.topic.is_some()).count()
+    );
+}
+
+#[tokio::test]
+async fn a_library_larger_than_one_page_of_papers_is_profiled_whole() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().many = true;
+    let bus = engine(world, d.path());
+    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert_eq!(
+        infos.iter().map(|i| i.paper).collect::<Vec<_>>(),
+        [id(HEAT)],
+        "the 201st paper is read too"
+    );
+}
+
+#[tokio::test]
+async fn making_the_edges_again_keeps_why_an_explanation_was_dropped() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().unrelated = true;
+    let bus = engine(world, d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let said: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert!(said.explanation_dropped.is_some());
+    let _: ProfileInfo = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    let kept: Edge = call(&bus, cmd::EDGE, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(kept.explanation_dropped, said.explanation_dropped);
+}
+
+#[tokio::test]
+async fn an_answer_of_another_model_is_asked_again() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().order = vec!["small".into()];
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let of = json!({ "of": { "kind": "paper", "paper": BEM } });
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let edge = json!({ "id": g.edges[0].id });
+    let ask = async || {
+        let _: MethodCard = call(&bus, cmd::CARD, of.clone()).await.unwrap();
+        let _: Edge = call(&bus, cmd::EXPLAIN, edge.clone()).await.unwrap();
+        world.lock().asked.len()
+    };
+    let first = ask().await;
+    assert_eq!(ask().await, first, "kept for the same model");
+    world.lock().order = vec!["large".into()];
+    assert_eq!(ask().await, first + 2, "another model is asked anew");
+    world.lock().order = vec![];
+    assert_eq!(
+        ask().await,
+        first + 2,
+        "with no model the last answers stay"
     );
 }

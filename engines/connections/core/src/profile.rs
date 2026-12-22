@@ -8,6 +8,7 @@ use ep_connections_contract::profile::{
     EquationFrom, Mention, PROFILE_VERSION, PaperText, ParagraphRole, Profile, ProfileEquation,
     SourceKey, TextParagraph,
 };
+use ep_text::ids;
 
 use crate::names::{self, is_stop, key};
 use crate::signature::{self, Family};
@@ -968,6 +969,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                             quote: sentence.to_owned(),
                             cites: cites.clone(),
                             count: 1,
+                            own: false,
                         },
                     );
                 }
@@ -1224,15 +1226,36 @@ pub fn terms(text: &PaperText) -> Vec<(String, u32)> {
     v
 }
 
-/// A DOI as a key: lower case, without a resolver prefix.
+/// A DOI as a key (`doi:…`, in the one spelling of [`ids::doi`]); `None` when it is no DOI.
 #[must_use]
-pub fn doi_key(doi: &str) -> String {
-    let d = doi.trim().to_lowercase();
-    let d = d
-        .trim_start_matches("https://doi.org/")
-        .trim_start_matches("http://dx.doi.org/")
-        .trim_start_matches("doi:");
-    format!("doi:{}", d.trim_end_matches('.'))
+pub fn doi_key(doi: &str) -> Option<String> {
+    ids::doi(doi).map(|d| format!("doi:{d}"))
+}
+
+/// An arXiv id as a key (`arxiv:…`, without its version); `None` when it is no arXiv id.
+#[must_use]
+pub fn arxiv_key(id: &str) -> Option<String> {
+    ids::arxiv(id).map(|a| format!("arxiv:{a}"))
+}
+
+/// Are two embedding models the same, whatever their path or extension? Vectors of one model
+/// only compare with each other.
+#[must_use]
+pub fn same_embedder(a: &str, b: &str) -> bool {
+    let stem = |s: &str| {
+        let s = s.rsplit(['/', '\\']).next().unwrap_or(s).to_lowercase();
+        s.strip_suffix(".gguf").map(str::to_owned).unwrap_or(s)
+    };
+    stem(a) == stem(b)
+}
+
+/// Were the vectors of two profiles made by one model?
+pub(crate) fn comparable(a: &Profile, b: &Profile) -> bool {
+    match (&a.embedder, &b.embedder) {
+        (Some(x), Some(y)) => same_embedder(x, y),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// A title as a key: its words, stop words out.
@@ -1252,20 +1275,20 @@ pub fn sources(text: &PaperText) -> Vec<SourceKey> {
         .references
         .iter()
         .filter_map(|r| {
-            let key = if let Some(d) = r.doi.as_deref().filter(|d| !d.is_empty()) {
-                doi_key(d)
-            } else if let Some(a) = r.arxiv.as_deref().filter(|a| !a.is_empty()) {
-                format!(
-                    "arxiv:{}",
-                    a.trim().to_lowercase().split('v').next().unwrap_or("")
-                )
-            } else {
-                let t = r.title.as_deref()?;
-                let k = title_key(t);
-                if k.split(' ').count() < 3 {
-                    return None;
+            let id = r
+                .doi
+                .as_deref()
+                .and_then(doi_key)
+                .or_else(|| r.arxiv.as_deref().and_then(arxiv_key));
+            let key = match id {
+                Some(k) => k,
+                None => {
+                    let k = title_key(r.title.as_deref()?);
+                    if k.split(' ').count() < 3 {
+                        return None;
+                    }
+                    k
                 }
-                k
             };
             Some(SourceKey {
                 key,
@@ -1326,9 +1349,7 @@ pub fn profile(
     };
     let text = &own_text;
     let mut own_keys = Vec::new();
-    if let Some(d) = text.doi.as_deref().filter(|d| !d.is_empty()) {
-        own_keys.push(doi_key(d));
-    }
+    own_keys.extend(text.doi.as_deref().and_then(doi_key));
     if let Some(t) = text.title.as_deref() {
         let k = title_key(t);
         if k.split(' ').count() >= 3 {
@@ -1356,6 +1377,26 @@ pub fn profile(
             .collect(),
         formulas: text.formulas.clone(),
         made_ms,
+    }
+}
+
+/// Read the kept profile again with every name now known: its mentions, equations and keys (so
+/// that profiles kept from before give the keys of today). The methods a model read as the
+/// paper's own stay so.
+pub fn relearn(p: &mut Profile, known: &KnownNames) {
+    let text = p.text();
+    let own: Vec<Mention> = p.mentions.iter().filter(|m| m.own).cloned().collect();
+    p.mentions = mentions(&text, known);
+    for m in own {
+        crate::own::take(&mut p.mentions, m);
+    }
+    p.equations = equations(&text, &p.lines);
+    p.sources = sources(&text);
+    // The paper's DOI is not in the kept text: the kept key is put in today's spelling.
+    for k in &mut p.own_keys {
+        if let Some(d) = k.strip_prefix("doi:").and_then(doi_key) {
+            *k = d;
+        }
     }
 }
 

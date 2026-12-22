@@ -10,6 +10,7 @@ use crate::map::{
     fields_cut, fields_of, generic, len, phrases, place, place_flat, readable, shared_phrases, sub,
 };
 use crate::names;
+use crate::profile::{arxiv_key, doi_key};
 
 /// Most groups drawn.
 pub const MAX_CLUSTERS: usize = 8;
@@ -1058,13 +1059,8 @@ pub fn work_key(
     openalex: Option<&str>,
     title: &str,
 ) -> String {
-    if let Some(d) = doi.filter(|d| !d.is_empty()) {
-        return format!("doi:{}", d.trim().to_lowercase());
-    }
-    if let Some(a) = arxiv.filter(|a| !a.is_empty()) {
-        let a = a.trim().to_lowercase();
-        let a = a.split('v').next().unwrap_or(&a).to_string();
-        return format!("arxiv:{a}");
+    if let Some(k) = doi.and_then(doi_key).or_else(|| arxiv.and_then(arxiv_key)) {
+        return k;
     }
     if let Some(o) = openalex.filter(|o| !o.is_empty()) {
         return format!("openalex:{}", o.trim().to_lowercase());

@@ -25,10 +25,13 @@ use ep_connections_contract::{
 use ep_connections_core::graph::{self, BadInput};
 use ep_connections_core::ports::{PackShelf, PortError, Tables};
 use ep_connections_core::registry::Registry;
-use ep_workspace_contract::ProjectInfo;
+use ep_workspace_contract::{Paper, ProjectInfo};
 use parking_lot::{Mutex, RwLock};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+/// Papers asked of the workspace at once (its most).
+const PAGE: usize = 10_000;
 
 /// The folder of the engine's tables inside a project folder.
 pub const FOLDER: &str = "connections";
@@ -128,6 +131,26 @@ impl Connections {
     pub(crate) fn publish(&self, cx: &Cx, kind: &str, data: Value) {
         if let Ok(bus) = self.bus() {
             bus.events().publish(kind, data, cx.clock.now_ms());
+        }
+    }
+
+    /// Every paper of the open library, in the order added: page after page, as the workspace
+    /// gives at most [`PAGE`] at once (and 200 when not asked for more).
+    pub(crate) async fn library_papers(&self, cx: &Cx) -> Result<Vec<Paper>, CommandError> {
+        let mut all: Vec<Paper> = Vec::new();
+        loop {
+            let page: Vec<Paper> = self
+                .call(
+                    cx,
+                    "workspace.list_papers",
+                    json!({ "limit": PAGE, "offset": all.len(), "sort": "added" }),
+                )
+                .await?;
+            let full = page.len() == PAGE;
+            all.extend(page);
+            if !full {
+                return Ok(all);
+            }
         }
     }
 
@@ -397,13 +420,7 @@ impl Connections {
         let papers = if let Some(p) = &i.papers {
             p.clone()
         } else {
-            let all: Vec<ep_workspace_contract::Paper> = self
-                .call(
-                    cx,
-                    "workspace.list_papers",
-                    json!({ "offset": 0, "sort": "added" }),
-                )
-                .await?;
+            let all = self.library_papers(cx).await?;
             all.into_iter().map(|p| p.id).collect()
         };
         let mut out = Vec::new();

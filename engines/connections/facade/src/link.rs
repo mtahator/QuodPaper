@@ -8,12 +8,11 @@ use ep_bus::{CommandError, Cx};
 use ep_connections_contract::profile::{ParagraphRole, Profile};
 use ep_connections_contract::work::{LibraryMap, MapQuery, PackNear, PackNearQuery};
 use ep_connections_contract::{Edge, MethodUse, PaperId, errors, events};
-use ep_connections_core::profile;
+use ep_connections_core::profile::{self, same_embedder};
 use ep_connections_core::registry::Registry;
 use ep_connections_core::{fuse, map};
 use serde_json::json;
 
-use crate::gather::same_embedder;
 use crate::{Connections, failed, store_failed};
 
 /// Memo kind of the fusion rules the kept edges were made by.
@@ -67,9 +66,7 @@ impl Connections {
         }
         let known = reg.known();
         for p in &mut profiles {
-            let text = p.text();
-            p.mentions = profile::mentions(&text, &known);
-            p.equations = profile::equations(&text, &p.lines);
+            profile::relearn(p, &known);
             for m in &p.mentions {
                 reg.add_mention(p.paper, m);
             }
@@ -143,6 +140,7 @@ impl Connections {
                 && o.kind == e.kind
             {
                 e.explanation.clone_from(&o.explanation);
+                e.explanation_dropped = o.explanation_dropped;
             }
         }
         // Nodes the papers use, and the nodes they are related to.

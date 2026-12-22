@@ -11,6 +11,7 @@ use ep_connections_contract::work::{
 use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
 use ep_connections_core::map::{meaning_vector, opening_text};
+use ep_connections_core::profile::same_embedder;
 use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
 use ep_workspace_contract::Paper;
 use serde_json::json;
@@ -755,13 +756,7 @@ impl Connections {
 
     /// Mark the works that are papers of the library.
     async fn mark_library(&self, cx: &Cx, walk: &mut Walk) -> Result<(), CommandError> {
-        let all: Vec<Paper> = self
-            .call(
-                cx,
-                "workspace.list_papers",
-                json!({ "offset": 0, "sort": "added" }),
-            )
-            .await?;
+        let all = self.library_papers(cx).await?;
         let mut by: HashMap<String, PaperId> = HashMap::new();
         for p in &all {
             if let Some(d) = p.doi.as_deref() {
@@ -808,11 +803,12 @@ impl Connections {
         let mut out: Vec<Option<Vec<f32>>> = vs.into_iter().map(Some).collect();
         out.resize(walk.works.len(), None);
         let t = self.tables(cx).await?;
-        let own = t
-            .profiles()
-            .map_err(store_failed)?
-            .into_iter()
-            .find(|p| p.paper == paper && p.embedder.as_deref() == Some(model.as_str()));
+        let own = t.profiles().map_err(store_failed)?.into_iter().find(|p| {
+            p.paper == paper
+                && p.embedder
+                    .as_deref()
+                    .is_some_and(|e| same_embedder(e, &model))
+        });
         if let Some(v) = own.as_ref().and_then(meaning_vector) {
             #[allow(clippy::cast_possible_truncation)] // a unit vector fits f32
             let v: Vec<f32> = v.into_iter().map(|x| x as f32).collect();

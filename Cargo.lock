@@ -1465,6 +1465,7 @@ name = "ep-connections-core"
 version = "0.1.0"
 dependencies = [
  "ep-connections-contract",
+ "ep-text",
  "parking_lot 0.13.0",
  "thiserror 2.0.21",
  "uuid",

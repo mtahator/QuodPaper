@@ -12,7 +12,7 @@ use ep_connections_contract::work::{CardOf, CardRequest, ExplainRequest, MethodC
 use ep_connections_contract::{Edge, ExplanationDropped, PaperId, errors};
 use ep_connections_core::ports::Tables;
 use ep_connections_core::{card, explain, own};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role, Sensitivity};
+use ep_inference_contract::{LlmRequest, LlmResponse, Message, Models, Role, Runs, Sensitivity};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -91,7 +91,56 @@ struct ExplainAnswer {
     quotes: Vec<i64>,
 }
 
+/// An answer kept for this text and this choice of models; with no model known, the last one.
+fn kept_answer(
+    t: &Arc<dyn Tables>,
+    kind: &str,
+    base: &str,
+    models: Option<&str>,
+) -> Result<Option<String>, CommandError> {
+    let key = models.map_or_else(|| base.to_owned(), |m| format!("{base}@{m}"));
+    t.memo(kind, &key).map_err(store_failed)
+}
+
+/// Keep an answer for this choice of models, and as the last one.
+fn keep_answer(
+    t: &Arc<dyn Tables>,
+    kind: &str,
+    base: &str,
+    models: Option<&str>,
+    value: &str,
+) -> Result<(), CommandError> {
+    t.put_memo(kind, base, value).map_err(store_failed)?;
+    if let Some(m) = models {
+        t.put_memo(kind, &format!("{base}@{m}"), value)
+            .map_err(store_failed)?;
+    }
+    Ok(())
+}
+
 impl Connections {
+    /// Which models a request would go to, as one mark: an answer kept from another choice of
+    /// models is not taken for this one's. `None` when no model is known.
+    async fn models_asked(&self, cx: &Cx) -> Option<String> {
+        let m: Models = self.call(cx, "inference.models", json!(null)).await.ok()?;
+        let first = m.order.first();
+        let server = (m.runs != Runs::Local).then(|| {
+            let offered = m
+                .servers
+                .iter()
+                .find_map(|s| s.models.first().map(|x| format!("{}/{x}", s.id)));
+            (m.routes.get("connections"), offered)
+        });
+        if first.is_none()
+            && server
+                .as_ref()
+                .is_none_or(|s| s.0.is_none() && s.1.is_none())
+        {
+            return None;
+        }
+        Some(hash(&format!("{:?}{first:?}{server:?}", m.runs)))
+    }
+
     /// Whether these papers' text may leave this computer (Knowledge decides, design §16).
     async fn sensitivity(&self, cx: &Cx, papers: &[PaperId]) -> Sensitivity {
         #[derive(Deserialize)]
@@ -186,7 +235,9 @@ impl Connections {
             own::PROMPT_VERSION,
             hash(&format!("{user}\n{data}"))
         );
-        let answer = if let Some(kept) = t.memo("own_methods", &key).map_err(store_failed)? {
+        let models = self.models_asked(cx).await;
+        let models = models.as_deref();
+        let answer = if let Some(kept) = kept_answer(t, "own_methods", &key, models)? {
             kept
         } else {
             let sensitivity = self.sensitivity(cx, &[p.paper]).await;
@@ -202,8 +253,7 @@ impl Connections {
                 .await
             {
                 Ok(r) => {
-                    t.put_memo("own_methods", &key, &r.content)
-                        .map_err(store_failed)?;
+                    keep_answer(t, "own_methods", &key, models, &r.content)?;
                     r.content
                 }
                 Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
@@ -337,8 +387,10 @@ impl Connections {
         });
         let key = format!("{}:{}", card::PROMPT_VERSION, hash(&all));
         let t = self.tables(cx).await?;
+        let models = self.models_asked(cx).await;
+        let models = models.as_deref();
         if !i.force
-            && let Some(kept) = t.memo("card", &key).map_err(store_failed)?
+            && let Some(kept) = kept_answer(&t, "card", &key, models)?
             && let Ok(c) = serde_json::from_str::<MethodCard>(&kept)
         {
             return Ok(c);
@@ -389,12 +441,8 @@ impl Connections {
             model,
             prompt: card::PROMPT_VERSION,
         };
-        t.put_memo(
-            "card",
-            &key,
-            &serde_json::to_string(&c).map_err(|e| failed("output", e))?,
-        )
-        .map_err(store_failed)?;
+        let kept = serde_json::to_string(&c).map_err(|e| failed("output", e))?;
+        keep_answer(&t, "card", &key, models, &kept)?;
         Ok(c)
     }
 
@@ -412,8 +460,10 @@ impl Connections {
             explain::PROMPT_VERSION,
             hash(&format!("{user}\n{data}"))
         );
+        let models = self.models_asked(cx).await;
+        let models = models.as_deref();
         if !i.force
-            && let Some(kept) = t.memo("explanation", &key).map_err(store_failed)?
+            && let Some(kept) = kept_answer(&t, "explanation", &key, models)?
         {
             // A kept drop is "!" and its reason (design §20.7).
             match kept.strip_prefix('!') {
@@ -458,8 +508,7 @@ impl Connections {
                 )
             }
         };
-        t.put_memo("explanation", &key, &kept)
-            .map_err(store_failed)?;
+        keep_answer(&t, "explanation", &key, models, &kept)?;
         t.put_edge(&e).map_err(store_failed)?;
         Ok(e)
     }
