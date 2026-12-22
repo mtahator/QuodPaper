@@ -25,13 +25,9 @@ pub fn exact_terms(question: &str) -> Vec<String> {
             out.push(t.to_string());
         }
     };
-    // Quoted.
-    for q in ['"', '“', '”', '\'', '`'] {
-        let parts: Vec<&str> = question.split(q).collect();
-        for (i, p) in parts.iter().enumerate() {
-            if i % 2 == 1 && parts.len() > 2 && p.split_whitespace().count() <= 6 {
-                push(p);
-            }
+    for q in ep_text::words::quoted(question) {
+        if q.split_whitespace().count() <= 6 {
+            push(&q);
         }
     }
     for w in question.split_whitespace() {

@@ -1559,6 +1559,7 @@ dependencies = [
 name = "ep-document-contract"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "ep-types",
  "schemars 1.2.3",
  "serde",

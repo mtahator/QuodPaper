@@ -411,6 +411,8 @@ export type ChatRequest = {
    * than the chat's are left out.
    */
   facts?: ChatFact[];
+  /** What was done to find them; kept in the turn. */
+  looked?: Looked[];
   /** What the answer may stand on: facts in passages only, or the paper as a whole. */
   mode?: ChatMode;
   /** The person allows asking trusted outside sources when the papers cannot answer. */
@@ -436,6 +438,8 @@ export type ChatTurn = {
   asked_ms: number;
   /** What it stands on. */
   cites: Cite[];
+  /** Tools used before it was asked. */
+  looked?: Looked[];
   /** How it was answered. */
   mode?: ChatMode;
   /** The model. */
@@ -2313,6 +2317,20 @@ export type LookAtFigures = {
   paper: string;
   /** Send progress. */
   stream?: ExplainStream | null;
+};
+
+/** A tool used for a question before it was asked (`orchestration.chat`). */
+export type Looked = {
+  /** The prompt (`name@version`) by which a model chose the tool; none when rules did. */
+  asked?: string | null;
+  /** Facts found. */
+  facts: number;
+  /** What was asked of it. */
+  query: string;
+  /** Why it could not look: then 0 facts do not mean that there are none. */
+  reason?: string | null;
+  /** The tool. */
+  tool: string;
 };
 
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */

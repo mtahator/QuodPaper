@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{ObjectRef, RowKind, Table};
+use ep_document_contract::{ObjectRef, Table};
 use ep_inference_client::{Ask, Said};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
@@ -30,31 +30,10 @@ fn keyed(prefix: char, names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The cells to compute on. A merged heading names every column it covers; the standard errors
-/// under coefficients are not entries (their rows stay, empty, so rows keep their places).
+/// The cells to compute on.
 pub(crate) fn grid(t: &Table) -> Grid {
-    let cells = t
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(i, r)| {
-            if t.kinds.get(i) == Some(&RowKind::Error) {
-                return vec![String::new(); r.len()];
-            }
-            let mut out: Vec<String> = Vec::with_capacity(r.len());
-            for c in r {
-                let text = if c.span == 0 {
-                    out.last().cloned().unwrap_or_default()
-                } else {
-                    squash(&c.text)
-                };
-                out.push(text);
-            }
-            out
-        })
-        .collect();
     Grid {
-        cells,
+        cells: t.texts(),
         header_rows: (t.header_rows as usize).min(t.rows.len().saturating_sub(1)),
         units: t.units.clone(),
     }

@@ -67,6 +67,15 @@ fn cases_of(set: &str) -> Vec<Case> {
         .collect()
 }
 
+/// The rules send each of them to the tables (no model, no paper needed).
+#[test]
+fn every_question_on_numbers_looks_at_the_tables() {
+    for c in cases() {
+        let tools = ep_orchestration_core::route::route(&c.q);
+        assert!(tools.iter().any(|t| t.tool == "table"), "{}", c.q);
+    }
+}
+
 /// Whether a word or number stands in a text by itself: "4" is not in "0.436".
 fn stands_in(text: &str, w: &str) -> bool {
     let t = text.to_lowercase();

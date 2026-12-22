@@ -21,8 +21,9 @@ use ep_inference_contract::{
 pub use marks::Marked;
 use marks::Marks;
 pub use prompt::{Prompt, PromptAsset, PromptError, Prompts};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// One question to a model. Defaults: only on this computer, no temperature, someone waits.
 #[derive(Debug, Clone)]
@@ -150,6 +151,39 @@ impl Model {
     #[must_use]
     pub fn mark(&self, cx: &Cx, s: Sensitivity) -> Marked {
         self.marks.set(cx, s)
+    }
+
+    /// Mark a call with the papers (ids) and files (hashes) whose text it sends to a model: what
+    /// the person keeps offline stays on this computer, and so does all text when that cannot be
+    /// asked (within `ms`). Knowledge decides (`knowledge.sensitivity`).
+    #[must_use = "the mark ends when this is dropped"]
+    pub async fn mark_papers(
+        &self,
+        cx: &Cx,
+        papers: &[impl Serialize],
+        files: &[String],
+        ms: Option<u64>,
+    ) -> Marked {
+        self.mark(cx, self.of_papers(cx, papers, files, ms).await)
+    }
+
+    /// How far the text of these papers and files may go (see [`Model::mark_papers`]).
+    pub async fn of_papers(
+        &self,
+        cx: &Cx,
+        papers: &[impl Serialize],
+        files: &[String],
+        ms: Option<u64>,
+    ) -> Sensitivity {
+        let input = json!({ "papers": papers, "files": files });
+        let kept: Result<Value, _> = self
+            .link
+            .call_within(cx, "knowledge.sensitivity", input, ms)
+            .await;
+        match kept {
+            Ok(v) if v["local_only"] == json!(false) => Sensitivity::Any,
+            _ => Sensitivity::LocalOnly,
+        }
     }
 
     /// How far the text of this call may go.

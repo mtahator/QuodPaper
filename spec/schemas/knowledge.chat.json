@@ -99,6 +99,13 @@
             },
             "type": "array"
           },
+          "looked": {
+            "description": "Tools used before it was asked.",
+            "items": {
+              "$ref": "#/$defs/Looked"
+            },
+            "type": "array"
+          },
           "mode": {
             "$ref": "#/$defs/ChatMode",
             "default": "facts",
@@ -224,6 +231,45 @@
           "quads",
           "quote",
           "numbers_ok"
+        ],
+        "type": "object"
+      },
+      "Looked": {
+        "description": "A tool used for a question before it was asked (`orchestration.chat`).",
+        "properties": {
+          "asked": {
+            "description": "The prompt (`name@version`) by which a model chose the tool; none when rules did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facts": {
+            "description": "Facts found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What was asked of it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it could not look: then 0 facts do not mean that there are none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "The tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "facts"
         ],
         "type": "object"
       },
