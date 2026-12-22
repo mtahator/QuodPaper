@@ -11,7 +11,7 @@ ElectroChat 2.5 runs models with vLLM inside WSL: 60–90 s to start (77.6 s mea
 1. **Runtime: llama.cpp `llama-server`, prebuilt, pinned in `natives.toml`, run as a sidecar process** by the Inference engine's `LlamaCppSidecar` adapter (behind `InferenceBackend`). Loopback only, random port, per-launch key, inside the app's Job Object.
 2. **GPU builds: Vulkan by default (36 MB), CUDA as an optional download** for NVIDIA cards (157 MB + 404 MB runtime) when it is measurably faster on that machine; CPU build always present (23 MB). macOS (Metal) and Linux builds at the port stage.
 3. **Models are GGUF files** at any quantisation (Q4_K_M by default for ≥ 3B models; Q8_0 for small models), downloaded on first use, pinned to a commit and verified by SHA-256 (as in `spikes/s3-llamacpp/models.json`).
-4. **Default local model (proposed): Qwen3-4B-Instruct-2507 Q4_K_M** on GPUs with ≥ 4 GB; **LFM2.5-1.2B-Instruct Q8_0** on smaller GPUs and CPU-only machines. Explain on the test set: 98% vs 63% correct after the check (today's setup: 72%).
+4. **Default local model (proposed): Qwen3-4B-Instruct-2507 Q4_K_M** on GPUs with ≥ 4 GB; **LFM2.5-1.2B-Instruct Q8_0** on smaller GPUs and CPU-only machines (changed 2026-12-22, see the last addition). Explain on the test set: 98% vs 63% correct after the check (today's setup: 72%).
 5. **Structured output always uses the server's JSON-Schema enforcement** (10/10 valid in every configuration).
 6. **First load of a model runs a background warm-up** (one realistic request) to absorb Vulkan's one-time pause (9–17 s seen once per model).
 
@@ -39,3 +39,9 @@ ElectroChat 2.5 runs models with vLLM inside WSL: 60–90 s to start (77.6 s mea
 - **Cause of the slowness:** the 16-bit cache did not fit beside the weights on a 4 GB card (10 tokens a second). With the 8-bit cache 23–25; on the Vulkan build the card is named (`-dev`), since an integrated one is listed as well. Start 5–7 s (before 10–17), and once per session: the model stays loaded.
 - **Full card:** `--list-devices` says nearly the whole card is free although another program uses it (Windows gives each program its own view). The use by all programs comes from the performance counters (the Task Manager's number) and is taken off.
 - CUDA starts faster (4.7 s) but is 730 MB; Vulkan stays the default.
+
+## Addition, 2026-12-22 (one suggestion for every computer)
+- **Changed:** Qwen3-4B is suggested on computers without a graphics card too; LFM2.5-1.2B is no longer suggested before other models of its size.
+- **Why:** asked for 22 numbers in papers, LFM2.5-1.2B got none right and 15 wrong; Qwen3-4B got 19 right and 3 wrong (`docs/accuracy.md`).
+- **Cost, on the processor:** 35 to 46 s an answer instead of 12 to 28, and 4.8 GB of memory for the whole app instead of 2.4. Not tested on a computer with 8 GB. A model slower than 3 tokens a second twice in a row still gives way to the next, smaller one.
+- The user's own order is never changed. With LFM no longer suggested first, its licence question matters only to people who choose it.

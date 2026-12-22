@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.10.0     Stability: experimental      Tier: T1
+Version: 0.10.1     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -39,7 +39,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 ### Automatic model search (founder request, 2026-11-24)
 - Every model folder is searched **with its sub-folders** (at most 8 deep, 60 000 entries, 8 s; hidden and system folders are skipped, folder links are not followed). The folders: the app's `models/llm`, the ones the user added, `EP_LLM_DIR` (development).
 - Every GGUF file is recognised **from its header, not its name**: what it is for (writes answers, search vectors, the picture part of another model, something else), name, size, quantisation, licence, context. Broken files are ignored; later parts of a split model are not models. Files in other formats are counted, so the app can say why they are not offered.
-- **Suggestion:** the model measured for this kind of machine (ADR-005: Qwen3-4B Q4_K_M with a GPU, LFM2.5-1.2B Q8 without); else the largest chat model that runs well here (3 GB with a GPU, 1.5 GB without); else the smallest.
+- **Suggestion:** Qwen3-4B Q4_K_M, the model measured to answer right (ADR-005), with a graphics card and without; else the largest chat model that runs well on an ordinary computer (up to 3 GB); else the smallest.
 - Choices are kept in a small file of the app; nothing is written into the model folders.
 
 ### One model, kept ready (founder request, 2026-11-24)
@@ -132,6 +132,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 
 ## Changelog
 - 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
+- 0.10.1 (2026-12-22): the suggestion is the same with and without a graphics card (before: LFM2.5-1.2B without one), and smaller models follow by size alone.
 - 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.

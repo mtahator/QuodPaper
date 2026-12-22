@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.10.0";
+pub const VERSION: &str = "0.10.1";
 
 /// Command names.
 pub mod commands {

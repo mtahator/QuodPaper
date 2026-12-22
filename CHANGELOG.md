@@ -27,6 +27,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   scholarly sources.
 
 ### Changed
+- Qwen3-4B is now suggested on computers without a graphics card too. It is slower there and needs
+  more memory than the small model suggested before, which answered most questions wrongly. An
+  order you chose yourself stays.
 - Before the chat answers, the app looks the question up in the paper itself: exact words, tables
   cell by cell, computed differences and definitions.
 - The Linux packages no longer hold each llama.cpp library three times.
