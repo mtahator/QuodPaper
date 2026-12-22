@@ -79,11 +79,15 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     if (p) props.onOpen(p);
   };
   const [reading, setReading] = createSignal(false);
+  const [readFailed, setReadFailed] = createSignal("");
   const readMissing = async (): Promise<void> => {
     setReading(true);
+    setReadFailed("");
     try {
       await bus("connections.profile_library", { papers: map()?.not_profiled ?? [], force: false });
       setVersion((v) => v + 1);
+    } catch (e) {
+      setReadFailed(e instanceof BusError ? e.message : String(e));
     } finally {
       setReading(false);
     }
@@ -588,6 +592,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
         <div class="map-stage">
           <Show when={map.error}>
             <p class="error map-empty">{map.error instanceof BusError ? map.error.message : String(map.error)}</p>
+          </Show>
+          <Show when={readFailed()}>
+            <p class="error map-empty" role="alert">{readFailed()}</p>
           </Show>
           <Show when={map() && map()?.papers.length === 0}>
             <p class="muted map-empty">{t("map.empty")}</p>
