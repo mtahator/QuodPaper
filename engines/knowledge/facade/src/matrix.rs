@@ -9,7 +9,7 @@ use ep_knowledge_contract::{
 use ep_knowledge_core::squash;
 use serde_json::{Value, json};
 
-use crate::{Knowledge, ask, failed};
+use crate::{Knowledge, ask};
 
 /// Passages shown to the model for one cell.
 const PASSAGES: u32 = 6;
@@ -30,7 +30,7 @@ fn question(kind: MatrixKind, custom: Option<&str>) -> Result<String, CommandErr
         MatrixKind::Custom => {
             let q = custom.map(str::trim).unwrap_or_default();
             if q.is_empty() {
-                return Err(failed(errors::NOTHING_TO_FIND, "a custom column needs a question"));
+                return Err(CommandError::failed(errors::NOTHING_TO_FIND, "a custom column needs a question"));
             }
             q.to_string()
         }

@@ -10,7 +10,7 @@ use ep_knowledge_core::{check, head, split, squash};
 use ep_types::BlobRef;
 use serde_json::{Value, json};
 
-use super::{Knowledge, ask, failed};
+use super::{Knowledge, ask};
 
 /// Kinds of document a model may choose.
 const KINDS: [&str; 12] = [
@@ -149,7 +149,10 @@ impl Knowledge {
             }
         }
         if pages.iter().all(|p| p.text.trim().is_empty()) {
-            return Err(failed(errors::NO_TEXT, "this document has no text"));
+            return Err(CommandError::failed(
+                errors::NO_TEXT,
+                "this document has no text",
+            ));
         }
         // Running heads, page numbers and side strips are not the paper's text: blank them with
         // spaces, so passages leave them out and character offsets stay where they were.
@@ -495,7 +498,7 @@ impl Knowledge {
         for (i, piece) in pieces.iter().enumerate() {
             // What a person wants first goes first; what is made so far is kept.
             if !step(i + 1, total) {
-                return Err(failed(GAVE_WAY, "another paper goes first"));
+                return Err(CommandError::failed(GAVE_WAY, "another paper goes first"));
             }
             let s = &mut d.sections[i];
             let quiet = matches!(s.role, Role::References | Role::Administrative);

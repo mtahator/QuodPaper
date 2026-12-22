@@ -84,13 +84,6 @@ fn of_file(d: &Digest, item: &Item) -> bool {
         .is_none_or(|f| *f == item.file.hash.to_string())
 }
 
-pub(crate) fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 /// What the models are told.
 pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
 
@@ -318,7 +311,7 @@ impl Knowledge {
             // Something a person asked for goes first.
             let asked = self.asked.lock().clone();
             if self.status.lock().next.iter().any(|n| asked.contains(n)) {
-                return Err(failed(GAVE_WAY, "another paper goes first"));
+                return Err(CommandError::failed(GAVE_WAY, "another paper goes first"));
             }
         }
         if self.status.lock().waiting.is_some() {

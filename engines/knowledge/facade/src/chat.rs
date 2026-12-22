@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 use super::digest::Item;
 use super::tables;
-use super::{Knowledge, PROMPTS, failed};
+use super::{Knowledge, PROMPTS};
 
 /// Tool steps before the model must answer.
 const TOOLS: usize = 2;
@@ -311,7 +311,7 @@ impl Knowledge {
         let mut c = self
             .chat(cx, id.clone())
             .await?
-            .ok_or_else(|| failed(errors::NO_CHAT, id))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_CHAT, id))?;
         c.title = head(title.trim(), 120).to_string();
         let papers = c.scope.papers.clone().unwrap_or_default();
         self.save_chat(&c, &papers).await?;
@@ -607,14 +607,17 @@ impl Knowledge {
     pub async fn paper_chat(&self, cx: &Cx, i: ChatRequest) -> Result<ChatTurn, CommandError> {
         let question = i.question.trim().to_string();
         if question.is_empty() {
-            return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
+            return Err(CommandError::failed(
+                errors::NOTHING_TO_FIND,
+                "ask a question",
+            ));
         }
         let asked = cx.clock.now_ms();
         let chat = match &i.chat {
             Some(id) => self
                 .chat(cx, id.clone())
                 .await?
-                .ok_or_else(|| failed(errors::NO_CHAT, id.clone()))?,
+                .ok_or_else(|| CommandError::failed(errors::NO_CHAT, id.clone()))?,
             None => Chat {
                 id: new_id(cx),
                 title: head(&question, 80).to_string(),

@@ -15,7 +15,7 @@ use ep_knowledge_core::{head, rank, squash};
 use serde_json::{Value, json};
 
 use super::digest::Item;
-use super::{Knowledge, ask, failed};
+use super::{Knowledge, ask};
 
 const RELATED: usize = 6;
 const ASKED: usize = 12;
@@ -177,7 +177,7 @@ impl Knowledge {
             ..FindResult::default()
         };
         if question.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_FIND,
                 "write what you are looking for",
             ));
@@ -306,7 +306,7 @@ impl Knowledge {
             format!("Looking for: {question}\nIt is about: {}", names.join("; "))
         };
         if r.terms.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_FIND,
                 "write what you are looking for",
             ));

@@ -9,7 +9,7 @@ use ep_knowledge_contract::{JudgeRequest, Verdict, errors};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Knowledge, failed};
+use crate::Knowledge;
 
 /// A judge as kept in its asset.
 #[derive(Debug, Clone, Deserialize)]
@@ -47,11 +47,11 @@ pub const ASSETS: [(&str, &str); 3] = [
 /// # Errors
 /// No such judge, or its asset does not read.
 pub fn judge(name: &str) -> Result<Judge, CommandError> {
-    let (_, raw) = ASSETS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .ok_or_else(|| failed(errors::UNKNOWN_JUDGE, format!("no judge named {name}")))?;
-    toml::from_str(raw).map_err(|e| failed(errors::UNKNOWN_JUDGE, format!("{name}: {e}")))
+    let (_, raw) = ASSETS.iter().find(|(n, _)| *n == name).ok_or_else(|| {
+        CommandError::failed(errors::UNKNOWN_JUDGE, format!("no judge named {name}"))
+    })?;
+    toml::from_str(raw)
+        .map_err(|e| CommandError::failed(errors::UNKNOWN_JUDGE, format!("{name}: {e}")))
 }
 
 fn schema() -> Value {

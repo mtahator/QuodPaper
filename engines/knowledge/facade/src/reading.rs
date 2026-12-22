@@ -16,7 +16,7 @@ use ep_types::PaperId;
 use serde_json::{Value, json};
 
 use crate::matrix::stands_in;
-use crate::{Knowledge, ask, failed};
+use crate::{Knowledge, ask};
 
 /// Most key sections in an outline.
 const SECTIONS: usize = 7;
@@ -155,7 +155,7 @@ impl Knowledge {
         let passages = self.passages_of(cx, i.paper).await?;
         let sections = key_sections(&passages);
         if sections.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_FIND,
                 "the paper has no text to outline",
             ));
@@ -259,7 +259,10 @@ impl Knowledge {
     ) -> Result<QuickRead, CommandError> {
         let question = squash(&i.question);
         if question.is_empty() {
-            return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
+            return Err(CommandError::failed(
+                errors::NOTHING_TO_FIND,
+                "ask a question",
+            ));
         }
         let none = |model: String| QuickRead {
             paper: i.paper,
