@@ -39,7 +39,8 @@ impl Workspace {
         let here = o.root.clone();
         let extra = clean_tags(&i.tags);
         blocking(move || {
-            let there = open_folder(&root)?;
+            // The other folder is only written to, never cleared of its removed papers here.
+            let there = open_folder(&root, false)?;
             if there.root == here {
                 return Err(CommandError::failed(
                     errors::CONFLICT,
@@ -48,8 +49,8 @@ impl Workspace {
             }
             let (mut added, mut already) = (0, 0);
             for ((p, path), id) in papers.into_iter().zip(ids) {
-                let copy = store_file(&there, &path, id, now, p.source_url.clone())?;
-                if copy.already_present {
+                let (copy, came_back) = store_file(&there, &path, id, now, p.source_url.clone())?;
+                if copy.already_present && !came_back {
                     already += 1;
                 } else {
                     added += 1;

@@ -312,10 +312,13 @@ check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
 connects: #start #annotations
 practice: page data file
-- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened (`engines/workspace`).
+- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened and no other program has it open (`purge_removed` in `engines/workspace/facade/src/lib.rs`, `holders.rs`).
 - Undo of a removal (and of a move or a sort) is offered 10 s in a toast that waits while it is pointed at or focused (`countdown` in `ui/kit/src/countdown.ts`, `showToast(text, action, ms)`); Ctrl+Z on the Library undoes the last change too, once (`libraryUndo` in `ui/reader/src/shell/undo-slot.ts`, the `annot.undo` action in `App.tsx`). Until 2026-12-17 every toast went after 5 s, even while pointed at, and Ctrl+Z did nothing there.
 - Adding PDFs (Add PDF, a drop, open-with, files waiting at start: `importAndOpen` in `App.tsx`) and attaching files (`attachFiles` in `ui/reader/src/intel/attachments.ts`) take each file on its own (`eachFile` in `ui/reader/src/shell/batch.ts`); the files that failed are named in one message with why (`whyNot` in `ui/reader/src/library.ts`). Until 2026-12-17 the first bad file stopped the rest, nothing opened, and the message was the engine's, with the full path.
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
+- best: deleting removed papers takes their attachments and leaves those of others — `test:a_removed_paper_with_attachments_is_deleted_and_others_keep_theirs`
+- best: adding the file of a removed paper brings it back — `test:adding_a_removed_paper_brings_it_back`
+- best: nothing is deleted while another program has the library open — `test:nothing_is_deleted_while_another_program_has_the_library_open`
 - best: each file of a batch is added on its own — `test:each_file_of_a_batch_is_added_on_its_own`
 - best: Undo waits while it is held and is done once, from the toast or Ctrl+Z — `test:a_toast_waits_while_it_is_held` `test:the_last_library_change_is_undone_once` `test:undo_stays_10_s_and_ctrl_z_undoes_a_removal`
 check: `cargo test -p ep-workspace` · `pnpm -r test` · `node e2e/library.mjs <reader.exe> <scratch> <out>`

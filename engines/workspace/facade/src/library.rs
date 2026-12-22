@@ -318,7 +318,7 @@ impl Workspace {
     ) -> Result<Vec<TagCount>, CommandError> {
         let o = self.require()?;
         o.db.read(|c| {
-            let mut s = c.prepare("SELECT tag, count(*) AS n FROM paper_tag GROUP BY tag COLLATE NOCASE ORDER BY lower(tag)")?;
+            let mut s = c.prepare("SELECT tag, count(*) AS n FROM paper_tag JOIN paper p ON p.id = paper_tag.paper WHERE p.removed_ms IS NULL GROUP BY tag COLLATE NOCASE ORDER BY lower(tag)")?;
             s.query_map([], |r| Ok(TagCount { tag: r.get(0)?, papers: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0) }))?.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(sql_err)

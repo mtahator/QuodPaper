@@ -308,17 +308,26 @@ impl Workspace {
     ) -> Result<(), CommandError> {
         let o = self.require()?;
         too_many(i.ids.len())?;
-        o.db.write(|t| {
-            for p in &i.ids {
-                t.execute(
-                    "UPDATE paper SET removed_ms = NULL WHERE id = ?1",
-                    [p.to_string()],
-                )?;
-            }
-            Ok(())
-        })
-        .map_err(sql_err)?;
-        o.record(&cx, "workspace.papers_restored", json!({ "papers": i.ids }));
+        let back =
+            o.db.write(|t| {
+                let mut back = vec![];
+                for p in &i.ids {
+                    let n = t.execute(
+                        "UPDATE paper SET removed_ms = NULL WHERE id = ?1 AND removed_ms IS NOT NULL",
+                        [p.to_string()],
+                    )?;
+                    if n > 0 {
+                        back.push(*p);
+                    }
+                }
+                Ok(back)
+            })
+            .map_err(sql_err)?;
+        let mut papers = Vec::with_capacity(back.len());
+        for id in back {
+            papers.extend(o.paper(id)?);
+        }
+        self.came_back(&o, &cx, &papers);
         Ok(())
     }
 
