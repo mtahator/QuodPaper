@@ -300,6 +300,39 @@ async fn the_chat_answers_from_the_facts() {
     );
 }
 
+/// The commands behind a question asked in a mode.
+async fn commands_behind(mode: &str) -> Option<Vec<String>> {
+    let model = replay(Replay::new().on("table.plan", PLAN));
+    let (l, _) = library(&[REPORT, MANUAL], model, &faked()).await?;
+    let mut sub = l.bus.events().subscribe("command.finished");
+    let i = json!({ "question": LOWER, "scope": { "papers": [l.ids[0]] }, "mode": mode });
+    // Whatever the answer: there is no recorded one.
+    let _ = l
+        .bus
+        .call(ep_bus::Envelope::new("orchestration.chat", i))
+        .await;
+    let mut seen = vec![];
+    while let Ok(ep_bus::Recv::Event(e)) =
+        tokio::time::timeout(std::time::Duration::from_millis(200), sub.recv()).await
+    {
+        seen.push(e.data["command"].as_str().unwrap_or_default().to_string());
+    }
+    Some(seen)
+}
+
+#[tokio::test]
+async fn quick_read_gathers_nothing() {
+    let looks = |all: &[String]| all.iter().any(|c| c == "understanding.table_answer");
+    let (Some(facts), Some(quick)) = (
+        commands_behind("facts").await,
+        commands_behind("quick_read").await,
+    ) else {
+        return;
+    };
+    assert!(looks(&facts), "{facts:?}");
+    assert!(!looks(&quick), "{quick:?}");
+}
+
 #[tokio::test]
 async fn a_fact_of_another_paper_stays_out_of_the_chat() {
     let model = replay(Replay::new().on("chat.step", common::ENOUGH).on_with(

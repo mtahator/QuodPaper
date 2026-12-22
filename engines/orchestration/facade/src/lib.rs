@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 
 use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Sensitivity};
-use ep_knowledge_contract::{Chat, ChatFact, ChatRequest, ChatTurn, Scope};
+use ep_knowledge_contract::{Chat, ChatFact, ChatMode, ChatRequest, ChatTurn, Scope};
 pub use ep_orchestration_contract as contract;
 use ep_orchestration_contract::{
     ChosenBy, Fact, GatherRequest, Gathered, ToolCall, ToolInfo, ToolResult, ToolStatus, UseTool,
@@ -406,7 +406,8 @@ impl Orchestration {
     }
 
     async fn facts_for(&self, cx: &Cx, i: &ChatRequest) -> Result<Vec<ChatFact>, CommandError> {
-        if route(&i.question).is_empty() {
+        // Quick read goes through the whole paper itself and takes no facts.
+        if i.mode == ChatMode::QuickRead || route(&i.question).is_empty() {
             return Ok(vec![]);
         }
         let scope: Scope = match &i.chat {

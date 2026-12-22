@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ep_knowledge_contract::{NetworkEntry, ScholarName};
+use ep_knowledge_contract::{NetworkEntry, NetworkPurpose, ScholarName};
 use futures::future::BoxFuture;
 use tokio::time::Instant;
 
@@ -224,7 +224,9 @@ impl Scholar {
         if let Some(body) = self.cached(url) {
             self.write_log(NetworkEntry {
                 at_ms,
+                purpose: NetworkPurpose::Source,
                 source,
+                name: None,
                 url: url.to_string(),
                 status: 200,
                 ms: 0,
@@ -250,7 +252,9 @@ impl Scholar {
             };
             self.write_log(NetworkEntry {
                 at_ms: now_ms(),
+                purpose: NetworkPurpose::Source,
                 source,
+                name: None,
                 url: url.to_string(),
                 status,
                 ms,
@@ -295,7 +299,9 @@ impl Scholar {
             };
             self.write_log(NetworkEntry {
                 at_ms: now_ms(),
+                purpose: NetworkPurpose::Source,
                 source,
+                name: None,
                 url: url.to_string(),
                 status,
                 ms,

@@ -122,7 +122,7 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   const c = chat();
   try {
     const turn = await bus(
-      "knowledge.paper_chat",
+      "orchestration.chat",
       { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), stream: { id } },
       { id },
     );

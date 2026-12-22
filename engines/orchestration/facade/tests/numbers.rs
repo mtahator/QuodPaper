@@ -364,11 +364,8 @@ async fn ordinary_questions_are_answered_as_well() {
             if c.answerable {
                 pages[k] += usize::from(page);
                 words[k] += usize::from(said);
-                line += &format!(
-                    "{}{} ",
-                    if page { 'p' } else { '-' },
-                    if said { 'w' } else { '-' }
-                );
+                line.push(if page { 'p' } else { '-' });
+                line.push_str(if said { "w " } else { "- " });
             } else {
                 refused[k] += usize::from(no);
                 line += if no { "no " } else { "?? " };

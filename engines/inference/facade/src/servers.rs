@@ -6,13 +6,14 @@
 
 use std::sync::Arc;
 
+use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
     AddServer, LlmRequest, Runs, Sensitivity, Server, ServerModels, ServerRef, SetServerModels,
     errors,
 };
 use ep_inference_core::InferenceBackend;
-use ep_inference_remote::http::Client;
+use ep_inference_remote::http::{Client, Sent};
 use ep_inference_remote::{
     Remote, Target, check_address, check_secure, list_models, on_this_computer,
 };
@@ -68,7 +69,14 @@ impl Inference {
 
     fn client(&self) -> Arc<Client> {
         self.client
-            .get_or_init(|| Arc::new(Client::default()))
+            .get_or_init(|| {
+                let bus = self.bus.read().clone();
+                Arc::new(Client::reporting(Arc::new(move |s: &Sent| {
+                    if let Some(b) = bus.upgrade() {
+                        report_request(&b, RequestPurpose::Model, &s.url, s.status, s.ms);
+                    }
+                })))
+            })
             .clone()
     }
 
