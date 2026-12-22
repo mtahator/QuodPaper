@@ -3,14 +3,15 @@
 //! answers from the numbered evidence only; code checks the cites and the numbers.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ep_bus::{CommandError, Cx, Envelope};
 use ep_document_contract::SearchResult as DocResult;
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role as Who, Stream as LlmStream};
 use ep_knowledge_contract::{
-    Chat, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite, OutsideSource,
-    PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName, ScholarSearch, Scope,
-    SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
+    Chat, ChatFact, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite,
+    OutsideSource, PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName,
+    ScholarSearch, Scope, SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
 };
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
@@ -39,6 +40,8 @@ const SECTION_CHARS: usize = 6000;
 const PLANNED_MOST: usize = 12;
 /// Exact hits per look.
 const EXACT: usize = 12;
+/// Facts taken with a question.
+const GIVEN: usize = 12;
 /// Questions and answers of the chat given to the model.
 const HISTORY: usize = 4;
 /// Papers whose files are searched for exact words.
@@ -620,9 +623,16 @@ impl Knowledge {
             return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
         }
         let asked = cx.clock.now_ms();
+        // Read without the cancel, so that a question stopped at once finds its chat.
+        let free = Cx::new(
+            cx.actor.clone(),
+            cx.correlation,
+            cx.clock.clone(),
+            cx.ids.clone(),
+        );
         let chat = match &i.chat {
             Some(id) => self
-                .chat(cx, id.clone())
+                .chat(&free, id.clone())
                 .await?
                 .ok_or_else(|| failed(errors::NO_CHAT, id.clone()))?,
             None => Chat {
@@ -634,6 +644,37 @@ impl Knowledge {
                 updated_ms: asked,
             },
         };
+        let sid = i.stream.as_ref().map(|s| s.id.clone());
+        let mode = i.mode;
+        let kept = AtomicBool::new(false);
+        let papers = chat.scope.papers.clone();
+        let r = self
+            .answer_in(cx, i, question.clone(), chat.clone(), asked, &kept)
+            .await;
+        // Stopped before anything was said: the question is kept all the same.
+        if matches!(r, Err(CommandError::Cancelled)) && !kept.load(Ordering::Relaxed) {
+            let turn = ChatTurn {
+                question,
+                status: TurnStatus::Stopped,
+                mode,
+                asked_ms: asked,
+                ..ChatTurn::default()
+            };
+            let _ = self.finish(cx, sid.as_deref(), chat, turn, papers).await;
+        }
+        r
+    }
+
+    #[allow(clippy::too_many_lines)] // the steps of one answer, in order
+    async fn answer_in(
+        &self,
+        cx: &Cx,
+        i: ChatRequest,
+        question: String,
+        chat: Chat,
+        asked: i64,
+        kept: &AtomicBool,
+    ) -> Result<ChatTurn, CommandError> {
         let stream = i.stream.as_ref().map(|s| s.id.clone());
         let sid = stream.as_deref();
         // Quick Read of more than one paper is answered as Understanding.
@@ -694,6 +735,8 @@ impl Knowledge {
         self.say_detail(cx, sid, &chat.id, ChatStep::Planning, None);
         let plan = ep_knowledge_core::plan::plan(&question);
         let mut found = vec![];
+        // Found before the question was asked: only of this chat's papers.
+        let mut given = given(&i.facts, papers.as_deref());
         let read_sections = !plan.roles.is_empty();
         if read_sections {
             let names = role_names(&plan.roles);
@@ -746,7 +789,7 @@ impl Knowledge {
         if items.is_empty() {
             // The whole library: exact words in the papers the passages came from.
             let mut seen = vec![];
-            for f in &found {
+            for f in given.iter().chain(&found) {
                 if !seen.contains(&f.paper) && seen.len() < 5 {
                     seen.push(f.paper);
                     items.push(self.item(cx, f.paper).await?);
@@ -761,6 +804,18 @@ impl Knowledge {
         let exact = exact_terms(&question);
         let more = self.find_exact(cx, &items, &exact, 0).await?;
         add_new(&mut found, more, usize::MAX);
+        if !given.is_empty() {
+            if items.len() > 1 {
+                for f in &mut given {
+                    let of = items.iter().find(|i| i.id == f.paper.to_string());
+                    f.ev.paper_title = of
+                        .map(|i| head(&i.title, 50).to_string())
+                        .unwrap_or_default();
+                }
+            }
+            let rest = std::mem::replace(&mut found, given);
+            add_new(&mut found, rest, usize::MAX);
+        }
         renumber(&mut found);
         let several = items.len() > 1;
         let mut turn = ChatTurn {
@@ -847,6 +902,7 @@ impl Knowledge {
                 Err(CommandError::Cancelled) => {
                     turn.status = TurnStatus::Stopped;
                     turn.model = model;
+                    kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }
@@ -982,6 +1038,7 @@ impl Knowledge {
                 turn.answer.clone_from(&text.lock());
                 turn.status = TurnStatus::Stopped;
                 turn.model = model;
+                kept.store(true, Ordering::Relaxed);
                 let _ = self.finish(cx, sid, chat, turn, papers).await;
                 return Err(CommandError::Cancelled);
             }
@@ -1061,6 +1118,7 @@ impl Knowledge {
                 Err(CommandError::Cancelled) => {
                     turn.answer = answer;
                     turn.status = TurnStatus::Stopped;
+                    kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }
@@ -1317,6 +1375,30 @@ impl Knowledge {
         );
         Ok(turn)
     }
+}
+
+/// The facts given with a question, as evidence.
+fn given(facts: &[ChatFact], papers: Option<&[PaperId]>) -> Vec<Found> {
+    facts
+        .iter()
+        .filter(|f| papers.is_none_or(|p| p.contains(&f.paper)))
+        .take(GIVEN)
+        .map(|f| Found {
+            ev: Evidence {
+                n: 0,
+                paper_title: String::new(),
+                page: f.page,
+                text: match &f.said {
+                    Some(s) => format!("{} {}", f.quote, s),
+                    None => f.quote.clone(),
+                },
+            },
+            paper: f.paper,
+            passage: None,
+            quads: f.quads.clone(),
+            tables: vec![],
+        })
+        .collect()
 }
 
 /// Add the passages not shown yet, up to `most` in all; how many were added.

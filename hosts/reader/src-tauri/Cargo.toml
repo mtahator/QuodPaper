@@ -26,6 +26,7 @@ ep-understanding = { path = "../../../engines/understanding/facade" }
 ep-publishing = { path = "../../../engines/publishing/facade" }
 ep-knowledge = { path = "../../../engines/knowledge/facade" }
 ep-connections = { path = "../../../engines/connections/facade" }
+ep-orchestration = { path = "../../../engines/orchestration/facade" }
 ep-knowledge-adapter-scholar = { path = "../../../engines/knowledge/adapters/scholar" }
 tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"

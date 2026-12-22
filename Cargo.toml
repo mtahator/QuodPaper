@@ -50,6 +50,9 @@ members = [
     "engines/connections/adapters/store",
     "engines/connections/adapters/pack",
     "engines/connections/facade",
+    "engines/orchestration/contract",
+    "engines/orchestration/core",
+    "engines/orchestration/facade",
 ]
 
 [workspace.package]

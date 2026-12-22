@@ -1,0 +1,639 @@
+{
+  "command": "orchestration.chat",
+  "input": {
+    "$defs": {
+      "ChatFact": {
+        "description": "Something found in a paper, given to a chat as evidence (`orchestration.chat`).",
+        "properties": {
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "quads": {
+            "description": "Where on the page.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "Words printed in the paper.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What was made of them: a value computed from a table's cells.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paper",
+          "page",
+          "quads",
+          "quote"
+        ],
+        "type": "object"
+      },
+      "ChatMode": {
+        "description": "What an answer may stand on (Knowledge contract, *Chatting* item 8).",
+        "oneOf": [
+          {
+            "const": "facts",
+            "description": "Only passages that name the question's words; every statement cited.",
+            "type": "string"
+          },
+          {
+            "const": "understanding",
+            "description": "The paper as a whole: passages and its understanding (summaries of the paper and its\nsections); conclusions the paper supports are allowed and said to be such.",
+            "type": "string"
+          },
+          {
+            "const": "quick_read",
+            "description": "Quick Read (one paper): an overview, then Answers, Approach and Considerations, each point\ncited with its quote. With more than one paper, Understanding.",
+            "type": "string"
+          }
+        ]
+      },
+      "FindStream": {
+        "description": "Ask for progress as events.",
+        "properties": {
+          "id": {
+            "description": "Id carried by every event.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "PaperScope": {
+        "description": "Which papers: some, a folder (with the folders in it), or (missing) the whole library.",
+        "properties": {
+          "collection": {
+            "description": "The papers of this folder.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "papers": {
+            "description": "These papers.",
+            "items": {
+              "$ref": "#/$defs/PaperId"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.paper_chat`.",
+    "properties": {
+      "chat": {
+        "description": "The chat; a new one when missing.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "facts": {
+        "description": "Found for this question before it is asked: evidence that comes first. Facts of other papers\nthan the chat's are left out.",
+        "items": {
+          "$ref": "#/$defs/ChatFact"
+        },
+        "type": "array"
+      },
+      "mode": {
+        "$ref": "#/$defs/ChatMode",
+        "default": "facts",
+        "description": "What the answer may stand on: facts in passages only, or the paper as a whole."
+      },
+      "outside": {
+        "default": false,
+        "description": "The person allows asking trusted outside sources when the papers cannot answer.",
+        "type": "boolean"
+      },
+      "question": {
+        "description": "The question.",
+        "type": "string"
+      },
+      "scope": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PaperScope"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The papers of a new chat (missing: the whole library). Ignored for an existing chat."
+      },
+      "stream": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FindStream"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Send what is there while it is made (`knowledge.chatting`)."
+      },
+      "web": {
+        "default": false,
+        "description": "The person turned Web on: the web is asked beside the papers (only when the network is\nallowed).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "question"
+    ],
+    "title": "ChatRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "ChatMode": {
+        "description": "What an answer may stand on (Knowledge contract, *Chatting* item 8).",
+        "oneOf": [
+          {
+            "const": "facts",
+            "description": "Only passages that name the question's words; every statement cited.",
+            "type": "string"
+          },
+          {
+            "const": "understanding",
+            "description": "The paper as a whole: passages and its understanding (summaries of the paper and its\nsections); conclusions the paper supports are allowed and said to be such.",
+            "type": "string"
+          },
+          {
+            "const": "quick_read",
+            "description": "Quick Read (one paper): an overview, then Answers, Approach and Considerations, each point\ncited with its quote. With more than one paper, Understanding.",
+            "type": "string"
+          }
+        ]
+      },
+      "Cite": {
+        "description": "A passage an answer stands on.",
+        "properties": {
+          "n": {
+            "description": "The number the answer uses (`[n]`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "numbers_ok": {
+            "description": "The numbers the answer takes from it stand in it.",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "Its page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "passage": {
+            "description": "The passage id, when it is one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quads": {
+            "description": "Its lines on the page.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "Its words, as printed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "paper",
+          "page",
+          "quads",
+          "quote",
+          "numbers_ok"
+        ],
+        "type": "object"
+      },
+      "OutsideSource": {
+        "description": "A line of an outside answer and where it comes from.",
+        "properties": {
+          "source": {
+            "description": "The scholarly source.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The work's title.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where to read it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "source"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "SearchPlan": {
+        "description": "What a question was planned to need (plan 2026-12-12 B2).",
+        "properties": {
+          "about_paper": {
+            "default": false,
+            "description": "About the paper itself: nothing was searched on the web.",
+            "type": "boolean"
+          },
+          "queries": {
+            "default": [],
+            "description": "Searches made for it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "default": [],
+            "description": "Sections read, by what they do.",
+            "items": {
+              "$ref": "#/$defs/SectionRole"
+            },
+            "type": "array"
+          },
+          "whole": {
+            "default": false,
+            "description": "About the paper as a whole: its opening was read first.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SectionRole": {
+        "description": "What a section does.",
+        "enum": [
+          "introduction",
+          "background",
+          "method",
+          "data",
+          "results",
+          "discussion",
+          "conclusion",
+          "instructions",
+          "legal",
+          "administrative",
+          "appendix",
+          "references",
+          "other"
+        ],
+        "type": "string"
+      },
+      "Step": {
+        "description": "One tool step of an answer.",
+        "properties": {
+          "hits": {
+            "description": "What it found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input": {
+            "description": "What it was given.",
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/$defs/Tool",
+            "description": "Which."
+          }
+        },
+        "required": [
+          "tool",
+          "input",
+          "hits"
+        ],
+        "type": "object"
+      },
+      "Tool": {
+        "description": "A tool the model used.",
+        "oneOf": [
+          {
+            "const": "find_in_paper",
+            "description": "Exact words and symbols in the papers (`document.search`).",
+            "type": "string"
+          },
+          {
+            "const": "search",
+            "description": "Passages by meaning (`knowledge.search`).",
+            "type": "string"
+          },
+          {
+            "const": "read_section",
+            "description": "The passages of sections, in reading order (input: what the sections do).",
+            "type": "string"
+          }
+        ]
+      },
+      "TurnStatus": {
+        "description": "How well an answer stands on the papers.",
+        "oneOf": [
+          {
+            "const": "supported",
+            "description": "Every sentence stands on a cited passage.",
+            "type": "string"
+          },
+          {
+            "const": "partly",
+            "description": "Some of it was taken out (a number not in the cited passages).",
+            "type": "string"
+          },
+          {
+            "const": "unsupported",
+            "description": "It cites nothing it was shown.",
+            "type": "string"
+          },
+          {
+            "const": "cannot_answer",
+            "description": "The papers do not say.",
+            "type": "string"
+          },
+          {
+            "const": "outside",
+            "description": "Answered from outside sources, with a label.",
+            "type": "string"
+          },
+          {
+            "const": "stopped",
+            "description": "Stopped by the person.",
+            "type": "string"
+          }
+        ]
+      },
+      "WebSource": {
+        "description": "A web text an answer stands on (`[n]` naming it).",
+        "properties": {
+          "n": {
+            "description": "The number the answer uses (`[n]`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quote": {
+            "description": "The first words of the text read (at most 300 characters).",
+            "type": "string"
+          },
+          "source": {
+            "description": "The source's short name (`Wikipedia`, `OpenAlex`, `Semantic Scholar`).",
+            "type": "string"
+          },
+          "title": {
+            "description": "The page or work's title.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where to read it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "title",
+          "source",
+          "quote"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A question and its answer.",
+    "properties": {
+      "answer": {
+        "description": "The answer, with `[n]` where it stands on cite `n`.",
+        "type": "string"
+      },
+      "asked_ms": {
+        "description": "When it was asked (ms since 1970).",
+        "format": "int64",
+        "type": "integer"
+      },
+      "cites": {
+        "description": "What it stands on.",
+        "items": {
+          "$ref": "#/$defs/Cite"
+        },
+        "type": "array"
+      },
+      "mode": {
+        "$ref": "#/$defs/ChatMode",
+        "default": "facts",
+        "description": "How it was answered."
+      },
+      "model": {
+        "description": "The model.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "outside": {
+        "description": "Outside sources, for `outside`.",
+        "items": {
+          "$ref": "#/$defs/OutsideSource"
+        },
+        "type": "array"
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/SearchPlan"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What the question was planned to need."
+      },
+      "question": {
+        "description": "The question.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/$defs/TurnStatus",
+        "description": "How well it stands."
+      },
+      "steps": {
+        "description": "Tools the model used.",
+        "items": {
+          "$ref": "#/$defs/Step"
+        },
+        "type": "array"
+      },
+      "total_ms": {
+        "description": "Time taken.",
+        "format": "int64",
+        "type": "integer"
+      },
+      "uncited": {
+        "default": 0,
+        "description": "Paragraphs and list items of the answer that cite nothing.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "web": {
+        "description": "Web texts the answer cites.",
+        "items": {
+          "$ref": "#/$defs/WebSource"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "question",
+      "answer",
+      "status",
+      "cites",
+      "steps",
+      "total_ms",
+      "asked_ms"
+    ],
+    "title": "ChatTurn",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Ask papers: tools find the facts, then the chat answers from them"
+}

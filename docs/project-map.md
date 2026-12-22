@@ -603,6 +603,7 @@ practice: command engine ai page
 - best: a cite opens its page with the passage marked — `test:a_chip_marks_its_passage` `test:answer_cites_page_2`
 - best: Stop keeps what was said, marked stopped — `test:stop_keeps_the_answer_as_stopped`
 - best: when the papers cannot answer, outside sources are asked only when allowed and asked for, and the answer is labelled — `test:the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowed` `test:cannot_answer_then_outside_sources_labelled` (fall-back in `outside` of `engines/knowledge/facade/src/chat.rs`; recorded reply `fixtures/replay/scholar/openalex-search-quantum.json`)
+- best: Stop keeps the question and what was said, wherever it lands — `test:a_stopped_question_is_kept` `test:a_question_stopped_while_the_tools_look_is_kept` `test:stop_keeps_the_answer_as_stopped`
 - Composer (design §17.18): one card — `+` (what to ask about), the pill of toggles (Web), the model's name, the round Send/Stop; keys follow Settings → Assistant → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
 - best: Ctrl+Enter adds a line and Enter sends, swapped by the setting; the box grows — `test:composer_ctrl_enter_new_line_enter_sends` `test:send_key_follows_the_setting`
 - Web (`ChatRequest.web`): Wikipedia, OpenAlex and Semantic Scholar beside the passages, numbered after them, cited as `WebSource` in the web colour (`web_texts` in `engines/knowledge/facade/src/chat.rs`; Wikipedia in `engines/knowledge/adapters/scholar/src/sources.rs` and `parse.rs`; recorded replies `fixtures/replay/scholar/*-pinn.json`).
@@ -742,6 +743,23 @@ practice: ai popup command
 - best: the menu is about what is under the pointer, short, and without AI rows when there is no model — `test:the_menu_is_about_what_is_under_the_pointer` `test:short_menus_at_once` `test:no_ai_rows_without_a_model`
 - best: simpler and deeper answer in the same card — `test:simpler_and_deeper_in_the_same_card` `test:simpler_and_deeper_add_to_what_the_model_is_told`
 check: `cargo test -p ep-understanding-core -p ep-understanding` · `node e2e/objects.mjs <reader.exe> <scratch> <out>`
+
+## #orchestration Tools over papers, for the chat, the Lab and MCP
+tags: orchestration, harness, tools, use_tool, gather, facts, trace, tool choice, table tool, compute, define, exact words, mcp, agents, lab, number questions
+connects: #knowledge #objects #inference #golden
+practice: engine command ai longwork test
+- Design `docs/design/harness-2026-12-22.md`; contract `engines/orchestration/CONTRACT.md`. Crates: `contract`, `core` (pure: `route.rs` rules, `fit.rs` which table, `cells.rs` a table written out), `facade` (`tool.rs` the `Tool` trait, `tools.rs` the five tools, `lib.rs` gather and chat).
+- It stands above every engine and acts only over the bus; none may use it. Hosts and the Lab add tools with `Orchestration::add_tool`.
+- `ep-mcp` (`hosts/mcp`) offers `tools`, `use_tool` and `gather` over the whole library; reads of the engines behind them are not offered twice.
+- Questions on numbers in tables: `fixtures/golden/chat/numbers.toml`, measured by `engines/orchestration/facade/tests/numbers.rs` (`--ignored`; `reading` without a language model, `answers` with one, `ordinary` the chat's other golden questions with and without the tools). Results: §8 of the design.
+- best: a table is found by the names asked for, and its cells come with their row, column and page — `test:a_table_is_found_by_the_names_asked_for`
+- best: what could not be looked at is "unavailable", never "nothing" — `test:what_cannot_be_looked_at_is_not_called_absent`
+- best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
+- best: rules choose the tools; the model only when they found nothing, from a closed list — `test:the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_list`
+- best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts` `test:quick_read_gathers_nothing`
+- The Reader asks through `orchestration.chat` (`ui/reader/src/assistant/chat.ts`).
+- best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
+check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp`
 
 ## #connections Connections between papers (Stage E)
 tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures, wiki-pack, pack builder, embeddings, profiles, method cards, explanations, sources, connected panel, library map, 3d map, discover, citation graph, references and citations
