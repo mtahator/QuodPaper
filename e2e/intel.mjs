@@ -242,9 +242,21 @@ await suite("intel", async (t) => {
       check("ai_outline_panel", !!shown, { shown });
       await s.js(`[...document.querySelectorAll(".outline-switch [role=radio]")].find((b) => b.textContent.includes("Sections"))?.click()`);
 
-      // Translate selection (P1.M7.UI.2): the model answers with English and names lost numbers.
-      const tr = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "understanding.translate", input: { text: "Le rendement atteint 3,5 % en 2019 pour 120 turbines." }, deadlineMs: null, approved: [] })`);
-      check("translate_selection", tr && !tr.english && /yield|efficiency|output|return/i.test(tr.text) && /2019/.test(tr.text), tr);
+      // Translate selection (P1.M7.UI.2): code tells the language, the model answers with English.
+      const translate = (text) => s.call("understanding.translate", { text });
+      for (const [from, text, about] of [
+        ["French", "Le rendement atteint 3,5 % en 2019 pour 120 turbines.", /yield|efficiency|output|return|performance/i],
+        ["German", "Der Energieverbrauch sinkt bei höherem Durchfluss.", /energy/i],
+        ["Finnish", "Tulokset osoittavat, että lämpötila ei vaikuta saantoon.", /temperature/i],
+        ["Turkish", "Bu çalışmada tane boyutunun dayanım üzerindeki etkisi incelenmiştir.", /size/i],
+        ["Persian", "در این پژوهش اثر اندازهٔ دانه بر استحکام بررسی می‌شود.", /size/i],
+        ["Chinese", "本文研究了晶粒尺寸对强度的影响。", /size/i],
+      ]) {
+        const tr = await translate(text);
+        check("translate_selection", tr && tr.english === false && tr.from === from && about.test(tr.text), { from, got: tr?.from, text: tr?.text, error: tr?.error });
+      }
+      const already = await translate("The yield of the turbines reaches 3.5% in 2019.");
+      check("english_needs_no_translation", already?.english === true && already.model === "", already);
 
       // A citation marker shows its reference.
       await s.js(`[...document.querySelectorAll(".pane.focused .mention.citation")][0]?.click()`);

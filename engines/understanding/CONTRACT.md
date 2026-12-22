@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.9.1      Stability: experimental      Tier: T1
+Version: 0.10.0     Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -78,7 +78,7 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 
 `understanding.glossary`: `GlossaryRequest { file }` → `Glossary { entries: [GlossaryEntry { term, meaning, kind, page, y, latex? }] }` (P1.M7.UND.2, plan C12)
 
-`understanding.translate`: `TranslateRequest { text, paper? }` → `Translation { text, from, english, lost_numbers, model }` (read); `empty_selection`, `too_large` (over 4000 characters).
+`understanding.translate`: `TranslateRequest { text, paper?, file?, page? }` → `Translation { text, from, english, lost_numbers, model }` (read); `empty_selection`, `too_large` (over 4000 characters), `bad_output` (the model did not put it into English, asked twice). The language is told by code (`ep_text::language`), with that of the page when the selection is too short: English is given back at once, without a model.
 - `kind`: `abbreviation` (the words the paper gives for it where it defines it, "precessing vortex core (PVC)" or "PVC (precessing vortex core)"; the letters must fit the words), `term` ("X is defined as …", "we define X as …"), `symbol` (from `math_words`: "where X is …", nomenclature tables).
 - Code only, no model: nothing is made up. Each entry is the first place it is defined; entries are sorted by term, case aside. At most 60 pages are read.
 
@@ -124,6 +124,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.10.0 (2026-12-22): `translate` finds the language by code, not by the model, for about 70 languages; `file` and `page` help with a short selection; English needs no model (`model` is empty then); a translation that is not English is asked for once more, then `bad_output`.
 - 0.9.1 (2026-12-22): what is said of a table is checked against its cells by code (corrected once, task `explain.table.correct`, then taken out and counted in `left_out`); `understanding.explained` names its prompts (`assets`); "OK, but …" is not `checked`; numbers, sentences and quotes are compared by the rules of `ep-text`; `review_links` keeps each batch as it is confirmed; `math_words` reads the pages `document.info` counts and keeps only a whole list.
 - 0.9.0 (2026-12-13): `translate` — a selection into English with the model; numbers lost in the translation are named (P1.M7.UI.2, plan C12).
 - 0.8.0 (2026-12-13): `glossary` — abbreviations, defined terms and symbols, each where the paper defines it (P1.M7.UND.2, plan 2026-12-12 C12).

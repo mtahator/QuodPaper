@@ -1,7 +1,7 @@
 // A selection in English (P1.M7.UI.2): the model's translation, by the selection, with the numbers
 // it lost named so it is read with care.
 
-import type { Translation } from "@quodpaper/bindings";
+import type { BlobRef, Translation } from "@quodpaper/bindings";
 import { IconButton, Skeleton, t, Popover } from "@quodpaper/kit";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
@@ -11,12 +11,12 @@ import { NoModel } from "../shell/NoModel";
 
 const W = 420;
 
-export function TranslateCard(props: { paper: string; text: string; at: DOMRect; onClose: () => void }): JSX.Element {
+export function TranslateCard(props: { paper: string; file: BlobRef; page?: number; text: string; at: DOMRect; onClose: () => void }): JSX.Element {
   const [done, setDone] = createSignal<Translation | null>(null);
   const call = createCall(cancelCall);
   onMount(() => {
     void call
-      .run((id) => bus("understanding.translate", { text: props.text, paper: props.paper }, { id }))
+      .run((id) => bus("understanding.translate", { text: props.text, paper: props.paper, file: props.file, page: props.page }, { id }))
       .then((r) => r?.ok && setDone(r.value));
     // Closed before the answer: the model stops working on it.
     onCleanup(call.stop);
@@ -59,7 +59,9 @@ export function TranslateCard(props: { paper: string; text: string; at: DOMRect;
               <Show when={(d().lost_numbers ?? []).length > 0}>
                 <p class="translate-warn small">{t("translate.lost_numbers", { numbers: (d().lost_numbers ?? []).join(", ") })}</p>
               </Show>
-              <p class="muted small">{t("translate.by", { from: d().from, model: d().model })}</p>
+              <Show when={!d().english}>
+                <p class="muted small">{t("translate.by", { from: d().from, model: d().model })}</p>
+              </Show>
             </>
           )}
         </Show>

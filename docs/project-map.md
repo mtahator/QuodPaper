@@ -355,14 +355,17 @@ practice: engine
 check: `cargo test -p ep-realization` · `node --test ui/reader/tests/embed.test.mjs` · `pnpm -C ui/reader typecheck` (the test host)
 
 ## #translate Translate selection (C12, P1.M7.UI.2)
-tags: translate, english, foreign language paper, selection, numbers check
+tags: translate, english, foreign language paper, language detection, selection, numbers check
 connects: #ai-outline
 practice: command panel
-- `understanding.translate` (`engines/understanding/facade/src/translate.rs`; understanding contract 0.9.0): the selection into English with the local model; English already comes back as it is; numbers of the selection missing from the translation are named (`engines/understanding/core/src/translate.rs`).
+- `understanding.translate` (`engines/understanding/facade/src/translate.rs`; understanding contract 0.10.0): the selection into English with the local model. The language is told by code, never by the model (`ep_text::language`, `foundation/text/src/language.rs`, about 70 languages, `whatlang`; a selection too short to tell from is read with its page); English already comes back as it is, without a model; an answer that is not English is asked for once more, then an error; numbers of the selection missing from the translation are named (`engines/understanding/core/src/translate.rs`).
 - UI: *Translate to English* in the selection bar and the right-click menu; a card by the selection (`ui/reader/src/intel/TranslateCard.tsx`).
 - best: numbers of the passage come back in its translation — `test:numbers_of_the_passage_come_back_in_its_translation`
 - best: a selection comes back in english with its numbers — `test:a_selection_comes_back_in_english_with_its_numbers`
-check: `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
+- best: english is told from every other language — `test:english_is_told_from_every_other_language`
+- best: what the model did not translate is never called english — `test:what_the_model_did_not_translate_is_never_called_english`
+- best: a few words are read with the language of their page — `test:a_few_words_are_read_with_the_language_of_their_page`
+check: `cargo test -p ep-text language` · `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
 
 ## #ai-outline AI outline and Quick Read (C12, P1.M7.UND.4–5, UI.3)
 tags: ai outline, extended contents, bullets per section, kept outline, quick read, chat mode, question, answers, approach, considerations, quotes

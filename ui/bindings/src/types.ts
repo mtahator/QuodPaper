@@ -4536,6 +4536,13 @@ export interface TraceMention {
 
 /** Input of `understanding.translate`. */
 export type TranslateRequest = {
+  /**
+   * The paper's file and the page the text is on: the language of the page tells that of a
+   * selection of two words.
+   */
+  file?: BlobRef | null;
+  /** See `file`. */
+  page?: number | null;
   /** The paper it is from (for where its text may go). */
   paper?: string | null;
   /** The selected text. */
@@ -4544,13 +4551,13 @@ export type TranslateRequest = {
 
 /** Output of `understanding.translate`. */
 export interface Translation {
-  /** It was English already; nothing was translated. */
+  /** It was English already; nothing was translated. Told by code, not by the model. */
   english: boolean;
   /** The language it was in, in English (`French`). */
   from: string;
   /** Numbers of the selection that are not in the translation (it should be read with care). */
   lost_numbers?: string[];
-  /** The model that translated. */
+  /** The model that translated; empty when it was English already and none was asked. */
   model: string;
   /** The text in English (the text itself when it is English already). */
   text: string;

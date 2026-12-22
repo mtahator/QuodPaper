@@ -402,13 +402,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (term && at && term.length <= 80) setPeek({ kind: "term", at, file: props.paper.file, paper: props.paper.id, term });
   };
   /** The selection in English (P1.M7.UI.2), in a card by it. */
-  const [translating, setTranslating] = createSignal<{ text: string; at: DOMRect } | null>(null);
+  const [translating, setTranslating] = createSignal<{ text: string; page?: number; at: DOMRect } | null>(null);
   const translateSelection = (): void => {
     const text = (selectedText((p) => texts[p]) ?? "").trim();
     const sel = window.getSelection();
     const at = selBar() ?? (sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null);
+    const page = selectionRanges((p) => texts[p])[0]?.page;
     setSelBar(null);
-    if (text && at) setTranslating({ text, at });
+    if (text && at) setTranslating({ text, page, at });
   };
   const copySelection = (): void => {
     const text = selectedText((p) => texts[p]);
@@ -1011,7 +1012,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         )}
       </Show>
       <Show when={translating()} keyed>
-        {(tr) => <TranslateCard paper={props.paper.id} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
+        {(tr) => <TranslateCard paper={props.paper.id} file={props.paper.file} page={tr.page} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
       </Show>
       <Show when={props.active}>
         <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />

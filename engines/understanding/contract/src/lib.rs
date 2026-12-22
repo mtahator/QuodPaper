@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.9.1";
+pub const VERSION: &str = "0.10.0";
 
 /// Command names.
 pub mod commands {
@@ -764,6 +764,13 @@ pub struct TranslateRequest {
     /// The paper it is from (for where its text may go).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper: Option<String>,
+    /// The paper's file and the page the text is on: the language of the page tells that of a
+    /// selection of two words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<BlobRef>,
+    /// See `file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
 }
 
 /// Output of `understanding.translate`.
@@ -773,12 +780,12 @@ pub struct Translation {
     pub text: String,
     /// The language it was in, in English (`French`).
     pub from: String,
-    /// It was English already; nothing was translated.
+    /// It was English already; nothing was translated. Told by code, not by the model.
     pub english: bool,
     /// Numbers of the selection that are not in the translation (it should be read with care).
     #[serde(default)]
     pub lost_numbers: Vec<String>,
-    /// The model that translated.
+    /// The model that translated; empty when it was English already and none was asked.
     pub model: String,
 }
 
