@@ -234,12 +234,22 @@ try {
   await s.scrollerKey("End");
   await s.until(`document.querySelector(".page-box").value !== "1"`);
   await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`);
-  // The mark at the place is shown for a moment only: watched from before the click.
-  await s.js(`(() => { const seen = () => { if (document.querySelector(".pane.focused .flash-band")) window.__t.flashed = true; }; window.__t.flashed = false; new MutationObserver(seen).observe(document.body, { childList: true, subtree: true }); })()`);
+  // The mark at the place is shown for a moment only: watched from before the click. Its place on
+  // the screen is what counts; in a small window the middle of the view, which the page number
+  // follows, can be on the next page.
+  await s.js(`(() => {
+    window.__t.flashed = false;
+    const look = () => {
+      const band = document.querySelector(".pane.focused .page[data-page='1'] .flash-band")?.getBoundingClientRect();
+      const view = document.querySelector(".pane.focused .scroller").getBoundingClientRect();
+      if (band && band.top >= view.top && band.bottom <= view.bottom) window.__t.flashed = true;
+      else setTimeout(look, 30);
+    };
+    look();
+  })()`);
   await s.js(`document.querySelector(".side.right .loc-chip").click()`);
-  const back = await s.until(`document.querySelector(".page-box").value === "1" ? true : null`);
-  const flashed = await s.until(`window.__t.flashed || null`);
-  check("notes_quote_type_and_jump", !!chipShown && !!stored && !!back && !!flashed, { chipShown, stored, back, flashed });
+  const back = await s.until(`window.__t.flashed || null`);
+  check("notes_quote_type_and_jump", !!chipShown && !!stored && !!back, { chipShown, stored, back });
 
   // 9. Margin view, hide all marks, focus mode.
   await s.key("m", { ctrl: true, shift: true });
