@@ -223,7 +223,9 @@ await suite("intel", async (t) => {
         const info = await bus("document.info", { file: paper.file });
         let all = "";
         for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\\n";
-        const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+        // As the engine compares (ep_text::quote): the letters and digits, whatever the line ends,
+        // hyphens and capitals of the PDF.
+        const squash = (x) => x.normalize("NFKC").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, "");
         const text = squash(all);
         const outline = await bus("knowledge.outline", { paper: paper.id, fresh: true });
         const bullets = outline.sections.flatMap((x) => x.bullets);
