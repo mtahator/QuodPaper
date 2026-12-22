@@ -7,6 +7,18 @@ import { join, resolve } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Wait until a value of the page is the same for 600 ms (a scroll bar appears, a scroll ends). */
+export async function settled(s, expression) {
+  let [last, same] = [null, 0];
+  for (let i = 0; i < 40 && same < 3; i++) {
+    const now = JSON.stringify(await s.js(expression));
+    same = now === last ? same + 1 : 0;
+    last = now;
+    await sleep(200);
+  }
+  return JSON.parse(last);
+}
+
 /** The layout model of `shared` in a folder of the run's own, beside its data: choices of language
  * models are kept beside the models, and a test neither uses nor changes those of a person. */
 function ownModels(shared, data) {

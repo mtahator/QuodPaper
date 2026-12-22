@@ -10,11 +10,15 @@ mod power;
 #[cfg(unix)]
 mod process;
 #[cfg(unix)]
+mod secrets;
+#[cfg(unix)]
 mod shell;
 
 pub use dirs::{XdgDirs, xdg_dirs};
 pub use power::{UnixMachine, low_on_power};
 #[cfg(unix)]
 pub use process::GroupSpawner;
+#[cfg(unix)]
+pub use secrets::SecretStore;
 #[cfg(unix)]
 pub use shell::XdgShell;

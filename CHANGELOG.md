@@ -1,0 +1,26 @@
+# Changelog
+
+What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
+
+## Unreleased
+
+### Added
+- First-run setup: theme, AI model, page models and online sources, step by step.
+- Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
+- The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
+- Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
+  until the app closes, and the app says so.
+
+### Fixed
+- Windows: OCR, page understanding and local AI failed on a computer without the Visual C++
+  runtime; the app now brings it.
+- Linux: the `.deb` declares everything it needs (`libgomp1`, `libvulkan1`, `curl`).
+- Linux: adding a PDF from a web address, and downloading page models.
+- A missing `curl` is explained, with how to install it.
+
+### Changed
+- The Linux packages no longer hold each llama.cpp library three times.
+
+## 0.1.0-alpha (2026-12-21)
+
+The first public alpha: [release notes](docs/releases/v0.1.0-alpha.md).

@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.9.0";
 
 /// Command names.
 pub mod commands {
@@ -438,6 +438,9 @@ pub struct Server {
     /// A key is kept for it in the key store (the key itself is never shown).
     #[serde(default)]
     pub has_key: bool,
+    /// The system has no key store: the key was held in memory only, until the app closed.
+    #[serde(default)]
+    pub key_until_closed: bool,
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,

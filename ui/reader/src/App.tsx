@@ -37,7 +37,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
-import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
+import { addTextLayer, canAddTextLayer, download, fetchModel, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
 import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
@@ -587,10 +587,7 @@ export function App(): JSX.Element {
   onMount(async () => {
     startUnderstanding();
     void refreshLanguageModels();
-    void refreshModels().then(async () => {
-      // The user chose the layout model while installing: get it now, progress in the status line.
-      if ((await installChoice()) && !layoutModel()?.present) void fetchModel("egret-medium").then((ok) => ok && prepareAll());
-    });
+    void refreshModels();
     try {
       await openDefaultLibrary();
       await restore(async (id) => bus("workspace.get_paper", { id }).catch(() => null));

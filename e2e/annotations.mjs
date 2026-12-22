@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { launch as launchApp, sleep } from "./lib.mjs";
+import { launch as launchApp, settled, sleep } from "./lib.mjs";
 
 const [exe, scratch, out] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..");
@@ -155,7 +155,8 @@ try {
   // 5b. Typing in the card: Space, Home and End stay with the comment (the page used to take them
   // and scroll; the field itself may scroll a few pixels to show its caret), and Esc closes the card
   // with the comment kept.
-  const top0 = await s.js(`(() => { const t = document.querySelector(".annot-card:not(.pending) textarea.body"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return document.querySelector(".pane.focused .scroller").scrollTop; })()`);
+  await s.js(`(() => { const t = document.querySelector(".annot-card:not(.pending) textarea.body"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); })()`);
+  const top0 = await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`); // the row clicked above may still be scrolling
   await press(s, " ", "Space", 32, " ");
   await s.send("Input.insertText", { text: "really?" });
   await press(s, "Home", "Home", 36);
@@ -232,8 +233,22 @@ try {
   check("a_quote_goes_into_the_notes_once", quoted === 1 && reopened === 1, { quoted, reopened });
   await s.scrollerKey("End");
   await s.until(`document.querySelector(".page-box").value !== "1"`);
+  await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`);
+  // The mark at the place is shown for a moment only: watched from before the click. Its place on
+  // the screen is what counts; in a small window the middle of the view, which the page number
+  // follows, can be on the next page.
+  await s.js(`(() => {
+    window.__t.flashed = false;
+    const look = () => {
+      const band = document.querySelector(".pane.focused .page[data-page='1'] .flash-band")?.getBoundingClientRect();
+      const view = document.querySelector(".pane.focused .scroller").getBoundingClientRect();
+      if (band && band.top >= view.top && band.bottom <= view.bottom) window.__t.flashed = true;
+      else setTimeout(look, 30);
+    };
+    look();
+  })()`);
   await s.js(`document.querySelector(".side.right .loc-chip").click()`);
-  const back = await s.until(`document.querySelector(".page-box").value === "1" && document.querySelector(".pane.focused .flash-band") ? true : null`);
+  const back = await s.until(`window.__t.flashed || null`);
   check("notes_quote_type_and_jump", !!chipShown && !!stored && !!back, { chipShown, stored, back });
 
   // 9. Margin view, hide all marks, focus mode.

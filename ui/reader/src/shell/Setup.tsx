@@ -156,6 +156,8 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
   const [key, setKey] = createSignal("");
   const [model, setModel] = createSignal("");
   const [connected, setConnected] = createSignal<string | null>(null);
+  /** The system has no keyring: the key goes when the app closes. */
+  const [keyForNow, setKeyForNow] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [layout, setLayout] = createSignal(true);
@@ -196,6 +198,7 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
         await offerServerModels(server.id, [m]);
         await chooseModels({ runs: "api", routes: routesFromRows(server.id, [{ model: m, kinds: [...KINDS] }], {}) });
       }
+      setKeyForNow(server.key_until_closed ?? false);
       setConnected(name);
       return true;
     } catch (e) {
@@ -245,7 +248,7 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
   };
 
   const aiSummary = (): string => {
-    if (ai() === "service" && connected()) return t("setup.ready.ai_service", { name: connected() ?? "" });
+    if (ai() === "service" && connected()) return [t("setup.ready.ai_service", { name: connected() ?? "" }), keyForNow() ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ");
     if (ai() === "local") return t("setup.ready.ai_local", { name: pick() === CUSTOM ? (ggufName(url()) ?? "") : (chosen()?.name ?? "") });
     if (ai() === "found") return t("setup.ready.ai_local", { name: found() ?? "" });
     return t("setup.ready.ai_none");

@@ -61,15 +61,6 @@ export async function removeModel(id: string): Promise<void> {
   await refreshModels();
 }
 
-/** If the user asked for the layout model while installing, get it now (once). */
-export async function installChoice(): Promise<boolean> {
-  try {
-    return await invoke<boolean>("take_install_choice");
-  } catch {
-    return false;
-  }
-}
-
 /** The Settings dialog (opened from the menu, or from an offer such as "Equations as LaTeX"). */
 export const [settingsOpen, setSettingsOpen] = createSignal(false);
 

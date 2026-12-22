@@ -83,6 +83,11 @@ pub trait KeyStore: Send + Sync {
     /// # Errors
     /// The store cannot be reached.
     fn delete(&self, name: &str) -> Result<()>;
+    /// Whether a stored secret is still there after the app closes. A system without a key store
+    /// may hold it in memory only; the person is told.
+    fn lasts(&self, _name: &str) -> bool {
+        true
+    }
 }
 
 /// A program to start.

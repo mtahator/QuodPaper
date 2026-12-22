@@ -2,11 +2,41 @@
 
 Read before changing anything:
 
-1. `../ElectroPaper-Lab-Plan.md` — **the governing plan** (Draft 2.2). It wins over everything else.
-2. `../plans/programming-guideline.md` — how we program.
-3. `../plans/technical-structure.md` — where code lives and how it talks.
-4. The phase plan you are working in (`../plans/phase-*.md`) and the task's id.
-5. The `CONTRACT.md` and `DEVELOPING.md` of the engine you touch, and `docs/adr/`.
+1. `docs/project-map.md` — where everything is, topic by topic.
+2. `docs/best-practices.md` — the recipe for the kind of work you do.
+3. The `CONTRACT.md` (and `DEVELOPING.md`, where there is one) of the engine you touch.
+4. `docs/adr/` — decisions already made, and `docs/design/` for the part you change.
+
+Some files name a section (`§6.4`), a phase or a task (`P1.M4`) of the maintainers' own plan, which
+is not in this repository. You do not need it: the rules that hold are the ones written here.
+
+## What you need to build
+
+| | Version | Notes |
+|---|---|---|
+| Rust | 1.99.1 | `rustup` picks it from `rust-toolchain.toml` |
+| Node.js | 24 or later | |
+| pnpm | 10.34.9 | `corepack enable` picks it from `package.json` |
+
+- **Windows 10 or 11:** the Visual Studio 2022 Build Tools with *Desktop development with C++* (the
+  MSVC compiler and a Windows SDK). The Visual C++ runtime that ships with the app is copied from
+  them. WebView2 comes with Windows.
+- **Debian or Ubuntu (24.04 is what CI builds on):**
+
+  ```
+  sudo apt install build-essential pkg-config curl unzip file patchelf xdg-utils libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+  ```
+
+Then, once, and again when `natives.toml` or a lock file changes:
+
+```
+cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime
+cargo xtask fetch-models
+pnpm install
+```
+
+`fetch-natives` without names also gets the CUDA and processor-only builds of llama.cpp (over half a
+gigabyte), which the packages do not use. `vc-runtime` does nothing on Linux.
 
 ## Branches
 
@@ -30,8 +60,8 @@ QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts liv
 
 ## Never
 
-- Change a stable contract's inputs, outputs, meaning or guarantees without a new major version (§8.4).
-- Let one engine depend on another engine's core, adapters or facade — contracts only, in the order of §6.3.
+- Change a stable contract's inputs, outputs, meaning or guarantees without a new major version.
+- Let one engine depend on another engine's core, adapters or facade — contracts only, in the order `cargo xtask arch-check` enforces.
 - Put I/O, the clock, randomness, network or environment access in a `core/` crate.
 - Write `#[cfg(target_os …)]`, `std::os::windows` or similar outside `engines/*/adapters/` and `foundation/os-*`.
 - Use `unwrap`, `expect`, `panic!` or `todo!` in library code; use `unsafe` outside a named boundary crate.
@@ -75,7 +105,8 @@ After changing a command's input or output: `cargo xtask gen`, review the diff i
 
 ```
 pnpm --filter @quodpaper/reader-host dev       # development, with the UI dev server
-pnpm --filter @quodpaper/reader-host bundle    # NSIS installer in target/release/bundle/nsis/
+pnpm --filter @quodpaper/reader-host bundle    # target/release/bundle: nsis/ on Windows, deb/ and appimage/ on Linux
+cargo xtask tools                              # ep and ep-mcp as an archive, in target/tools/
 ```
 
 Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask connections-score`.
@@ -123,6 +154,17 @@ Each prints a JSON report and exits non-zero on a failed check; screenshots go t
 - Repository path contains a space (`D:\local LLM\…`). If a native build tool fails because of it, record it and use a short path.
 - Native libraries (PDFium, ONNX Runtime, llama.cpp) are fetched prebuilt with `cargo xtask fetch-natives`, never compiled here.
 - Page models are fetched with `cargo xtask fetch-models` into `.natives/models` (the OCR models, which ship with the app; `--all` adds the layout model). Every file is pinned by SHA-256.
+
+## Try a package on a clean system
+
+The computer that built a package has everything the package may have forgotten. After `bundle`:
+
+```
+cargo xtask package-check <folder the app is installed in>    # Windows
+docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-deb.sh /w/target/release/bundle/deb/<file>.deb /w/fixtures/documents/product-manual.pdf
+```
+
+`check-appimage.sh` does the same for the AppImage. CI runs them all.
 
 ## Known pitfalls
 

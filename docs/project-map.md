@@ -191,7 +191,9 @@ tags: model, download, settings, install, egret, group
 connects: #equations #ocr #inference #natives
 practice: file setting
 - Page models: `engines/document/facade/src/models.rs` (`group_of`; the host downloads and removes a whole group, pinned by SHA-256).
-- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the installer, changed in Settings.
+- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the first-run setup, changed in Settings.
+- Every download uses the one `curl` of `hosts/reader/src-tauri/src/curl.rs`; when it is missing the app says how to install it.
+- best: downloads use this system's curl, and a missing one is explained — `test:downloads_use_this_system_s_curl` `test:a_missing_curl_says_how_to_get_it`
 - Language models: #inference.
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`
 check: `node e2e/intel.mjs <reader.exe> <scratch> <out>`
@@ -203,8 +205,12 @@ practice: file release
 - `natives.toml` pins URL and SHA-256; `xtask/src/natives.rs` unpacks; a `files` map copies chosen files out of a package.
 - ONNX Runtime comes from NuGet: its GitHub releases went offline on 2026-11-17.
 - `chrono` (through pdfium-render) is an accepted "unmaintained" advisory in `deny.toml`.
+- The Visual C++ runtime ships with the Windows app: `fetch-natives vc-runtime` copies it from Visual Studio, `cargo xtask package-check <installed folder>` refuses an app without it (`xtask/src/vc_runtime.rs`; design `docs/design/install-2026-12-22.md`).
+- `cargo xtask tools` packs `ep`, `ep-mcp` and PDFium for a release (`xtask/src/tools.rs`).
+- best: an installed app brings the runtime it names — `test:an_installed_app_brings_the_runtime_it_names` `test:the_newest_runtime_is_chosen_by_number`
+- best: the tools come with what they load — `test:the_tools_come_with_what_they_load`
 - best: operating system code stays in its adapters — `test:finds_cfg_and_std_os`
-check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan`
+check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime`
 
 ## #viewer Pages, previews, zoom, motion
 tags: viewer, scroll, zoom, pinch, touch, blur, preview, thumb, restore
@@ -401,7 +407,11 @@ practice: engine
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
 - best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
 check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
-- Not yet: PDFium and llama.cpp for Linux are listed but not pinned (their hashes need the archives); the secret store on Linux (keys of model servers) is not wired.
+- Keys of model servers: `SecretStore` (`foundation/os-unix/src/secrets.rs`), the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2).
+- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
+- best: a key without a keyring is held in memory, never in a file — `test:without_a_keyring_a_key_is_held_until_the_app_closes`
+- best: a key is kept in a real keyring (CI starts one) — `test:a_key_is_kept_in_the_keyring`
+- best: a key that will not last is said so — `test:a_key_that_will_not_last_is_said_so`
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours

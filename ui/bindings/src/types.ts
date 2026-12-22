@@ -2120,6 +2120,8 @@ export interface LlmServer {
   has_key?: boolean;
   /** Id. */
   id: string;
+  /** The system has no key store: the key was held in memory only, until the app closed. */
+  key_until_closed?: boolean;
   /** What it speaks. */
   kind: LlmServerKind;
   /** Models offered beside the local ones. */

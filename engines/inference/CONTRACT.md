@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.8.0      Stability: experimental      Tier: T1
+Version: 0.9.0      Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -80,8 +80,8 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
 | `inference.set_server_models` | `{ id, models }` → `Server` (the models offered beside the local ones) | create |
 
-- `Server { id, kind, name, address, models, has_key }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer.
-- **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
+- `Server { id, kind, name, address, models, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer.
+- **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
 - Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures are never sent to a server (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:

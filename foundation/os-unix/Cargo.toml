@@ -4,13 +4,16 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Linux (and other Unix) adapters of the ep-os ports: folders, child processes, shell, machine"
+description = "Linux (and other Unix) adapters of the ep-os ports: folders, child processes, shell, machine, keyring"
 
 [dependencies]
 ep-os = { path = "../os" }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+serde.workspace = true
+# Already in the tree through Tauri; the keyring speaks D-Bus.
+zbus = "5.19.0"
 
 [dev-dependencies]
 tempfile.workspace = true
