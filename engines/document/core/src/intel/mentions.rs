@@ -656,11 +656,7 @@ pub fn citation_markers(pt: &PageText, refs: &[Reference]) -> Vec<CitationMarker
                 start,
                 end,
                 CitationMarker {
-                    text: shown
-                        .replace(['\n', '\u{ad}'], " ")
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" "),
+                    text: ep_text::squash(&shown.replace(['\n', '\u{ad}'], " ")),
                     quads: quads(pt, start, end),
                     entries,
                     style,
