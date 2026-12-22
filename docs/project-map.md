@@ -23,6 +23,11 @@ practice: command engine bug
 - Governing plan: `../ElectroPaper-Lab-Plan.md` (Draft 2.2); phases and milestone status: `../plans/phase-1-reader-mvp.md`.
 - Order of work: docs first (plan, contract, ADR, design note), then code, then tests.
 - Layers: `foundation/` → `engines/<name>/{contract,core,adapters,facade}` → `hosts/` → `ui/`. Engines know each other only through contracts, over the bus (`cargo xtask arch-check`).
+- The engines are composed on one bus in one place, `hosts/app` (`ep_app::App::builder`): the Reader, `ep` and `ep-mcp` say there what they need beyond the rest; tests give a data folder and a stand-in model.
+- `ep-mcp` (`hosts/mcp`) offers the plain reads of the Workspace and Document engines, never Zotero or host paths; it deletes and records nothing, and gives out nothing the person keeps offline (`hosts/mcp/src/offline.rs`).
+- best: a test composes the engines, and a reading host gets only the library ones — `test:every_engine_or_only_the_library_ones`
+- best: what is kept offline is not given to an agent — `test:what_is_kept_offline_is_not_given_to_an_agent`
+- best: an agent reading the library changes nothing another program keeps — `test:reading_changes_nothing_another_program_keeps`
 - UI rules are binding: `docs/design/design-language.md`. Interface language is English only until Phase 3.
 - Done: M1, M2, M3, MD, M4 (open M4 items in the plan). Running: M5 (#inference, #explain); from M6 already there: #knowledge (first slice).
 - Planned, Stage E (founder request 2026-12-16): the **Connections** engine — papers linked by equations (normal forms and reductions), methods under other names in other fields, problems, data and sources, each edge typed and explained on hover, from Wikipedia knowledge packs (Core ~5,000 pages, then field packs) and always the cited sources; design `docs/design/connections-2026-12-16.md`, steps E0–E12 in `docs/design/plan-2026-12-12-m6-m8.md` §8b. Its topic is `#connections`.
