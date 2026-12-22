@@ -19,7 +19,6 @@ export const card = (paper: string): Promise<MethodCard> => bus("connections.car
 export const nearPages = (paper: string): Promise<NearPage[]> => bus("connections.pack_near", { paper, limit: 5 });
 export const trace = (paper: string, mention: string): Promise<MethodSource[]> => bus("connections.trace", { paper, mention });
 export const profileLibrary = (force = false): Promise<PaperProfileInfo[]> => bus("connections.profile_library", { force });
-export const profilePaper = (paper: string): Promise<PaperProfileInfo> => bus("connections.profile_paper", { paper, force: false });
 export const packs = (): Promise<PackInfo[]> => bus("connections.packs", null);
 export const installPack = (folder: string): Promise<PackInfo> => bus("connections.pack_install", { folder });
 export const removePack = (id: string): Promise<null> => bus("connections.pack_remove", { id });

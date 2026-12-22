@@ -3,7 +3,7 @@
 // and the paper. Nothing is written until Tab keeps it (with a chip to the passage it rests on);
 // Esc, typing or moving away drops it and stops the answer.
 
-import { Annotation, type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
+import { Annotation, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap } from "@codemirror/view";
 import { type BlobRef, type Evidence } from "@quodpaper/bindings";
 import { showToast, t } from "@quodpaper/kit";
@@ -177,6 +177,3 @@ export function continuing(file: () => BlobRef | undefined): Extension {
     ),
   ];
 }
-
-/** Whether a suggestion is shown (for tests and the button). */
-export const suggesting = (state: EditorState): boolean => !!state.field(ghost, false);

@@ -70,11 +70,6 @@ export function openPaperExternally(hash: string): Promise<void> {
   return invoke("open_paper_externally", { hash });
 }
 
-/** Print a paper with the user's usual PDF app. */
-export function printPaper(hash: string): Promise<void> {
-  return invoke("print_paper", { hash });
-}
-
 /** Download a PDF from a web address; returns the temporary file to import. */
 export function downloadPdf(url: string): Promise<string> {
   return invoke("download_pdf", { url });

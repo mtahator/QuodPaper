@@ -3,7 +3,7 @@
 // there. It runs in the background lane and gives way to a person; what it changes is kept by the
 // Document engine as link overrides, shown with a sparkles mark, Why and Undo.
 
-import type { BlobRef, LinkOverride } from "@quodpaper/bindings";
+import type { BlobRef } from "@quodpaper/bindings";
 import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
@@ -35,11 +35,6 @@ export async function reviewLinks(file: BlobRef, again = false): Promise<void> {
 export async function undoOverride(file: BlobRef, id: string): Promise<void> {
   await bus("document.clear_link_override", { file, id });
   forgetLinks(file.hash);
-}
-
-/** The corrections of a file, for the card's "Why". */
-export function overridesOf(file: BlobRef): Promise<LinkOverride[]> {
-  return bus("document.link_overrides", { file }).catch(() => [] as LinkOverride[]);
 }
 
 void onBusEvent("document.prepared", (e) => {
