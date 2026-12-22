@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
-use ep_inference_client::Model;
+use ep_inference_client::{Ask, Model, PromptAsset};
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
@@ -74,11 +74,14 @@ pub struct Knowledge {
 
 /// Is a digest finished, and of the file as it is now?
 fn is_ready(d: &Digest, item: &Item) -> bool {
-    d.level == Level::Full
-        && d.complete
-        && d.file
-            .as_ref()
-            .is_none_or(|f| *f == item.file.hash.to_string())
+    d.level == Level::Full && d.complete && of_file(d, item)
+}
+
+/// Is a digest of the file as it is now? (Old digests do not name their file.)
+fn of_file(d: &Digest, item: &Item) -> bool {
+    d.file
+        .as_ref()
+        .is_none_or(|f| *f == item.file.hash.to_string())
 }
 
 pub(crate) fn failed(kind: &str, message: impl Into<String>) -> CommandError {
@@ -86,6 +89,18 @@ pub(crate) fn failed(kind: &str, message: impl Into<String>) -> CommandError {
         kind: kind.into(),
         message: message.into(),
     }
+}
+
+/// What the models are told.
+pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
+
+/// A question to a model with the prompt named after its `task`, for JSON of this schema.
+pub(crate) fn ask(
+    task: &str,
+    question: impl Into<String>,
+    schema: Value,
+) -> Result<Ask, CommandError> {
+    Ok(Ask::prompt(task, PROMPTS.get(task)?, question).schema(schema))
 }
 
 impl Knowledge {
@@ -313,14 +328,23 @@ impl Knowledge {
     }
 
     /// The quick digests, of every paper that has none (or a changed file).
-    async fn quick_ones(&self, cx: &Cx, items: &[Item]) -> Result<(), CommandError> {
+    /// `indexed` holds the file of each paper whose passages were made in this run.
+    async fn quick_ones(
+        &self,
+        cx: &Cx,
+        items: &[Item],
+        indexed: &mut HashMap<String, String>,
+    ) -> Result<(), CommandError> {
         let have: HashMap<String, Digest> = self
             .stored(cx, None)
             .await?
             .into_iter()
             .map(|d| (d.paper.clone(), d))
             .collect();
-        for p in items.iter().filter(|p| !have.contains_key(&p.id)) {
+        for p in items
+            .iter()
+            .filter(|p| have.get(&p.id).is_none_or(|d| !of_file(d, p)))
+        {
             if cx.is_cancelled() {
                 return Err(CommandError::Cancelled);
             }
@@ -341,7 +365,8 @@ impl Knowledge {
         }
         // Passages come with the quick digests: no model, a moment per paper.
         for p in items {
-            if self.problems.lock().contains_key(&p.id) {
+            let file = p.file.hash.to_string();
+            if self.problems.lock().contains_key(&p.id) || indexed.get(&p.id) == Some(&file) {
                 continue;
             }
             let Ok(paper) = p.id.parse::<PaperId>() else {
@@ -361,6 +386,7 @@ impl Knowledge {
                 Err(e) => tracing::info!(paper = %p.title, %e, "not indexed"),
                 Ok(_) => {}
             }
+            indexed.insert(p.id.clone(), file);
             tokio::task::yield_now().await;
         }
         Ok(())
@@ -377,13 +403,14 @@ impl Knowledge {
 
     async fn make_all(&self, cx: &Cx) -> Result<(), CommandError> {
         let mut wrong = 0;
+        let mut indexed = HashMap::new();
         loop {
             if cx.is_cancelled() {
                 return Err(CommandError::Cancelled);
             }
             // Looked at anew every time: papers are added, opened and removed meanwhile.
             let items = self.library(cx, None).await?;
-            self.quick_ones(cx, &items).await?;
+            self.quick_ones(cx, &items, &mut indexed).await?;
             let stored = self.stored(cx, None).await?;
             let ready = |p: &Item| stored.iter().any(|d| d.paper == p.id && is_ready(d, p));
             let possible = |p: &Item| !self.problems.lock().contains_key(&p.id);
@@ -776,5 +803,38 @@ impl Knowledge {
         );
         self.listen_for_provenance(bus);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::PROMPTS;
+
+    /// Every prompt named in the code of this engine is in the asset, and no other.
+    #[test]
+    fn every_prompt_asked_for_is_there() {
+        let code = [
+            include_str!("chat.rs"),
+            include_str!("digest.rs"),
+            include_str!("find.rs"),
+            include_str!("matrix.rs"),
+            include_str!("reading.rs"),
+        ]
+        .concat();
+        let prompts = PROMPTS.all().unwrap();
+        for name in prompts.names() {
+            assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
+        }
+        let asked = ["get(\"", "ask(\"", "ask(\n"].iter().flat_map(|start| {
+            code.split(start)
+                .skip(1)
+                .filter_map(|rest| rest.trim_start_matches([' ', '"']).split('"').next())
+        });
+        let mut n = 0;
+        for name in asked.filter(|n| n.contains('.') && !n.contains(' ')) {
+            assert!(prompts.get(name).is_ok(), "{name} is missing");
+            n += 1;
+        }
+        assert!(n >= 10, "{n}");
     }
 }

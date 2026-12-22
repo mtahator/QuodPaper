@@ -5,13 +5,12 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{lib, root};
+use common::{MANUAL, lib, root};
 use ep_inference::{Inference, Replay};
 use ep_knowledge_adapter_scholar::Recorded;
 use ep_knowledge_contract::{ChatTurn, TurnStatus};
 use serde_json::json;
 
-const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
 /// A golden question the paper cannot answer.
 const UNANSWERABLE: &str = "Which quantum computer was used to train the networks?";
 
@@ -22,9 +21,9 @@ async fn the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowe
         .on("chat.answer", "The paper does not say.")
         .on(
             "chat.outside",
-            "Quantum annealers have been used to train small neural networks [1].",
+            "Quantum annealers have been used to train small neural networks [1]. They were 97.3% faster [1].",
         );
-    let Some(l) = lib(&[PAPER], Inference::with_backend(Arc::new(replay))).await else {
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };
     let recorded = Arc::new(Recorded::new(root().join("fixtures/replay/scholar")));
@@ -53,6 +52,10 @@ async fn the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowe
     assert_eq!(t.status, TurnStatus::Outside, "{t:?}");
     assert!(t.cites.is_empty(), "nothing is cited from the paper");
     assert_eq!(t.outside.len(), 1);
+    assert_eq!(
+        t.answer, "Quantum annealers have been used to train small neural networks [1].",
+        "a number the abstract does not have is taken out"
+    );
     assert!(t.outside[0].title.contains("Quantum"), "{:?}", t.outside);
     assert_eq!(t.outside[0].source, "open_alex");
     // Only the question's words were sent.

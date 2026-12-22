@@ -29,11 +29,6 @@ const LIST_MS: i64 = 4_000;
 /// A table longer than this is not shown to the model, only used for the check.
 const SHOWN: usize = 1500;
 
-/// Added to the instructions when tables are among the evidence.
-pub(super) const NOTE: &str = " Where a table is given cell by cell, take every number from the cell of the row and the column you write about.";
-/// Asks for the answer again, with what the cells say.
-pub(super) const CORRECT: &str = "Some statements of this answer do not agree with the cells of the table. Write the whole answer again in the same form and with its passage numbers, and correct only these statements:";
-
 /// The numbers of the tables a question names: "Table 2", "tables 1".
 fn named(question: &str) -> Vec<String> {
     let words: Vec<&str> = question.split_whitespace().collect();
