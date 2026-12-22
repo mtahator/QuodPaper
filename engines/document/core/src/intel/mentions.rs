@@ -20,6 +20,7 @@ use ep_document_contract::{
 use ep_types::PageRect;
 use regex::Regex;
 
+use super::headings::roman_value;
 use super::{ascii_digits, median, quads, text_in};
 
 fn re(s: &str) -> Regex {
@@ -38,10 +39,23 @@ static MENTION: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)\b((?:(?:supplementary|suppl\.|extended\s+data)\s+)?(?:figs?\.?|figures?|tables?|tabs?\.|eqs?\.|equations?|sec(?:tion)?s?\.?|appendix|appendices|app\.|theorems?|thms?\.|lemmas?|lemmata|definitions?|defs?\.|propositions?|props?\.|corollar(?:y|ies)|algorithms?|alg\.|box(?:es)?|data|notes?|methods?)|§)\s?((?:{TOKEN}|{LETTER})(?:\s*(?:[-–—]|to|,\s*and|,|and|&)\s*(?:{TOKEN}|{LETTER}))*)|(شکل|جدول|معادله)\s*([0-9\u{{6f0}}-\u{{6f9}}]{{1,3}})"
     ))
 });
+/// Roman numbers, as IEEE journals print them: "Table IV", "Figs. II and III". Capitals only,
+/// so that "in this section I show" names nothing.
+static ROMAN_MENTION: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"\b(Figs?\.?|FIGS?\.?|Figures?|FIGURES?|Tables?|TABLES?|Secs?\.|Sections?)\s?([IVX]{1,5}\b(?:\s*(?:[-–—]|to|,\s*and|,|and|&)\s*[IVX]{1,5}\b)*)",
+    )
+});
 /// Pieces of a mention's number list.
 static PIECE: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"([SA-H]\.?)?([0-9\u{6f0}-\u{6f9}]{1,3}(?:\.[0-9]{1,2}){0,2})(?:\(([a-zA-Z])\)|([a-zA-Z])\b)?|\b([A-H](?:\.[0-9]{1,2})?)\b",
+    )
+});
+/// The same for a paper that numbers with hyphens ("Fig. 4-2" is one figure, not two).
+static PIECE_HYPHEN: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"([SA-H]\.?)?([0-9\u{6f0}-\u{6f9}]{1,3}(?:[.\-\u{2011}][0-9]{1,2}){0,2})(?:\(([a-zA-Z])\)|([a-zA-Z])\b)?|\b([A-H](?:\.[0-9]{1,2})?)\b",
     )
 });
 static RANGE: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*\)?\s*(?:[-–—]|to)\s*\(?\s*$"));
@@ -86,11 +100,17 @@ fn kind_of(words: &str) -> Option<(MentionKind, bool)> {
 }
 
 /// Every number of a mention with its panel, ranges expanded ("4–7" → 4, 5, 6, 7; "S2–S4").
-fn targets(list: &str, supplementary: bool, kind: MentionKind) -> Vec<MentionTarget> {
+fn targets(
+    list: &str,
+    supplementary: bool,
+    kind: MentionKind,
+    hyphenated: bool,
+) -> Vec<MentionTarget> {
     let mut out: Vec<MentionTarget> = Vec::new();
+    let piece = if hyphenated { &PIECE_HYPHEN } else { &PIECE };
     let mut prev_end = 0;
     let mut prev: Option<(String, u32)> = None; // (prefix, integer) of the last plain number
-    for c in PIECE.captures_iter(list) {
+    for c in piece.captures_iter(list) {
         let Some(m) = c.get(0) else { continue };
         let between = &list[prev_end..m.start()];
         prev_end = m.end();
@@ -112,7 +132,7 @@ fn targets(list: &str, supplementary: bool, kind: MentionKind) -> Vec<MentionTar
             }
         } else {
             let prefix = c.get(1).map_or("", |p| p.as_str()).to_string();
-            let digits = ascii_digits(c.get(2).map_or("", |d| d.as_str()));
+            let digits = ascii_digits(c.get(2).map_or("", |d| d.as_str())).replace('\u{2011}', "-");
             let panel = c.get(3).or(c.get(4)).map(|p| p.as_str().to_string());
             (prefix, digits, panel)
         };
@@ -169,6 +189,38 @@ fn target(
     }
 }
 
+/// The numbers of a Roman list, ranges expanded ("II–IV" → II, III, IV).
+fn roman_targets(list: &str, supplementary: bool, kind: MentionKind) -> Vec<MentionTarget> {
+    static PART: LazyLock<Regex> = LazyLock::new(|| re(r"[IVX]+"));
+    let mut out: Vec<MentionTarget> = Vec::new();
+    let mut prev: Option<(u32, usize)> = None; // value and end of the last number
+    for m in PART.find_iter(list) {
+        let value = roman_value(m.as_str());
+        if let Some((a, end)) = prev
+            && RANGE.is_match(&list[end..m.start()])
+            && value > a
+            && value - a <= 30
+        {
+            for k in a + 1..value {
+                out.push(target("", &roman(k), None, supplementary, kind));
+            }
+        }
+        prev = Some((value, m.end()));
+        out.push(target("", m.as_str(), None, supplementary, kind));
+    }
+    out
+}
+
+/// A number up to 39 in Roman capitals.
+fn roman(n: u32) -> String {
+    const ONES: [&str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+    format!(
+        "{}{}",
+        "X".repeat((n / 10) as usize),
+        ONES[(n % 10) as usize]
+    )
+}
+
 /// Byte offset → character index in `s`.
 fn char_index(s: &str, byte: usize) -> u32 {
     u32::try_from(s[..byte].chars().count()).unwrap_or(u32::MAX)
@@ -177,11 +229,28 @@ fn char_index(s: &str, byte: usize) -> u32 {
 /// Mentions on a page (objects are filled in by the caller, which knows the paper's objects).
 #[must_use]
 pub fn mentions(pt: &PageText) -> Vec<Mention> {
+    mentions_numbered(pt, &[])
+}
+
+/// [`mentions`] in a paper that numbers the things of these kinds with hyphens ("Figure 4-2").
+#[must_use]
+pub fn mentions_numbered(pt: &PageText, hyphenated: &[MentionKind]) -> Vec<Mention> {
     let text = &pt.text;
     let mut out = Vec::new();
-    for c in MENTION.captures_iter(text) {
+    let mut found: Vec<(regex::Captures, bool)> = MENTION
+        .captures_iter(text)
+        .map(|c| (c, false))
+        .chain(ROMAN_MENTION.captures_iter(text).map(|c| (c, true)))
+        .collect();
+    found.sort_by_key(|(c, _)| c.get(0).map_or(0, |m| m.start()));
+    for (c, is_roman) in found {
         let Some(m) = c.get(0) else { continue };
-        let (Some(w), Some(n)) = (c.get(1).or(c.get(3)), c.get(2).or(c.get(4))) else {
+        let (w, n) = if is_roman {
+            (c.get(1), c.get(2))
+        } else {
+            (c.get(1).or(c.get(3)), c.get(2).or(c.get(4)))
+        };
+        let (Some(w), Some(n)) = (w, n) else {
             continue;
         };
         let (word, list) = (w.as_str(), n.as_str());
@@ -208,7 +277,11 @@ pub fn mentions(pt: &PageText) -> Vec<Mention> {
             .filter(char::is_ascii_alphabetic)
             .all(|c| c.is_ascii_uppercase())
             && word.chars().filter(char::is_ascii_alphabetic).count() >= 4;
-        let mut ts = targets(list, supplementary, kind);
+        let mut ts = if is_roman {
+            roman_targets(list, supplementary, kind)
+        } else {
+            targets(list, supplementary, kind, hyphenated.contains(&kind))
+        };
         let one = ts.len() == 1 && !m.as_str().trim_end().ends_with(')');
         if at_line_start
             && one
@@ -247,7 +320,7 @@ pub fn mentions(pt: &PageText) -> Vec<Mention> {
             quads: quads(pt, start, end),
             target: None,
             targets: ts,
-            word: word.split_whitespace().collect::<Vec<_>>().join(" "),
+            word: ep_text::squash(word),
         });
     }
     out
@@ -255,44 +328,14 @@ pub fn mentions(pt: &PageText) -> Vec<Mention> {
 
 // ------------------------------------------------------------------------ name matching ----
 
-/// Letters and digits only, lower case, accents and stray marks dropped: "Ågren" → "agren",
-/// "Hyv¨onen" → "hyvonen", "Hur­ mekoski" → "hurmekoski".
+/// A name for matching: [`ep_text::fold`] with letters and digits only, so that stray marks and
+/// broken words meet: "Ågren" → "agren", "Hyv¨onen" → "hyvonen", "Hur­ mekoski" → "hurmekoski".
 #[must_use]
 pub fn fold(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        let c = match c {
-            'à'..='å' | 'À'..='Å' | 'ā' | 'ą' | 'ă' => 'a',
-            'è'..='ë' | 'È'..='Ë' | 'ē' | 'ę' | 'ě' => 'e',
-            'ì'..='ï' | 'Ì'..='Ï' | 'ı' => 'i',
-            'ò'..='ö' | 'ø' | 'Ò'..='Ö' | 'Ø' | 'ő' => 'o',
-            'ù'..='ü' | 'Ù'..='Ü' | 'ű' | 'ů' => 'u',
-            'ñ' | 'Ñ' | 'ń' | 'ň' => 'n',
-            'ç' | 'Ç' | 'č' | 'ć' => 'c',
-            'š' | 'ś' | 'Š' => 's',
-            'ž' | 'ź' | 'ż' | 'Ž' => 'z',
-            'ř' => 'r',
-            'ł' | 'Ł' => 'l',
-            'ý' | 'ÿ' => 'y',
-            'ß' => {
-                out.push_str("ss");
-                continue;
-            }
-            'ﬁ' => {
-                out.push_str("fi");
-                continue;
-            }
-            'ﬂ' => {
-                out.push_str("fl");
-                continue;
-            }
-            c => c,
-        };
-        if c.is_alphanumeric() {
-            out.extend(c.to_lowercase());
-        }
-    }
-    out
+    ep_text::fold(s)
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
 }
 
 /// The entry an author–year citation names. `phrase` is the author part as printed ("Smith et
@@ -326,7 +369,7 @@ fn entry_for(
         .filter(|r| r.year.as_deref() == Some(year) && names_of(r))
         .collect();
     if hits.len() > 1 && !others.is_empty() {
-        let head = |r: &Reference| fold(&r.text.chars().take(160).collect::<String>());
+        let head = |r: &Reference| fold(ep_text::head(&r.text, 160));
         let narrowed: Vec<&Reference> = hits
             .iter()
             .copied()
@@ -613,11 +656,7 @@ pub fn citation_markers(pt: &PageText, refs: &[Reference]) -> Vec<CitationMarker
                 start,
                 end,
                 CitationMarker {
-                    text: shown
-                        .replace(['\n', '\u{ad}'], " ")
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" "),
+                    text: ep_text::squash(&shown.replace(['\n', '\u{ad}'], " ")),
                     quads: quads(pt, start, end),
                     entries,
                     style,

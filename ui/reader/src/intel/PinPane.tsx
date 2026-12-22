@@ -6,7 +6,7 @@
 // closed). Pictures are drawn again at the window's width and zoom, so they stay sharp.
 
 import type { RegionHit } from "@quodpaper/bindings";
-import { Icon, IconButton, type IconName, t } from "@quodpaper/kit";
+import { Icon, IconButton, type IconName, t, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, renderUrl } from "../host";
@@ -100,16 +100,11 @@ function PinList(props: { paper: string; goTo: (page: number, y: number) => void
       setLive(dragged(from, edge, m.clientX - x0, m.clientY - y0, area()));
     };
     const up = (): void => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
       const done = live();
       setLive(null);
       if (done) setPinBox(done);
     };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    followPointer({ move, end: up }, el);
   };
 
   return (

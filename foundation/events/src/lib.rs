@@ -17,6 +17,9 @@ use serde::{Deserialize, Serialize};
 /// Start a new segment after this many bytes.
 const SEGMENT_BYTES: u64 = 8 << 20;
 
+/// The file programs take turns on. Not a segment: a locked file cannot be read on Windows.
+const LOCK: &str = "log.lock";
+
 /// What happened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Event {
@@ -82,6 +85,8 @@ struct Tail {
 #[derive(Debug)]
 pub struct EventLog {
     dir: PathBuf,
+    /// The lock file: two programs may have one library open.
+    turn: File,
     tail: Mutex<Tail>,
 }
 
@@ -105,6 +110,82 @@ fn segments(dir: &Path) -> Result<Vec<u32>> {
     Ok(v)
 }
 
+/// One program writes at a time: held while a tail is read or a record written. Where the file
+/// system has no locks, a program writes without waiting for others.
+struct Turn<'a>(&'a File);
+
+impl<'a> Turn<'a> {
+    fn take(file: &'a File) -> Self {
+        let _ = file.lock();
+        Self(file)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// The end of the log on disk; a torn last line is cut off.
+fn read_tail(dir: &Path) -> Result<Tail> {
+    let segs = segments(dir)?;
+    let segment = segs.last().copied().unwrap_or(1);
+    let path = segment_path(dir, segment);
+    let file_len = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)?
+        .metadata()?
+        .len();
+    // Scan the last segment: keep every complete, valid, chained line.
+    let (mut seq, mut last, mut good_len) = (0u64, Hash::from_bytes([0; 32]), 0u64);
+    let mut first = true;
+    let mut reader = BufReader::new(File::open(&path)?);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 || !line.ends_with('\n') {
+            break;
+        }
+        let Ok(rec) = serde_json::from_str::<Record>(line.trim_end()) else {
+            break;
+        };
+        if first {
+            // The first record of a segment links to the previous segment; trust its prev.
+            (seq, last, first) = (rec.seq - 1, rec.prev, false);
+        }
+        if rec.seq != seq + 1
+            || rec.prev != last
+            || record_hash(&rec.prev, rec.seq, &rec.event)? != rec.hash
+        {
+            if good_len + n as u64 == file_len {
+                break; // a bad last line is a torn write
+            }
+            return Err(EventError::Broken(seq + 1));
+        }
+        (seq, last) = (rec.seq, rec.hash);
+        good_len += n as u64;
+    }
+    drop(reader);
+    if file_len != good_len {
+        // Append handles cannot truncate on Windows: use a plain write handle.
+        let f = OpenOptions::new().write(true).open(&path)?;
+        f.set_len(good_len)?;
+        f.sync_all()?;
+    }
+    let file = OpenOptions::new().append(true).open(&path)?;
+    Ok(Tail {
+        file,
+        segment,
+        len: good_len,
+        seq,
+        last,
+    })
+}
+
 impl EventLog {
     /// Open or create a log in `dir`, cutting off a torn last line left by a crash.
     ///
@@ -113,63 +194,20 @@ impl EventLog {
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
-        let segs = segments(&dir)?;
-        let segment = segs.last().copied().unwrap_or(1);
-        let path = segment_path(&dir, segment);
-        let file_len = OpenOptions::new()
+        let turn = OpenOptions::new()
+            .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(&path)?
-            .metadata()?
-            .len();
-        // Scan the last segment: keep every complete, valid, chained line.
-        let (mut seq, mut last, mut good_len) = (0u64, Hash::from_bytes([0; 32]), 0u64);
-        let mut first = true;
-        let mut reader = BufReader::new(File::open(&path)?);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = reader.read_line(&mut line)?;
-            if n == 0 || !line.ends_with('\n') {
-                break;
-            }
-            let Ok(rec) = serde_json::from_str::<Record>(line.trim_end()) else {
-                break;
-            };
-            if first {
-                // The first record of a segment links to the previous segment; trust its prev.
-                (seq, last, first) = (rec.seq - 1, rec.prev, false);
-            }
-            if rec.seq != seq + 1
-                || rec.prev != last
-                || record_hash(&rec.prev, rec.seq, &rec.event)? != rec.hash
-            {
-                if good_len + n as u64 == file_len {
-                    break; // a bad last line is a torn write
-                }
-                return Err(EventError::Broken(seq + 1));
-            }
-            (seq, last) = (rec.seq, rec.hash);
-            good_len += n as u64;
-        }
-        drop(reader);
-        if file_len != good_len {
-            // Append handles cannot truncate on Windows: use a plain write handle.
-            let f = OpenOptions::new().write(true).open(&path)?;
-            f.set_len(good_len)?;
-            f.sync_all()?;
-        }
-        let file = OpenOptions::new().append(true).open(&path)?;
+            .open(dir.join(LOCK))?;
+        let tail = {
+            let _turn = Turn::take(&turn);
+            read_tail(&dir)?
+        };
         Ok(Self {
             dir,
-            tail: Mutex::new(Tail {
-                file,
-                segment,
-                len: good_len,
-                seq,
-                last,
-            }),
+            turn,
+            tail: Mutex::new(tail),
         })
     }
 
@@ -206,6 +244,13 @@ impl EventLog {
     /// Disk or serialisation error.
     pub fn append(&self, event: Event) -> Result<u64> {
         let mut t = self.tail.lock();
+        let _turn = Turn::take(&self.turn);
+        // Another program wrote since: go on from its last record.
+        let grown =
+            t.file.metadata()?.len() != t.len || segment_path(&self.dir, t.segment + 1).exists();
+        if grown {
+            *t = read_tail(&self.dir)?;
+        }
         if t.len >= SEGMENT_BYTES {
             t.segment += 1;
             t.file = OpenOptions::new()
@@ -304,6 +349,23 @@ mod tests {
         }
         let log = EventLog::open(dir.path()).unwrap();
         assert_eq!(log.last_seq(), 400);
+        log.replay(1, |_| {}).unwrap();
+    }
+
+    #[test]
+    fn two_programs_write_one_chain() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = [
+            EventLog::open(dir.path()).unwrap(),
+            EventLog::open(dir.path()).unwrap(),
+        ];
+        std::thread::scope(|s| {
+            for log in &logs {
+                s.spawn(|| (0..50).for_each(|i| _ = log.append(ev(i)).unwrap()));
+            }
+        });
+        let log = EventLog::open(dir.path()).unwrap();
+        assert_eq!(log.last_seq(), 100);
         log.replay(1, |_| {}).unwrap();
     }
 

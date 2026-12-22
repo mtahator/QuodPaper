@@ -1,5 +1,6 @@
 # Builds the installers for a version tag (v*) and publishes them as a GitHub pre-release.
-# Windows: NSIS installer (unsigned). Linux: .deb and .AppImage. macOS waits for the port (ADR-002).
+# Windows: NSIS installer (unsigned). Linux: .deb and .AppImage. Each with an archive of `ep` and
+# `ep-mcp`. macOS waits for the port (ADR-002).
 name: release
 
 on:
@@ -14,6 +15,12 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # A tag may point at a commit CI never saw: nothing is published before every check passed.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   windows:
     name: windows installer
     runs-on: windows-2022
@@ -28,13 +35,25 @@ jobs:
       - name: ui
         run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
       - name: natives and models
-        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
+        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime && cargo xtask fetch-models
       - name: installer (NSIS, unsigned)
         run: pnpm --filter @quodpaper/reader-host bundle
+      - name: command line and MCP server
+        run: cargo xtask tools
+      - name: the installed app brings what it needs
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $app = "$env:RUNNER_TEMP\QuodPaper"
+          Start-Process $setup.FullName -ArgumentList "/S", "/D=$app" -Wait
+          cargo xtask package-check $app
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: target/release/bundle/nsis/*.exe
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/tools/*.zip
           if-no-files-found: error
 
   linux:
@@ -56,17 +75,26 @@ jobs:
         run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
       - name: packages (.deb, .AppImage)
         run: pnpm --filter @quodpaper/reader-host bundle
+      - name: packages on a clean system
+        run: |
+          pdf=/w/fixtures/documents/product-manual.pdf
+          deb=$(ls target/release/bundle/deb/*.deb) image=$(ls target/release/bundle/appimage/*.AppImage)
+          docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-deb.sh "/w/$deb" $pdf
+          docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-appimage.sh "/w/$image" $pdf
+      - name: command line and MCP server
+        run: cargo xtask tools
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: |
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
+            target/tools/*.tar.gz
           if-no-files-found: error
 
   publish:
     name: publish pre-release
-    needs: [windows, linux]
+    needs: [checks, windows, linux]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +102,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: checksums (the Linux files arrive in deb/ and appimage/)
+      - name: checksums (the files arrive in the folders they were built in)
         run: |
           find dist -mindepth 2 -type f -exec mv -t dist {} +
           find dist -mindepth 1 -type d -empty -delete

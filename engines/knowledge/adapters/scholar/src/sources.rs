@@ -1,6 +1,7 @@
 //! What is asked of which source, and in which order (CONTRACT.md, *References*).
 
 use ep_knowledge_contract::{ScholarName, Work};
+use ep_text::ids;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::client::Scholar;
@@ -212,7 +213,9 @@ impl Scholar {
     /// # Errors
     /// Every source failed.
     pub async fn by_doi(&self, doi: &str) -> Result<Option<Work>, String> {
-        let doi = parse::clean_doi(doi);
+        let Some(doi) = ids::doi(doi) else {
+            return Ok(None);
+        };
         let a = self
             .get(ScholarName::Crossref, &url::crossref_doi(&doi))
             .await;
@@ -242,7 +245,9 @@ impl Scholar {
     /// # Errors
     /// arXiv failed.
     pub async fn by_arxiv(&self, id: &str) -> Result<Option<Work>, String> {
-        let id = parse::clean_arxiv(id);
+        let Some(id) = ids::arxiv(id) else {
+            return Ok(None);
+        };
         let body = self.get(ScholarName::Arxiv, &url::arxiv_id(&id)).await?;
         Ok(body.and_then(|b| {
             parse::arxiv(&b)

@@ -11,11 +11,13 @@ use ep_connections_contract::work::{
 use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
 use ep_connections_core::map::{meaning_vector, opening_text};
+use ep_connections_core::profile::same_embedder;
 use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
+use ep_text::head;
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
-use crate::{Connections, failed, store_failed};
+use crate::{Connections, store_failed};
 
 /// Most works in one walk.
 pub const MAX_WORKS: usize = 200;
@@ -43,10 +45,6 @@ fn key_of(w: &Work) -> String {
         w.ids.openalex.as_deref(),
         &w.title,
     )
-}
-
-fn cut(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
 }
 
 /// The works found so far, one record per work.
@@ -129,7 +127,9 @@ impl Connections {
             .memo(MEMO, &key)
             .map_err(store_failed)?
             .and_then(|s| serde_json::from_str::<Discovery>(&s).ok())
-            .ok_or_else(|| failed(errors::NOT_FOUND, "no walk is kept for these choices"))?;
+            .ok_or_else(|| {
+                CommandError::failed(errors::NOT_FOUND, "no walk is kept for these choices")
+            })?;
         Ok((key, d))
     }
 
@@ -141,14 +141,17 @@ impl Connections {
         i: &DiscoverMore,
     ) -> Result<Discovery, CommandError> {
         if !(1..=3).contains(&i.more_levels) || !(5..=20).contains(&i.more_per_work) {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::BAD_INPUT,
                 "levels are 1 to 3 and works per work 5 to 20",
             ));
         }
         let (key, kept) = self.kept(cx, i.paper, i.levels, i.per_work).await?;
         if i.from >= kept.works.len() {
-            return Err(failed(errors::BAD_INPUT, "no such work in the walk"));
+            return Err(CommandError::failed(
+                errors::BAD_INPUT,
+                "no such work in the walk",
+            ));
         }
         self.network_on(cx).await?;
         let progress = |level: u8, read: usize, works: usize| {
@@ -310,7 +313,7 @@ impl Connections {
         i: &DiscoverRequest,
     ) -> Result<Discovery, CommandError> {
         if !(1..=3).contains(&i.levels) || !(5..=20).contains(&i.per_work) {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::BAD_INPUT,
                 "levels are 1 to 3 and works per work 5 to 20",
             ));
@@ -331,8 +334,9 @@ impl Connections {
                     }
                 }
             }
-            let mut d = newest
-                .ok_or_else(|| failed(errors::NOT_FOUND, "no walk is kept for this paper"))?;
+            let mut d = newest.ok_or_else(|| {
+                CommandError::failed(errors::NOT_FOUND, "no walk is kept for this paper")
+            })?;
             discover::refresh(&mut d);
             return Ok(d);
         }
@@ -428,7 +432,7 @@ impl Connections {
             .call(cx, "knowledge.network_setting", json!(null))
             .await?;
         if !net.allowed || net.air_gapped {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NETWORK_OFF,
                 "scholarly sources are off: allow them in Settings → Sources",
             ));
@@ -508,7 +512,7 @@ impl Connections {
                     }
                 }
                 if own.is_some() && walk.works.len() == 1 {
-                    return Err(failed(
+                    return Err(CommandError::failed(
                         errors::SOURCE_FAILED,
                         "nothing to walk: the paper has no bibliography that could be read and no source knows it",
                     ));
@@ -755,13 +759,7 @@ impl Connections {
 
     /// Mark the works that are papers of the library.
     async fn mark_library(&self, cx: &Cx, walk: &mut Walk) -> Result<(), CommandError> {
-        let all: Vec<Paper> = self
-            .call(
-                cx,
-                "workspace.list_papers",
-                json!({ "offset": 0, "sort": "added" }),
-            )
-            .await?;
+        let all = self.library_papers(cx).await?;
         let mut by: HashMap<String, PaperId> = HashMap::new();
         for p in &all {
             if let Some(d) = p.doi.as_deref() {
@@ -799,7 +797,7 @@ impl Connections {
             .iter()
             .map(|w| {
                 let a = w.work.r#abstract.as_deref().unwrap_or("");
-                cut(&format!("{}. {a}", w.work.title), EMBED_CHARS)
+                head(&format!("{}. {a}", w.work.title), EMBED_CHARS).to_owned()
             })
             .collect();
         let Some((model, vs)) = self.embed(cx, &texts, "passage").await? else {
@@ -808,11 +806,12 @@ impl Connections {
         let mut out: Vec<Option<Vec<f32>>> = vs.into_iter().map(Some).collect();
         out.resize(walk.works.len(), None);
         let t = self.tables(cx).await?;
-        let own = t
-            .profiles()
-            .map_err(store_failed)?
-            .into_iter()
-            .find(|p| p.paper == paper && p.embedder.as_deref() == Some(model.as_str()));
+        let own = t.profiles().map_err(store_failed)?.into_iter().find(|p| {
+            p.paper == paper
+                && p.embedder
+                    .as_deref()
+                    .is_some_and(|e| same_embedder(e, &model))
+        });
         if let Some(v) = own.as_ref().and_then(meaning_vector) {
             #[allow(clippy::cast_possible_truncation)] // a unit vector fits f32
             let v: Vec<f32> = v.into_iter().map(|x| x as f32).collect();

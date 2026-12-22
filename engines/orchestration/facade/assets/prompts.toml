@@ -1,0 +1,6 @@
+# What the model is told, by task. Change a version with its words.
+
+["tool.choose"]
+version = 1
+tokens = 100
+system = "Choose the one tool that is most likely to find the answer to a question about scientific papers, and write its query as the tool asks for it. Choose \"none\" when no tool can. Do not answer the question."

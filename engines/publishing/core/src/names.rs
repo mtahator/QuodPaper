@@ -1,5 +1,7 @@
 //! Personal names as printed, read into family and given parts.
 
+use ep_text::squash;
+
 /// A name. `literal` names (organisations, non-Latin scripts) are kept whole in `family`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Name {
@@ -50,10 +52,7 @@ fn upper_letters(s: &str) -> bool {
 /// Read a name as printed. `None` for an empty one.
 #[must_use]
 pub fn parse(raw: &str) -> Option<Name> {
-    let s = raw
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let s = squash(raw)
         .trim_matches(|c: char| c == ',' || c == ';' || c.is_whitespace())
         .to_string();
     if s.is_empty() {

@@ -3,7 +3,7 @@
 
 use ep_connections_contract::profile::{Mention, TextReference};
 
-use crate::names::{key, title_similarity};
+use crate::names::{key, spaced, title_similarity};
 
 /// Sources read per mention, at most (design §8.2).
 pub const PER_MENTION: usize = 3;
@@ -38,15 +38,12 @@ pub fn judge(
             );
         }
     }
-    let text = format!(
-        " {} ",
-        key(&format!("{title} {}", r#abstract.unwrap_or("")))
-    );
+    let text = spaced(&format!("{title} {}", r#abstract.unwrap_or("")));
     let found: Vec<String> = names
         .iter()
         .filter(|n| {
-            let k = key(n);
-            !k.is_empty() && text.contains(&format!(" {k} "))
+            let k = spaced(&key(n));
+            !k.trim().is_empty() && text.contains(&k)
         })
         .cloned()
         .collect();
@@ -90,6 +87,18 @@ mod tests {
         );
         assert!(kept, "{why}");
         assert_eq!(found, ["proper orthogonal decomposition"]);
+    }
+
+    #[test]
+    fn a_source_that_names_the_method_in_the_plural_names_it() {
+        let names = vec!["Gaussian process".to_owned()];
+        let (kept, why, _) = judge(
+            &names,
+            &entry(None),
+            "Gaussian processes for machine learning",
+            Some("A book."),
+        );
+        assert!(kept, "{why}");
     }
 
     #[test]

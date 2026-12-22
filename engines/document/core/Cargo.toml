@@ -9,6 +9,7 @@ description = "Document engine core: pure logic (no I/O, clock, randomness or ne
 [dependencies]
 ep-document-contract = { path = "../contract" }
 ep-types = { path = "../../../foundation/types" }
+ep-text = { path = "../../../foundation/text" }
 unicode-normalization.workspace = true
 unicode-bidi.workspace = true
 regex.workspace = true

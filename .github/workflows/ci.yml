@@ -1,10 +1,12 @@
-# Pipeline of plans/technical-structure.md §10 (T1: Windows full, Linux and macOS check only).
+# Every check of a change: Windows in full, Linux with its packages, macOS compile and core tests.
 name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop, test]
   pull_request:
+  # A release runs the same checks first (release.yml).
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -38,11 +40,14 @@ jobs:
         run: pnpm -r test
       - name: ui tokens only
         run: pnpm -r lint
+      # The harness of the end-to-end suites, without the app (`cargo xtask check` lists all checks).
+      - name: end-to-end harness and tools
+        run: node --test e2e/tests/*.test.mjs
       - name: ui build
         run: pnpm --filter @quodpaper/reader-ui build
       # PDFium for the Document engine tests and the installer (llama.cpp is not needed here).
       - name: natives (PDFium)
-        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
+        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime && cargo xtask fetch-models
       - name: format
         run: cargo fmt --all --check
       - name: lint
@@ -66,6 +71,42 @@ jobs:
           name: reader-installer
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      # As a user gets it: installed, every library it needs is there, and a paper opens.
+      - name: installed app
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $app = "$env:RUNNER_TEMP\QuodPaper"
+          Start-Process $setup.FullName -ArgumentList "/S", "/D=$app" -Wait
+          cargo xtask package-check $app
+          if ($LASTEXITCODE) { exit 1 }
+          $env:EP_DATA_DIR = "$env:RUNNER_TEMP\selftest"
+          $p = Start-Process "$app\quodpaper-reader.exe" -ArgumentList "--self-test", "fixtures/documents/product-manual.pdf" -Wait -PassThru
+          if ($p.ExitCode) { throw "self-test: exit $($p.ExitCode)" }
+          & "$app\llama-cpp-vulkan\llama-server.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
+      - name: command line and MCP server
+        run: cargo xtask tools
+      # The end-to-end suites that need no model; `cargo xtask release` runs them all.
+      - uses: actions/cache@v4
+        with:
+          path: .fixtures/papers
+          key: papers-${{ hashFiles('fixtures/papers.toml') }}
+      - name: papers of the end-to-end suites
+        run: cargo xtask fetch-fixtures arxiv-2111.12066v2 plos-pone-0232683
+      - name: end-to-end (reading, pages, selection, annotations)
+        shell: pwsh
+        run: |
+          foreach ($s in "reader", "pages", "selection", "annotations") {
+            node "e2e/$s.mjs" target/release/quodpaper-reader.exe "$env:RUNNER_TEMP/e2e" "$env:RUNNER_TEMP/e2e/out"
+            if ($LASTEXITCODE) { throw "e2e $s failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-screenshots
+          path: ${{ runner.temp }}/e2e/out
+          if-no-files-found: ignore
 
   linux:
     name: linux (engines, app, self-test)
@@ -82,6 +123,9 @@ jobs:
           cache: pnpm
       - name: ui build
         run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
+      # On Windows the harness's tests that start a stand-in app are skipped; here they run.
+      - name: end-to-end harness
+        run: node --test e2e/tests/*.test.mjs
       # The libraries pinned for linux-x64 in natives.toml and the bundled page models: the app's
       # build script needs every resource tauri.linux.conf.json lists. The CPU-only llama.cpp is
       # not a resource and is left out.
@@ -89,8 +133,16 @@ jobs:
         run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan && cargo xtask fetch-models
       - name: lint
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Everything was fetched above: a test that finds a library missing fails here.
       - name: engine tests
+        env:
+          EP_TEST_REQUIRE: 1
         run: cargo test --workspace --exclude ep-reader
+      # Keys of model servers go to the desktop's keyring; a real one is started for the test.
+      - name: keyring
+        run: |
+          sudo apt-get install -y gnome-keyring dbus
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets; cargo test -p ep-os-unix -- --ignored'
       - name: app
         run: cargo build -p ep-reader
       - name: self-test (opens a paper, prepares it, exits)
@@ -101,6 +153,15 @@ jobs:
       - name: bundles (.deb, .AppImage)
         if: hashFiles('.natives/pdfium/lib/libpdfium.so') != ''
         run: pnpm --filter @quodpaper/reader-host bundle
+      - name: packages on a clean system
+        if: hashFiles('.natives/pdfium/lib/libpdfium.so') != ''
+        run: |
+          pdf=/w/fixtures/documents/product-manual.pdf
+          deb=$(ls target/release/bundle/deb/*.deb) image=$(ls target/release/bundle/appimage/*.AppImage)
+          docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-deb.sh "/w/$deb" $pdf
+          docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-appimage.sh "/w/$image" $pdf
+      - name: command line and MCP server
+        run: cargo xtask tools
 
   portability:
     name: macos (compile + core tests)

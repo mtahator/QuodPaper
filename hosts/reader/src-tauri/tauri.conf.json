@@ -40,6 +40,11 @@
       "licenses/llama.cpp-LICENSE.txt": "licenses/llama-cpp/llama.cpp-LICENSE.txt",
       "../../../.natives/pdfium/bin/pdfium.dll": "pdfium.dll",
       "../../../.natives/pdfium/LICENSE": "licenses/pdfium-LICENSE.txt",
+      "../../../.natives/vc-runtime/msvcp140.dll": "msvcp140.dll",
+      "../../../.natives/vc-runtime/msvcp140_1.dll": "msvcp140_1.dll",
+      "../../../.natives/vc-runtime/vcruntime140.dll": "vcruntime140.dll",
+      "../../../.natives/vc-runtime/vcruntime140_1.dll": "vcruntime140_1.dll",
+      "../../../.natives/vc-runtime/llama/*.dll": "llama-cpp-vulkan/",
       "../../../.natives/onnxruntime/onnxruntime-win-x64-1.31.1/lib/onnxruntime.dll": "onnxruntime.dll",
       "../../../.natives/onnxruntime/onnxruntime-win-x64-1.31.1/LICENSE": "licenses/onnxruntime-LICENSE.txt",
       "../../../.natives/models/ppocrv5-det/inference.onnx": "models/ppocrv5-det/inference.onnx",
@@ -47,11 +52,15 @@
       "../../../.natives/models/ppocrv5-rec-en/inference.yml": "models/ppocrv5-rec-en/inference.yml",
       "icons/pdf.ico": "icons/pdf.ico"
     },
-    "shortDescription": "Read, annotate and understand research papers",
+    "shortDescription": "The paper reader that shows its work",
+    "licenseFile": "../../../LICENSE",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerHooks": "./windows/installer-hooks.nsh"
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
+        "headerImage": "windows/header.bmp"
       }
     },
     "fileAssociations": [

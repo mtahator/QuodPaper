@@ -157,7 +157,7 @@ pub fn text_in(pt: &PageText, rect: &PageRect) -> String {
             out.push(ch);
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    ep_text::squash(&out)
 }
 
 /// ASCII digits for Persian and Arabic-Indic digits.

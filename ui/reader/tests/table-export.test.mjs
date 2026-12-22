@@ -47,3 +47,22 @@ test("pandas code builds the same table, numbers as numbers", () => {
   assert.ok(py.includes('        ["R&D share_%", -1.5, 2],'));
   assert.ok(py.includes('        ["Education", "0.081***", "0.064***"],'));
 });
+
+// The engine's own shape (document `intel/tables.rs`): a covered cell stays in the row, with span 0.
+const engine = {
+  header_rows: 2,
+  rows: [
+    [c(""), { text: "Wage, log", span: 2 }, { text: "", span: 0 }],
+    [c("Variable"), c("(1)"), c("(2)")],
+    [c("Education"), c("0.081***"), c("0.064***")],
+  ],
+};
+
+test("a covered cell of a merged header adds no column to any export", () => {
+  assert.equal(exportTable(engine, "csv").split("\r\n")[0], ',"Wage, log",');
+  assert.equal(exportTable(engine, "tsv").split("\n")[0], "\tWage, log\t");
+  assert.ok(exportTable(engine, "latex").includes("\n & \\multicolumn{2}{c}{Wage, log} \\\\\nVariable & (1) & (2)"));
+  assert.deepEqual(columnNames(engine), ["Variable", "Wage, log (1)", "Wage, log (2)"]);
+  assert.deepEqual(headerTuples(engine), [["", "Variable"], ["Wage, log", "(1)"], ["Wage, log", "(2)"]]);
+  assert.ok(exportTable(engine, "pandas").includes('        ["Education", "0.081***", "0.064***"],'));
+});

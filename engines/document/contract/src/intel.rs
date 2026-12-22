@@ -537,6 +537,42 @@ pub struct Table {
     pub regression: bool,
 }
 
+impl Table {
+    /// The cells as text, row by row. A merged heading names every column it covers. The bracketed
+    /// errors under a coefficient are no values: their rows stay, empty, so that rows keep their
+    /// places.
+    #[must_use]
+    pub fn texts(&self) -> Vec<Vec<String>> {
+        let error = |i: usize| self.kinds.get(i) == Some(&RowKind::Error);
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mut out: Vec<String> = Vec::with_capacity(r.len());
+                for c in r {
+                    out.push(if error(i) {
+                        String::new()
+                    } else if c.span == 0 {
+                        out.last().cloned().unwrap_or_default()
+                    } else {
+                        ep_text::squash(&c.text)
+                    });
+                }
+                out
+            })
+            .collect()
+    }
+
+    /// The same without the rows of errors, for one who only reads the values.
+    #[must_use]
+    pub fn entries(&self) -> Vec<Vec<String>> {
+        let mut rows = self.texts();
+        let mut kinds = self.kinds.iter();
+        rows.retain(|_| kinds.next() != Some(&RowKind::Error));
+        rows
+    }
+}
+
 /// Output of `document.ocr`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Ocred {

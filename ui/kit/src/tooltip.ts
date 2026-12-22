@@ -1,6 +1,8 @@
 // Tooltips (guideline §6, §8): any element with `data-tip` shows it after a short delay on hover
 // or keyboard focus. One tooltip element per window; installed once at start-up.
 
+import { place } from "./place";
+
 const DELAY_MS = 500;
 
 export function installTooltips(): void {
@@ -26,16 +28,10 @@ export function installTooltips(): void {
     const w = tip.offsetWidth;
     const h = tip.offsetHeight;
     // Below by default; to the right for vertical rails; above near the bottom edge.
-    let x = r.left + r.width / 2 - w / 2;
-    let y = r.bottom + 6;
-    if (el.closest("[data-tip-side='right']")) {
-      x = r.right + 8;
-      y = r.top + r.height / 2 - h / 2;
-    } else if (y + h > window.innerHeight - 4) {
-      y = r.top - h - 6;
-    }
-    tip.style.left = `${Math.max(4, Math.min(x, window.innerWidth - w - 4))}px`;
-    tip.style.top = `${Math.max(4, y)}px`;
+    const rail = !!el.closest("[data-tip-side='right']");
+    const p = place(r, { w, h }, { w: window.innerWidth, h: window.innerHeight, top: 4, bottom: 4 }, rail ? { prefer: ["right"], align: "center", margin: 4 } : { prefer: ["below", "above"], gap: 6, margin: 4 });
+    tip.style.left = `${p.left}px`;
+    tip.style.top = `${p.top}px`;
   };
   const arm = (e: Event): void => {
     const el = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;

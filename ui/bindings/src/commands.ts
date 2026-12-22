@@ -87,6 +87,8 @@ export interface Commands {
   "document.ocr": { input: T.FileOnly; output: T.Ocred };
   /** The PDF's bookmarks */
   "document.outline": { input: T.FileRequest; output: T.OutlineItem[] };
+  /** The text of every page at once, with furniture and section headings */
+  "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
@@ -219,6 +221,14 @@ export interface Commands {
   "knowledge.term_usage": { input: T.TermRequest; output: T.TermUsage };
   /** The works a work cites (its references) */
   "knowledge.work_references": { input: T.WorkRequest; output: T.Work[] };
+  /** Ask papers: tools find the facts, then the chat answers from them */
+  "orchestration.chat": { input: T.ChatRequest; output: T.ChatTurn };
+  /** Find what a question needs with the tools it needs: facts with pages, no answer */
+  "orchestration.gather": { input: T.GatherRequest; output: T.Gathered };
+  /** The tools over papers, for a model or a program to choose from */
+  "orchestration.tools": { input: unknown; output: T.ToolInfo[] };
+  /** Use one tool on papers or the whole library: facts, each with its page */
+  "orchestration.use_tool": { input: T.UseTool; output: T.ToolResult };
   /** Citations of papers or references in a style (APA, IEEE, Chicago, ACS, Vancouver, Harvard, MLA) */
   "publishing.cite": { input: T.CiteRequest; output: T.Cited };
   /** Papers or references as a reference file (BibTeX, RIS, CSL-JSON, EndNote XML) */

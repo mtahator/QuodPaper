@@ -7,7 +7,7 @@
     clippy::items_after_statements
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Envelope};
@@ -17,10 +17,6 @@ use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
 use ep_understanding::contract::{Continuation, MathDrawn, MathWords};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct OneFile(PathBuf);
 impl BlobAccess for OneFile {
@@ -43,12 +39,8 @@ fn bus_with(replay: Replay) -> Arc<Bus> {
 
 /// The engines on one paper; `None` when `PDFium` or the paper is missing.
 fn setup(replay: Replay) -> Option<(Arc<Bus>, BlobRef)> {
-    let src = root().join(".fixtures/papers/arxiv-2111.12066v2.pdf");
-    let dir = root().join(".natives/pdfium/bin");
-    if !src.exists() || !dir.exists() {
-        eprintln!("skipped: PDFium or the fixture paper is missing");
-        return None;
-    }
+    let src = ep_testkit::file(".fixtures/papers/arxiv-2111.12066v2.pdf")?;
+    let dir = ep_testkit::pdfium()?;
     static P: std::sync::OnceLock<Arc<dyn ep_document::Backend>> = std::sync::OnceLock::new();
     let pdf = P
         .get_or_init(|| ep_document::start_pdfium(&dir).unwrap())
@@ -206,4 +198,55 @@ async fn nothing_to_continue_without_words() {
         Err(CommandError::Failed { kind, .. }) => assert_eq!(kind, "nothing_to_continue"),
         other => panic!("{other:?}"),
     }
+}
+
+/// A page that could not be read is skipped, and the list without it is not kept as the whole.
+#[tokio::test]
+async fn a_page_that_fails_does_not_cut_the_symbols_short_for_good() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let bus = bus_with(Replay::new());
+    let spec = |name| ep_bus::Spec {
+        name,
+        summary: "",
+        stability: ep_bus::Stability::Experimental,
+        permission: ep_bus::Permission::read(),
+    };
+    let broken = Arc::new(AtomicBool::new(true));
+    let now = broken.clone();
+    bus.register(spec("document.paper_text"), move |_cx, _i: Value| {
+        let broken = now.load(Ordering::SeqCst);
+        async move {
+            let page = |n: u32, text: &str, source: &str| {
+                json!({
+                "page": n, "text": text, "boxes": [], "words": [], "lines": [], "unknown": 0,
+                "source": source, "furniture": [] })
+            };
+            let second = if broken {
+                ("", "unread")
+            } else {
+                ("where μ is the viscosity.", "pdf")
+            };
+            Ok::<_, CommandError>(json!({ "text_version": "1", "headings": [], "pages": [
+                page(1, "where ρ is the density.", "pdf"),
+                page(2, second.0, second.1),
+                page(3, "where λ is the wavelength.", "pdf"),
+            ] }))
+        }
+    })
+    .unwrap();
+    let file = BlobRef {
+        hash: Hash::of(b"symbols"),
+        size: 7,
+        media_type: MediaType::pdf(),
+    };
+    let symbols = async || {
+        let v = call(&bus, "understanding.math_words", json!({ "file": file }))
+            .await
+            .unwrap();
+        let w: MathWords = serde_json::from_value(v).unwrap();
+        w.paper.into_iter().map(|s| s.latex).collect::<Vec<_>>()
+    };
+    assert_eq!(symbols().await, ["\\rho", "\\lambda"]);
+    broken.store(false, Ordering::SeqCst);
+    assert_eq!(symbols().await, ["\\rho", "\\mu", "\\lambda"]);
 }

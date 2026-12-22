@@ -282,7 +282,7 @@ fn strip_quotes(s: &str) -> String {
 
 /// Runs of white space as one space, trimmed.
 fn squeeze(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    ep_text::squash(s)
 }
 
 /// A page title as the source keeps it: spaces for underscores, first letter upper case.

@@ -2,13 +2,14 @@
 
 #![allow(dead_code, clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Envelope};
+use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_document::{BlobAccess, Document};
 use ep_inference::Inference;
 use ep_knowledge::Knowledge;
+pub use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_workspace::Workspace;
 use serde_json::{Value, json};
@@ -17,10 +18,6 @@ pub const MANUAL: &str = "fixtures/documents/product-manual.pdf";
 pub const REPORT: &str = "fixtures/documents/report-business.pdf";
 /// The chat step saying the passages found are enough (task `chat.step`).
 pub const ENOUGH: &str = r#"{"enough":true,"missing":"","queries":[],"exact":[],"sections":[]}"#;
-
-pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 pub struct Blobs(Arc<Workspace>);
 impl BlobAccess for Blobs {
@@ -49,15 +46,23 @@ static PDF: std::sync::OnceLock<Arc<dyn ep_document::Backend>> = std::sync::Once
 
 /// A library with these fixtures; `None` when `PDFium` is missing.
 pub async fn lib(files: &[&str], inference: Arc<Inference>) -> Option<Lib> {
-    let natives = root().join(".natives/pdfium/bin");
-    if !natives.exists() || files.iter().any(|f| !root().join(f).exists()) {
-        eprintln!("skipped: PDFium or a fixture is missing");
+    lib_with(files, inference, &vec![]).await
+}
+
+/// Answers given in place of a command of the Document engine.
+pub type Instead = Vec<(&'static str, fn(Value) -> Value)>;
+
+/// The same, with some commands of the Document engine answered by the test (the layout model is
+/// not on every machine).
+pub async fn lib_with(files: &[&str], inference: Arc<Inference>, instead: &Instead) -> Option<Lib> {
+    let natives = ep_testkit::pdfium()?;
+    if files.iter().any(|f| ep_testkit::file(f).is_none()) {
         return None;
     }
     PDF.get_or_init(|| ep_document::start_pdfium(&natives).unwrap());
     let dir = Arc::new(tempfile::tempdir().unwrap());
     let ws = Workspace::new(Arc::new(ep_os::RootDirs(dir.path().join("data"))));
-    let mut l = engines(dir, ws, &inference, "cache");
+    let mut l = engines(dir, ws, &inference, "cache", instead);
     l.ok("workspace.open_default_library", Value::Null).await;
     for f in files {
         let v = l
@@ -74,18 +79,50 @@ fn engines(
     ws: Arc<Workspace>,
     inference: &Arc<Inference>,
     cache: &str,
+    instead: &Instead,
 ) -> Lib {
     let bus = Arc::new(Bus::default());
     ws.register(&bus).unwrap();
     let pdf = PDF.get().unwrap().clone();
-    Document::new(
+    let document = Document::new(
         Arc::new(Blobs(ws.clone())),
         Some(pdf),
         Some(&dir.path().join(cache)),
     )
-    .unwrap()
-    .register(&bus)
     .unwrap();
+    if let Some(models) = std::env::var_os("EP_MODELS_DIR") {
+        document.load_page_models(&[models.into()]).unwrap();
+    }
+    if instead.is_empty() {
+        document.register(&bus).unwrap();
+    } else {
+        // The engine on a bus of its own; its commands are passed on, but for those given.
+        let inner = Arc::new(Bus::default());
+        document.register(&inner).unwrap();
+        for c in inner.commands() {
+            let name: &'static str = Box::leak(c.name.clone().into_boxed_str());
+            let (inner, own) = (
+                inner.clone(),
+                instead.iter().find(|x| x.0 == name).map(|x| x.1),
+            );
+            let spec = Spec {
+                name,
+                summary: "",
+                stability: Stability::Experimental,
+                permission: Permission::read(),
+            };
+            bus.register(spec, move |_cx, i: Value| {
+                let inner = inner.clone();
+                async move {
+                    match own {
+                        Some(f) => Ok(tokio::task::spawn_blocking(move || f(i)).await.unwrap()),
+                        None => inner.call(Envelope::new(name, i)).await,
+                    }
+                }
+            })
+            .unwrap();
+        }
+    }
     inference.register(&bus).unwrap();
     let knowledge = Knowledge::new();
     knowledge.register(&bus).unwrap();
@@ -101,7 +138,13 @@ fn engines(
 impl Lib {
     /// The same library, opened again by new engines.
     pub fn again(&self, inference: &Arc<Inference>) -> Lib {
-        let mut l = engines(self.dir.clone(), self.ws.clone(), inference, "cache-2");
+        let mut l = engines(
+            self.dir.clone(),
+            self.ws.clone(),
+            inference,
+            "cache-2",
+            &vec![],
+        );
         l.ids.clone_from(&self.ids);
         l
     }
@@ -166,4 +209,56 @@ pub fn real_model() -> Option<Arc<Inference>> {
         None,
         None,
     ))
+}
+
+/// Ask through `command` and stop: at once, or when the first words of the answer are there.
+/// The chat as it is kept afterwards.
+pub async fn stopped(l: &Lib, command: &str, mut i: Value, at_once: bool) -> Value {
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(20);
+    let turns = |c: &Value| c[0]["turns"].as_u64().unwrap_or(0);
+    let scope = json!({ "scope": { "papers": [l.ids[0]] } });
+    let before = turns(&l.ok("knowledge.chats", scope.clone()).await);
+    i["stream"] = json!({ "id": "stop" });
+    let mut said = l.bus.events().subscribe("knowledge.chatting");
+    let env = Envelope::new(command, i);
+    let id = env.id;
+    let bus = l.bus.clone();
+    let run = tokio::spawn(async move { bus.call(env).await });
+    tokio::time::timeout(LONGEST, async {
+        if !at_once {
+            loop {
+                if let ep_bus::Recv::Event(e) = said.recv().await
+                    && e.data["step"] == "answering"
+                    && e.data["text"].as_str().is_some_and(|t| !t.is_empty())
+                {
+                    break;
+                }
+            }
+        }
+        while !l.bus.cancel(id) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the answer is under way");
+    let r = run.await.unwrap();
+    assert!(matches!(r, Err(CommandError::Cancelled)), "{r:?}");
+    let chat = tokio::time::timeout(LONGEST, async {
+        loop {
+            let c = l.ok("knowledge.chats", scope.clone()).await;
+            if turns(&c) > before {
+                break c[0]["id"].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stopped question is kept");
+    let c = l.ok("knowledge.chat", json!({ "id": chat })).await;
+    assert_eq!(
+        c["turns"].as_array().unwrap().len() as u64,
+        before + 1,
+        "kept once"
+    );
+    c
 }

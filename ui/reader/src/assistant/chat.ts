@@ -1,10 +1,12 @@
 // Chatting with papers (P1.M6.UI.1–3, design §17.14): the chat in view, its answer while it is
 // made, and Stop. State lives outside the view so closing the panel does not lose an answer.
 
-import type { BusError, Chat, ChatInfo, ChatTurn, PaperScope } from "@quodpaper/bindings";
+import type { Chat, ChatInfo, ChatTurn, PaperScope } from "@quodpaper/bindings";
+import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
+import { createCall, failureOf } from "../shell/engine-call";
 
 /** Where an answer is (event `knowledge.chatting`). */
 export type ChatStep = "planning" | "reading" | "searching" | "finding" | "web" | "answering" | "checking" | "done";
@@ -23,7 +25,9 @@ export interface Asking {
 
 const [chat, setChat] = createSignal<Chat | null>(null);
 const [scope, setScope] = createSignal<PaperScope | null>(null);
-const [asking, setAsking] = createSignal<Asking | null>(null);
+// The answer being made: what has come of it so far.
+const call = createCall<Asking>(cancelCall);
+const asking = call.partial;
 const [failure, setFailure] = createSignal<string | null>(null);
 const [chats, setChats] = createSignal<ChatInfo[]>([]);
 
@@ -40,25 +44,14 @@ const [web, setWebSignal] = createSignal(readWeb());
 /** What an answer may stand on (design §17.19): a way of working, kept between windows. */
 export type ChatMode = "facts" | "understanding" | "quick_read";
 const MODES: readonly ChatMode[] = ["facts", "understanding", "quick_read"];
-function readMode(): ChatMode {
-  try {
-    const kept = globalThis.localStorage?.getItem("ep.chat-mode") as ChatMode | null;
-    return kept && MODES.includes(kept) ? kept : "facts";
-  } catch {
-    return "facts";
-  }
-}
-const [mode, setModeSignal] = createSignal<ChatMode>(readMode());
+const KEPT_MODE = kept<ChatMode>("ep.chat-mode", "facts", oneOf(MODES), AS_TEXT);
+const [mode, setModeSignal] = createSignal<ChatMode>(KEPT_MODE.read());
 
 export { asking, chat, chats, failure, mode, scope, web };
 
 export function setMode(m: ChatMode): void {
   setModeSignal(m);
-  try {
-    globalThis.localStorage?.setItem("ep.chat-mode", m);
-  } catch {
-    // A convenience.
-  }
+  KEPT_MODE.write(m);
 }
 
 export function setWeb(on: boolean): void {
@@ -71,15 +64,23 @@ export function setWeb(on: boolean): void {
 }
 
 let listening = false;
+/** Called with the chat's id when the turn of a question is kept. */
+const keptIn = new Map<string, (chat: string) => void>();
+/** Longest wait for a stopped question to be kept. */
+const KEEP_MS = 3000;
+/** Counts the times another chat was opened, or a new one started. */
+let view = 0;
 
 function listen(): void {
   if (listening) return;
   listening = true;
   void onBusEvent("knowledge.chatting", (e) => {
     const d = e.data as { id: string; chat: string; step: ChatStep; text?: string | null; detail?: string | null };
-    setAsking((a) =>
-      a && a.id === d.id ? { ...a, chat: d.chat, step: d.step, detail: d.detail ?? undefined, text: d.text ?? a.text } : a,
-    );
+    if (d.step === "done") keptIn.get(d.id)?.(d.chat);
+    call.stream(d.id, (before) => {
+      const a = before as Asking;
+      return { ...a, chat: d.chat, step: d.step, detail: d.detail ?? undefined, text: d.text ?? a.text };
+    });
   });
 }
 
@@ -91,6 +92,7 @@ export function chooseScope(s: PaperScope | null): void {
 
 /** Start again with no chat in view. */
 export function newChat(): void {
+  view++;
   stopAnswer();
   setChat(null);
   setFailure(null);
@@ -101,13 +103,15 @@ export async function loadChats(paper: string): Promise<void> {
   setChats(await bus("knowledge.chats", { scope: { papers: [paper] } }).catch(() => []));
 }
 
-/** Show a kept chat. */
-export async function openChat(id: string): Promise<void> {
+/** Show a kept chat; whether it is still there. */
+export async function openChat(id: string): Promise<boolean> {
+  view++;
   stopAnswer();
   const c = await bus("knowledge.chat", { id }).catch(() => null);
   setChat(c);
   if (c) setScope(c.scope);
   setFailure(null);
+  return c !== null;
 }
 
 /** Ask a question in the chat in view (a new chat when none); `outside`: the papers could not answer
@@ -117,34 +121,40 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   if (!q || asking()) return null;
   listen();
   setFailure(null);
-  const id = crypto.randomUUID();
-  setAsking({ id, question: q, step: "planning", text: "" });
   const c = chat();
-  try {
-    const turn = await bus(
-      "knowledge.paper_chat",
-      { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), stream: { id } },
-      { id },
-    );
-    // The turn is kept by the engine; read the chat back (a new one is named by the events).
-    const kept = c?.id ?? asking()?.chat;
-    if (kept) setChat(await bus("knowledge.chat", { id: kept }).catch(() => c));
-    return turn;
-  } catch (e) {
-    const err = e as BusError;
-    if (err.error?.code !== "cancelled") setFailure(err.message ?? String(e));
-    const cur = chat();
-    if (cur) setChat(await bus("knowledge.chat", { id: cur.id }).catch(() => cur));
-    return null;
-  } finally {
-    setAsking((a) => (a?.id === id ? null : a));
-  }
+  const here = view;
+  const outcome = await call.run(async (id) => {
+    call.stream(id, () => ({ id, question: q, step: "planning", text: "" }));
+    const kept = new Promise<string | null>((done) => keptIn.set(id, done));
+    try {
+      const turn = await bus(
+        "orchestration.chat",
+        { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), stream: { id } },
+        { id },
+      );
+      // The turn is kept by the engine; read the chat back (a new one is named by the events).
+      const at = c?.id ?? asking()?.chat;
+      if (at) setChat(await bus("knowledge.chat", { id: at }).catch(() => c));
+      return turn;
+    } catch (e) {
+      // A stopped question is kept a moment after the call ends; a new chat has its name only then.
+      const stopped = failureOf(e).kind === "cancelled";
+      const named = stopped ? await Promise.race([kept, new Promise<null>((r) => setTimeout(() => r(null), KEEP_MS))]) : null;
+      const cur = chat();
+      const at = cur?.id ?? named;
+      if (at && here === view) setChat(await bus("knowledge.chat", { id: at }).catch(() => cur));
+      throw e;
+    } finally {
+      keptIn.delete(id);
+    }
+  });
+  if (outcome && !outcome.ok && outcome.failure.kind !== "cancelled") setFailure(outcome.failure.message);
+  return outcome?.ok ? outcome.value : null;
 }
 
 /** Stop the answer being made; what is there is kept as stopped. */
 export function stopAnswer(): void {
-  const a = asking();
-  if (a) void cancelCall(a.id);
+  call.cancel();
 }
 
 /** Rename a chat. */

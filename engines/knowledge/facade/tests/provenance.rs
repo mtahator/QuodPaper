@@ -6,25 +6,24 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{lib, root};
+use common::{MANUAL, lib, root};
 use ep_bus::{CommandError, Envelope};
 use ep_inference::{Inference, Replay};
 use ep_workspace_contract::{Provenance, ProvenanceKind};
 use serde_json::json;
-
-const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
 
 fn entries(v: serde_json::Value) -> Vec<Provenance> {
     serde_json::from_value(v).unwrap_or_default()
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one history, told in order
 async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted() {
     let replay = Replay::new().on("chat.step", common::ENOUGH).on(
         "chat.answer",
         "The authors start from physics-informed neural networks [1].",
     );
-    let Some(l) = lib(&[PAPER], Inference::with_backend(Arc::new(replay))).await else {
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };
     let _ = root();
@@ -47,6 +46,11 @@ async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_
         .find(|p| p.kind == ProvenanceKind::Question)
         .expect("a question");
     assert!(question.text.contains("architecture"));
+    let chats = l
+        .ok("knowledge.chats", json!({ "scope": { "papers": [paper] } }))
+        .await;
+    let chat = chats[0]["id"].as_str();
+    assert!(chat.is_some() && question.chat.as_deref() == chat && answer.chat.as_deref() == chat);
     assert_eq!(answer.model.as_deref(), Some("replay"));
     assert!(answer.assets.iter().any(|a| a == "chat.answer@1"));
     assert!(
@@ -61,7 +65,7 @@ async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_
     // An explanation, as the Understanding engine announces it.
     l.bus.events().publish(
         "understanding.explained",
-        json!({ "paper": paper, "page": 2, "kind": "selection", "about": "PINN", "text": "A network trained with the physics as a loss.", "model": "replay", "sources": [{ "page": 2, "quote": "physics-informed neural networks" }] }),
+        json!({ "paper": paper, "page": 2, "kind": "selection", "about": "PINN", "text": "A network trained with the physics as a loss.", "model": "replay", "assets": ["explain.draft@4", "explain.check@4"], "sources": [{ "page": 2, "quote": "physics-informed neural networks" }] }),
         9_000_000_000_000,
     );
     // An annotation added by the person.
@@ -97,6 +101,8 @@ async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_
             && ex.model.as_deref() == Some("replay")
             && ex.sources[0].page == 2
     );
+    assert_eq!(ex.assets, ["explain.draft@4", "explain.check@4"]);
+    assert_eq!(ex.chat, None);
     let an = h
         .iter()
         .find(|p| p.kind == ProvenanceKind::Annotation)

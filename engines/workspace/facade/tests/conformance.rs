@@ -147,6 +147,8 @@ async fn metadata_updates_and_events() {
     ws.opened()
         .expect("open")
         .events
+        .as_ref()
+        .expect("log")
         .replay(1, |r| seen.push(r.event.kind.clone()))
         .expect("replay");
     assert!(

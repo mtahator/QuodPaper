@@ -2,6 +2,46 @@
   "command": "knowledge.paper_chat",
   "input": {
     "$defs": {
+      "ChatFact": {
+        "description": "Something found in a paper, given to a chat as evidence (`orchestration.chat`).",
+        "properties": {
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "quads": {
+            "description": "Where on the page.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "Words printed in the paper.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What was made of them: a value computed from a table's cells.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paper",
+          "page",
+          "quads",
+          "quote"
+        ],
+        "type": "object"
+      },
       "ChatMode": {
         "description": "What an answer may stand on (Knowledge contract, *Chatting* item 8).",
         "oneOf": [
@@ -32,6 +72,94 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "Looked": {
+        "description": "A tool used for a question before it was asked (`orchestration.chat`).",
+        "properties": {
+          "asked": {
+            "description": "The prompt (`name@version`) by which a model chose the tool; none when rules did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facts": {
+            "description": "Facts found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What was asked of it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it could not look: then 0 facts do not mean that there are none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "The tool.",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
         ],
         "type": "object"
       },
@@ -73,6 +201,20 @@
           "string",
           "null"
         ]
+      },
+      "facts": {
+        "description": "Found for this question before it is asked: evidence that comes first. Facts of other papers\nthan the chat's are left out.",
+        "items": {
+          "$ref": "#/$defs/ChatFact"
+        },
+        "type": "array"
+      },
+      "looked": {
+        "description": "What was done to find them; kept in the turn.",
+        "items": {
+          "$ref": "#/$defs/Looked"
+        },
+        "type": "array"
       },
       "mode": {
         "$ref": "#/$defs/ChatMode",
@@ -193,6 +335,49 @@
           "quads",
           "quote",
           "numbers_ok"
+        ],
+        "type": "object"
+      },
+      "Looked": {
+        "description": "A tool used for a question before it was asked (`orchestration.chat`).",
+        "properties": {
+          "asked": {
+            "description": "The prompt (`name@version`) by which a model chose the tool; none when rules did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facts": {
+            "description": "Facts found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What was asked of it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it could not look: then 0 facts do not mean that there are none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "The tool.",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "facts"
         ],
         "type": "object"
       },
@@ -456,6 +641,13 @@
         "description": "What it stands on.",
         "items": {
           "$ref": "#/$defs/Cite"
+        },
+        "type": "array"
+      },
+      "looked": {
+        "description": "Tools used before it was asked.",
+        "items": {
+          "$ref": "#/$defs/Looked"
         },
         "type": "array"
       },

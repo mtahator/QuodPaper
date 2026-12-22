@@ -1,0 +1,71 @@
+# How accurate are the answers?
+
+tags: accuracy, evaluation, benchmark, numbers, tables, memory, 8 gb, small model
+
+What was measured, with which model, and what still goes wrong. Measured on 2026-12-22 on the code after
+0.1.0-alpha, on one laptop (Ryzen 7 5800H, 16 GB RAM, 4 GB graphics card), one run of each. The papers
+are open-access; the questions and their expected answers are in the repository.
+
+## Questions on numbers and tables
+
+26 questions on papers with tables: 22 the paper answers, 4 it does not.
+
+| Model and version | Right, of 22 | Wrong | Refused though the paper answers | Rightly refused, of 4 | Each |
+|---|---|---|---|---|---|
+| Qwen3-4B, before the changes below | 13 | 8 | 1 | 4 | 22 s |
+| Qwen3-4B, with them | **19** | 3 | 0 | 3 | 30 s |
+| LFM2.5-1.2B, with them | **0** | 15 | 7 | 0 | 6 s |
+
+What changed after 0.1.0-alpha: the app looks up tables cell by cell before the model writes, works out differences
+itself, and checks every number of the answer against its own row and column. This needs the page models
+(Settings, or the first-run setup); without them a table is only text.
+
+## Other questions
+
+63 questions on what papers say, with Qwen3-4B: the page that holds the answer is cited in 52 of 55, the
+expected words are in 52 of 55, and all 8 the papers cannot answer are refused.
+
+## What still goes wrong
+
+- **A citation is not a proof.** It says where the answer comes from, not that the model read it rightly.
+  Open the page for anything you will use.
+- "Supported" means that the numbers and pages passed the checks. A weak model can write sentences that
+  pass and answer nothing: LFM2.5-1.2B did so often.
+- One question a paper does not answer was answered: asked for the error of a model it does not test, the
+  chat gave that of another model.
+- Of two training times both were right, but the difference asked for was not given.
+- An entry of a table with several panels was read wrongly, and the highest value of a column was not
+  used although it had been found.
+
+## Memory and small computers
+
+The app, its window and its model servers together, two papers open, the graphics card off:
+
+| Model | Most memory in use | An answer took |
+|---|---|---|
+| Qwen3-4B (2.5 GB file) | 4.8 GB | 35 to 46 s |
+| LFM2.5-1.2B (0.7 GB file) | 2.4 GB | 12 to 28 s |
+
+- **16 GB** is what we recommend for a local model.
+- **8 GB was not tested on such a computer.** By these numbers Qwen3-4B leaves little room beside the
+  system. The 1.2B model fits, but do not use it to ask papers: see above. A model server you connect to
+  needs none of this memory.
+
+## How to read this
+
+- The set is small, and the app was improved with the 26 questions in view. New questions would be a
+  fairer test, and other papers will give other results.
+- Larger models were not measured.
+
+## Repeat it
+
+`EP_LLM_DIR` is a folder with the GGUF model, `EP_MODELS_DIR` the folder of the page models:
+
+```
+cargo test --release -p ep-orchestration --test numbers -- --ignored --nocapture answers_with_the_real_model
+cargo test --release -p ep-orchestration --test numbers -- --ignored --nocapture ordinary_questions
+node e2e/memory.mjs <reader.exe> <scratch-dir> <out-dir>
+```
+
+The design behind it: [table numbers](design/table-numbers-2026-12-22.md),
+[tools over papers](design/harness-2026-12-22.md).

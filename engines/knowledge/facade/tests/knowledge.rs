@@ -15,13 +15,10 @@ use ep_knowledge::contract::{
     ChatMode, ChatTurn, Digest, DigestInfo, DigestStatus, FindResult, Kind, Level, Source,
     TurnStatus,
 };
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_workspace::Workspace;
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct Blobs(Arc<Workspace>);
 impl BlobAccess for Blobs {
@@ -45,9 +42,8 @@ static PDF: std::sync::OnceLock<Arc<dyn ep_document::Backend>> = std::sync::Once
 
 /// A library with these fixtures; `None` when `PDFium` is missing.
 async fn lib(files: &[&str], inference: Arc<Inference>) -> Option<Lib> {
-    let natives = root().join(".natives/pdfium/bin");
-    if !natives.exists() || files.iter().any(|f| !root().join(f).exists()) {
-        eprintln!("skipped: PDFium or a fixture is missing");
+    let natives = ep_testkit::pdfium()?;
+    if files.iter().any(|f| ep_testkit::file(f).is_none()) {
         return None;
     }
     PDF.get_or_init(|| ep_document::start_pdfium(&natives).unwrap());

@@ -14,6 +14,7 @@ const QUERY: &str = "WITH RECURSIVE
     target(id) AS (
         SELECT id FROM paper
         WHERE id IN (SELECT value FROM json_each(?1)) OR hash IN (SELECT value FROM json_each(?2))
+            OR id IN (SELECT paper FROM paper_version WHERE hash IN (SELECT value FROM json_each(?2)))
     ),
     holders(c) AS (
         SELECT collection FROM collection_paper WHERE paper IN (SELECT id FROM target)

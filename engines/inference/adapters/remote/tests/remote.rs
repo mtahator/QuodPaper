@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ep_inference_contract::{LlmRequest, Message, ServerKind};
 use ep_inference_core::{InferenceBackend, prepare};
-use ep_inference_remote::http::Client;
+use ep_inference_remote::http::{Client, Sent};
 use ep_inference_remote::{Remote, Target, list_models};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -254,4 +254,23 @@ async fn model_lists_and_a_wrong_key() {
     .await
     .unwrap_err();
     assert!(e.contains("https://"), "{e}");
+}
+
+#[tokio::test]
+async fn only_requests_to_other_computers_are_reported_also_when_they_fail() {
+    let (address, _) = server().await;
+    let sent = Arc::new(Mutex::new(vec![]));
+    let s = sent.clone();
+    let client = Client::reporting(Arc::new(move |e: &Sent| s.lock().unwrap().push(e.clone())));
+    client
+        .send("GET", &format!("{address}/api/tags"), &[], None)
+        .await
+        .unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec![], "this computer");
+    // An address that is not known as this computer; nothing listens there.
+    let far = "https://[::ffff:127.0.0.1]:9/v1/models";
+    assert!(client.send("GET", far, &[], None).await.is_err());
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].url.as_str(), sent[0].status), (far, 0));
 }

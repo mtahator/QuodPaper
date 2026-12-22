@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.9.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -445,6 +445,8 @@ pub mod commands {
     pub const REFERENCE_FIXES: &str = "document.reference_fixes";
     /// Keep the fields of reference entries read by the language model.
     pub const SET_REFERENCE_FIXES: &str = "document.set_reference_fixes";
+    /// The text of every page at once, with furniture and section headings.
+    pub const PAPER_TEXT: &str = "document.paper_text";
 }
 
 /// Input of `document.metadata`.

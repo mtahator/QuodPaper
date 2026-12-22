@@ -163,22 +163,29 @@ pub fn problems(root: &Path) -> anyhow::Result<Vec<String>> {
     Ok(wrong)
 }
 
-/// End-to-end suites, by name.
+/// End-to-end suites, by name: the files of `e2e/` that run on the harness, which is to say call
+/// `suite(`. A tool that lives there (it takes other arguments) is not one.
 pub fn suites(root: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(root.join("e2e"))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .strip_suffix(".mjs")
-                .map(str::to_string)
+            let file = e.file_name().to_string_lossy().into_owned();
+            let name = file.strip_suffix(".mjs").filter(|n| *n != "lib")?;
+            is_suite(&std::fs::read_to_string(e.path()).ok()?).then(|| name.to_string())
         })
-        .filter(|n| n != "lib")
         .collect();
     v.sort();
     v
+}
+
+/// Whether this script runs a suite.
+fn is_suite(script: &str) -> bool {
+    script.lines().any(|l| {
+        let l = l.trim_start();
+        l.starts_with("await suite(") || l.starts_with("suite(")
+    })
 }
 
 /// The `practices` command: check everything, or print one recipe.
@@ -220,6 +227,23 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let wrong = problems(&root).unwrap();
         assert_eq!(wrong, [""; 0], "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_tool_in_e2e_is_not_a_suite() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("e2e")).unwrap();
+        for (file, text) in [
+            ("lib.mjs", "export async function suite(name, run) {}\n"),
+            ("reads.mjs", "await suite(\"reads\", async () => {});\n"),
+            (
+                "fixtures.mjs",
+                "// Not a suite( at all.\nconst [ep] = process.argv;\n",
+            ),
+        ] {
+            std::fs::write(dir.path().join("e2e").join(file), text).unwrap();
+        }
+        assert_eq!(suites(dir.path()), ["reads"]);
     }
 
     #[test]

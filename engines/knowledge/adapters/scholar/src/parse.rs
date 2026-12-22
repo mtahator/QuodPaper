@@ -1,10 +1,11 @@
 //! What each source answers, read into one shape (`Work`). Pure: JSON or Atom in, works out.
 
 use ep_knowledge_contract::{ScholarName, Work, WorkIds, WorkLinks};
+use ep_text::{ids, squash};
 use serde_json::Value;
 
 fn s(v: &Value) -> Option<String> {
-    v.as_str().map(crate::squash).filter(|x| !x.is_empty())
+    v.as_str().map(squash).filter(|x| !x.is_empty())
 }
 
 fn year(v: &Value) -> Option<u32> {
@@ -16,42 +17,6 @@ fn year(v: &Value) -> Option<u32> {
 
 fn count(v: &Value) -> Option<u32> {
     v.as_u64().and_then(|c| u32::try_from(c).ok())
-}
-
-/// A DOI without its address, lowercase.
-#[must_use]
-pub fn clean_doi(d: &str) -> String {
-    let d = d.trim();
-    let lower = d.to_lowercase();
-    for p in [
-        "https://doi.org/",
-        "http://doi.org/",
-        "https://dx.doi.org/",
-        "doi:",
-    ] {
-        if let Some(rest) = lower.strip_prefix(p) {
-            return rest.trim().to_string();
-        }
-    }
-    lower
-}
-
-/// An arXiv id without address or version: `2111.12066`.
-#[must_use]
-pub fn clean_arxiv(a: &str) -> String {
-    let a = a.trim();
-    let a = a
-        .rsplit_once("/abs/")
-        .or_else(|| a.rsplit_once("/pdf/"))
-        .map_or(a, |(_, r)| r);
-    let a = a.trim_start_matches("arXiv:").trim_start_matches("arxiv:");
-    let a = a.trim_end_matches(".pdf");
-    match a.rfind('v') {
-        Some(i) if i > 0 && a[i + 1..].chars().all(|c| c.is_ascii_digit()) && i + 1 < a.len() => {
-            a[..i].to_string()
-        }
-        _ => a.to_string(),
-    }
 }
 
 fn with_doi(mut w: Work) -> Work {
@@ -66,7 +31,7 @@ fn with_doi(mut w: Work) -> Work {
 pub fn openalex(v: &Value) -> Option<Work> {
     let title = s(&v["title"]).or_else(|| s(&v["display_name"]))?;
     let ids = WorkIds {
-        doi: s(&v["doi"]).map(|d| clean_doi(&d)),
+        doi: s(&v["doi"]).and_then(|d| ids::doi(&d)),
         openalex: s(&v["id"]).map(|i| i.rsplit('/').next().unwrap_or(&i).to_string()),
         pmid: s(&v["ids"]["pmid"]).map(|i| i.rsplit('/').next().unwrap_or(&i).to_string()),
         pmcid: s(&v["ids"]["pmcid"]).map(|i| {
@@ -80,7 +45,7 @@ pub fn openalex(v: &Value) -> Option<Work> {
             l.iter()
                 .filter_map(|x| s(&x["landing_page_url"]))
                 .find(|u| u.contains("arxiv.org/abs/"))
-                .map(|u| clean_arxiv(&u))
+                .and_then(|u| ids::arxiv(&u))
         }),
         s2: None,
     };
@@ -166,8 +131,8 @@ pub fn s2(v: &Value) -> Option<Work> {
     let title = s(&v["title"])?;
     let x = &v["externalIds"];
     let ids = WorkIds {
-        doi: s(&x["DOI"]).map(|d| clean_doi(&d)),
-        arxiv: s(&x["ArXiv"]).map(|a| clean_arxiv(&a)),
+        doi: s(&x["DOI"]).and_then(|d| ids::doi(&d)),
+        arxiv: s(&x["ArXiv"]).and_then(|a| ids::arxiv(&a)),
         openalex: None,
         s2: s(&v["paperId"]),
         pmid: s(&x["PubMed"]),
@@ -253,7 +218,7 @@ pub fn crossref(v: &Value) -> Option<Work> {
     });
     Some(with_doi(Work {
         ids: WorkIds {
-            doi: s(&v["DOI"]).map(|d| clean_doi(&d)),
+            doi: s(&v["DOI"]).and_then(|d| ids::doi(&d)),
             ..WorkIds::default()
         },
         title,
@@ -263,7 +228,7 @@ pub fn crossref(v: &Value) -> Option<Work> {
             .and_then(|t| t.first())
             .and_then(s),
         year: year(issued),
-        r#abstract: s(&v["abstract"]).map(|a| crate::squash(&strip_tags(&a))),
+        r#abstract: s(&v["abstract"]).map(|a| squash(&strip_tags(&a))),
         open_access: open,
         links: WorkLinks {
             pdf: if open { pdf } else { None },
@@ -319,7 +284,7 @@ pub fn europepmc(v: &Value) -> Option<Work> {
     let pmcid = s(&v["pmcid"]);
     Some(with_doi(Work {
         ids: WorkIds {
-            doi: s(&v["doi"]).map(|d| clean_doi(&d)),
+            doi: s(&v["doi"]).and_then(|d| ids::doi(&d)),
             pmid: s(&v["pmid"]),
             pmcid: pmcid.clone(),
             ..WorkIds::default()
@@ -328,7 +293,7 @@ pub fn europepmc(v: &Value) -> Option<Work> {
         authors,
         venue: s(&v["journalInfo"]["journal"]["title"]).or_else(|| s(&v["journalTitle"])),
         year: year(&v["pubYear"]),
-        r#abstract: s(&v["abstractText"]).map(|a| crate::squash(&strip_tags(&a))),
+        r#abstract: s(&v["abstractText"]).map(|a| squash(&strip_tags(&a))),
         open_access: v["isOpenAccess"].as_str() == Some("Y"),
         links: WorkLinks {
             pdf,
@@ -446,10 +411,10 @@ pub fn arxiv(xml: &str) -> Vec<Work> {
                 let name = path.pop().unwrap_or_default();
                 let parent = path.last().map(String::as_str);
                 if let Some(w) = cur.as_mut() {
-                    let t = crate::squash(&text);
+                    let t = squash(&text);
                     match (name.as_str(), parent) {
                         ("id", Some("entry")) => {
-                            w.ids.arxiv = Some(clean_arxiv(&t));
+                            w.ids.arxiv = ids::arxiv(&t);
                             w.links.page = Some(t);
                         }
                         ("title", Some("entry")) => w.title = t,
@@ -458,7 +423,7 @@ pub fn arxiv(xml: &str) -> Vec<Work> {
                         }
                         ("published", Some("entry")) => w.year = year(&Value::String(t)),
                         ("name", Some("author")) => w.authors.push(t),
-                        ("arxiv:doi", Some("entry")) => w.ids.doi = Some(clean_doi(&t)),
+                        ("arxiv:doi", Some("entry")) => w.ids.doi = ids::doi(&t),
                         ("arxiv:journal_ref", Some("entry")) => w.venue = Some(t),
                         _ => {}
                     }

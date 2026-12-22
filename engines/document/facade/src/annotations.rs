@@ -75,6 +75,14 @@ INSERT INTO annotation_step (paper, step, parent, at_ms)
 INSERT INTO annotation_head (paper, step)
     SELECT paper, coalesce(max(CASE WHEN undone = 0 THEN step END), 0) FROM annotation_edit GROUP BY paper;
 ",
+}, Migration {
+    version: 3,
+    name: "corrections made with the language model",
+    // One list per file and kind (`corrections.rs`).
+    sql: "
+CREATE TABLE correction (file TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (file, kind)) WITHOUT ROWID;
+",
 }];
 
 fn sql(e: rusqlite::Error) -> CommandError {
@@ -341,12 +349,7 @@ fn step_of(step: u32, parent: u32, at_ms: i64, changes: &[Change]) -> HistorySte
                 .clone()
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| a.body.clone());
-            t.split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(STEP_TEXT)
-                .collect()
+            ep_text::head(&ep_text::squash(&t), STEP_TEXT).to_string()
         })
         .unwrap_or_default();
     HistoryStep {
@@ -412,7 +415,7 @@ fn tree(c: &rusqlite::Connection, paper: PaperId) -> rusqlite::Result<Annotation
 
 impl Document {
     /// The database of the open project (opened on first use, reopened when the project changes).
-    fn annotation_store(&self) -> Result<Arc<Store>, CommandError> {
+    pub(crate) fn annotation_store(&self) -> Result<Arc<Store>, CommandError> {
         let (id, folder) = self.blobs.project().ok_or_else(|| {
             CommandError::failed(aerr::NO_PROJECT_OPEN, "no library or project is open")
         })?;
@@ -447,8 +450,8 @@ impl Document {
                         "action": action,
                         "kind": a.kind,
                         "page": a.page,
-                        "text": a.text.clone().unwrap_or_default().chars().take(300).collect::<String>(),
-                        "body": a.body.chars().take(300).collect::<String>(),
+                        "text": ep_text::head(a.text.as_deref().unwrap_or_default(), 300),
+                        "body": ep_text::head(&a.body, 300),
                     }))
                 })
                 .take(20)
@@ -680,7 +683,7 @@ impl Document {
         let now = cx.clock.now_ms();
         blocking(move || {
             let p = i.paper.to_string();
-            let name: String = i.name.unwrap_or_default().trim().chars().take(80).collect();
+            let name = ep_text::head(i.name.unwrap_or_default().trim(), 80).to_string();
             store
                 .write(|c| -> Result<AnnotationHistory, Fail> {
                     if i.step != 0 && parent(c, &p, i.step)?.is_none() {

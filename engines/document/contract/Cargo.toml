@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Document engine contract: commands, inputs, outputs, errors (see CONTRACT.md)"
 
 [dependencies]
+ep-text = { path = "../../../foundation/text" }
 ep-types = { path = "../../../foundation/types" }
 serde.workspace = true
 schemars.workspace = true

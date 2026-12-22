@@ -13,12 +13,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_inference::Inference;
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
 use parking_lot::Mutex;
@@ -46,10 +47,6 @@ struct Case {
     question: String,
     /// Each must be there; "a|b" is one or the other.
     expect: Vec<String>,
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[derive(Default)]
@@ -105,7 +102,7 @@ struct World {
 
 /// The engines with the real models; a note when something is missing.
 fn world() -> Option<World> {
-    let pdfium = root().join(".natives/pdfium/bin");
+    let pdfium = ep_testkit::pdfium()?;
     let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let (Some(models), Some(llm)) = (dir("EP_MODELS_DIR"), dir("EP_LLM_DIR")) else {
         println!("skipped: EP_MODELS_DIR or EP_LLM_DIR is not set");

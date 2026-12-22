@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.8.0      Stability: experimental      Tier: T1
+Version: 0.10.2     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -39,7 +39,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 ### Automatic model search (founder request, 2026-11-24)
 - Every model folder is searched **with its sub-folders** (at most 8 deep, 60 000 entries, 8 s; hidden and system folders are skipped, folder links are not followed). The folders: the app's `models/llm`, the ones the user added, `EP_LLM_DIR` (development).
 - Every GGUF file is recognised **from its header, not its name**: what it is for (writes answers, search vectors, the picture part of another model, something else), name, size, quantisation, licence, context. Broken files are ignored; later parts of a split model are not models. Files in other formats are counted, so the app can say why they are not offered.
-- **Suggestion:** the model measured for this kind of machine (ADR-005: Qwen3-4B Q4_K_M with a GPU, LFM2.5-1.2B Q8 without); else the largest chat model that runs well here (3 GB with a GPU, 1.5 GB without); else the smallest.
+- **Suggestion:** Qwen3-4B Q4_K_M, the model measured to answer right (ADR-005), with a graphics card and without; else the largest chat model that runs well on an ordinary computer (up to 3 GB); else the smallest.
 - Choices are kept in a small file of the app; nothing is written into the model folders.
 
 ### One model, kept ready (founder request, 2026-11-24)
@@ -80,8 +80,8 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
 | `inference.set_server_models` | `{ id, models }` → `Server` (the models offered beside the local ones) | create |
 
-- `Server { id, kind, name, address, models, has_key }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer.
-- **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
+- `Server { id, kind, name, address, models, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer.
+- **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
 - Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures are never sent to a server (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
@@ -99,6 +99,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - `model.fallback` `{ wanted, used, reason: not_enough_memory | start_failed | too_slow }` — another model than the first choice is used.
 - `route.decided` `{ task, backend, model, reason }`.
 - `inference.vision` `{ id, done, total, text }` — a picture was read.
+- `network.request` `{ purpose: model | download, name, url, status, ms }` — a request left this computer, or tried to (`status` 0: no answer). `name` is the host; `url` has no query, user or password. Requests to a server on this computer are not reported. The host reports its downloads with `ep_inference::report_request`; Knowledge keeps the log.
 - `inference.models_changed` `{}` — folders, choices or models changed.
 
 ## Ports
@@ -108,7 +109,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 ## Sidecar rules (ADR-005, guideline "the sidecar is hostile-until-proven")
 1. `llama-server` is started from the pinned build in `.natives/llama-cpp-*` (or next to the app), **bound to 127.0.0.1 on a free port**, with a per-launch random API key.
 2. Ready when `/health` answers; at most 60 s; one background warm-up request after the first load of a model (Vulkan's one-time pause).
-3. It is a child of the app and stopped with it (Job Object on Windows); if it stops answering, the next call restarts it once, then fails with `runtime_failed`.
+3. It is a child of the app and stopped with it (Job Object on Windows); if it stops answering, the next call restarts it once, then fails with `runtime_failed`. One that was stopped on purpose (another model took its place, or it was unloaded) stays stopped: a late question, such as the warm-up, fails and does not start it.
 4. Its output is parsed defensively: unknown fields ignored, broken lines skipped, a size limit per answer.
 5. One model at a time (4 GB GPUs). Loading another model replaces the running one.
 6. Started with an 8-bit cache (half the memory; without it when a model cannot), at most 512 MB for texts read before, on the real graphics card when there are two.
@@ -130,6 +131,9 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
+- 0.10.1 (2026-12-22): the suggestion is the same with and without a graphics card (before: LFM2.5-1.2B without one), and smaller models follow by size alone.
+- 0.10.2 (2026-12-22): a model that was stopped on purpose is not started again by a late question.
 - 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.

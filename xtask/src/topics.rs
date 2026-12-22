@@ -9,6 +9,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::practices;
+
 /// One topic of the map.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Topic {
@@ -112,7 +114,7 @@ pub fn all_code(root: &Path) -> String {
         "foundation",
         "hosts",
         "xtask",
-        "e2e",
+        "e2e/tests",
         "ui/reader/tests",
         "ui/kit/tests",
     ] {
@@ -120,6 +122,12 @@ pub fn all_code(root: &Path) -> String {
             &root.join(d),
             &|p| p.extension().is_some_and(|x| x == "rs" || x == "mjs"),
             &mut code,
+        );
+    }
+    // End to end, only the suites are run: a check written in a tool proves nothing.
+    for s in practices::suites(root) {
+        code.push_str(
+            &std::fs::read_to_string(root.join(format!("e2e/{s}.mjs"))).unwrap_or_default(),
         );
     }
     code
