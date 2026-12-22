@@ -15,11 +15,12 @@ use ep_knowledge_contract::{
     ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer, SensitivityRequest, Work,
     WorkIds, WorkLinks, WorkRequest, errors, events,
 };
+use ep_text::ids;
 use ep_workspace_contract::{Paper, PaperDigest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Knowledge, failed};
+use crate::Knowledge;
 
 /// Most entries kept in the network log.
 const LOG: usize = 1000;
@@ -111,8 +112,8 @@ fn tidy_title(s: &str) -> String {
 }
 
 fn entry_work(r: &Reference) -> Work {
-    let doi = r.doi.as_deref().map(parse::clean_doi);
-    let arxiv = r.arxiv.as_deref().map(parse::clean_arxiv);
+    let doi = r.doi.as_deref().and_then(ids::doi);
+    let arxiv = r.arxiv.as_deref().and_then(ids::arxiv);
     Work {
         links: WorkLinks {
             pdf: arxiv.as_ref().map(|a| format!("https://arxiv.org/pdf/{a}")),
@@ -163,8 +164,7 @@ fn in_library(w: &Work, papers: &[Paper]) -> Option<PaperId> {
     papers
         .iter()
         .find(|p| {
-            (w.ids.doi.is_some()
-                && p.doi.as_deref().map(parse::clean_doi).as_deref() == w.ids.doi.as_deref())
+            (w.ids.doi.is_some() && p.doi.as_deref().and_then(ids::doi) == w.ids.doi)
                 || p.title.as_deref().is_some_and(|t| {
                     t.split_whitespace().count() >= 3 && parse::same_work(t, None, w)
                 })
@@ -173,7 +173,7 @@ fn in_library(w: &Work, papers: &[Paper]) -> Option<PaperId> {
 }
 
 fn network_failed(e: &str) -> CommandError {
-    failed(errors::SOURCE_FAILED, e.to_string())
+    CommandError::failed(errors::SOURCE_FAILED, e.to_string())
 }
 
 impl Knowledge {
@@ -204,7 +204,7 @@ impl Knowledge {
         cx: &Cx,
         papers: Option<Vec<PaperId>>,
         files: Vec<String>,
-    ) -> crate::sensitivity::Marked {
+    ) -> ep_inference_client::Marked {
         let local_only = self
             .sensitivity_answer(cx, SensitivityRequest { papers, files })
             .await
@@ -214,7 +214,7 @@ impl Knowledge {
         } else {
             Sensitivity::Any
         };
-        self.marks.set(cx, s)
+        self.model.mark(cx, s)
     }
 
     /// The text of these papers must stay here: the app is air-gapped, or one of them is kept
@@ -244,17 +244,18 @@ impl Knowledge {
 
     /// This call may send text off this computer (web, scholarly sources).
     pub(crate) fn may_go_out(&self, cx: &Cx) -> bool {
-        self.network_setting().allowed && self.marks.of(cx) == Sensitivity::Any
+        self.network_setting().allowed && self.model.sensitivity(cx) == Sensitivity::Any
     }
 
     pub(crate) fn set_network(&self, s: NetworkSetting) -> Result<NetworkSetting, CommandError> {
         let mut n = self.net.lock();
         if let Some(f) = &n.file {
             if let Some(d) = f.parent() {
-                std::fs::create_dir_all(d).map_err(|e| failed("io", e.to_string()))?;
+                std::fs::create_dir_all(d)
+                    .map_err(|e| CommandError::failed("io", e.to_string()))?;
             }
             let text = serde_json::to_string_pretty(&s).unwrap_or_default();
-            std::fs::write(f, text).map_err(|e| failed("io", e.to_string()))?;
+            std::fs::write(f, text).map_err(|e| CommandError::failed("io", e.to_string()))?;
         }
         n.setting = s;
         drop(n);
@@ -281,7 +282,7 @@ impl Knowledge {
                 n.log.pop_front();
             }
         }
-        if let Some(b) = self.bus.read().upgrade() {
+        if let Ok(b) = self.model.link().bus() {
             b.events().publish(events::NETWORK, json!(e), e.at_ms);
         }
     }
@@ -307,7 +308,7 @@ impl Knowledge {
         let cache = st.dir.join("scholar");
         let mut n = self.net.lock();
         if !n.setting.allowed || n.setting.air_gapped {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NETWORK_OFF,
                 "looking up references needs the network; allow it in Settings",
             ));
@@ -320,7 +321,7 @@ impl Knowledge {
         let fetch = n
             .fetch
             .clone()
-            .ok_or_else(|| failed(errors::NETWORK_OFF, "no network here"))?;
+            .ok_or_else(|| CommandError::failed(errors::NETWORK_OFF, "no network here"))?;
         let me = self.me.read().clone();
         let on: OnEntry = Arc::new(move |e: &NetworkEntry| {
             if let Some(k) = me.upgrade() {
@@ -406,7 +407,7 @@ impl Knowledge {
     ) -> Result<Work, CommandError> {
         let refs = self.reference_list(cx, i.paper).await?;
         let r = refs.iter().find(|r| r.index == i.index).ok_or_else(|| {
-            failed(
+            CommandError::failed(
                 "not_found",
                 format!("the paper has no reference {}", i.index),
             )
@@ -420,8 +421,8 @@ impl Knowledge {
             return Ok(offline);
         }
         let _mark = self.mark(cx, Some(vec![i.paper]), vec![]).await;
-        if self.marks.of(cx) != Sensitivity::Any {
-            return Err(failed(
+        if self.model.sensitivity(cx) != Sensitivity::Any {
+            return Err(CommandError::failed(
                 errors::NETWORK_OFF,
                 "this paper is kept offline: its references are not looked up",
             ));
@@ -511,13 +512,13 @@ impl Knowledge {
     pub async fn fetch_fulltext(&self, cx: &Cx, i: FetchFulltext) -> Result<Fetched, CommandError> {
         let w = &i.work;
         let Some(url) = w.links.pdf.clone().filter(|_| w.open_access) else {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_OPEN_ACCESS,
                 "no open-access copy is known",
             ));
         };
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_OPEN_ACCESS,
                 "the copy's address is not on the web",
             ));
@@ -535,12 +536,15 @@ impl Knowledge {
             .await
             .map_err(|e| network_failed(&e))?;
         if !bytes.starts_with(b"%PDF") {
-            return Err(failed(errors::NOT_OPEN_ACCESS, "the copy is not a PDF"));
+            return Err(CommandError::failed(
+                errors::NOT_OPEN_ACCESS,
+                "the copy is not a PDF",
+            ));
         }
         let dir = std::env::temp_dir().join("quodpaper-fetched");
         tokio::fs::create_dir_all(&dir)
             .await
-            .map_err(|e| failed("io", e.to_string()))?;
+            .map_err(|e| CommandError::failed("io", e.to_string()))?;
         let name: String = w
             .title
             .chars()
@@ -556,7 +560,7 @@ impl Knowledge {
         let path = dir.join(format!("{}.pdf", name.trim()));
         tokio::fs::write(&path, &bytes)
             .await
-            .map_err(|e| failed("io", e.to_string()))?;
+            .map_err(|e| CommandError::failed("io", e.to_string()))?;
         let added: Result<serde_json::Value, _> = self
             .call(
                 cx,
@@ -567,7 +571,7 @@ impl Knowledge {
         let _ = tokio::fs::remove_file(&path).await;
         let added = added?;
         let paper: PaperId = serde_json::from_value(added["paper"]["id"].clone())
-            .map_err(|e| failed("io", e.to_string()))?;
+            .map_err(|e| CommandError::failed("io", e.to_string()))?;
         Ok(Fetched { paper })
     }
 }

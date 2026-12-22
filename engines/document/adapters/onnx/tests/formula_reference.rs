@@ -8,10 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use ep_document_core::intel::formula::{FormulaModel, Gray};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
-}
+use ep_testkit::root;
 
 fn onnxruntime() -> Option<PathBuf> {
     let base = root().join(".natives/onnxruntime");

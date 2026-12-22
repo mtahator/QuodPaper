@@ -3,9 +3,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Weak;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope};
+use ep_bus::{CommandError, Cx, Link};
 use ep_orchestration_contract::{Fact, ToolInfo};
 use ep_types::{BlobRef, PaperId};
 use serde::de::DeserializeOwned;
@@ -38,7 +37,7 @@ pub struct PaperItem {
 pub struct Ask<'a> {
     /// The call it belongs to.
     pub cx: &'a Cx,
-    pub(crate) bus: &'a Weak<Bus>,
+    pub(crate) link: &'a Link,
     /// What to look for.
     pub query: &'a str,
     /// Where: the papers asked for, or the whole library.
@@ -59,7 +58,9 @@ impl Ask<'_> {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
-        call(self.bus, self.cx, command, input, Some(self.until)).await
+        self.link
+            .call_within(self.cx, command, input, Some(left(self.cx, self.until)?))
+            .await
     }
 
     /// The paper of this id, when it may be looked in.
@@ -69,37 +70,10 @@ impl Ask<'_> {
     }
 }
 
-pub(crate) fn failed(kind: &str, e: impl std::fmt::Display) -> CommandError {
-    CommandError::failed(kind, e)
-}
-
-/// Call another engine's command; cancelling `cx` cancels it too.
-pub(crate) async fn call<T: DeserializeOwned>(
-    bus: &Weak<Bus>,
-    cx: &Cx,
-    command: &str,
-    input: Value,
-    until: Option<i64>,
-) -> Result<T, CommandError> {
-    let bus = bus
-        .upgrade()
-        .ok_or_else(|| failed("io", "the bus is gone"))?;
-    let mut env = Envelope::new(command, input);
-    env.actor = cx.actor.clone();
-    if let Some(until) = until {
-        let left = u64::try_from(until - cx.clock.now_ms()).unwrap_or(0);
-        if left == 0 {
-            return Err(CommandError::DeadlineExceeded { deadline_ms: 0 });
-        }
-        env.deadline_ms = Some(left);
+/// The time left until `until` (ms).
+pub(crate) fn left(cx: &Cx, until: i64) -> Result<u64, CommandError> {
+    match u64::try_from(until - cx.clock.now_ms()) {
+        Ok(ms) if ms > 0 => Ok(ms),
+        _ => Err(CommandError::DeadlineExceeded { deadline_ms: 0 }),
     }
-    let id = env.id;
-    let v = tokio::select! {
-        r = bus.call(env) => r?,
-        () = cx.cancel.cancelled() => {
-            bus.cancel(id);
-            return Err(CommandError::Cancelled);
-        }
-    };
-    serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
 }

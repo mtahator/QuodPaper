@@ -1,6 +1,7 @@
 //! Details of an item that were not given, read from the entry as printed (or from a PDF's
 //! subject line, which often reads "Journal 12 (2020) 34-56").
 
+use ep_text::squash;
 use std::sync::LazyLock;
 
 use ep_publishing_contract::Item;
@@ -100,7 +101,7 @@ pub fn complete(item: &mut Item) {
     let Some(text) = item.text.clone() else {
         return;
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = squash(&text);
     if let Some(c) = DOI.captures(&text) {
         set(&mut item.doi, c[1].trim_end_matches('.'));
     }
@@ -136,7 +137,7 @@ pub fn of_paper(title: &str, authors: &[String], doi: Option<&str>, subject: Opt
         doi: doi.map(str::to_string),
         ..Item::default()
     };
-    if let Some(s) = subject.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")) {
+    if let Some(s) = subject.map(squash) {
         let end = s
             .find(|c: char| c.is_ascii_digit() || c == ',' || c == '(')
             .unwrap_or(s.len());

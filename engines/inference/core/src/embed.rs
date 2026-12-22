@@ -27,7 +27,7 @@ pub fn input(model: &str, kind: EmbedKind, text: &str) -> String {
     } else {
         ""
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = ep_text::squash(text);
     let cut: String = text.chars().take(MOST_CHARS).collect();
     format!("{prefix}{cut}")
 }

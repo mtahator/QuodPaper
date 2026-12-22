@@ -1331,6 +1331,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ep-bus",
+ "ep-config",
+ "ep-connections",
+ "ep-document",
+ "ep-inference",
+ "ep-knowledge",
+ "ep-knowledge-adapter-scholar",
+ "ep-orchestration",
+ "ep-os",
+ "ep-os-unix",
+ "ep-os-windows",
+ "ep-publishing",
+ "ep-realization",
+ "ep-types",
+ "ep-understanding",
+ "ep-workspace",
+ "futures",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ep-blob"
 version = "0.1.0"
 dependencies = [
@@ -1368,23 +1396,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "ep-app",
  "ep-bus",
- "ep-config",
- "ep-connections",
- "ep-document",
  "ep-document-contract",
- "ep-inference",
- "ep-knowledge",
- "ep-orchestration",
  "ep-os",
- "ep-os-unix",
- "ep-os-windows",
- "ep-publishing",
- "ep-realization",
  "ep-telemetry",
- "ep-types",
- "ep-understanding",
- "ep-workspace",
  "ep-workspace-contract",
  "schemars 1.2.3",
  "serde",
@@ -1413,8 +1429,10 @@ dependencies = [
  "ep-connections-contract",
  "ep-connections-core",
  "ep-document-contract",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-knowledge-contract",
+ "ep-text",
  "ep-workspace-contract",
  "parking_lot 0.13.0",
  "serde",
@@ -1466,6 +1484,7 @@ name = "ep-connections-core"
 version = "0.1.0"
 dependencies = [
  "ep-connections-contract",
+ "ep-text",
  "parking_lot 0.13.0",
  "thiserror 2.0.21",
  "uuid",
@@ -1484,6 +1503,8 @@ dependencies = [
  "ep-document-contract",
  "ep-document-core",
  "ep-store",
+ "ep-testkit",
+ "ep-text",
  "ep-types",
  "lopdf",
  "parking_lot 0.13.0",
@@ -1510,6 +1531,7 @@ name = "ep-document-adapter-onnx"
 version = "0.1.0"
 dependencies = [
  "ep-document-core",
+ "ep-testkit",
  "ort",
  "parking_lot 0.13.0",
  "png",
@@ -1521,6 +1543,7 @@ name = "ep-document-adapter-pdfium"
 version = "0.1.0"
 dependencies = [
  "ep-document-core",
+ "ep-testkit",
  "lopdf",
  "pdfium-render",
  "tempfile",
@@ -1541,6 +1564,7 @@ name = "ep-document-core"
 version = "0.1.0"
 dependencies = [
  "ep-document-contract",
+ "ep-text",
  "ep-types",
  "proptest",
  "regex",
@@ -1574,6 +1598,7 @@ dependencies = [
  "ep-inference-remote",
  "ep-os",
  "ep-policy",
+ "ep-testkit",
  "ep-types",
  "futures",
  "parking_lot 0.13.0",
@@ -1601,6 +1626,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-inference-client"
+version = "0.1.0"
+dependencies = [
+ "ep-bus",
+ "ep-inference-contract",
+ "parking_lot 0.13.0",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml 0.8.2",
+ "tracing",
+]
+
+[[package]]
 name = "ep-inference-contract"
 version = "0.1.0"
 dependencies = [
@@ -1615,6 +1655,7 @@ name = "ep-inference-core"
 version = "0.1.0"
 dependencies = [
  "ep-inference-contract",
+ "ep-text",
  "futures",
  "parking_lot 0.13.0",
  "serde_json",
@@ -1645,12 +1686,15 @@ dependencies = [
  "ep-document",
  "ep-document-contract",
  "ep-inference",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-knowledge-adapter-scholar",
  "ep-knowledge-adapter-tantivy",
  "ep-knowledge-contract",
  "ep-knowledge-core",
  "ep-os",
+ "ep-testkit",
+ "ep-text",
  "ep-types",
  "ep-workspace",
  "ep-workspace-contract",
@@ -1671,6 +1715,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "ep-knowledge-contract",
+ "ep-text",
  "fastrand",
  "futures",
  "http-body-util",
@@ -1707,6 +1752,7 @@ name = "ep-knowledge-core"
 version = "0.1.0"
 dependencies = [
  "ep-knowledge-contract",
+ "ep-text",
  "ep-types",
  "half",
  "unicode-normalization",
@@ -1717,18 +1763,12 @@ name = "ep-mcp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ep-app",
  "ep-bus",
  "ep-config",
- "ep-document",
- "ep-inference",
- "ep-knowledge",
- "ep-orchestration",
  "ep-os",
- "ep-os-unix",
- "ep-os-windows",
  "ep-policy",
  "ep-types",
- "ep-understanding",
  "ep-workspace",
  "serde_json",
  "tempfile",
@@ -1743,12 +1783,14 @@ dependencies = [
  "ep-document",
  "ep-document-contract",
  "ep-inference",
- "ep-inference-contract",
+ "ep-inference-client",
  "ep-knowledge",
  "ep-knowledge-contract",
  "ep-orchestration-contract",
  "ep-orchestration-core",
  "ep-os",
+ "ep-testkit",
+ "ep-text",
  "ep-types",
  "ep-understanding",
  "ep-understanding-contract",
@@ -1774,6 +1816,9 @@ dependencies = [
 [[package]]
 name = "ep-orchestration-core"
 version = "0.1.0"
+dependencies = [
+ "ep-text",
+]
 
 [[package]]
 name = "ep-os"
@@ -1831,6 +1876,7 @@ dependencies = [
  "ep-os",
  "ep-publishing-contract",
  "ep-publishing-core",
+ "ep-testkit",
  "ep-types",
  "ep-workspace",
  "ep-workspace-contract",
@@ -1855,6 +1901,7 @@ name = "ep-publishing-core"
 version = "0.1.0"
 dependencies = [
  "ep-publishing-contract",
+ "ep-text",
  "regex",
  "serde_json",
  "unicode-normalization",
@@ -1865,21 +1912,16 @@ name = "ep-reader"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ep-app",
  "ep-bus",
- "ep-config",
- "ep-connections",
  "ep-document",
  "ep-inference",
- "ep-knowledge",
  "ep-knowledge-adapter-scholar",
- "ep-orchestration",
  "ep-os",
  "ep-os-unix",
  "ep-os-windows",
- "ep-publishing",
  "ep-telemetry",
  "ep-types",
- "ep-understanding",
  "ep-workspace",
  "parking_lot 0.13.0",
  "serde_json",
@@ -1931,6 +1973,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "ep-text"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "ep-types"
 version = "0.1.0"
 dependencies = [
@@ -1951,8 +2005,11 @@ dependencies = [
  "ep-document",
  "ep-document-contract",
  "ep-inference",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-os",
+ "ep-testkit",
+ "ep-text",
  "ep-types",
  "ep-understanding-contract",
  "ep-understanding-core",
@@ -1980,6 +2037,7 @@ dependencies = [
 name = "ep-understanding-core"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "regex",
  "unicode-normalization",
 ]
@@ -1993,6 +2051,7 @@ dependencies = [
  "ep-events",
  "ep-os",
  "ep-store",
+ "ep-text",
  "ep-types",
  "ep-workspace-contract",
  "ep-workspace-core",
@@ -2019,6 +2078,7 @@ dependencies = [
 name = "ep-workspace-core"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "ep-workspace-contract",
  "serde",
  "toml 0.8.2",

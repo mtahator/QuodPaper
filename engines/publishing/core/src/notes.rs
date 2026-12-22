@@ -4,6 +4,8 @@
 
 use std::fmt::Write as _;
 
+use ep_text::squash;
+
 use crate::library::Mark;
 
 /// The format written.
@@ -13,10 +15,6 @@ pub enum NotesFormat {
     Markdown,
     /// Typst (`.typ`).
     Typst,
-}
-
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Text made safe inside Typst markup.
@@ -42,24 +40,40 @@ fn cite(key: &str, page: u32, f: NotesFormat) -> String {
 /// Place links of the notes (`[p. 4](loc:4/120)`) made into citations with their page.
 fn cited_notes(text: &str, key: &str, f: NotesFormat) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        let Some(mid) = rest[open..].find("](loc:").map(|m| open + m) else {
-            break;
-        };
-        let link = &rest[mid + 6..];
-        let Some(end) = link.find(')') else { break };
+    let mut done = 0;
+    for (mid, mark) in text.match_indices("](loc:") {
+        if mid < done {
+            continue;
+        }
+        let link = &text[mid + mark.len()..];
+        let Some(end) = link.find(')') else { continue };
         let page = link[..end]
             .split('/')
             .next()
             .and_then(|p| p.parse::<u32>().ok());
-        let Some(page) = page else { break };
-        out.push_str(&rest[..open]);
+        let (Some(open), Some(page)) = (opening(&text[done..mid]), page) else {
+            continue;
+        };
+        out.push_str(&text[done..done + open]);
         out.push_str(&cite(key, page, f));
-        rest = &link[end + 1..];
+        done = mid + mark.len() + end + 1;
     }
-    out.push_str(rest);
+    out.push_str(&text[done..]);
     out
+}
+
+/// Where the `[` stands that a `]` after `before` closes (brackets inside a label stay with it).
+fn opening(before: &str) -> Option<usize> {
+    let mut inside = 0usize;
+    for (i, c) in before.char_indices().rev() {
+        match c {
+            ']' => inside += 1,
+            '[' if inside == 0 => return Some(i),
+            '[' => inside -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Markdown notes as Typst: headings, bold, italic; everything else as text.
@@ -139,8 +153,8 @@ pub fn notes_document(
         NotesFormat::Typst => ("= ", "== "),
     };
     let text = |s: &str| match f {
-        NotesFormat::Markdown => one_line(s),
-        NotesFormat::Typst => typst_text(&one_line(s)),
+        NotesFormat::Markdown => squash(s),
+        NotesFormat::Typst => typst_text(&squash(s)),
     };
     let mut out = format!("{h1}{}\n\n{}\n", text(title), text(reference));
     if !marks.is_empty() {
@@ -150,7 +164,7 @@ pub fn notes_document(
             if let Some(t) = m.text.as_deref().filter(|t| !t.trim().is_empty()) {
                 let _ = write!(out, "“{}” ", text(t));
             }
-            let body = one_line(&m.body);
+            let body = squash(&m.body);
             if !body.is_empty() {
                 let _ = write!(out, "— {} ", text(&body));
             }
@@ -228,6 +242,17 @@ mod tests {
             d,
             "= Cost \\#1\n\nRef.\n\n== Highlights\n\n- “swirl number” — key idea @k[p. 2]\n\n== Notes\n\n\
              == Plan\n- *Bold* and _it_ with $x_1$ at @k[p. 2] for 50% \\@home\n\n#bibliography(\"k.bib\")\n"
+        );
+    }
+
+    #[test]
+    fn brackets_before_a_place_link_stay() {
+        let n = "See [1] and [2] here, [a link](http://x), then [p. 4](loc:4/120).\n\
+                 [ ] open, [p. [5]](loc:5/1) and [bad](loc:x) [p. 6](loc:6/1)";
+        assert_eq!(
+            cited_notes(n, "k", NotesFormat::Markdown),
+            "See [1] and [2] here, [a link](http://x), then [@k, p. 4].\n\
+             [ ] open, [@k, p. 5] and [bad](loc:x) [@k, p. 6]"
         );
     }
 }

@@ -84,6 +84,7 @@ tags: engine, crate, adapter, port
 - read: programming guideline Part 1; `cargo xtask arch-check` (layers)
 - do: contract, core (pure), adapters (I/O), facade (bus); a fake or Replay of every port before the real one
 - do: keep the operating system behind `ep-os`
+- do: look in topic #shared before writing a helper; what two engines need goes there once
 - never: another engine's core or facade; a test that needs the network, a GPU or a private file to pass
 - proof: `test:breaking_the_engine_order_fails` `test:finds_cfg_and_std_os` `test:replay_answers_recorded_tasks_and_refuses_others`
 - done: `cargo xtask arch-check`, the engine's conformance suite
@@ -113,6 +114,7 @@ tags: search, background, stream, progress, large document
 ## ai A feature with a language model
 tags: ai, llm, model, explain, prompt
 - read: design language §11; `engines/inference/CONTRACT.md`
+- do: ask through `ep-inference-client`; the words of a prompt in `prompts.toml` with a version
 - do: on request only; paper text only in the data section; facts checked by code; status in words
 - do: Stop ends the model, not only the card; a Replay test for every path
 - do: where a model ranks or chooses, add what code can count (words, numbers, kinds); show what code alone finds first

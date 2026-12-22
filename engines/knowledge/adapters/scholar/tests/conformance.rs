@@ -217,17 +217,7 @@ async fn europe_pmc_is_read_with_its_free_copy() {
 }
 
 #[test]
-fn ids_are_cleaned_and_works_merged() {
-    assert_eq!(
-        parse::clean_doi("https://doi.org/10.1000/ABC"),
-        "10.1000/abc"
-    );
-    assert_eq!(
-        parse::clean_arxiv("http://arxiv.org/abs/2111.12066v2"),
-        "2111.12066"
-    );
-    assert_eq!(parse::clean_arxiv("hep-th/9901001v3"), "hep-th/9901001");
-    assert_eq!(parse::clean_arxiv("2111.12066"), "2111.12066");
+fn works_are_merged() {
     let a = Work {
         title: "T".into(),
         year: Some(2020),

@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
     "./kit.css": "./src/kit.css",
-    "./keymap": "./src/keymap.ts"
+    "./keymap": "./src/keymap.ts",
+    "./kept": "./src/kept.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

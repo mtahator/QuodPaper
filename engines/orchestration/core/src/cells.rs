@@ -3,12 +3,10 @@
 
 use std::fmt::Write;
 
+use ep_text::squash;
+
 /// Longest text of a table (characters); the rows after it are counted, not shown.
 const MOST: usize = 2_400;
-
-fn one(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
 
 /// Names of the columns: the headings above each, joined. A number takes the name of its row:
 /// "Layer 5".
@@ -17,8 +15,8 @@ fn columns(heads: &[Vec<String>], width: usize) -> Vec<String> {
         .map(|j| {
             let mut name: Vec<String> = vec![];
             for h in heads {
-                let mut c = h.get(j).map(|c| one(c)).unwrap_or_default();
-                let row = h.first().map(|c| one(c)).unwrap_or_default();
+                let mut c = h.get(j).map(|c| squash(c)).unwrap_or_default();
+                let row = h.first().map(|c| squash(c)).unwrap_or_default();
                 if j > 0 && !row.is_empty() && c.parse::<u32>().is_ok() {
                     c = format!("{row} {c}");
                 }
@@ -37,21 +35,21 @@ pub fn shown(label: &str, rows: &[Vec<String>], header_rows: usize) -> Option<St
     let (heads, body) = rows.split_at(header_rows.min(rows.len()));
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let names = columns(heads, width);
-    let mut out = format!("{}, cell by cell:", one(label));
+    let mut out = format!("{}, cell by cell:", squash(label));
     let (mut written, mut left) = (0, 0);
     for r in body {
         let cells: Vec<String> = r
             .iter()
             .enumerate()
             .skip(1)
-            .map(|(j, c)| (j, one(c)))
+            .map(|(j, c)| (j, squash(c)))
             .filter(|(_, c)| !c.is_empty())
             .map(|(j, c)| match names[j].as_str() {
                 "" => c,
                 n => format!("{n} = {c}"),
             })
             .collect();
-        let name = r.first().map(|c| one(c)).unwrap_or_default();
+        let name = r.first().map(|c| squash(c)).unwrap_or_default();
         if cells.is_empty() && name.is_empty() {
             continue;
         }

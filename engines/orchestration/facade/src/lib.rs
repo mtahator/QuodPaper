@@ -4,10 +4,11 @@
 mod tool;
 mod tools;
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
+use std::time::Duration;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Sensitivity};
+use ep_bus::{Bus, CommandError, Cx, Envelope, Link, Permission, RegisterError, Spec, Stability};
+use ep_inference_client::{self as model, Model, PromptAsset, Sensitivity};
 use ep_knowledge_contract::{Chat, ChatFact, ChatMode, ChatRequest, ChatTurn, Scope};
 pub use ep_orchestration_contract as contract;
 use ep_orchestration_contract::{
@@ -20,8 +21,8 @@ use ep_workspace_contract::Paper;
 use parking_lot::RwLock;
 use serde_json::{Value, json};
 
+use tool::left as left_ms;
 pub use tool::{Ask, Finding, PaperItem, Tool};
-use tool::{call, failed};
 
 /// Tools the model may choose for one question, after the rules' tools found nothing.
 const STEPS: usize = 3;
@@ -35,11 +36,11 @@ const MOST_FACTS: u32 = 20;
 /// Tables given to an answer: more of them hide the one that is asked for.
 const TABLES: usize = 2;
 
-const CHOOSE: &str = "Choose the one tool that is most likely to find the answer to a question about scientific papers, and write its query as the tool asks for it. Choose \"none\" when no tool can. Do not answer the question.";
+static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
 
 /// The engine: its tools, in the order they are offered.
 pub struct Orchestration {
-    bus: RwLock<Weak<Bus>>,
+    model: Model,
     tools: RwLock<Vec<Arc<dyn Tool>>>,
 }
 
@@ -57,7 +58,7 @@ impl Orchestration {
     #[must_use]
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            bus: RwLock::new(Weak::new()),
+            model: Model::default(),
             tools: RwLock::new(vec![
                 Arc::new(tools::Search),
                 Arc::new(tools::Exact),
@@ -83,7 +84,7 @@ impl Orchestration {
     /// # Errors
     /// A name is taken.
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.link().set(bus);
         let me = Arc::clone(self);
         bus.register(
             spec(
@@ -130,7 +131,7 @@ impl Orchestration {
                 async move {
                     tokio::spawn(async move { me.chat(&cx, i).await })
                         .await
-                        .map_err(|e| failed("io", e))?
+                        .map_err(|e| CommandError::failed("io", e))?
                 }
             },
         )
@@ -140,8 +141,8 @@ impl Orchestration {
         self.tools.read().iter().map(|t| t.info()).collect()
     }
 
-    fn weak(&self) -> Weak<Bus> {
-        self.bus.read().clone()
+    fn link(&self) -> &Link {
+        self.model.link()
     }
 
     /// The papers asked for, or the whole library.
@@ -155,7 +156,7 @@ impl Orchestration {
         if let Some(c) = collection {
             input["collection"] = json!(c);
         }
-        let all: Vec<Paper> = call(&self.weak(), cx, "workspace.list_papers", input, None).await?;
+        let all: Vec<Paper> = self.link().call(cx, "workspace.list_papers", input).await?;
         Ok(all
             .into_iter()
             .filter(|p| only.is_none_or(|o| o.contains(&p.id)))
@@ -184,18 +185,20 @@ impl Orchestration {
             .iter()
             .find(|t| t.info().name == name)
             .cloned()
-            .ok_or_else(|| failed(errors::NO_TOOL, name))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_TOOL, name))?;
         let query = query.trim();
         if query.is_empty() {
-            return Err(failed(errors::EMPTY_QUERY, "say what to look for"));
+            return Err(CommandError::failed(
+                errors::EMPTY_QUERY,
+                "say what to look for",
+            ));
         }
-        let bus = self.weak();
         let started = cx.clock.now_ms();
         let limit = limit.clamp(1, MOST_FACTS) as usize;
         let found = tool
             .find(Ask {
                 cx,
-                bus: &bus,
+                link: self.link(),
                 query,
                 papers,
                 limit,
@@ -256,7 +259,7 @@ impl Orchestration {
     ) -> Result<Gathered, CommandError> {
         let question = question.trim();
         if question.is_empty() {
-            return Err(failed(errors::EMPTY_QUERY, "ask a question"));
+            return Err(CommandError::failed(errors::EMPTY_QUERY, "ask a question"));
         }
         let until = cx.clock.now_ms() + GATHER_MS;
         let mut out = Gathered::default();
@@ -335,16 +338,19 @@ impl Orchestration {
         if left.is_empty() {
             return Ok(None);
         }
-        let bus = self.weak();
+        let Ok(ms) = left_ms(cx, until) else {
+            return Ok(None);
+        };
         let ids: Vec<PaperId> = papers.iter().map(|p| p.id).collect();
-        let kept: Result<Value, _> = call(
-            &bus,
-            cx,
-            "knowledge.sensitivity",
-            json!({ "papers": ids, "files": [] }),
-            Some(until),
-        )
-        .await;
+        let kept: Result<Value, _> = self
+            .link()
+            .call_within(
+                cx,
+                "knowledge.sensitivity",
+                json!({ "papers": ids, "files": [] }),
+                Some(ms),
+            )
+            .await;
         let open = kept.is_ok_and(|v| v["local_only"] == json!(false));
         let list: Vec<String> = left
             .iter()
@@ -355,38 +361,35 @@ impl Orchestration {
             .map(|t| t.name.as_str())
             .chain(std::iter::once("none"))
             .collect();
-        let mut req = LlmRequest::new(
-            "tool.choose",
-            vec![
-                Message::system(format!("{CHOOSE}\nTools:\n{}", list.join("\n"))),
-                Message::user(format!("Question: {question}")),
-            ],
-        );
-        req.sensitivity = if open {
-            Sensitivity::Any
-        } else {
-            Sensitivity::LocalOnly
-        };
-        req.schema = Some(json!({
-            "type": "object",
-            "properties": {
-                "tool": { "type": "string", "enum": names },
-                "query": { "type": "string", "maxLength": 200 }
+        let prompt = PROMPTS.get("tool.choose")?;
+        let system = format!("{}\nTools:\n{}", prompt.system, list.join("\n"));
+        let ask = model::Ask::new("tool.choose", system, format!("Question: {question}"))
+            .tokens(prompt.tokens.unwrap_or(100))
+            .schema(json!({
+                "type": "object",
+                "properties": {
+                    "tool": { "type": "string", "enum": names },
+                    "query": { "type": "string", "maxLength": 200 }
+                },
+                "required": ["tool", "query"],
+                "additionalProperties": false
+            }));
+        let _mark = self.model.mark(
+            cx,
+            if open {
+                Sensitivity::Any
+            } else {
+                Sensitivity::LocalOnly
             },
-            "required": ["tool", "query"],
-            "additionalProperties": false
-        }));
-        req.limits.max_tokens = 100;
-        req.limits.temperature = 0.0;
-        let input = serde_json::to_value(&req).unwrap_or_default();
-        let said: LlmResponse = match call(&bus, cx, "inference.complete", input, Some(until)).await
-        {
-            Ok(r) => r,
-            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+        );
+        // Given up when the time is over: dropping the question cancels it.
+        let asked = self.model.json::<Value>(cx, ask);
+        let v = match tokio::time::timeout(Duration::from_millis(ms), asked).await {
+            Ok(Ok(said)) => said.value,
+            Ok(Err(CommandError::Cancelled)) => return Err(CommandError::Cancelled),
             // No model, or no time: what the rules found is all there is.
-            Err(_) => return Ok(None),
+            Ok(Err(_)) | Err(_) => return Ok(None),
         };
-        let v: Value = serde_json::from_str(&said.content).unwrap_or_default();
         let tool = v["tool"].as_str().unwrap_or("none");
         if !left.iter().any(|t| t.name == tool) {
             return Ok(None);
@@ -406,11 +409,8 @@ impl Orchestration {
         if let Ok(facts) = self.facts_for(cx, &i).await {
             i.facts = facts;
         }
-        let input = serde_json::to_value(&i).map_err(|e| failed("bad_output", e))?;
-        let bus = self
-            .weak()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))?;
+        let input = serde_json::to_value(&i).map_err(|e| CommandError::failed("bad_output", e))?;
+        let bus = self.link().bus()?;
         let mut env = Envelope::new("knowledge.paper_chat", input);
         env.actor = cx.actor.clone();
         let id = env.id;
@@ -424,7 +424,7 @@ impl Orchestration {
                 run.await?
             }
         };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", e))
+        serde_json::from_value(v).map_err(|e| CommandError::failed("bad_output", e))
     }
 
     async fn facts_for(&self, cx: &Cx, i: &ChatRequest) -> Result<Vec<ChatFact>, CommandError> {
@@ -434,14 +434,10 @@ impl Orchestration {
         }
         let scope: Scope = match &i.chat {
             Some(id) => {
-                let c: Option<Chat> = call(
-                    &self.weak(),
-                    cx,
-                    "knowledge.chat",
-                    json!({ "id": id }),
-                    None,
-                )
-                .await?;
+                let c: Option<Chat> = self
+                    .link()
+                    .call(cx, "knowledge.chat", json!({ "id": id }))
+                    .await?;
                 c.map(|c| c.scope).unwrap_or_default()
             }
             None => i.scope.clone().unwrap_or_default(),
@@ -473,5 +469,15 @@ fn for_chat(f: Fact) -> ChatFact {
         quads: f.quads,
         quote: f.quote,
         said,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_prompt_asked_for_is_there() {
+        assert!(PROMPTS.get("tool.choose").is_ok());
     }
 }

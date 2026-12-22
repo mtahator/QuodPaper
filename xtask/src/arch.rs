@@ -107,7 +107,8 @@ fn forbidden(from: &Place, to: &Place) -> Option<String> {
             if e1 == e2 {
                 return same_engine(*r1, *r2);
             }
-            if *r2 != Role::Contract {
+            let client = *r2 == Role::Client && *r1 == Role::Facade;
+            if *r2 != Role::Contract && !client {
                 return Some(format!(
                     "engines know each other only through contracts; this is `{e2}` {r2:?}"
                 ));
@@ -122,11 +123,12 @@ fn forbidden(from: &Place, to: &Place) -> Option<String> {
     }
 }
 
-/// Rules inside one engine: contract <- core <- adapters <- facade <- cli.
+/// Rules inside one engine: contract <- core <- adapters <- facade <- cli, and contract <- client,
+/// which the facades of other engines may use.
 fn same_engine(from: Role, to: Role) -> Option<String> {
     let ok = match from {
         Role::Contract => false,
-        Role::Core => to == Role::Contract,
+        Role::Core | Role::Client => to == Role::Contract,
         Role::Adapter => matches!(to, Role::Contract | Role::Core),
         Role::Facade => matches!(to, Role::Contract | Role::Core | Role::Adapter),
         Role::Cli => matches!(to, Role::Contract | Role::Facade),
@@ -248,6 +250,39 @@ mod tests {
             &["ep-document"],
         ));
         assert_eq!(v.len(), 1, "{v:?}");
+    }
+
+    #[test]
+    fn a_client_is_for_the_facades_of_engines_that_may_use_its_engine() {
+        let graph = |engine_name: &str, role| {
+            let mut g = base();
+            g.push(engine(
+                "ep-inference-contract",
+                "inference",
+                Role::Contract,
+                &["ep-types"],
+            ));
+            g.push(engine(
+                "ep-inference-client",
+                "inference",
+                Role::Client,
+                &["ep-inference-contract", "ep-bus"],
+            ));
+            g.push(engine(
+                "ep-user",
+                engine_name,
+                role,
+                &["ep-inference-client"],
+            ));
+            check_nodes(&g)
+        };
+        assert_eq!(graph("knowledge", Role::Facade), Vec::<String>::new());
+        assert_eq!(graph("knowledge", Role::Core).len(), 1);
+        assert_eq!(graph("document", Role::Facade).len(), 1);
+        // A client knows its contract, not the engine behind it.
+        assert_eq!(same_engine(Role::Client, Role::Contract), None);
+        assert!(same_engine(Role::Client, Role::Core).is_some());
+        assert!(same_engine(Role::Facade, Role::Client).is_some());
     }
 
     #[test]

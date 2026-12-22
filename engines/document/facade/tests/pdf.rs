@@ -11,12 +11,9 @@ use ep_document::{BlobAccess, Document};
 use ep_document_contract::{
     DocInfo, Link, LinkTarget, OutlineItem, PageText, Rendered, SearchResult,
 };
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 /// Every hash maps to one fixture file.
 struct OneFile(PathBuf);
@@ -27,11 +24,7 @@ impl BlobAccess for OneFile {
 }
 
 fn setup(file: &Path, cache: &Path) -> Option<(Arc<Bus>, BlobRef)> {
-    let dir = root().join(".natives/pdfium/bin");
-    if !dir.exists() {
-        eprintln!("skipped: PDFium not fetched");
-        return None;
-    }
+    let dir = ep_testkit::pdfium()?;
     let bus = Arc::new(Bus::default());
     let pdf = ep_document::start_pdfium(&dir).expect("pdfium");
     Document::new(
@@ -128,11 +121,7 @@ async fn reading_commands_on_the_wikipedia_fixture() {
 /// The engine with its render cache in `cache` (the daily sweep marked as done, so only the test
 /// sweeps).
 fn engine(file: &Path, cache: &Path) -> Option<(Arc<Bus>, Arc<Document>, BlobRef)> {
-    let dir = root().join(".natives/pdfium/bin");
-    if !dir.exists() {
-        eprintln!("skipped: PDFium not fetched");
-        return None;
-    }
+    let dir = ep_testkit::pdfium()?;
     std::fs::create_dir_all(cache).unwrap();
     std::fs::write(cache.join("tidied"), b"").unwrap();
     let bus = Arc::new(Bus::default());

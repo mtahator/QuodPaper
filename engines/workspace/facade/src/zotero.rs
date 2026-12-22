@@ -250,7 +250,7 @@ impl Workspace {
             let id = PaperId::from_uuid(cx.ids.next());
             let now = cx.clock.now_ms();
             let o2 = o.clone();
-            let Ok(added) =
+            let Ok((added, came_back)) =
                 blocking(move || store_file(&o2, &PathBuf::from(pdf), id, now, None)).await
             else {
                 // Not a PDF after all, or unreadable: as if it had none.
@@ -267,7 +267,11 @@ impl Workspace {
                 o.db.write(|t| apply(t, paper, item, &in_folders, now))
                     .map_err(sql_err)?;
             let Some(p) = o.paper(paper)? else { continue };
-            if added.already_present {
+            if came_back {
+                // It was out of the library, so to the person it is new there again.
+                out.added += 1;
+                self.came_back(&o, &cx, std::slice::from_ref(&p));
+            } else if added.already_present {
                 out.already += 1;
                 if changed {
                     out.updated += 1;

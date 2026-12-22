@@ -15,11 +15,8 @@ use ep_bus::{Bus, CommandError, Envelope};
 use ep_inference::Inference;
 use ep_inference::Replay;
 use ep_inference::contract::{LlmResponse, Models, Status};
+use ep_testkit::root;
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 async fn call<T: serde::de::DeserializeOwned>(
     bus: &Bus,

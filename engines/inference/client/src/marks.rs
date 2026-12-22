@@ -9,13 +9,16 @@ use ep_bus::Cx;
 use ep_inference_contract::Sensitivity;
 use parking_lot::Mutex;
 
+type ByCall = Arc<Mutex<HashMap<u128, Sensitivity>>>;
+
 /// Marks by call.
-#[derive(Default)]
-pub(crate) struct Marks(Arc<Mutex<HashMap<u128, Sensitivity>>>);
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Marks(ByCall);
 
 /// The mark of one call; removed when the call ends.
-pub(crate) struct Marked {
-    marks: Arc<Mutex<HashMap<u128, Sensitivity>>>,
+#[derive(Debug)]
+pub struct Marked {
+    marks: ByCall,
     id: u128,
 }
 

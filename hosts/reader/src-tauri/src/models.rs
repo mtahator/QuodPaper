@@ -15,11 +15,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{AppState, curl};
 
-/// Where models live.
-pub fn models_dir(dirs: &dyn ep_os::AppDirs) -> PathBuf {
-    std::env::var_os("EP_MODELS_DIR").map_or_else(|| dirs.data().join("models"), PathBuf::from)
-}
-
 fn sha256_of(path: &Path) -> std::io::Result<String> {
     let mut f = std::fs::File::open(path)?;
     let mut h = Sha256::new();
@@ -453,20 +448,6 @@ pub async fn fetch_llm_url(
         json!({ "id": "custom", "received": size, "total": size, "done": true }),
     );
     Ok(dir.to_string_lossy().into_owned())
-}
-
-/// Folders added before the engine kept them itself (2026-11-24); handed over once.
-pub fn take_old_llm_folders(models_dir: &Path) -> Vec<PathBuf> {
-    let file = models_dir.join("llm-folders.txt");
-    let Ok(text) = std::fs::read_to_string(&file) else {
-        return vec![];
-    };
-    let _ = std::fs::remove_file(&file);
-    text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(PathBuf::from)
-        .collect()
 }
 
 #[cfg(test)]

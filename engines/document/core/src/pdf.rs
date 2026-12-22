@@ -422,7 +422,7 @@ pub fn target_with(dest: &RawDest, geom_of: impl Fn(u32) -> Option<PageGeom>) ->
 pub fn outline(raw: &[RawBookmark], geoms: &[PageGeom]) -> Vec<OutlineItem> {
     raw.iter()
         .map(|b| OutlineItem {
-            title: b.title.split_whitespace().collect::<Vec<_>>().join(" "),
+            title: ep_text::squash(&b.title),
             target: b.dest.as_ref().map(|d| target(d, geoms)),
             children: outline(&b.children, geoms),
         })

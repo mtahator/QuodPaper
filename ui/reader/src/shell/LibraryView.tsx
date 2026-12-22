@@ -3,7 +3,7 @@
 // or by dragging, remove with Undo, and suggested sorting (design language §17.10).
 
 import type { Paper, PaperSort } from "@quodpaper/bindings";
-import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary } from "@quodpaper/kit";
+import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, pickFolder, renderUrl } from "../host";
@@ -31,24 +31,18 @@ import { libraryUndo } from "./undo-slot";
 // to a paper and back keeps it, and remembered, so it opens again after a restart. `all` is the
 // whole library (from Home, or a list with nothing in it).
 type MapOf = { ids: string[]; scope: string; all?: boolean };
-const readMap = (): MapOf | null => {
-  try {
-    const v = JSON.parse(globalThis.localStorage?.getItem("ep.library-map") ?? "null") as MapOf | null;
-    return v && Array.isArray(v.ids) && typeof v.scope === "string" ? v : null;
-  } catch {
-    return null;
-  }
-};
-const [mapOf, setMapSignal] = createSignal<MapOf | null>(readMap());
+const KEPT_MAP = kept<MapOf | null>("ep.library-map", null, (v) => {
+  const m = v as MapOf | null;
+  return !!m && Array.isArray(m.ids) && typeof m.scope === "string";
+});
+const [mapOf, setMapSignal] = createSignal<MapOf | null>(KEPT_MAP.read());
 function setMapOf(m: MapOf | null): void {
   setMapSignal(m);
-  try {
-    if (m) globalThis.localStorage?.setItem("ep.library-map", JSON.stringify(m));
-    else globalThis.localStorage?.removeItem("ep.library-map");
-  } catch {
-    // A convenience.
-  }
+  if (m) KEPT_MAP.write(m);
+  else KEPT_MAP.forget();
 }
+
+const KEPT_VIEW = kept<"list" | "covers">("ep.library-view", "list", oneOf(["list", "covers"]), AS_TEXT);
 
 export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
@@ -66,21 +60,10 @@ const UNDO_MS = 10_000;
 
 export function LibraryView(props: LibraryViewProps): JSX.Element {
   // List or covers, remembered (design language §17.10).
-  const readView = (): "list" | "covers" => {
-    try {
-      return globalThis.localStorage?.getItem("ep.library-view") === "covers" ? "covers" : "list";
-    } catch {
-      return "list";
-    }
-  };
-  const [view, setViewSignal] = createSignal<"list" | "covers">(readView());
+  const [view, setViewSignal] = createSignal<"list" | "covers">(KEPT_VIEW.read());
   const setView = (v: "list" | "covers"): void => {
     setViewSignal(v);
-    try {
-      globalThis.localStorage?.setItem("ep.library-view", v);
-    } catch {
-      // A convenience.
-    }
+    KEPT_VIEW.write(v);
   };
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const safe = (f: () => Promise<unknown>): void => void f().catch(props.onError);
@@ -233,9 +216,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       }, 0);
     };
     const onKey = (e: KeyboardEvent): void => {
-      const el = e.target as HTMLElement;
       if (askOpen() || mapOf()) return;
-      if (el.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
+      // A key can come from the window itself, which has no `closest`.
+      if (e.target instanceof Element && e.target.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
       if (e.key === "Escape" && drag()) {
         press = null;
         setDrag(null);

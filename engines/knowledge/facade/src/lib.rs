@@ -11,7 +11,6 @@ mod passages;
 mod provenance;
 mod reading;
 mod references;
-mod sensitivity;
 mod tables;
 mod terms;
 
@@ -19,7 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
+use ep_inference_client::{Ask, Model, PromptAsset};
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
@@ -40,21 +40,11 @@ use digest::{GAVE_WAY, Item};
 /// How often the battery is looked at again.
 const BATTERY_LOOK: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// A task that ends with its owner.
-pub(crate) struct Forward(tokio::task::JoinHandle<()>);
-
-impl Drop for Forward {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 /// The engine.
 #[derive(Default)]
 pub struct Knowledge {
-    bus: RwLock<Weak<Bus>>,
-    /// Where each call's text may go.
-    marks: sensitivity::Marks,
+    /// The bus, and the language models on it.
+    model: Model,
     status: Mutex<DigestStatus>,
     stop: Mutex<Option<CancellationToken>>,
     /// Papers whose digest is made anew when their turn comes.
@@ -84,18 +74,26 @@ pub struct Knowledge {
 
 /// Is a digest finished, and of the file as it is now?
 fn is_ready(d: &Digest, item: &Item) -> bool {
-    d.level == Level::Full
-        && d.complete
-        && d.file
-            .as_ref()
-            .is_none_or(|f| *f == item.file.hash.to_string())
+    d.level == Level::Full && d.complete && of_file(d, item)
 }
 
-pub(crate) fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
+/// Is a digest of the file as it is now? (Old digests do not name their file.)
+fn of_file(d: &Digest, item: &Item) -> bool {
+    d.file
+        .as_ref()
+        .is_none_or(|f| *f == item.file.hash.to_string())
+}
+
+/// What the models are told.
+pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
+
+/// A question to a model with the prompt named after its `task`, for JSON of this schema.
+pub(crate) fn ask(
+    task: &str,
+    question: impl Into<String>,
+    schema: Value,
+) -> Result<Ask, CommandError> {
+    Ok(Ask::prompt(task, PROMPTS.get(task)?, question).schema(schema))
 }
 
 impl Knowledge {
@@ -116,10 +114,7 @@ impl Knowledge {
     }
 
     pub(crate) fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
+        self.model.link().bus()
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
@@ -129,29 +124,7 @@ impl Knowledge {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
-        self.call_within(cx, command, input, None).await
-    }
-
-    /// The same, given up after `ms`.
-    pub(crate) async fn call_within<T: DeserializeOwned>(
-        &self,
-        cx: &Cx,
-        command: &str,
-        input: Value,
-        ms: Option<u64>,
-    ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let mut env = Envelope::new(command, input);
-        env.deadline_ms = ms;
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
+        self.model.link().call(cx, command, input).await
     }
 
     /// Papers of the library.
@@ -338,7 +311,7 @@ impl Knowledge {
             // Something a person asked for goes first.
             let asked = self.asked.lock().clone();
             if self.status.lock().next.iter().any(|n| asked.contains(n)) {
-                return Err(failed(GAVE_WAY, "another paper goes first"));
+                return Err(CommandError::failed(GAVE_WAY, "another paper goes first"));
             }
         }
         if self.status.lock().waiting.is_some() {
@@ -348,14 +321,23 @@ impl Knowledge {
     }
 
     /// The quick digests, of every paper that has none (or a changed file).
-    async fn quick_ones(&self, cx: &Cx, items: &[Item]) -> Result<(), CommandError> {
+    /// `indexed` holds the file of each paper whose passages were made in this run.
+    async fn quick_ones(
+        &self,
+        cx: &Cx,
+        items: &[Item],
+        indexed: &mut HashMap<String, String>,
+    ) -> Result<(), CommandError> {
         let have: HashMap<String, Digest> = self
             .stored(cx, None)
             .await?
             .into_iter()
             .map(|d| (d.paper.clone(), d))
             .collect();
-        for p in items.iter().filter(|p| !have.contains_key(&p.id)) {
+        for p in items
+            .iter()
+            .filter(|p| have.get(&p.id).is_none_or(|d| !of_file(d, p)))
+        {
             if cx.is_cancelled() {
                 return Err(CommandError::Cancelled);
             }
@@ -376,7 +358,8 @@ impl Knowledge {
         }
         // Passages come with the quick digests: no model, a moment per paper.
         for p in items {
-            if self.problems.lock().contains_key(&p.id) {
+            let file = p.file.hash.to_string();
+            if self.problems.lock().contains_key(&p.id) || indexed.get(&p.id) == Some(&file) {
                 continue;
             }
             let Ok(paper) = p.id.parse::<PaperId>() else {
@@ -396,6 +379,7 @@ impl Knowledge {
                 Err(e) => tracing::info!(paper = %p.title, %e, "not indexed"),
                 Ok(_) => {}
             }
+            indexed.insert(p.id.clone(), file);
             tokio::task::yield_now().await;
         }
         Ok(())
@@ -412,13 +396,14 @@ impl Knowledge {
 
     async fn make_all(&self, cx: &Cx) -> Result<(), CommandError> {
         let mut wrong = 0;
+        let mut indexed = HashMap::new();
         loop {
             if cx.is_cancelled() {
                 return Err(CommandError::Cancelled);
             }
             // Looked at anew every time: papers are added, opened and removed meanwhile.
             let items = self.library(cx, None).await?;
-            self.quick_ones(cx, &items).await?;
+            self.quick_ones(cx, &items, &mut indexed).await?;
             let stored = self.stored(cx, None).await?;
             let ready = |p: &Item| stored.iter().any(|d| d.paper == p.id && is_ready(d, p));
             let possible = |p: &Item| !self.problems.lock().contains_key(&p.id);
@@ -537,7 +522,7 @@ impl Knowledge {
     /// Duplicate names.
     #[allow(clippy::too_many_lines)] // one entry per command
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         *self.me.write() = Arc::downgrade(self);
         macro_rules! reg {
             ($name:expr, $summary:expr, $perm:expr, |$me:ident, $cx:ident, $i:ident: $t:ty| $body:expr) => {{
@@ -685,7 +670,7 @@ impl Knowledge {
                 // answer is kept.
                 tokio::spawn(async move { me.paper_chat(&cx, i).await })
                     .await
-                    .map_err(|e| failed("io", e.to_string()))?
+                    .map_err(|e| CommandError::failed("io", e))?
             }
         );
         reg!(
@@ -817,5 +802,38 @@ impl Knowledge {
         );
         self.listen_for_provenance(bus);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::PROMPTS;
+
+    /// Every prompt named in the code of this engine is in the asset, and no other.
+    #[test]
+    fn every_prompt_asked_for_is_there() {
+        let code = [
+            include_str!("chat.rs"),
+            include_str!("digest.rs"),
+            include_str!("find.rs"),
+            include_str!("matrix.rs"),
+            include_str!("reading.rs"),
+        ]
+        .concat();
+        let prompts = PROMPTS.all().unwrap();
+        for name in prompts.names() {
+            assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
+        }
+        let asked = ["get(\"", "ask(\"", "ask(\n"].iter().flat_map(|start| {
+            code.split(start)
+                .skip(1)
+                .filter_map(|rest| rest.trim_start_matches([' ', '"']).split('"').next())
+        });
+        let mut n = 0;
+        for name in asked.filter(|n| n.contains('.') && !n.contains(' ')) {
+            assert!(prompts.get(name).is_ok(), "{name} is missing");
+            n += 1;
+        }
+        assert!(n >= 10, "{n}");
     }
 }

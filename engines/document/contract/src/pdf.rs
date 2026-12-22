@@ -77,6 +77,98 @@ pub struct PageText {
     pub unknown: u32,
 }
 
+/// Where the text of a page came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TextSource {
+    /// The PDF's own text layer.
+    Pdf,
+    /// A scanned page, recognised (OCR).
+    Ocr,
+    /// A scanned page that has not been recognised: what little the PDF has.
+    Unread,
+}
+
+/// Characters `[start, end)` of one page's text (characters, as `TextSpan`, not bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TextRange {
+    /// First character.
+    pub start: u32,
+    /// One past the last character.
+    pub end: u32,
+}
+
+/// Input of `document.paper_text`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperTextRequest {
+    /// The stored PDF.
+    pub file: BlobRef,
+    /// Leave out the character boxes and words (much smaller): each page's `boxes` and `words`
+    /// come back empty.
+    #[serde(default)]
+    pub text_only: bool,
+    /// Nobody is waiting: pages that are looked at go first.
+    #[serde(default)]
+    pub background: bool,
+}
+
+/// One page of `PaperText`: the fields of `PageText`, and what is known about them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperPage {
+    /// The page as `document.text` gives it (nothing is taken out or rewritten).
+    #[serde(flatten)]
+    pub text: PageText,
+    /// Where the text came from.
+    pub source: TextSource,
+    /// Running heads and feet, page numbers, side strips and print notes, as ranges of `text`,
+    /// in order.
+    pub furniture: Vec<TextRange>,
+}
+
+impl PaperPage {
+    /// The page without its furniture: those characters are spaces (line breaks stay), so every
+    /// position is where it was.
+    #[must_use]
+    pub fn body(self) -> PageText {
+        let inside = |i: u32| self.furniture.iter().any(|r| (r.start..r.end).contains(&i));
+        let text = (0u32..)
+            .zip(self.text.text.chars())
+            .map(|(i, c)| if c != '\n' && inside(i) { ' ' } else { c })
+            .collect();
+        PageText { text, ..self.text }
+    }
+}
+
+/// A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperHeading {
+    /// "4.2", "II", "A", or empty for unnumbered names.
+    pub number: String,
+    /// Heading text without the number.
+    pub title: String,
+    /// 1 for top level.
+    pub depth: u32,
+    /// 1-based page of the heading line.
+    pub page: u32,
+    /// First character of the heading line in that page's text.
+    pub start: u32,
+    /// One past the last character of the heading line (of its first line, if it wraps).
+    pub end: u32,
+}
+
+/// Output of `document.paper_text`: the text of a whole paper.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperText {
+    /// Changes exactly when the text does (a scanned page was recognised, or the rules changed):
+    /// key what is derived from this text by it.
+    pub text_version: String,
+    /// Every page, in order.
+    pub pages: Vec<PaperPage>,
+    /// Section headings, in order.
+    pub headings: Vec<PaperHeading>,
+}
+
 /// Input of `document.render`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderRequest {
@@ -185,4 +277,29 @@ pub mod pdf_errors {
     pub const BAD_PAGE: &str = "bad_page";
     /// The PDF backend did not answer in time (a pathological file).
     pub const TIMEOUT: &str = "timeout";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn furniture_is_blanked_and_offsets_stay() {
+        let page = PaperPage {
+            text: PageText {
+                page: 1,
+                text: "Journal of Things 12\nBody text here.\n".into(),
+                boxes: vec![],
+                words: vec![],
+                lines: vec![],
+                unknown: 0,
+            },
+            source: TextSource::Pdf,
+            furniture: vec![TextRange { start: 0, end: 20 }],
+        };
+        assert_eq!(
+            page.body().text,
+            format!("{}\nBody text here.\n", " ".repeat(20))
+        );
+    }
 }

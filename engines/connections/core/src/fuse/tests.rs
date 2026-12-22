@@ -569,3 +569,20 @@ fn the_papers_own_method_leads_its_list_however_the_list_writes_it() {
     );
     assert_eq!(ranked[0].name_here, "FINITE ELEMENT METHOD");
 }
+
+#[test]
+fn one_embedding_model_is_one_whatever_its_path() {
+    let reg = Registry::new();
+    let paras = [(ParagraphRole::Method, "The plate is meshed and solved.")];
+    let (mut a, mut b) = (prof(1, &paras, &[], &reg), prof(2, &paras, &[], &reg));
+    for (p, model) in [
+        (&mut a, "C:\\models\\Bge-Small.gguf"),
+        (&mut b, "bge-small"),
+    ] {
+        p.vectors = vec![vec![1.0, 0.0]];
+        p.embedder = Some(model.into());
+    }
+    assert!(meaning(&a, &b).is_some());
+    b.embedder = Some("another".into());
+    assert!(meaning(&a, &b).is_none());
+}

@@ -5,7 +5,7 @@
 // Ctrl+drag (or Ctrl+click) picks a region of the page (P1.M4.OBJ.5).
 
 import type { BlobRef, CitationMarker, Mention, PageQuad } from "@quodpaper/bindings";
-import { t, primary } from "@quodpaper/kit";
+import { t, primary, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";
@@ -121,20 +121,17 @@ export function RegionTool(props: { file: BlobRef; page: number; scale: number }
         const p = pt(ev);
         setDrag({ x0: s.x, y0: s.y, x1: p.x, y1: p.y });
       };
-      const up = (ev: PointerEvent): void => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
+      const up = (ev: PointerEvent, cancelled: boolean): void => {
         const d = drag();
         setDrag(null);
-        if (!d) return;
+        if (!d || cancelled) return;
         const rect = { x0: Math.min(d.x0, d.x1), y0: Math.min(d.y0, d.y1), x1: Math.max(d.x0, d.x1), y1: Math.max(d.y0, d.y1) };
         const at = new DOMRect(r.left + rect.x0 * props.scale, r.top + rect.y0 * props.scale, (rect.x1 - rect.x0) * props.scale, (rect.y1 - rect.y0) * props.scale);
         // A click (tiny drag) picks the object under the point.
         const click = (rect.x1 - rect.x0) * props.scale < 4 && (rect.y1 - rect.y0) * props.scale < 4;
         setPeek({ kind: "region", at: click ? new DOMRect(ev.clientX, ev.clientY, 1, 1) : at, file: props.file, page: props.page, rect: click ? { x0: s.x, y0: s.y, x1: s.x, y1: s.y } : rect });
       };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      followPointer({ move, end: up });
     };
     page.addEventListener("pointerdown", down, true);
     onCleanup(() => page.removeEventListener("pointerdown", down, true));

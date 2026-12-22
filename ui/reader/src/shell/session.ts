@@ -2,6 +2,7 @@
 // convenience, so it lives in browser storage; the papers themselves live in the library.
 
 import type { Paper } from "@quodpaper/bindings";
+import { kept } from "@quodpaper/kit/kept";
 import { createStore, produce } from "solid-js/store";
 
 export interface Tab {
@@ -20,13 +21,17 @@ export interface Session {
   showLibrary: boolean;
 }
 
-const KEY = "ep.session";
 let nextId = 1;
 const newId = (): string => `t${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
 const [session, setSession] = createStore<Session>({ panes: [{ tabs: [], active: null }], focused: 0, showLibrary: true });
 
 export { session };
+
+/** Every open tab, in either pane. */
+export function tabIds(): Set<string> {
+  return new Set(session.panes.flatMap((p) => p.tabs.map((t) => t.id)));
+}
 
 /** The active tab of the focused pane. */
 export function activeTab(): Tab | null {
@@ -212,27 +217,20 @@ interface Saved {
   showLibrary: boolean;
 }
 
+const SAVED = kept<Saved | null>("ep.session", null, (v) => Array.isArray((v as Saved | null)?.panes));
+
 function persist(): void {
   const saved: Saved = {
     panes: session.panes.map((p) => ({ papers: p.tabs.map((t) => t.paper.id), active: Math.max(0, p.tabs.findIndex((t) => t.id === p.active)) })),
     focused: session.focused,
     showLibrary: session.showLibrary,
   };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch {
-    // Session restore is a convenience.
-  }
+  SAVED.write(saved);
 }
 
 /** Restore the last session; `load` fetches a paper by id (missing papers are skipped). */
 export async function restore(load: (id: string) => Promise<Paper | null>): Promise<void> {
-  let saved: Saved | null = null;
-  try {
-    saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-  } catch {
-    saved = null;
-  }
+  const saved = SAVED.read();
   if (!saved) return;
   const panes: Pane[] = [];
   for (const p of saved.panes.slice(0, 2)) {

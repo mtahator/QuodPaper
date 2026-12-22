@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again.
-pub const PROFILE_VERSION: u32 = 4;
+pub const PROFILE_VERSION: u32 = 5;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -251,6 +251,10 @@ pub struct Mention {
     pub cites: Vec<u32>,
     /// How many times the paper names it.
     pub count: u32,
+    /// A model read it as the paper's own method (design §20.8): kept when the mentions are
+    /// found again.
+    #[serde(default)]
+    pub own: bool,
 }
 
 /// A reference of the paper as a key for the sources channel.

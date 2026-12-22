@@ -1,0 +1,286 @@
+/* Annotations (P1.M3, guideline §10) ---------------------------------------------------------- */
+.annot-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.annot-host.drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+  z-index: 3;
+}
+
+.annot-host.tool-eraser {
+  cursor: cell;
+}
+
+.annot-host.tool-note,
+.annot-host.tool-free_text {
+  cursor: copy;
+}
+
+.annot-layer {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  color: var(--accent);
+}
+
+/* Highlights mix with the page like ink on paper; on dark pages they glow instead. */
+.annot-layer .hl {
+  mix-blend-mode: multiply;
+}
+
+:root:is([data-paper="dark"], [data-paper="night"], [data-paper="contrast"]) .annot-layer .hl {
+  mix-blend-mode: normal;
+  opacity: 0.38;
+}
+
+/* Comment pins (sticky notes and comments on marks): a bubble with one corner pointing at the
+   spot, the author's initial or the reply count inside. */
+.annot-layer .pin-body {
+  stroke: var(--bg);
+  stroke-width: 1.2;
+  filter: drop-shadow(0 1px 1.5px var(--scrim));
+}
+
+.annot-layer .pin-text {
+  fill: var(--on-annot);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.annot-layer .annot-proxy {
+  pointer-events: all;
+  cursor: move;
+}
+
+.annot-layer .picked-frame rect:first-child {
+  stroke: var(--accent);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 2;
+}
+
+.annot-layer .handle {
+  pointer-events: all;
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 0.8;
+  cursor: nwse-resize;
+}
+
+.annot-layer .draft {
+  stroke-dasharray: 4 2;
+}
+
+.annot-layer .free-text {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: 2px;
+  font-family: var(--font-annot);
+  line-height: 1.2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.annot-card-host {
+  z-index: 6;
+  pointer-events: auto;
+  cursor: auto;
+}
+
+.annot-card {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.annot-card-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.annot-card textarea {
+  min-height: 3.2em;
+}
+
+.reply-row .ep-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.quote,
+.notes-list .quote {
+  display: -webkit-box;
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 3px solid var(--border);
+  color: var(--fg-muted);
+  font-style: italic;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.replies li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.reply-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.reply-body {
+  white-space: pre-wrap;
+}
+
+.selection-bar {
+  position: fixed;
+  z-index: 25;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-lg);
+}
+
+.selection-bar .ep-swatch {
+  margin: 0 2px;
+}
+
+/* Margin view (§10.1) */
+.margin-notes {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.margin-leaders {
+  position: absolute;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.margin-leaders path {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.margin-card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 76px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.margin-card:hover,
+.margin-card.picked {
+  border-color: var(--accent);
+}
+
+.margin-card.resolved {
+  opacity: 0.5;
+}
+
+.margin-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-muted);
+}
+
+.margin-card-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+/* Annotations list (left panel) */
+.notes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.notes-panel .filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-inline-start: 3px solid var(--border);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.note-row:hover {
+  background: var(--bg-hover);
+}
+
+.note-row .body {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}

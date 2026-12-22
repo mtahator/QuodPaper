@@ -6,8 +6,7 @@ use ep_connections_contract::profile::{
     PROFILE_VERSION, PaperText, Profile, ProfileInfo, TextFormula, TextMarker, TextParagraph,
     TextReference,
 };
-use ep_connections_core::profile::{self, looks_like_equation};
-use ep_document_contract::PageText;
+use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
 use ep_document_contract::{CitationMarker, Contents, Equation};
 use ep_inference_contract::{Embedded, Embedder};
 use ep_knowledge_contract::Passage;
@@ -78,18 +77,24 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
+/// The lines that read as equations, with their page. Running heads and feet are left out.
+fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
+    let mut lines = Vec::new();
+    for p in read.pages {
+        let body = p.body();
+        lines.extend(
+            body.text
+                .lines()
+                .filter(|l| looks_like_equation(l))
+                .map(|l| (body.page, l.to_owned())),
+        );
+    }
+    lines
+}
+
 /// A paragraph cut for embedding.
 fn cut(text: &str) -> String {
     cut_to(text, EMBED_TOKENS)
-}
-
-/// The same embedding model, whatever its path or extension.
-pub(crate) fn same_embedder(a: &str, b: &str) -> bool {
-    let stem = |s: &str| {
-        let s = s.rsplit(['/', '\\']).next().unwrap_or(s).to_lowercase();
-        s.strip_suffix(".gguf").map(str::to_owned).unwrap_or(s)
-    };
-    stem(a) == stem(b)
 }
 
 impl Connections {
@@ -248,21 +253,19 @@ impl Connections {
                     entries: m.entries,
                 }));
             }
-            if let Ok(t) = self
-                .call::<PageText>(
-                    cx,
-                    "document.text",
-                    json!({ "file": file, "page": page, "background": true }),
-                )
-                .await
-            {
-                lines.extend(
-                    t.text
-                        .lines()
-                        .filter(|l| looks_like_equation(l))
-                        .map(|l| (page, l.to_owned())),
-                );
-            }
+        }
+        // Every page at once. Without it only the equation lines are lost.
+        match self
+            .call::<ep_document_contract::PaperText>(
+                cx,
+                "document.paper_text",
+                json!({ "file": file, "text_only": true, "background": true }),
+            )
+            .await
+        {
+            Ok(read) => lines = equation_lines(read),
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => {}
         }
         let mut formulas = Vec::new();
         if let Ok(c) = self
@@ -339,7 +342,7 @@ impl Connections {
         }
         let (text, lines) = self.paper_text(cx, paper).await?;
         if text.paragraphs.is_empty() {
-            return Err(crate::failed("no_text", "the paper has no text"));
+            return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
         let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
@@ -359,7 +362,26 @@ impl Connections {
 
 #[cfg(test)]
 mod tests {
-    use super::cut;
+    #![allow(clippy::unwrap_used)]
+
+    use super::{cut, equation_lines};
+
+    #[test]
+    fn equation_lines_come_from_the_body_of_every_page_not_its_running_head() {
+        let page = |n: u32| {
+            serde_json::json!({ "page": n, "text": "E = ∇u\n∇²u = 0", "boxes": [], "words": [],
+                "lines": [], "unknown": 0,
+                "source": "pdf", "furniture": [{ "start": 0, "end": 6 }] })
+        };
+        let read = serde_json::from_value(serde_json::json!({
+            "text_version": "v", "pages": [page(1), page(2)], "headings": []
+        }))
+        .unwrap();
+        assert_eq!(
+            equation_lines(read),
+            [(1, "∇²u = 0".to_owned()), (2, "∇²u = 0".to_owned())]
+        );
+    }
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {

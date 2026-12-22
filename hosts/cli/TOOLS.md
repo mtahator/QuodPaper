@@ -24,4 +24,7 @@ For an MCP client, add a server that runs `ep-mcp` over stdio, with the full pat
 
 `ep-mcp --project <folder>` serves one project instead of the default library.
 
+What you keep offline is not given to an agent: a paper or folder kept offline is left out, and with
+the whole app air-gapped nothing of the library is given. `ep-mcp` only reads; Zotero is not offered.
+
 QuodPaper is licensed under Apache-2.0 (`LICENSE`); PDFium keeps its own licence (`licenses/`).

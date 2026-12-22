@@ -3,10 +3,11 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
+import { failureOf } from "../shell/engine-call";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -130,10 +131,9 @@ export const explainRunning = (): boolean => answering(card()?.phase ?? "done") 
 const patch = (id: string, change: Partial<ExplainCardState>): void => {
   setCard((c) => (c && c.id === id ? { ...c, ...change } : c));
 };
-const problem = (e: unknown): { kind: string; message: string } => {
-  const err = e instanceof BusError ? e.error : null;
-  return { kind: err?.code === "failed" ? err.kind : (err?.code ?? ""), message: String((e as Error).message ?? e) };
-};
+// The card keeps its own life (phases, the old text under a new call), so only how a call failed
+// is shared with `shell/engine-call`.
+const problem = failureOf;
 
 void onBusEvent("understanding.explaining", (e) => {
   const d = e.data as { id: string; phase: string; text: string };

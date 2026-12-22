@@ -4,6 +4,8 @@
 
 import { createSignal } from "solid-js";
 
+import { AS_TEXT, kept, oneOf } from "./kept";
+
 export type Theme = "light" | "dark" | "night" | "sepia" | "contrast";
 export const THEMES: readonly Theme[] = ["light", "dark", "night", "sepia", "contrast"];
 
@@ -13,25 +15,18 @@ export type Paper = "original" | "sepia" | "dark" | "night" | "contrast";
 export const PAPERS: readonly Paper[] = ["original", "sepia", "dark", "night", "contrast"];
 export type PaperChoice = Paper | "auto";
 
-const KEY = "ep.theme";
-const PAPER_KEY = "ep.paper";
+const KEPT = kept<Theme | null>("ep.theme", null, oneOf(THEMES), AS_TEXT);
+const KEPT_PAPER = kept<PaperChoice>("ep.paper", "auto", oneOf(PAPERS), AS_TEXT);
 
 /** The paper each theme uses when the paper is set to match the theme. */
 export const THEME_PAPER: Record<Theme, Paper> = { light: "original", sepia: "sepia", dark: "dark", night: "night", contrast: "contrast" };
 
 function initial(): Theme {
-  const saved = globalThis.localStorage?.getItem(KEY);
-  if (saved === "light" || saved === "dark" || saved === "night" || saved === "sepia" || saved === "contrast") return saved;
-  return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function initialPaper(): PaperChoice {
-  const saved = globalThis.localStorage?.getItem(PAPER_KEY);
-  return saved && (PAPERS as readonly string[]).includes(saved) ? (saved as Paper) : "auto";
+  return KEPT.read() ?? (globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 }
 
 const [theme, setThemeSignal] = createSignal<Theme>(initial());
-const [paperChoice, setPaperChoice] = createSignal<PaperChoice>(initialPaper());
+const [paperChoice, setPaperChoice] = createSignal<PaperChoice>(KEPT_PAPER.read());
 /** The paper in use (the choice, or the theme's own paper). */
 const [paper, setPaperSignal] = createSignal<Paper>(paperChoice() === "auto" ? THEME_PAPER[theme()] : (paperChoice() as Paper));
 
@@ -49,23 +44,15 @@ export function setTheme(t: Theme): void {
   document.documentElement.dataset.theme = t;
   setThemeSignal(t);
   applyPaper();
-  try {
-    globalThis.localStorage?.setItem(KEY, t);
-  } catch {
-    // A convenience only.
-  }
+  KEPT.write(t);
 }
 
 /** Choose the paper colour ("auto" matches the theme) and remember it. */
 export function setPaper(p: PaperChoice): void {
   setPaperChoice(p);
   applyPaper();
-  try {
-    if (p === "auto") globalThis.localStorage?.removeItem(PAPER_KEY);
-    else globalThis.localStorage?.setItem(PAPER_KEY, p);
-  } catch {
-    // A convenience only.
-  }
+  if (p === "auto") KEPT_PAPER.forget();
+  else KEPT_PAPER.write(p);
 }
 
 /** Apply the remembered theme and paper at start-up. */

@@ -14,19 +14,14 @@ path = "src/main.rs"
 tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
+ep-app = { path = "../../app" }
 ep-bus = { path = "../../../foundation/bus" }
-ep-config = { path = "../../../foundation/config" }
 ep-os = { path = "../../../foundation/os" }
 ep-telemetry = { path = "../../../foundation/telemetry" }
 ep-types = { path = "../../../foundation/types" }
 ep-workspace = { path = "../../../engines/workspace/facade" }
 ep-document = { path = "../../../engines/document/facade" }
 ep-inference = { path = "../../../engines/inference/facade" }
-ep-understanding = { path = "../../../engines/understanding/facade" }
-ep-publishing = { path = "../../../engines/publishing/facade" }
-ep-knowledge = { path = "../../../engines/knowledge/facade" }
-ep-connections = { path = "../../../engines/connections/facade" }
-ep-orchestration = { path = "../../../engines/orchestration/facade" }
 ep-knowledge-adapter-scholar = { path = "../../../engines/knowledge/adapters/scholar" }
 tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"

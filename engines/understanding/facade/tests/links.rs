@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
+use ep_bus::{Bus, CommandError, Envelope, FakeClock, Permission, RandomIds, Spec, Stability};
 use ep_inference::{Inference, Replay};
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
@@ -17,8 +17,8 @@ const PAGE: &str =
     "Wood stores carbon (Dale, 2017). Later work by Lewis and Kim 2019 found more. Nothing else.";
 const STEP: f32 = 5.0;
 
-fn text() -> Value {
-    let boxes: Vec<Value> = PAGE
+fn text(page: &str) -> Value {
+    let boxes: Vec<Value> = page
         .chars()
         .enumerate()
         .map(|(i, _)| {
@@ -26,7 +26,7 @@ fn text() -> Value {
             json!([x, 100.0, x + STEP, 110.0])
         })
         .collect();
-    json!({ "page": 1, "text": PAGE, "boxes": boxes, "words": [], "lines": [], "unknown": 0 })
+    json!({ "page": 1, "text": page, "boxes": boxes, "words": [], "lines": [], "unknown": 0 })
 }
 
 fn reference(index: u32, text: &str, author: &str, year: &str) -> Value {
@@ -63,13 +63,16 @@ fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sy
 type Kept = Arc<Mutex<Vec<Value>>>;
 
 fn world(replay: Replay) -> (Arc<Bus>, Kept, Kept) {
-    let bus = Arc::new(Bus::default());
+    world_of(PAGE, Arc::new(Bus::default()), replay)
+}
+
+fn world_of(page: &'static str, bus: Arc<Bus>, replay: Replay) -> (Arc<Bus>, Kept, Kept) {
     on(
         &bus,
         "document.info",
         |_| json!({ "pages": 1, "sizes": [{ "width": 600.0, "height": 800.0 }], "encrypted": false }),
     );
-    on(&bus, "document.text", |_| text());
+    on(&bus, "document.text", move |_| text(page));
     on(&bus, "document.references", |_| {
         json!([
             reference(
@@ -239,4 +242,45 @@ async fn an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kep
         "the unread entry is asked"
     );
     assert!(!said.contains("Lewis, S., Kim"), "read entries are not");
+}
+
+/// What was confirmed is kept when a later question fails.
+#[tokio::test]
+async fn a_confirmed_change_is_kept_when_a_later_question_fails() {
+    // No recording for `links.find`: it fails after the check.
+    let replay = Replay::new()
+        .on(
+            "links.check",
+            r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"carbon"}]}"#,
+        )
+        .on("links.confirm", r#"{"choice":2,"why":"carbon"}"#);
+    let (bus, kept, _) = world(replay);
+    let r = bus
+        .call(Envelope::new(
+            "understanding.review_links",
+            json!({ "file": file() }),
+        ))
+        .await;
+    assert!(r.is_err(), "{r:?}");
+    let kept = kept.lock().clone();
+    assert_eq!(kept.len(), 1, "{kept:#?}");
+    assert_eq!(kept[0]["kind"], "changed");
+}
+
+/// Letters whose lower case is longer do not move the place of a found citation, and the time of
+/// an override is the bus's.
+#[tokio::test]
+async fn a_found_citation_is_placed_in_the_page_itself() {
+    const PAGE: &str = "Wood stores carbon (Dale, 2017). In İİİİ Lewis and Kim 2019 found more.";
+    let replay = Replay::new()
+        .on("links.check", r#"{"answers":[]}"#)
+        .on("links.find", r#"{"found":[{"sentence":0,"entry":2}]}"#)
+        .on("refs.parse", r#"{"entries":[]}"#);
+    let bus = Arc::new(Bus::new(Arc::new(FakeClock::at(4200)), Arc::new(RandomIds)));
+    let (bus, kept, _) = world_of(PAGE, bus, replay);
+    let r = review(&bus).await;
+    assert_eq!(r.added, 1, "{r:?}");
+    let kept = kept.lock().clone();
+    assert_eq!(kept[0]["text"], "Lewis and Kim 2019");
+    assert_eq!(kept[0]["made_ms"], 4200);
 }
