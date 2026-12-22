@@ -25,6 +25,7 @@ ep-publishing = { path = "../../engines/publishing/facade" }
 ep-realization = { path = "../../engines/realization/facade" }
 ep-knowledge = { path = "../../engines/knowledge/facade" }
 ep-connections = { path = "../../engines/connections/facade" }
+ep-orchestration = { path = "../../engines/orchestration/facade" }
 ep-document-contract = { path = "../../engines/document/contract" }
 anyhow.workspace = true
 clap.workspace = true

@@ -742,6 +742,22 @@ practice: ai popup command
 - best: simpler and deeper answer in the same card — `test:simpler_and_deeper_in_the_same_card` `test:simpler_and_deeper_add_to_what_the_model_is_told`
 check: `cargo test -p ep-understanding-core -p ep-understanding` · `node e2e/objects.mjs <reader.exe> <scratch> <out>`
 
+## #orchestration Tools over papers, for the chat, the Lab and MCP
+tags: orchestration, harness, tools, use_tool, gather, facts, trace, tool choice, table tool, compute, define, exact words, mcp, agents, lab, number questions
+connects: #knowledge #objects #inference #golden
+practice: engine command ai longwork test
+- Design `docs/design/harness-2026-12-22.md`; contract `engines/orchestration/CONTRACT.md`. Crates: `contract`, `core` (pure: `route.rs` rules, `fit.rs` which table, `cells.rs` a table written out), `facade` (`tool.rs` the `Tool` trait, `tools.rs` the five tools, `lib.rs` gather and chat).
+- It stands above every engine and acts only over the bus; none may use it. Hosts and the Lab add tools with `Orchestration::add_tool`.
+- `ep-mcp` (`hosts/mcp`) offers `tools`, `use_tool` and `gather` over the whole library; reads of the engines behind them are not offered twice.
+- Questions on numbers in tables: `fixtures/golden/chat/numbers.toml`, measured by `engines/orchestration/facade/tests/numbers.rs` (`--ignored`; `reading` without a language model, `answers` with one).
+- best: a table is found by the names asked for, and its cells come with their row, column and page — `test:a_table_is_found_by_the_names_asked_for`
+- best: what could not be looked at is "unavailable", never "nothing" — `test:what_cannot_be_looked_at_is_not_called_absent`
+- best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
+- best: rules choose the tools; the model only when they found nothing, from a closed list — `test:the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_list`
+- best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts`
+- best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
+check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp`
+
 ## #connections Connections between papers (Stage E)
 tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures, wiki-pack, pack builder, embeddings, profiles, method cards, explanations, sources, connected panel, library map, 3d map, discover, citation graph, references and citations
 connects: #golden #knowledge #references #equations #inference

@@ -22,7 +22,7 @@ pub enum ChatMode {
 }
 
 /// Input of `knowledge.paper_chat`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChatRequest {
     /// The chat; a new one when missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +45,26 @@ pub struct ChatRequest {
     /// Send what is there while it is made (`knowledge.chatting`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// Found for this question before it is asked: evidence that comes first. Facts of other papers
+    /// than the chat's are left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ChatFact>,
+}
+
+/// Something found in a paper, given to a chat as evidence (`orchestration.chat`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChatFact {
+    /// The paper.
+    pub paper: PaperId,
+    /// 1-based page.
+    pub page: u32,
+    /// Where on the page.
+    pub quads: Vec<PageQuad>,
+    /// Words printed in the paper.
+    pub quote: String,
+    /// What was made of them: a value computed from a table's cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// How well an answer stands on the papers.

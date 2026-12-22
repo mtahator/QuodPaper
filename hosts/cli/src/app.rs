@@ -85,6 +85,7 @@ impl App {
         ep_understanding::Understanding::new().register(&bus)?;
         // Knowledge packs live in the app's data folder, shared by all projects (design §11.2).
         ep_connections::Connections::for_projects(packs).register(&bus)?;
+        ep_orchestration::Orchestration::new().register(&bus)?;
         let publishing = ep_publishing::Publishing::new();
         publishing.use_files(Arc::new(move |h: &Hash| workspace.blob_path(h)));
         publishing.register(&bus)?;
