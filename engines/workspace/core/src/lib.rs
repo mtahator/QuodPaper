@@ -2,6 +2,7 @@
 //! database schema. No I/O — the facade reads and writes.
 #![deny(missing_docs)]
 
+use ep_text::squash;
 use ep_workspace_contract::{FileKind, PROJECT_FORMAT, ProjectId, ProjectKind};
 use serde::{Deserialize, Serialize};
 
@@ -243,10 +244,7 @@ pub const MAX_READING_REPORT_S: u32 = 300;
 pub fn clean_tags(tags: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for t in tags {
-        let t: String = t
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        let t: String = squash(t)
             .chars()
             .filter(|c| !c.is_control())
             .take(64)

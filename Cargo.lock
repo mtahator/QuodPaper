@@ -1331,6 +1331,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ep-bus",
+ "ep-config",
+ "ep-connections",
+ "ep-document",
+ "ep-inference",
+ "ep-knowledge",
+ "ep-knowledge-adapter-scholar",
+ "ep-os",
+ "ep-os-unix",
+ "ep-os-windows",
+ "ep-publishing",
+ "ep-realization",
+ "ep-types",
+ "ep-understanding",
+ "ep-workspace",
+ "futures",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ep-blob"
 version = "0.1.0"
 dependencies = [
@@ -1368,22 +1395,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "ep-app",
  "ep-bus",
- "ep-config",
- "ep-connections",
- "ep-document",
  "ep-document-contract",
- "ep-inference",
- "ep-knowledge",
  "ep-os",
- "ep-os-unix",
- "ep-os-windows",
- "ep-publishing",
- "ep-realization",
  "ep-telemetry",
- "ep-types",
- "ep-understanding",
- "ep-workspace",
  "ep-workspace-contract",
  "schemars 1.2.3",
  "serde",
@@ -1742,12 +1758,10 @@ name = "ep-mcp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ep-app",
  "ep-bus",
  "ep-config",
- "ep-document",
  "ep-os",
- "ep-os-unix",
- "ep-os-windows",
  "ep-policy",
  "ep-types",
  "ep-workspace",
@@ -1848,20 +1862,17 @@ name = "ep-reader"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ep-app",
  "ep-bus",
  "ep-config",
- "ep-connections",
  "ep-document",
  "ep-inference",
- "ep-knowledge",
  "ep-knowledge-adapter-scholar",
  "ep-os",
  "ep-os-unix",
  "ep-os-windows",
- "ep-publishing",
  "ep-telemetry",
  "ep-types",
- "ep-understanding",
  "ep-workspace",
  "parking_lot 0.13.0",
  "serde_json",
@@ -1991,6 +2002,7 @@ dependencies = [
  "ep-events",
  "ep-os",
  "ep-store",
+ "ep-text",
  "ep-types",
  "ep-workspace-contract",
  "ep-workspace-core",
@@ -2017,6 +2029,7 @@ dependencies = [
 name = "ep-workspace-core"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "ep-workspace-contract",
  "serde",
  "toml 0.8.2",

@@ -23,6 +23,11 @@ practice: command engine bug
 - Governing plan: `../ElectroPaper-Lab-Plan.md` (Draft 2.2); phases and milestone status: `../plans/phase-1-reader-mvp.md`.
 - Order of work: docs first (plan, contract, ADR, design note), then code, then tests.
 - Layers: `foundation/` → `engines/<name>/{contract,core,adapters,facade}` → `hosts/` → `ui/`. Engines know each other only through contracts, over the bus (`cargo xtask arch-check`).
+- The engines are composed on one bus in one place, `hosts/app` (`ep_app::App::builder`): the Reader, `ep` and `ep-mcp` say there what they need beyond the rest; tests give a data folder and a stand-in model.
+- `ep-mcp` (`hosts/mcp`) offers the plain reads of the Workspace and Document engines, never Zotero or host paths; it deletes and records nothing, and gives out nothing the person keeps offline (`hosts/mcp/src/offline.rs`).
+- best: a test composes the engines, and a reading host gets only the library ones — `test:every_engine_or_only_the_library_ones`
+- best: what is kept offline is not given to an agent — `test:what_is_kept_offline_is_not_given_to_an_agent`
+- best: an agent reading the library changes nothing another program keeps — `test:reading_changes_nothing_another_program_keeps`
 - UI rules are binding: `docs/design/design-language.md`. Interface language is English only until Phase 3.
 - Done: M1, M2, M3, MD, M4 (open M4 items in the plan). Running: M5 (#inference, #explain); from M6 already there: #knowledge (first slice).
 - Planned, Stage E (founder request 2026-12-16): the **Connections** engine — papers linked by equations (normal forms and reductions), methods under other names in other fields, problems, data and sources, each edge typed and explained on hover, from Wikipedia knowledge packs (Core ~5,000 pages, then field packs) and always the cited sources; design `docs/design/connections-2026-12-16.md`, steps E0–E12 in `docs/design/plan-2026-12-12-m6-m8.md` §8b. Its topic is `#connections`.
@@ -326,10 +331,13 @@ check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
 connects: #start #annotations
 practice: page data file
-- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened (`engines/workspace`).
+- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened and no other program has it open (`purge_removed` in `engines/workspace/facade/src/lib.rs`, `holders.rs`).
 - Undo of a removal (and of a move or a sort) is offered 10 s in a toast that waits while it is pointed at or focused (`countdown` in `ui/kit/src/countdown.ts`, `showToast(text, action, ms)`); Ctrl+Z on the Library undoes the last change too, once (`libraryUndo` in `ui/reader/src/shell/undo-slot.ts`, the `annot.undo` action in `App.tsx`). Until 2026-12-17 every toast went after 5 s, even while pointed at, and Ctrl+Z did nothing there.
 - Adding PDFs (Add PDF, a drop, open-with, files waiting at start: `importAndOpen` in `App.tsx`) and attaching files (`attachFiles` in `ui/reader/src/intel/attachments.ts`) take each file on its own (`eachFile` in `ui/reader/src/shell/batch.ts`); the files that failed are named in one message with why (`whyNot` in `ui/reader/src/library.ts`). Until 2026-12-17 the first bad file stopped the rest, nothing opened, and the message was the engine's, with the full path.
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
+- best: deleting removed papers takes their attachments and leaves those of others — `test:a_removed_paper_with_attachments_is_deleted_and_others_keep_theirs`
+- best: adding the file of a removed paper brings it back — `test:adding_a_removed_paper_brings_it_back`
+- best: nothing is deleted while another program has the library open — `test:nothing_is_deleted_while_another_program_has_the_library_open`
 - best: each file of a batch is added on its own — `test:each_file_of_a_batch_is_added_on_its_own`
 - best: Undo waits while it is held and is done once, from the toast or Ctrl+Z — `test:a_toast_waits_while_it_is_held` `test:the_last_library_change_is_undone_once` `test:undo_stays_10_s_and_ctrl_z_undoes_a_removal`
 check: `cargo test -p ep-workspace` · `pnpm -r test` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
