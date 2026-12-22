@@ -15,7 +15,7 @@ use ep_orchestration_contract::{
     ChosenBy, Fact, GatherRequest, Gathered, ToolCall, ToolInfo, ToolResult, ToolStatus, UseTool,
     commands as cmd, errors,
 };
-use ep_orchestration_core::route::{self, route};
+use ep_orchestration_core::route::{self, Choice, route};
 use ep_types::PaperId;
 use ep_workspace_contract::Paper;
 use parking_lot::RwLock;
@@ -450,7 +450,9 @@ impl Orchestration {
             })
             .map(for_chat)
             .collect();
-        Ok((facts, got.trace.into_iter().map(looked).collect()))
+        let rules = route(&i.question);
+        let looked = got.trace.into_iter().map(|c| looked(c, &rules)).collect();
+        Ok((facts, looked))
     }
 }
 
@@ -477,8 +479,9 @@ fn why(e: CommandError) -> String {
 }
 
 /// A use of a tool as the chat keeps it.
-fn looked(c: ToolCall) -> Looked {
+fn looked(c: ToolCall, rules: &[Choice]) -> Looked {
     Looked {
+        unsure: c.chosen_by == ChosenBy::Rules && rules.iter().any(|r| r.tool == c.tool && !r.sure),
         tool: c.tool,
         query: c.query,
         facts: c.facts,

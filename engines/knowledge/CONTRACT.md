@@ -170,7 +170,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
-- 0.17.0 (2026-12-22): `ChatRequest.looked` and `ChatTurn.looked`: the tools used before a question was asked, and those that could not look.
+- 0.17.0 (2026-12-22): `ChatRequest.looked` and `ChatTurn.looked`: the tools used before a question was asked, and those that could not look; `Looked.unsure` marks a tool the question only perhaps needed.
 - 0.16.0 (2026-12-22): the numbers of quick reads, outlines, matrix cells and outside answers are checked by code; history entries name their chat (`Provenance.chat`) and the real prompts of an explanation.
 - 0.15.0 (2026-12-22): the network log holds every request of the app: `NetworkEntry.purpose` and `.name`; requests to models on other computers and downloads come from the event `network.request`.
 - 0.14.0 (2026-12-22): `ChatRequest.facts` — evidence the caller found (*Chatting* 6; docs/design/harness-2026-12-22.md).
