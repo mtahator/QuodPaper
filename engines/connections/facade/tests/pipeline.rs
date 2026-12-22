@@ -47,6 +47,7 @@ fn passage(paper: &str, n: u32, role: &str, title: &str, text: &str) -> Value {
 }
 
 /// What the fake engines answer, and what they were asked.
+#[allow(clippy::struct_excessive_bools)] // one switch per thing a test turns
 #[derive(Default)]
 struct World {
     network: bool,
@@ -58,6 +59,10 @@ struct World {
     unrelated: bool,
     /// The language models in the order they are tried.
     order: Vec<String>,
+    /// The papers' text may leave this computer.
+    open: bool,
+    /// Where each model request said its text may go.
+    went: Vec<Value>,
 }
 
 fn reg(
@@ -169,8 +174,9 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
     reg(&bus, "document.contents", |_| {
         Err(CommandError::failed("no_object", "none"))
     });
-    reg(&bus, "knowledge.sensitivity", |_| {
-        Ok(json!({ "local_only": true }))
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.sensitivity", move |_| {
+        Ok(json!({ "local_only": !w.lock().open }))
     });
     let w = Arc::clone(&world);
     reg(&bus, "inference.embedder", move |_| {
@@ -186,6 +192,7 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
     reg(&bus, "inference.complete", move |i| {
         let data = i["data"].as_str().unwrap_or("").to_owned();
         w.lock().asked.push(data.clone());
+        w.lock().went.push(i["sensitivity"].clone());
         // Recorded answers: a card with one good and one made-up quote; an explanation.
         let content = if i["messages"][0]["content"]
             .as_str()
@@ -803,4 +810,20 @@ async fn an_answer_of_another_model_is_asked_again() {
         first + 2,
         "with no model the last answers stay"
     );
+}
+
+#[tokio::test]
+async fn a_model_request_goes_no_further_than_the_papers_allow() {
+    for (open, to) in [(false, "local_only"), (true, "any")] {
+        let d = tempfile::tempdir().unwrap();
+        let world = Arc::new(Mutex::new(World::default()));
+        world.lock().open = open;
+        let bus = engine(Arc::clone(&world), d.path());
+        let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+        let of = json!({ "of": { "kind": "paper", "paper": BEM } });
+        let _: MethodCard = call(&bus, cmd::CARD, of).await.unwrap();
+        let went = world.lock().went.clone();
+        assert!(went.len() >= 3, "{went:?}");
+        assert!(went.iter().all(|s| s == to), "{went:?}");
+    }
 }

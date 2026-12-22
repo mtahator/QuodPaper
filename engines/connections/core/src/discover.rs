@@ -459,8 +459,8 @@ fn texts_of(works: &[Walked]) -> Vec<BTreeMap<String, String>> {
         .iter()
         .map(|w| {
             let mut t = phrases(&w.title);
-            let summary: String = w.summary.chars().take(SUMMARY_CHARS).collect();
-            for (k, s) in phrases(&summary) {
+            let summary = ep_text::head(&w.summary, SUMMARY_CHARS);
+            for (k, s) in phrases(summary) {
                 t.entry(k).or_insert(s);
             }
             t.retain(|k, _| !venue(k));
@@ -521,7 +521,7 @@ pub fn concepts(works: &[Walked]) -> Vec<Vec<Concept>> {
     works
         .iter()
         .map(|w| {
-            let summary: String = w.summary.chars().take(SUMMARY_CHARS * 2).collect();
+            let summary = ep_text::head(&w.summary, SUMMARY_CHARS * 2);
             let text = format!("{}. {summary}", w.title);
             let spaced = format!(" {} ", topic_key(&text));
             let mut out: Vec<Concept> = Vec::new();

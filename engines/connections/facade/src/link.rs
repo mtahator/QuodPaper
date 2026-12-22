@@ -13,7 +13,7 @@ use ep_connections_core::registry::Registry;
 use ep_connections_core::{fuse, map};
 use serde_json::json;
 
-use crate::{Connections, failed, store_failed};
+use crate::{Connections, store_failed};
 
 /// Memo kind of the fusion rules the kept edges were made by.
 const FUSED: &str = "fuse";
@@ -196,7 +196,7 @@ impl Connections {
         let p = t
             .profile_data(q.paper)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NO_PROFILE, "profile the paper first"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_PROFILE, "profile the paper first"))?;
         let Some(model) = p.embedder.clone() else {
             return Ok(Vec::new());
         };

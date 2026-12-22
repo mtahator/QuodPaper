@@ -330,7 +330,7 @@ impl Connections {
         }
         let (text, lines) = self.paper_text(cx, paper).await?;
         if text.paragraphs.is_empty() {
-            return Err(crate::failed("no_text", "the paper has no text"));
+            return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
         let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());

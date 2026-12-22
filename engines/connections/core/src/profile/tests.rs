@@ -32,7 +32,7 @@ fn text(paragraphs: Vec<TextParagraph>) -> PaperText {
 #[test]
 fn sentences_do_not_end_at_abbreviations() {
     let t = "We follow Smith et al. [3] here. See Eq. (4) and Fig. 2 for details. The end.";
-    let s: Vec<&str> = sentences(t).iter().map(|(a, b)| &t[*a..*b]).collect();
+    let s: Vec<&str> = sentences(t).into_iter().map(|r| &t[r]).collect();
     assert_eq!(
         s,
         [

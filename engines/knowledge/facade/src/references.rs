@@ -15,6 +15,7 @@ use ep_knowledge_contract::{
     ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer, SensitivityRequest, Work,
     WorkIds, WorkLinks, WorkRequest, errors, events,
 };
+use ep_text::ids;
 use ep_workspace_contract::{Paper, PaperDigest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -111,8 +112,8 @@ fn tidy_title(s: &str) -> String {
 }
 
 fn entry_work(r: &Reference) -> Work {
-    let doi = r.doi.as_deref().map(parse::clean_doi);
-    let arxiv = r.arxiv.as_deref().map(parse::clean_arxiv);
+    let doi = r.doi.as_deref().and_then(ids::doi);
+    let arxiv = r.arxiv.as_deref().and_then(ids::arxiv);
     Work {
         links: WorkLinks {
             pdf: arxiv.as_ref().map(|a| format!("https://arxiv.org/pdf/{a}")),
@@ -163,8 +164,7 @@ fn in_library(w: &Work, papers: &[Paper]) -> Option<PaperId> {
     papers
         .iter()
         .find(|p| {
-            (w.ids.doi.is_some()
-                && p.doi.as_deref().map(parse::clean_doi).as_deref() == w.ids.doi.as_deref())
+            (w.ids.doi.is_some() && p.doi.as_deref().and_then(ids::doi) == w.ids.doi)
                 || p.title.as_deref().is_some_and(|t| {
                     t.split_whitespace().count() >= 3 && parse::same_work(t, None, w)
                 })

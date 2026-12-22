@@ -8,9 +8,6 @@ use ep_connections_contract::profile::{Mention, ParagraphRole, Profile};
 use crate::card::found;
 use crate::names;
 
-/// Bump when the prompt or the merge changes: kept answers are asked again.
-pub const PROMPT_VERSION: u32 = 1;
-
 /// Words of the paper the model is given, about.
 const READ_WORDS: usize = 1500;
 
@@ -19,19 +16,6 @@ const MOST: usize = 6;
 
 /// The answer's JSON schema.
 pub const SCHEMA: &str = r#"{"type":"object","properties":{"methods":{"type":"array","maxItems":6,"items":{"type":"object","properties":{"name":{"type":"string"},"quote":{"type":"string"}},"required":["name","quote"]}}},"required":["methods"]}"#;
-
-/// The instructions.
-#[must_use]
-pub fn system() -> String {
-    "You read the opening and the method part of a research paper, given as data. List the \
-     methods, algorithms or numerical techniques this paper itself uses or proposes to get \
-     its results: not ones it only mentions, compares with or cites. Give each by the name \
-     the paper uses (\"proper orthogonal decomposition\", \"finite element method\"), and a \
-     quote: one sentence copied exactly from the data that shows the paper uses it, with the \
-     name in it. At most six, the most central first. If the data names none, give an empty \
-     list. Answer JSON only."
-        .to_owned()
-}
 
 /// The user message and the data: the paper's title, its abstract, then its method part.
 #[must_use]

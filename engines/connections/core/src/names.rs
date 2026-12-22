@@ -26,6 +26,8 @@ pub fn spaced(text: &str) -> String {
     format!(" {} ", w.join(" "))
 }
 
+// own copy: not `ep_text::fold`. Keys are also node ids kept on disk, and the words of a PDF
+// need their own repairs (loose accents, lost ligatures, "A*").
 /// The words of a text, lower case, accents out; dashes, hyphens, slashes and punctuation split
 /// words; a possessive `'s` is dropped.
 #[must_use]

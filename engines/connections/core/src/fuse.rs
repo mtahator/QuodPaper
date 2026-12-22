@@ -324,9 +324,9 @@ fn equation_as_written(e: &ProfileEquation) -> String {
     } else {
         e.latex.clone()
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = ep_text::squash(&text);
     if text.chars().count() > 90 {
-        format!("{}…", text.chars().take(89).collect::<String>())
+        format!("{}…", ep_text::head(&text, 89))
     } else {
         text
     }

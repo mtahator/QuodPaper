@@ -1412,8 +1412,10 @@ dependencies = [
  "ep-connections-contract",
  "ep-connections-core",
  "ep-document-contract",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-knowledge-contract",
+ "ep-text",
  "ep-workspace-contract",
  "parking_lot 0.13.0",
  "serde",
@@ -1694,6 +1696,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "ep-knowledge-contract",
+ "ep-text",
  "fastrand",
  "futures",
  "http-body-util",

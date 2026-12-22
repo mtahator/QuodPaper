@@ -12,11 +12,12 @@ use ep_connections_contract::work::{CardOf, CardRequest, ExplainRequest, MethodC
 use ep_connections_contract::{Edge, ExplanationDropped, PaperId, errors};
 use ep_connections_core::ports::Tables;
 use ep_connections_core::{card, explain, own};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Models, Role, Runs, Sensitivity};
+use ep_inference_client::{Ask, PromptAsset};
+use ep_inference_contract::{Models, Runs, Sensitivity};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{Connections, failed, store_failed};
+use crate::{Connections, store_failed};
 
 /// Of a paper's method sections, the one that names its own methods most, when one does.
 fn own_section(
@@ -49,12 +50,20 @@ fn own_section(
     }
 }
 
-/// Room for an explanation's answer: one sentence and its quote numbers.
-const EXPLAIN_TOKENS: u32 = 400;
-/// Room for the answer of the paper's own methods: six names and their sentences.
-const OWN_TOKENS: u32 = 700;
-/// Room for a method card's answer (design §20.7).
-const CARD_TOKENS: u32 = 2000;
+/// What the models are told, with its versions and the room each answer is given.
+static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
+
+/// A question of the engine with the prompt called `name`, for JSON of this schema. Nobody is
+/// waiting: what a person asks of a model goes first.
+fn ask(name: &str, question: String, data: String, schema: &str) -> Result<Ask, CommandError> {
+    let mut ask = Ask::prompt("connections", PROMPTS.get(name)?, question)
+        .data(data)
+        .background(true);
+    if let Ok(schema) = serde_json::from_str(schema) {
+        ask = ask.schema(schema);
+    }
+    Ok(ask)
+}
 
 /// FNV-1a of a text, for memo keys.
 fn hash(s: &str) -> String {
@@ -160,51 +169,6 @@ impl Connections {
         }
     }
 
-    /// One structured model call.
-    /// `answer`: the answer's JSON schema and the room it is given, in tokens.
-    async fn complete(
-        &self,
-        cx: &Cx,
-        system: String,
-        user: String,
-        data: String,
-        answer: (&str, u32),
-        sensitivity: Sensitivity,
-    ) -> Result<LlmResponse, CommandError> {
-        let (schema, max_tokens) = answer;
-        let mut req = LlmRequest::new(
-            "connections",
-            vec![
-                Message {
-                    role: Role::System,
-                    content: system,
-                },
-                Message {
-                    role: Role::User,
-                    content: user,
-                },
-            ],
-        );
-        req.data = Some(data);
-        req.schema = serde_json::from_str(schema).ok();
-        req.sensitivity = sensitivity;
-        req.background = true;
-        req.limits.max_tokens = max_tokens;
-        req.limits.temperature = 0.0;
-        self.call(
-            cx,
-            "inference.complete",
-            serde_json::to_value(&req).map_err(|e| failed("input", e))?,
-        )
-        .await
-        .map_err(|e| match e {
-            CommandError::Failed { kind, message } if kind == "no_model" => {
-                failed(errors::NO_MODEL, message)
-            }
-            other => other,
-        })
-    }
-
     /// The paper's own methods as the local model reads them (design §20.8), merged into its
     /// profile; asked once per text and kept. With no model, or a failed call, the profile
     /// stays as code read it.
@@ -232,7 +196,7 @@ impl Connections {
         let (user, data) = own::prompt(p);
         let key = format!(
             "{}:{}",
-            own::PROMPT_VERSION,
+            PROMPTS.get("own_methods")?.version,
             hash(&format!("{user}\n{data}"))
         );
         let models = self.models_asked(cx).await;
@@ -241,17 +205,9 @@ impl Connections {
             kept
         } else {
             let sensitivity = self.sensitivity(cx, &[p.paper]).await;
-            match self
-                .complete(
-                    cx,
-                    own::system(),
-                    user,
-                    data,
-                    (own::SCHEMA, OWN_TOKENS),
-                    sensitivity,
-                )
-                .await
-            {
+            let _mark = self.model.mark(cx, sensitivity);
+            let question = ask("own_methods", user, data, own::SCHEMA)?;
+            match self.model.text(cx, question).await {
                 Ok(r) => {
                     keep_answer(t, "own_methods", &key, models, &r.content)?;
                     r.content
@@ -287,7 +243,9 @@ impl Connections {
                     .await?
                     .profile_data(*paper)
                     .map_err(store_failed)?
-                    .ok_or_else(|| failed(errors::NO_PROFILE, "profile the paper first"))?;
+                    .ok_or_else(|| {
+                        CommandError::failed(errors::NO_PROFILE, "profile the paper first")
+                    })?;
                 let mut by: BTreeMap<(u32, String), String> = BTreeMap::new();
                 for x in &p.paragraphs {
                     let wanted = match paragraph {
@@ -319,19 +277,21 @@ impl Connections {
                 let pages = self
                     .packs
                     .pages(pack)
-                    .map_err(|e| failed(errors::NO_PACK, e))?;
+                    .map_err(|e| CommandError::failed(errors::NO_PACK, e))?;
                 let (ix, page) = pages
                     .iter()
                     .enumerate()
                     .find(|(_, p)| p.title == *title)
-                    .ok_or_else(|| failed(errors::NOT_FOUND, format!("no page {title}")))?;
+                    .ok_or_else(|| {
+                        CommandError::failed(errors::NOT_FOUND, format!("no page {title}"))
+                    })?;
                 let info = self
                     .packs
                     .packs()
                     .map_err(store_failed)?
                     .into_iter()
                     .find(|p| p.id == *pack)
-                    .ok_or_else(|| failed(errors::NO_PACK, pack.clone()))?;
+                    .ok_or_else(|| CommandError::failed(errors::NO_PACK, pack.clone()))?;
                 let mut by: BTreeMap<u16, String> = BTreeMap::new();
                 for n in 0..u32::try_from(info.paragraphs).unwrap_or(u32::MAX) {
                     let Some(par) = self.packs.paragraph(pack, n).map_err(store_failed)? else {
@@ -376,7 +336,7 @@ impl Connections {
     pub(crate) async fn card(&self, cx: &Cx, i: &CardRequest) -> Result<MethodCard, CommandError> {
         let sections = self.card_sections(cx, &i.of).await?;
         if sections.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_FOUND,
                 "no method section to make a card of",
             ));
@@ -385,7 +345,8 @@ impl Connections {
             let _ = writeln!(all, "{t}\n{s}");
             all
         });
-        let key = format!("{}:{}", card::PROMPT_VERSION, hash(&all));
+        let prompt = PROMPTS.get("card")?.version;
+        let key = format!("{prompt}:{}", hash(&all));
         let t = self.tables(cx).await?;
         let models = self.models_asked(cx).await;
         let models = models.as_deref();
@@ -404,22 +365,14 @@ impl Connections {
         } else {
             self.sensitivity(cx, &papers).await
         };
+        let _mark = self.model.mark(cx, sensitivity);
         let mut parts = Vec::new();
         let mut dropped = 0;
         let mut model = String::new();
         for (title, text) in &sections {
             for w in card::windows(text) {
-                let r = self
-                    .complete(
-                        cx,
-                        card::system(),
-                        card::user(title),
-                        w.to_owned(),
-                        // A card asks for ten fields, each with its quote (design §20.7).
-                        (card::SCHEMA, CARD_TOKENS),
-                        sensitivity,
-                    )
-                    .await?;
+                let question = ask("card", card::user(title), w.to_owned(), card::SCHEMA)?;
+                let r = self.model.text(cx, question).await?;
                 model.clone_from(&r.model);
                 let a: CardAnswer =
                     serde_json::from_str(&r.content).unwrap_or(CardAnswer { lines: vec![] });
@@ -439,9 +392,9 @@ impl Connections {
             lines: card::reduce(parts),
             dropped,
             model,
-            prompt: card::PROMPT_VERSION,
+            prompt,
         };
-        let kept = serde_json::to_string(&c).map_err(|e| failed("output", e))?;
+        let kept = serde_json::to_string(&c).map_err(|e| CommandError::failed("output", e))?;
         keep_answer(&t, "card", &key, models, &kept)?;
         Ok(c)
     }
@@ -450,14 +403,13 @@ impl Connections {
     #[allow(clippy::many_single_char_names)] // i, t, e, s, m: input, tables, edge, section, model
     pub(crate) async fn explain(&self, cx: &Cx, i: &ExplainRequest) -> Result<Edge, CommandError> {
         let t = self.tables(cx).await?;
-        let mut e = t
-            .edge(&i.id)
-            .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NOT_FOUND, format!("no connection {}", i.id)))?;
+        let mut e = t.edge(&i.id).map_err(store_failed)?.ok_or_else(|| {
+            CommandError::failed(errors::NOT_FOUND, format!("no connection {}", i.id))
+        })?;
         let (user, data) = explain::prompt(&e);
         let key = format!(
             "{}:{}",
-            explain::PROMPT_VERSION,
+            PROMPTS.get("explain")?.version,
             hash(&format!("{user}\n{data}"))
         );
         let models = self.models_asked(cx).await;
@@ -476,16 +428,9 @@ impl Connections {
             return Ok(e);
         }
         let sensitivity = self.sensitivity(cx, &[e.a, e.b]).await;
-        let r = self
-            .complete(
-                cx,
-                explain::system(),
-                user,
-                data,
-                (explain::SCHEMA, EXPLAIN_TOKENS),
-                sensitivity,
-            )
-            .await?;
+        let _mark = self.model.mark(cx, sensitivity);
+        let question = ask("explain", user, data, explain::SCHEMA)?;
+        let r = self.model.text(cx, question).await?;
         let verdict = match serde_json::from_str::<ExplainAnswer>(&r.content) {
             Ok(a) => explain::checked(&e, a.related, &a.sentence, &a.quotes),
             Err(_) => Err(ExplanationDropped::Unreadable),
@@ -511,5 +456,32 @@ impl Connections {
         keep_answer(&t, "explanation", &key, models, &kept)?;
         t.put_edge(&e).map_err(store_failed)?;
         Ok(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::{PROMPTS, card};
+
+    #[test]
+    fn every_prompt_asked_for_is_there_with_the_room_of_its_answer() {
+        assert_eq!(
+            PROMPTS.all().unwrap().names().collect::<Vec<_>>(),
+            ["card", "explain", "own_methods"]
+        );
+        for name in ["card", "explain", "own_methods"] {
+            assert!(PROMPTS.get(name).unwrap().tokens.is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_prompt_names_every_field_and_the_schema_parses_as_text() {
+        let s = &PROMPTS.get("card").unwrap().system;
+        for (_, n) in card::FIELDS {
+            assert!(s.contains(&format!("- {n}:")));
+            assert!(card::SCHEMA.contains(&format!("\"{n}\"")));
+        }
     }
 }
