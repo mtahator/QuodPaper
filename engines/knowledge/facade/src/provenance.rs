@@ -59,12 +59,10 @@ fn sources(turn: &ChatTurn) -> Vec<SourceRef> {
         .collect()
 }
 
+/// An id no other entry has. The whole id counts: the first digits of one are its time, the same
+/// for two entries of one moment.
 fn entry_id(cx: &Cx) -> String {
-    format!(
-        "p-{}-{}",
-        cx.clock.now_ms(),
-        &cx.ids.next().simple().to_string()[..8]
-    )
+    format!("p-{}-{}", cx.clock.now_ms(), cx.ids.next().simple())
 }
 
 /// A short line for what an annotation edit did ("added highlight on p. 3: “…”").
@@ -329,6 +327,18 @@ mod ep_annotation_events {
 mod tests {
     use super::*;
     use ep_knowledge_contract::{OutsideSource, WebSource};
+
+    #[test]
+    fn entries_of_one_moment_have_their_own_ids() {
+        let cx = Cx::new(
+            Actor::System,
+            Uuid::nil(),
+            Arc::new(SystemClock),
+            Arc::new(RandomIds),
+        );
+        let ids: std::collections::HashSet<String> = (0..1000).map(|_| entry_id(&cx)).collect();
+        assert_eq!(ids.len(), 1000);
+    }
 
     #[test]
     fn an_answer_is_kept_with_what_it_was_made_from() {

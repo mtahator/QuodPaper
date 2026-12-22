@@ -1,7 +1,9 @@
 //! Making the digest of a paper (contract: *The digest*, *How a summary is made right*).
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{Contents, DocInfo, LinkTarget, ObjectKind, OutlineItem, PageText};
+use ep_document_contract::{
+    Contents, LinkTarget, ObjectKind, OutlineItem, PageText, PaperText, TextRange,
+};
 use ep_inference_client::Said;
 use ep_knowledge_contract::{
     DIGEST_VERSION, Digest, Kind, Level, ObjectDigest, Quote, Role, SectionDigest, Source, errors,
@@ -117,50 +119,34 @@ pub struct Item {
 }
 
 impl Knowledge {
-    /// The text of every page, with its boxes (an empty page where it cannot be read).
+    /// The text of every page, with its boxes (empty where a page cannot be read). Running heads,
+    /// page numbers and side strips are not the paper's text: they are blanked with spaces, so
+    /// passages leave them out and character offsets stay where they were.
     pub(crate) async fn page_texts(
         &self,
         cx: &Cx,
         file: &BlobRef,
     ) -> Result<Vec<PageText>, CommandError> {
-        let info: DocInfo = self
-            .call(cx, "document.info", json!({ "file": file }))
+        let read: PaperText = self
+            .call(
+                cx,
+                "document.paper_text",
+                json!({ "file": file, "background": true }),
+            )
             .await?;
-        let mut pages = Vec::with_capacity(info.pages as usize);
-        for p in 1..=info.pages {
-            let t: Result<PageText, _> = self
-                .call(
-                    cx,
-                    "document.text",
-                    json!({ "file": file, "page": p, "background": true }),
-                )
-                .await;
-            match t {
-                Ok(t) => pages.push(t),
-                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                Err(_) => pages.push(PageText {
-                    page: p,
-                    text: String::new(),
-                    boxes: vec![],
-                    words: vec![],
-                    lines: vec![],
-                    unknown: 0,
-                }),
-            }
-        }
+        let pages: Vec<PageText> = read
+            .pages
+            .into_iter()
+            .map(|p| PageText {
+                text: blank(&p.text.text, &p.furniture),
+                ..p.text
+            })
+            .collect();
         if pages.iter().all(|p| p.text.trim().is_empty()) {
             return Err(CommandError::failed(
                 errors::NO_TEXT,
                 "this document has no text",
             ));
-        }
-        // Running heads, page numbers and side strips are not the paper's text: blank them with
-        // spaces, so passages leave them out and character offsets stay where they were.
-        let furniture: Result<ep_document_contract::Furniture, _> = self
-            .call(cx, "document.furniture", json!({ "file": file }))
-            .await;
-        if let Ok(f) = furniture {
-            blank(&mut pages, &f.lines);
         }
         Ok(pages)
     }
@@ -556,23 +542,13 @@ impl Knowledge {
     }
 }
 
-/// Replace the characters of furniture lines with spaces (line breaks stay).
-fn blank(pages: &mut [PageText], lines: &[ep_document_contract::FurnitureLine]) {
-    for l in lines {
-        let Some(p) = pages.iter_mut().find(|p| p.page == l.rect.page) else {
-            continue;
-        };
-        let (a, b) = (l.start as usize, l.end as usize);
-        if a >= b {
-            continue;
-        }
-        p.text = p
-            .text
-            .chars()
-            .enumerate()
-            .map(|(i, c)| if i >= a && i < b && c != '\n' { ' ' } else { c })
-            .collect();
-    }
+/// A text with the characters of these ranges replaced by spaces (line breaks stay).
+fn blank(text: &str, ranges: &[TextRange]) -> String {
+    let inside = |i: u32| ranges.iter().any(|r| (r.start..r.end).contains(&i));
+    (0u32..)
+        .zip(text.chars())
+        .map(|(i, c)| if c != '\n' && inside(i) { ' ' } else { c })
+        .collect()
 }
 
 #[cfg(test)]
@@ -581,29 +557,9 @@ mod furniture_tests {
 
     #[test]
     fn furniture_is_blanked_and_offsets_stay() {
-        let mut pages = vec![PageText {
-            page: 2,
-            text: "Journal of Things 12\nBody text here.\n".into(),
-            boxes: vec![],
-            words: vec![],
-            lines: vec![],
-            unknown: 0,
-        }];
-        let line = ep_document_contract::FurnitureLine {
-            rect: ep_types::PageRect {
-                page: 2,
-                x0: 0.0,
-                y0: 0.0,
-                x1: 1.0,
-                y1: 1.0,
-            },
-            start: 0,
-            end: 20,
-            text: "Journal of Things 12".into(),
-        };
-        blank(&mut pages, &[line]);
+        let head = TextRange { start: 0, end: 20 };
         assert_eq!(
-            pages[0].text,
+            blank("Journal of Things 12\nBody text here.\n", &[head]),
             format!("{}\nBody text here.\n", " ".repeat(20))
         );
     }

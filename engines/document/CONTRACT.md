@@ -49,7 +49,7 @@ The PDF backend is the `PdfBackend` port; the `PDFium` adapter owns one thread, 
 
 ### The whole text (`document.paper_text`, experimental, T1)
 For every user of "the text of the paper", so that none rebuilds it page by page.
-- `PaperPage` = the fields of `PageText` (exactly what `document.text` gives: nothing blanked or joined), plus `source: pdf | ocr | unread` (`unread`: a scanned page not yet recognised; this command does not run OCR) and `furniture: [TextRange { start, end }]`.
+- `PaperPage` = the fields of `PageText` (exactly what `document.text` gives: nothing blanked or joined), plus `source: pdf | ocr | unread` (`unread`: a scanned page not yet recognised, or a damaged one; this command does not run OCR) and `furniture: [TextRange { start, end }]`.
 - `PaperHeading { number, title, depth, page, start, end }`: the heading line in that page's text; a section runs to the next heading. The reference list is always a section.
 - **All positions are characters** (Unicode scalar values, not bytes) in that page's `text`, as in `TextSpan`; `boxes` has one entry per character.
 - `text_only: true`: `boxes` and `words` are empty.

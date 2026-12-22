@@ -487,17 +487,34 @@ impl Document {
         let mut pages = Vec::with_capacity(g.len());
         let mut sources = Vec::with_capacity(g.len());
         let mut image_only = Vec::new();
+        let mut damaged = 0;
         for (i, geom) in g.iter().enumerate() {
             if cancelled() {
                 return Err(CommandError::Cancelled);
             }
             let idx = u32::try_from(i).unwrap_or(u32::MAX);
-            let (text, source) = self.read_page(&file.hash, path, geom, idx)?;
+            let (text, source) = match self.read_page(&file.hash, path, geom, idx) {
+                // One damaged page does not lose the others. Any other failure may pass, so
+                // nothing is made of it.
+                Err(CommandError::Failed { kind, message }) if kind == errors::UNREADABLE => {
+                    tracing::info!(page = idx + 1, %message, "a page without text");
+                    damaged += 1;
+                    let empty = ep_document_core::pdf::page_text(idx + 1, geom, &[]);
+                    (Arc::new(empty), TextSource::Unread)
+                }
+                r => r?,
+            };
             if source != TextSource::Pdf {
                 image_only.push(idx + 1);
             }
             pages.push(text);
             sources.push(source);
+        }
+        if damaged > 0 && damaged == g.len() {
+            return Err(CommandError::failed(
+                errors::UNREADABLE,
+                "no page of this PDF can be read",
+            ));
         }
         let all: Vec<Vec<Line>> = pages.iter().map(|p| core::lines(p)).collect();
         let sizes: Vec<_> = g.iter().map(PageGeom::size).collect();

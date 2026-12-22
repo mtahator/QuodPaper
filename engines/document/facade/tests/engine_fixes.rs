@@ -10,7 +10,9 @@ use ep_bus::cache::{ResultCache, cache_key};
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_document_core::intel::ocr::{OcrEngine, OcrLine, OcrWord};
-use ep_document_core::pdf::Bitmap;
+use ep_document_core::pdf::{
+    BackendError, Bitmap, PageGeom, PdfBackend, RawBookmark, RawChar, RawLink,
+};
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::{Value, json};
 
@@ -80,14 +82,17 @@ fn pdf(path: &Path, pages: &[Vec<Line>]) -> BlobRef {
     }
 }
 
+/// `PDFium`, started once for all tests.
+fn backend() -> Option<Arc<dyn PdfBackend>> {
+    static P: std::sync::OnceLock<Option<Arc<dyn PdfBackend>>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        ep_testkit::pdfium().map(|dir| ep_document::start_pdfium(&dir).expect("pdfium"))
+    })
+    .clone()
+}
+
 fn engine(file: &Path, cache: &Path, project: Option<&Path>) -> Option<(Arc<Document>, Arc<Bus>)> {
-    static P: std::sync::OnceLock<Option<Arc<dyn ep_document::Backend>>> =
-        std::sync::OnceLock::new();
-    let backend = P
-        .get_or_init(|| {
-            ep_testkit::pdfium().map(|dir| ep_document::start_pdfium(&dir).expect("pdfium"))
-        })
-        .clone()?;
+    let backend = backend()?;
     let blobs = Arc::new(OneFile {
         file: file.to_path_buf(),
         project: project.map(Path::to_path_buf),
@@ -570,4 +575,65 @@ async fn paper_text_gives_every_page_with_furniture_and_headings() {
     let after = ok(&bus, "document.paper_text", ask).await;
     assert_eq!(after["pages"][3]["source"], "ocr", "{after}");
     assert_ne!(after["text_version"], first["text_version"]);
+}
+
+/// `PDFium`, but the second page is damaged, or the program is slow there.
+struct SecondPage(Arc<dyn PdfBackend>, fn() -> BackendError);
+
+impl PdfBackend for SecondPage {
+    fn info(&self, file: &Path) -> Result<(Vec<PageGeom>, bool), BackendError> {
+        self.0.info(file)
+    }
+    fn chars(&self, file: &Path, index: u32) -> Result<Vec<RawChar>, BackendError> {
+        if index == 1 {
+            return Err(self.1());
+        }
+        self.0.chars(file, index)
+    }
+    fn render(&self, file: &Path, index: u32, width_px: u32) -> Result<Bitmap, BackendError> {
+        self.0.render(file, index, width_px)
+    }
+    fn outline(&self, file: &Path) -> Result<Vec<RawBookmark>, BackendError> {
+        self.0.outline(file)
+    }
+    fn links(&self, file: &Path, index: u32) -> Result<Vec<RawLink>, BackendError> {
+        self.0.links(file, index)
+    }
+}
+
+#[tokio::test]
+async fn one_damaged_page_does_not_lose_the_others() {
+    let Some(pdfium) = backend() else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("p.pdf");
+    let words = |t| vec![(72.0, 80.0, 12.0, t)];
+    let file = pdf(
+        &path,
+        &[
+            words("The first page has enough words to be read"),
+            words("The second page has enough words too"),
+            words("The third page has enough words to be read"),
+        ],
+    );
+    let ask = json!({ "file": file });
+    let read = async |why: fn() -> BackendError, cache: &str| {
+        let blobs = Arc::new(OneFile {
+            file: path.clone(),
+            project: None,
+        });
+        let pages = Arc::new(SecondPage(pdfium.clone(), why));
+        let doc = Document::new(blobs, Some(pages), Some(&tmp.path().join(cache))).unwrap();
+        let bus = Arc::new(Bus::default());
+        doc.register(&bus).unwrap();
+        call(&bus, "document.paper_text", ask.clone()).await
+    };
+    let got = read(|| BackendError::Unreadable("cut off".into()), "a")
+        .await
+        .unwrap();
+    assert_eq!(got["pages"][1]["text"], "");
+    assert_eq!(got["pages"][1]["source"], "unread");
+    let third = got["pages"][2]["text"].as_str().unwrap();
+    assert!(third.contains("third page"), "{third}");
+    // What may pass is not taken for a page without text.
+    assert!(read(|| BackendError::Timeout, "b").await.is_err());
 }
