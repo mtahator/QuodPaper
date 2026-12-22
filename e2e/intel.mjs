@@ -196,7 +196,7 @@ await suite("intel", async (t) => {
         const info = await bus("document.info", { file: paper.file });
         let all = "";
         for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\\n";
-        const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
+        const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ");
         const text = squash(all);
         return { lines: card.lines.length, missing: card.lines.filter((l) => !text.includes(squash(l.quote)) || !l.quote.includes(l.value)).map((l) => l.value), fields: [...new Set(card.lines.map((l) => l.field))] };
       })()`);
@@ -206,7 +206,7 @@ await suite("intel", async (t) => {
         const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });
         const paper = ((p) => (p.find((x) => x.original_name === "arxiv-2111.12066v2.pdf") ?? p[0]))(await bus("workspace.list_papers", {}));
         const g = await bus("understanding.glossary", { file: paper.file });
-        const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ");
+        const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ");
         const bad = [];
         for (const e of g.entries.filter((e) => e.kind === "abbreviation")) {
           const text = squash((await bus("document.text", { file: paper.file, page: e.page })).text);
@@ -223,7 +223,7 @@ await suite("intel", async (t) => {
         const info = await bus("document.info", { file: paper.file });
         let all = "";
         for (let p = 1; p <= Math.min(info.pages, 60); p += 1) all += (await bus("document.text", { file: paper.file, page: p })).text + "\\n";
-        const squash = (x) => x.split(/\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
+        const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ").replace(/\u00ad/g, "");
         const text = squash(all);
         const outline = await bus("knowledge.outline", { paper: paper.id, fresh: true });
         const bullets = outline.sections.flatMap((x) => x.bullets);

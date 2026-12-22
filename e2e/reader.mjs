@@ -84,7 +84,7 @@ await suite("reader", async (t) => {
       document.querySelector(".pane.focused .scroller").dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
       return dt.getData("text/plain");
     })()`);
-    check("copy_from_engine", typeof copied === "string" && copied.split(" ").length >= 10 && !copied.includes("\\n"), copied);
+    check("copy_from_engine", typeof copied === "string" && copied.split(" ").length >= 10 && !copied.includes("\n"), copied);
 
     // Split view, then the dark theme, then a screenshot.
     await s.js(`document.querySelector('.topbar [aria-label="Split view"]').click()`);

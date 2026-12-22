@@ -1,0 +1,27 @@
+// What `perf.mjs` holds a measurement to. Only budgets the project has written down and measured:
+// no long task over 100 ms while scrolling (ADR-003, amendment 1; P1.M2.VW), less than 150 MB for
+// a paper of about 30 pages (P1.M2.VW; reader-parity `acc.memory`), the first page within 1 s
+// (design language §17.3). Slow frames and blank pages during a flick are reported, not judged:
+// no number for them is agreed.
+
+export const BUDGETS = { first_page_ms: 1000, longest_task_ms: 100, memory_mb: 150, memory_up_to_pages: 35 };
+
+const number = (v) => typeof v === "number" && Number.isFinite(v);
+
+/** The verdicts for one paper's measurement. A measurement that failed or lacks a value fails
+ * every budget: what was not measured is not known to be within it. */
+export function judgePerf(r) {
+  const measured =
+    !!r && !r.error &&
+    ["pages", "scroll_steps", "first_page_ms", "longest_task_ms", "canvas_mb", "js_heap_mb"].every((k) => number(r[k])) &&
+    r.pages > 0 && (r.pages === 1 || r.scroll_steps > 0) && r.drawn_by !== "nothing";
+  const memory = measured ? r.js_heap_mb + r.canvas_mb : null;
+  return {
+    measured,
+    first_page: measured && r.first_page_ms < BUDGETS.first_page_ms,
+    long_tasks: measured && r.longest_task_ms <= BUDGETS.longest_task_ms,
+    // The budget is for a paper of that size; a longer one is reported only.
+    memory: measured && (r.pages > BUDGETS.memory_up_to_pages || memory < BUDGETS.memory_mb),
+    memory_mb: memory,
+  };
+}
