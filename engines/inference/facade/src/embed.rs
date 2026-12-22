@@ -118,6 +118,8 @@ impl Inference {
             && s.config().model == model.path
             && s.is_running().await
         {
+            // In use from now on: it is not stopped as unused before the texts arrive.
+            *self.embed_used.lock() = Instant::now();
             return Ok(s);
         }
         let (backend, exe) = self.runtime();

@@ -15,6 +15,7 @@ use ep_inference_core::{
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ep_os::{ChildProcess, ProcessSpawner, ProcessSpec};
 use tokio::sync::Mutex;
@@ -71,6 +72,9 @@ pub struct LlamaCppSidecar {
     config: Config,
     spawner: Arc<dyn ProcessSpawner>,
     running: Mutex<Option<Running>>,
+    /// Ended on purpose: only [`LlamaCppSidecar::start`] starts it again. Changed while `running` is
+    /// locked.
+    stopped: AtomicBool,
 }
 
 impl LlamaCppSidecar {
@@ -82,6 +86,7 @@ impl LlamaCppSidecar {
             config,
             spawner,
             running: Mutex::new(None),
+            stopped: AtomicBool::new(false),
         }
     }
 
@@ -97,12 +102,16 @@ impl LlamaCppSidecar {
     /// The build or model is missing, or it did not become ready.
     pub async fn start(&self) -> Result<Duration, BackendError> {
         let mut g = self.running.lock().await;
+        self.stopped.store(false, Ordering::SeqCst);
         self.ensure(&mut g).await
     }
 
-    /// Stop it.
+    /// Stop it. A question that comes later fails; it does not start the model again, which would
+    /// take the memory of the one that came in its place.
     pub async fn stop(&self) {
-        if let Some(mut r) = self.running.lock().await.take() {
+        let mut g = self.running.lock().await;
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(mut r) = g.take() {
             let _ = r.child.kill();
         }
     }
@@ -129,6 +138,9 @@ impl LlamaCppSidecar {
     }
 
     async fn ensure(&self, g: &mut Option<Running>) -> Result<Duration, BackendError> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(BackendError::Failed("the model was stopped".into()));
+        }
         if let Some(r) = g.as_mut() {
             if matches!(r.child.try_wait(), Ok(None)) {
                 return Ok(Duration::ZERO);
@@ -546,7 +558,7 @@ mod tests {
     }
 
     use std::io::{Read, Write};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     use super::*;
     use ep_inference_contract::Message;
@@ -747,6 +759,23 @@ mod tests {
         let c = &b["messages"][1]["content"];
         assert_eq!(c[0]["image_url"]["url"], "data:image/png;base64,YWJj");
         assert_eq!(c[1]["text"], "What is it?");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_model_is_not_started_by_a_late_question() {
+        let (s, server) = sidecar(false);
+        s.start().await.unwrap();
+        s.stop().await;
+        // Such as the warm-up, which runs beside everything else.
+        let late = s.complete(&question(), &|_| {}, &|| false).await;
+        assert!(matches!(late, Err(BackendError::Failed(_))), "{late:?}");
+        assert!(s.embed(&["x".into()]).await.is_err());
+        assert_eq!(server.starts.load(Ordering::SeqCst), 1);
+        assert!(!s.is_running().await);
+        // Started again on purpose, it answers.
+        s.start().await.unwrap();
+        let c = s.complete(&question(), &|_| {}, &|| false).await.unwrap();
+        assert_eq!(c.text, "hi");
     }
 
     #[tokio::test]

@@ -692,6 +692,7 @@ practice: engine ai file setting
 - best: local-only text never goes to a remote backend — `test:local_only_never_goes_to_a_remote_backend`
 - best: the runtime listens on this machine only, with its own key — `test:the_sidecar_is_loopback_only_with_its_own_key`
 - best: a dead runtime is restarted once, then the call fails — `test:a_dead_sidecar_is_restarted_once`
+- best: a model stopped on purpose stays stopped, also when its warm-up comes late — `test:a_stopped_model_is_not_started_by_a_late_question`
 - best: its output is read defensively; letters split between reads stay whole — `test:sse_lines_are_read_defensively` `test:letters_split_between_reads_stay_whole`
 - best: the state can be asked while a model runs — `test:models_and_status_answer_while_a_model_runs`
 - best: models are found wherever they are in the folder, by what they are — `test:models_in_sub_folders_are_found_by_what_they_are` `test:folder_is_searched_with_its_sub_folders`
