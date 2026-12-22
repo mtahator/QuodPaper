@@ -27,6 +27,8 @@ export { t } from "./i18n";
 export type { MessageKey } from "./i18n";
 export { bind, chord, fieldKeeps, installKeymap, isTextField, primary } from "./keymap";
 export type { KeyLike } from "./keymap";
+export { AS_TEXT, kept, oneOf } from "./kept";
+export type { Codec, Kept } from "./kept";
 export { TEXT_SIZES, applySettings, density, sendKey, sends, setDensity, setSendKey, setTextSize, textSize } from "./settings";
 export type { Density, SendKey, TextSize } from "./settings";
 export { PAPERS, THEMES, THEME_PAPER, applyTheme, paper, paperChoice, setPaper, setTheme, theme } from "./theme";

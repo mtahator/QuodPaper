@@ -12,7 +12,7 @@
 import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
-import { Button, Icon, IconButton, Segmented, showToast, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
@@ -87,13 +87,7 @@ const sameWork = (a: DiscoveredWork["work"] | undefined, b: DiscoveredWork["work
 };
 type Mode = "flat" | "depth";
 
-const stored = (): Mode => {
-  try {
-    return globalThis.localStorage?.getItem("ep.discover-mode") === "depth" ? "depth" : "flat";
-  } catch {
-    return "flat";
-  }
-};
+const MODE = kept<Mode>("ep.discover-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
 
 export function DiscoverView(props: { paper: { id: string; title?: string | null; original_name?: string }; onClose: () => void }): JSX.Element {
   const [levels, setLevels] = createSignal<"1" | "2" | "3">("1");
@@ -218,14 +212,10 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     return t("discover.group_around", { name: first === undefined ? "" : shortTitle(title(first), 36) });
   };
 
-  const [mode, setModeSignal] = createSignal<Mode>(stored());
+  const [mode, setModeSignal] = createSignal<Mode>(MODE.read());
   const setMode = (m: Mode): void => {
     setModeSignal(m);
-    try {
-      globalThis.localStorage?.setItem("ep.discover-mode", m);
-    } catch {
-      // Not kept; the choice holds while the view is open.
-    }
+    MODE.write(m);
     setSpinning(m === "depth");
   };
   const [view, setView] = createSignal<View>(FITTED);

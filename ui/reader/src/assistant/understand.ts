@@ -4,32 +4,21 @@
 
 import { createSignal } from "solid-js";
 
-import { showToast, t } from "@quodpaper/kit";
+import { showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 
 import { onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { digestStatus, makeDigests, refreshDigests, stopDigests } from "./ask";
 import { languageModels, refreshLanguageModels } from "./explain";
 
-const KEY = "ep.understand";
-const read = (): boolean => {
-  try {
-    return globalThis.localStorage?.getItem(KEY) !== "off";
-  } catch {
-    return true;
-  }
-};
-const [on, setOnSignal] = createSignal(read());
+const KEPT = kept<"on" | "off">("ep.understand", "on", oneOf(["on", "off"]), AS_TEXT);
+const [on, setOnSignal] = createSignal(KEPT.read() !== "off");
 export { on as understandOn };
 
 /** Switch it on or off, from now on. */
 export function setUnderstandOn(v: boolean): void {
   setOnSignal(v);
-  try {
-    globalThis.localStorage?.setItem(KEY, v ? "on" : "off");
-  } catch {
-    // For this session.
-  }
+  KEPT.write(v ? "on" : "off");
   if (v) void makeDigests({ full: true });
   else void stopDigests();
 }

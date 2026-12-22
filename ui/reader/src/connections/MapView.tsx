@@ -8,7 +8,7 @@
 
 import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, Segmented, t } from "@quodpaper/kit";
+import { AS_TEXT, Button, Icon, IconButton, Segmented, kept, oneOf, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus } from "../host";
@@ -38,21 +38,8 @@ type Picked = { kind: "paper"; index: number } | { kind: "edge"; index: number }
 type Mode = "flat" | "depth";
 type Links = "strong" | "all";
 
-const stored = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
-  try {
-    const v = globalThis.localStorage?.getItem(key) as T | null;
-    return v && ok.includes(v) ? v : fallback;
-  } catch {
-    return fallback;
-  }
-};
-const keep = (key: string, v: string): void => {
-  try {
-    globalThis.localStorage?.setItem(key, v);
-  } catch {
-    // Not kept; the choice holds for this map.
-  }
-};
+const MODE = kept<Mode>("ep.map-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
+const LINKS = kept<Links>("ep.map-links", "strong", oneOf(["strong", "all"]), AS_TEXT);
 
 /** "1 paper" or "3 papers". */
 const count = (n: number, one: "map.n_papers_one" | "map.n_topics_one" | "map.n_links_one", many: "map.n_papers" | "map.n_topics" | "map.n_links"): string => (n === 1 ? t(one) : t(many, { n }));
@@ -93,16 +80,16 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     }
   };
 
-  const [mode, setModeSignal] = createSignal<Mode>(stored("ep.map-mode", ["flat", "depth"], "flat"));
+  const [mode, setModeSignal] = createSignal<Mode>(MODE.read());
   const setMode = (m: Mode): void => {
     setModeSignal(m);
-    keep("ep.map-mode", m);
+    MODE.write(m);
     setSpinning(m === "depth");
   };
-  const [links, setLinksSignal] = createSignal<Links>(stored("ep.map-links", ["strong", "all"], "strong"));
+  const [links, setLinksSignal] = createSignal<Links>(LINKS.read());
   const setLinks = (l: Links): void => {
     setLinksSignal(l);
-    keep("ep.map-links", l);
+    LINKS.write(l);
   };
   const [view, setView] = createSignal<View>(FITTED);
   const [camera, setCamera] = createSignal<Camera>(DEFAULT_CAMERA);

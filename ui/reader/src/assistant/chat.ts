@@ -2,6 +2,7 @@
 // made, and Stop. State lives outside the view so closing the panel does not lose an answer.
 
 import type { BusError, Chat, ChatInfo, ChatTurn, PaperScope } from "@quodpaper/bindings";
+import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
@@ -40,25 +41,14 @@ const [web, setWebSignal] = createSignal(readWeb());
 /** What an answer may stand on (design §17.19): a way of working, kept between windows. */
 export type ChatMode = "facts" | "understanding" | "quick_read";
 const MODES: readonly ChatMode[] = ["facts", "understanding", "quick_read"];
-function readMode(): ChatMode {
-  try {
-    const kept = globalThis.localStorage?.getItem("ep.chat-mode") as ChatMode | null;
-    return kept && MODES.includes(kept) ? kept : "facts";
-  } catch {
-    return "facts";
-  }
-}
-const [mode, setModeSignal] = createSignal<ChatMode>(readMode());
+const KEPT_MODE = kept<ChatMode>("ep.chat-mode", "facts", oneOf(MODES), AS_TEXT);
+const [mode, setModeSignal] = createSignal<ChatMode>(KEPT_MODE.read());
 
 export { asking, chat, chats, failure, mode, scope, web };
 
 export function setMode(m: ChatMode): void {
   setModeSignal(m);
-  try {
-    globalThis.localStorage?.setItem("ep.chat-mode", m);
-  } catch {
-    // A convenience.
-  }
+  KEPT_MODE.write(m);
 }
 
 export function setWeb(on: boolean): void {

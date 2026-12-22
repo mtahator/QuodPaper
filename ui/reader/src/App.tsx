@@ -18,6 +18,7 @@ import {
   THEMES,
   density,
   hideToast,
+  kept,
   openMenu,
   paperChoice,
   setDensity,
@@ -140,23 +141,12 @@ export function App(): JSX.Element {
     setPrinting(p);
   };
   // Share of the first pane in split view (design language §17.6), remembered.
-  const readSplit = (): number => {
-    try {
-      const v = Number(globalThis.localStorage?.getItem("ep.pane-split"));
-      return v >= 0.15 && v <= 0.85 ? v : 0.5;
-    } catch {
-      return 0.5;
-    }
-  };
-  const [split, setSplit] = createSignal(readSplit());
+  const keptSplit = kept("ep.pane-split", 0.5, (v) => typeof v === "number" && v >= 0.15 && v <= 0.85);
+  const [split, setSplit] = createSignal(keptSplit.read());
   // Pins are kept while their paper is open (plan C4).
   const saveSplit = (v: number): void => {
     setSplit(v);
-    try {
-      globalThis.localStorage?.setItem("ep.pane-split", String(v));
-    } catch {
-      // A convenience.
-    }
+    keptSplit.write(v);
   };
   let panesBox: HTMLDivElement | undefined;
   const dragSplit = (e: PointerEvent): void => {
