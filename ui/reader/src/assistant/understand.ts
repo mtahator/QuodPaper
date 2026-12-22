@@ -10,6 +10,7 @@ import { onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { digestStatus, makeDigests, refreshDigests, stopDigests } from "./ask";
 import { languageModels, refreshLanguageModels } from "./explain";
+import { needsModel } from "../shell/engine-call";
 
 const KEPT = kept<"on" | "off">("ep.understand", "on", oneOf(["on", "off"]), AS_TEXT);
 const [on, setOnSignal] = createSignal(KEPT.read() !== "off");
@@ -34,7 +35,7 @@ export function understandingNote(): string | null {
   const s = digestStatus();
   if (s?.waiting === "battery") return t("brain.battery");
   if (s?.running || !s?.error) return null;
-  return s.error === "no_model" || s.error === "no_runtime" ? t("brain.no_model") : s.error;
+  return needsModel(s.error ?? "") ? t("brain.no_model") : s.error;
 }
 
 const nameOf = (id: string): string => languageModels()?.models.find((m) => m.id === id)?.name ?? id;

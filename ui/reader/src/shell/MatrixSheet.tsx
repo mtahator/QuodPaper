@@ -13,6 +13,8 @@ import { bus, cancelCall } from "../host";
 import { type Cell, type Column, type MatrixKind, PRESETS, cellKey, matrixTable } from "../intel/matrix";
 import { exportTable } from "../intel/table-export";
 import { titleOf } from "../library";
+import { createCall } from "./engine-call";
+import { NoModel } from "./NoModel";
 
 const KINDS: MatrixKind[] = ["datasets", "metrics", "baselines", "hyperparameters", "population", "intervention", "comparison", "outcome"];
 
@@ -20,7 +22,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
   const [columns, setColumns] = createSignal<Column[]>(PRESETS[0]?.kinds.map((kind) => ({ kind })) ?? []);
   const [custom, setCustom] = createSignal("");
   const [cells, setCells] = createSignal<ReadonlyMap<string, Cell>>(new Map());
-  const [running, setRunning] = createSignal<string | null>(null);
+  const call = createCall(cancelCall);
   let stopped = false;
   const name = (c: Column): string => (c.kind === "custom" ? (c.question ?? "") : t(`matrix.kind.${c.kind}` as MessageKey));
   const has = (k: MatrixKind): boolean => columns().some((c) => c.kind === k);
@@ -37,8 +39,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
   };
   const stop = (): void => {
     stopped = true;
-    const id = running();
-    if (id) void cancelCall(id);
+    call.cancel();
   };
   onCleanup(stop);
   const fill = async (): Promise<void> => {
@@ -49,18 +50,13 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
         if (stopped) return;
         const key = cellKey(p.id, c);
         if (cells().has(key)) continue;
-        const id = crypto.randomUUID();
-        setRunning(id);
-        try {
-          const cell = await bus("knowledge.matrix_cell", { paper: p.id, column: cols[c] as Column }, { id });
-          setCells((m) => new Map(m).set(key, cell));
-        } catch (e) {
-          if (stopped) return;
-          props.onError(e);
+        const r = await call.run((id) => bus("knowledge.matrix_cell", { paper: p.id, column: cols[c] as Column }, { id }));
+        if (!r) return;
+        if (!r.ok) {
+          if (!stopped) props.onError(r.failure.cause);
           return;
-        } finally {
-          setRunning(null);
         }
+        setCells((m) => new Map(m).set(key, r.value));
       }
     }
   };
@@ -97,7 +93,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
             {t("table.save_as", { format: t("table.format.csv") })}
           </Button>
           <Show
-            when={running()}
+            when={call.busy()}
             fallback={
               <Button variant="primary" icon="sparkles" disabled={!canExplain() || columns().length === 0 || done() >= all()} onClick={() => void fill()}>
                 {done() > 0 ? t("matrix.go_on") : t("matrix.fill")}
@@ -111,7 +107,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
       }
     >
       <div class="matrix-sheet">
-        <fieldset class="matrix-columns" disabled={!!running()}>
+        <fieldset class="matrix-columns" disabled={call.busy()}>
           <legend>{t("matrix.columns")}</legend>
           <For each={KINDS}>
             {(k) => (
@@ -135,7 +131,9 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
           </form>
         </fieldset>
         <Show when={!canExplain()}>
-          <p class="muted">{t("ask.no_model")}</p>
+          <div class="muted">
+            <NoModel leave={props.onClose} />
+          </div>
         </Show>
         <p class="muted small" role="status">
           {t("matrix.progress", { done: done(), all: all() })} · {t("matrix.facts")}

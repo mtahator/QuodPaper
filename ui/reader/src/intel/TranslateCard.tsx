@@ -2,26 +2,24 @@
 // it lost named so it is read with care.
 
 import type { Translation } from "@quodpaper/bindings";
-import { BusError } from "@quodpaper/bindings";
 import { IconButton, Skeleton, t } from "@quodpaper/kit";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall } from "../host";
+import { createCall, needsModel } from "../shell/engine-call";
+import { NoModel } from "../shell/NoModel";
 
 const W = 420;
 
 export function TranslateCard(props: { paper: string; text: string; at: DOMRect; onClose: () => void }): JSX.Element {
   const [done, setDone] = createSignal<Translation | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
+  const call = createCall(cancelCall);
   onMount(() => {
-    const id = crypto.randomUUID();
-    let waiting = true;
-    void bus("understanding.translate", { text: props.text, paper: props.paper }, { id })
-      .then(setDone)
-      .catch((e) => setError(e instanceof BusError ? e.message : String(e)))
-      .finally(() => (waiting = false));
+    void call
+      .run((id) => bus("understanding.translate", { text: props.text, paper: props.paper }, { id }))
+      .then((r) => r?.ok && setDone(r.value));
     // Closed before the answer: the model stops working on it.
-    onCleanup(() => waiting && void cancelCall(id));
+    onCleanup(call.stop);
     const esc = (e: KeyboardEvent): void => {
       if (e.key === "Escape") props.onClose();
     };
@@ -36,7 +34,16 @@ export function TranslateCard(props: { paper: string; text: string; at: DOMRect;
         <strong>{t("translate.title")}</strong>
         <IconButton icon="x" size="sm" label={t("common.close")} onClick={props.onClose} />
       </div>
-      <Show when={!error()} fallback={<p class="muted">{error()}</p>}>
+      <Show
+        when={!call.error()}
+        fallback={
+          <div class="muted">
+            <Show when={needsModel(call.error()?.kind ?? "")} fallback={<p>{call.error()?.message}</p>}>
+              <NoModel leave={props.onClose} />
+            </Show>
+          </div>
+        }
+      >
         <Show when={done()} fallback={<Skeleton lines={3} />}>
           {(d) => (
             <>

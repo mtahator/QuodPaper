@@ -16,6 +16,7 @@ import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
+import { createCall, type Failure } from "../shell/engine-call";
 import { byline, fetchCopy, openPaper } from "../references/state";
 import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, workLabel, workRadius } from "./discoverLook";
 import { FIELD_HUES, flatOf, isDark, legendRect } from "./MapView";
@@ -93,61 +94,50 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const [levels, setLevels] = createSignal<"1" | "2" | "3">("1");
   const [perWork, setPerWork] = createSignal<"5" | "10" | "20">("10");
   const [found, setFound] = createSignal<Discovery | null>(null);
-  const [running, setRunning] = createSignal(false);
+  // The walk being made (a first one, or on from a work).
+  const call = createCall(cancelCall);
+  const running = call.busy;
   const [progress, setProgress] = createSignal<{ level: number; read: number; works: number } | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  let callId: string | null = null;
 
   const run = async (again: boolean): Promise<void> => {
-    setRunning(true);
     setError(null);
     setProgress(null);
-    callId = crypto.randomUUID();
-    try {
-      const d = await bus("connections.discover", { paper: props.paper.id, levels: Number(levels()), per_work: Number(perWork()), again, kept_only: false }, { id: callId });
-      setFound(d);
+    const r = await call.run((id) => bus("connections.discover", { paper: props.paper.id, levels: Number(levels()), per_work: Number(perWork()), again, kept_only: false }, { id }));
+    if (!r) return;
+    if (r.ok) {
+      setFound(r.value);
       setTopics(null);
       setPicked(null);
       setView(FITTED);
-    } catch (e) {
-      const code = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
-      if (code !== "cancelled") setError(code === "network_off" ? t("discover.network_off") : e instanceof Error ? e.message : String(e));
-    } finally {
-      setRunning(false);
-      callId = null;
-    }
+    } else if (r.failure.kind !== "cancelled") setError(said(r.failure));
   };
-  const stop = (): void => {
-    if (callId) void cancelCall(callId);
-  };
+  const said = (f: Failure): string => (f.kind === "network_off" ? t("discover.network_off") : f.message);
+  const stop = call.cancel;
   /** Walk on from one work of the map and add what is found to it (design §18.8). */
   const more = async (from: number, moreLevels: number, morePer: number): Promise<void> => {
     const d = found();
     if (!d) return;
     const was = d.works[from]?.work;
     const before = d.works.length;
-    setRunning(true);
     setError(null);
     setProgress(null);
-    callId = crypto.randomUUID();
-    try {
-      const g = await bus("connections.discover_more", { paper: props.paper.id, levels: d.levels, per_work: d.per_work, from, more_levels: moreLevels, more_per_work: morePer }, { id: callId });
-      const hadTopics = topics() !== null;
-      setTopics(null);
-      setFound(g);
-      const at = g.works.findIndex((w) => sameWork(w.work, was));
-      setPicked(at >= 0 ? { kind: "work", index: at } : null);
-      const n = g.works.length - before;
-      const name = was ? workLabel(was) : "";
-      showToast(n > 0 ? t("discover.more_added", { n, name }) : t("discover.more_none", { name }));
-      if (hadTopics) void readTopics();
-    } catch (e) {
-      const code = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
-      if (code !== "cancelled") showToast(code === "network_off" ? t("discover.network_off") : e instanceof Error ? e.message : String(e));
-    } finally {
-      setRunning(false);
-      callId = null;
+    const r = await call.run((id) => bus("connections.discover_more", { paper: props.paper.id, levels: d.levels, per_work: d.per_work, from, more_levels: moreLevels, more_per_work: morePer }, { id }));
+    if (!r) return;
+    if (!r.ok) {
+      if (r.failure.kind !== "cancelled") showToast(said(r.failure));
+      return;
     }
+    const g = r.value;
+    const hadTopics = topics() !== null;
+    setTopics(null);
+    setFound(g);
+    const at = g.works.findIndex((w) => sameWork(w.work, was));
+    setPicked(at >= 0 ? { kind: "work", index: at } : null);
+    const n = g.works.length - before;
+    const name = was ? workLabel(was) : "";
+    showToast(n > 0 ? t("discover.more_added", { n, name }) : t("discover.more_none", { name }));
+    if (hadTopics) void readTopics();
   };
   /** What links them: an action of its own (design §18.8). */
   const [topics, setTopics] = createSignal<LinkTopics | null>(null);

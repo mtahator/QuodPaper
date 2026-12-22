@@ -7,9 +7,10 @@ import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@
 import { Button, Card, Dialog, IconButton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
-import { setSettingsOpen } from "../intel/state";
 import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
+import { needsModel } from "../shell/engine-call";
+import { NoModel } from "../shell/NoModel";
 
 const W = 420;
 /** Height kept free for the card when choosing a side. */
@@ -126,7 +127,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
     for (const e of answer()?.evidence ?? []) if (!seen.has(e.page)) seen.set(e.page, e);
     return [...seen.values()].sort((a, b) => a.page - b.page);
   };
-  const needsModel = (): boolean => ["no_model", "no_runtime"].includes(c()?.error?.kind ?? "");
+  const modelMissing = (): boolean => needsModel(c()?.error?.kind ?? "");
   /** The paper says nothing about it. */
   const nothing = (): string => {
     const k = c()?.kind;
@@ -152,9 +153,8 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                 when={s().phase !== "failed"}
                 fallback={
                   <div class="explain-failed">
-                    <p>{needsModel() ? t("explain.no_model") : (s().error?.message ?? "")}</p>
-                    <Show when={needsModel()}>
-                      <Button icon="settings" onClick={() => (closeExplain(), setSettingsOpen(true))}>{t("explain.open_settings")}</Button>
+                    <Show when={modelMissing()} fallback={<p>{s().error?.message ?? ""}</p>}>
+                      <NoModel leave={closeExplain} />
                     </Show>
                   </div>
                 }

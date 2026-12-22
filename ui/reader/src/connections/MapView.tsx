@@ -16,6 +16,8 @@ import { type Camera, DEFAULT_CAMERA, clamp, pick, project, toSegment } from "./
 import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, type View, fitTo, hull, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "./view2d";
+import { failureOf, needsModel } from "../shell/engine-call";
+import { why } from "../shell/NoModel";
 
 /** Edge colours by kind (design §17.3); the same in every theme. */
 export const KIND_COLOUR: Record<EdgeKind, string> = {
@@ -74,7 +76,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       await bus("connections.profile_library", { papers: map()?.not_profiled ?? [], force: false });
       setVersion((v) => v + 1);
     } catch (e) {
-      setReadFailed(e instanceof BusError ? e.message : String(e));
+      setReadFailed(why(failureOf(e)));
     } finally {
       setReading(false);
     }
@@ -881,8 +883,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
         const e = await explain(id);
         return { text: e.explanation ?? whyNoSentence(e), made: !!e.explanation, failed: false };
       } catch (err) {
-        const kind = err instanceof BusError ? (err.error.code === "failed" ? err.error.kind : err.error.code) : "";
-        return { text: kind === "no_model" ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
+        return { text: needsModel(failureOf(err).kind) ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
       }
     },
   );

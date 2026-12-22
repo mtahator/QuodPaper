@@ -7,8 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { For, type JSX, Show, createEffect, createSignal, on } from "solid-js";
 
-import { bus } from "../host";
-import { latest } from "../shell/latest";
+import { bus, cancelCall } from "../host";
+import { createCall } from "../shell/engine-call";
 import { FORMATS, STYLES, fileName, runs } from "./cite";
 
 const STYLE = kept<Style>("ep.cite.style", "apa", oneOf(STYLES), AS_TEXT);
@@ -20,15 +20,16 @@ export function CiteSheet(props: { title: string; sources: Source[]; onClose: ()
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
   // The entries of the style chosen last: a late answer of an earlier one is dropped.
-  const asked = latest();
+  const call = createCall(cancelCall);
   createEffect(
     on(style, (s) => {
       STYLE.write(s);
       setFailure(null);
-      const current = asked();
-      bus("publishing.cite", { sources: props.sources, style: s })
-        .then((c) => current() && setEntries(c.entries))
-        .catch((e: unknown) => current() && setFailure(why(e)));
+      void call
+        .run((id) => bus("publishing.cite", { sources: props.sources, style: s }, { id }))
+        .then((r) => {
+          if (r) r.ok ? setEntries(r.value.entries) : setFailure(r.failure.message);
+        });
     }),
   );
 
