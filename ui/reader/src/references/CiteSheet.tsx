@@ -8,6 +8,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { For, type JSX, Show, createEffect, createSignal, on } from "solid-js";
 
 import { bus } from "../host";
+import { latest } from "../shell/latest";
 import { FORMATS, STYLES, fileName, runs } from "./cite";
 
 const STYLE_KEY = "ep.cite.style";
@@ -23,13 +24,16 @@ export function CiteSheet(props: { title: string; sources: Source[]; onClose: ()
   const [failure, setFailure] = createSignal<string | null>(null);
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+  // The entries of the style chosen last: a late answer of an earlier one is dropped.
+  const asked = latest();
   createEffect(
     on(style, (s) => {
       localStorage.setItem(STYLE_KEY, s);
       setFailure(null);
+      const current = asked();
       bus("publishing.cite", { sources: props.sources, style: s })
-        .then((c) => setEntries(c.entries))
-        .catch((e: unknown) => setFailure(why(e)));
+        .then((c) => current() && setEntries(c.entries))
+        .catch((e: unknown) => current() && setFailure(why(e)));
     }),
   );
 
