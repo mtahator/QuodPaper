@@ -31,6 +31,7 @@ mod practices;
 mod product;
 mod release;
 mod schema;
+mod shared;
 mod tools;
 mod topics;
 mod ts;
@@ -86,6 +87,7 @@ fn arch_check(root: &Path) -> anyhow::Result<()> {
         .no_deps()
         .exec()?;
     let mut violations = arch::check(&metadata, root);
+    violations.extend(shared::check(root));
     violations.extend(os_scan::scan(root)?);
     violations.extend(product::check(root)?);
     if violations.is_empty() {

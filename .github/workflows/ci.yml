@@ -5,6 +5,8 @@ on:
   push:
     branches: [main, develop, test]
   pull_request:
+  # A release runs the same checks first (release.yml).
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}

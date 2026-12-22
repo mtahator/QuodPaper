@@ -291,7 +291,7 @@ practice: page popup dialog panel setting
 - Rules: design language §5.4 and §9.9; where they come from: `docs/design/review-2026-11-24-layout.md`.
 - One `Dialog` in `ui/kit/src/components.tsx`, sizes in `ui/kit/src/kit.css` (440, sheet 640); the body scrolls. Settings: `ui/reader/src/shell/Settings.tsx`.
 - The paper keeps 320 px; side panels give way in `ui/reader/src/shell/frame.ts`.
-- Focus mode (F11, `focusMode` in `ui/reader/src/shell/frame.ts`) marks the app root `focus-mode`, and `bar-shown` while its top bar is back at the top edge (`App.tsx`, `reader.css`). The root holds every part, so a class on it never shares a name with a part's class. Until 2026-12-17 the bar's class was `peek`, which made the whole window the hover card's `position: fixed` box: 0 px wide, and the page went blank.
+- Focus mode (F11, `focusMode` in `ui/reader/src/shell/frame.ts`) marks the app root `focus-mode`, and `bar-shown` while its top bar is back at the top edge (`App.tsx`, `styles/frame.css`). The root holds every part, so a class on it never shares a name with a part's class. Until 2026-12-17 the bar's class was `peek`, which made the whole window the hover card's `position: fixed` box: 0 px wide, and the page went blank.
 - `ui/kit/scripts/widths.mjs` refuses widths on content (`pnpm lint`); a new surface is added to its list.
 - best: the container owns the width, nothing spills — `test:nothing_spills_out_of_its_box`
 - best: no control is cut off, nothing leaves the window — `test:no_control_is_cut_off` `test:nothing_leaves_the_window`
@@ -801,6 +801,25 @@ practice: engine command data panel dialog setting ai longwork
 - best: a model's answer is kept for the models it was asked of — `test:an_answer_of_another_model_is_asked_again`
 - best: page one gives the title and the arXiv id, and a summary's number is checked next to its name — `test:the_arxiv_stamp_gives_the_id_without_its_version` `test:the_title_is_the_largest_lines_of_the_top_of_page_one` `test:a_template_sentence_is_no_title` `test:a_number_given_for_another_name_is_wrong`
 check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections-adapter-pack -p ep-connections` · `cargo xtask arch-check` · `cargo xtask eval connections` · `cargo xtask wiki-pack sample` · `node e2e/connections.mjs` · `node e2e/connections-fixtures.mjs` (measures the fixture papers for `eval connections`)
+
+## #shared What every engine uses and nobody writes again
+tags: squash, sentences, numbers, quote, evidence, doi, arxiv, prompt, prompts.toml, model, ask, link, task, testkit, copy, shared
+connects: #bus #inference #chat #harness
+practice: engine ai test
+- `foundation/text` (`ep-text`, pure, cores may use it): white space, head and tail, folding, sentences, numbers (powers of ten and Persian digits included), DOIs and arXiv ids in one spelling, whether a quote stands in a text (`quote`), and numbered evidence within a budget (`evidence`). Places are ranges of bytes.
+- `ep_bus::Link` is an engine's way to the others: a nested call keeps who asked and ends with the call it is made in. `ep_bus::Task` ends with its owner.
+- `engines/inference/client` (`ep-inference-client`) is the only way to a language model: `Model` (`text`, `json`, `corrected`, `tokens`, and the mark of how far a text may go) and `Ask`. It is of `Role::Client`: only facades of engines that may use Inference depend on it.
+- What a model is told is in the engine's `facade/assets/prompts.toml`, each prompt with a version; provenance records `name@version`.
+- A check of what a model said is written once: code finds what is wrong, the model is asked once to correct it (`Model::corrected`), and what is still wrong is taken out. Table numbers (`engines/knowledge/core/src/tables.rs`) go this way.
+- `testkit` (`ep-testkit`): the repository root, fixtures and PDFium for tests. A missing file skips the test and says so; with `EP_TEST_REQUIRE` set (Linux CI) it fails. Until 2026-12-22 every PDF test was skipped on Linux without a word, because it looked for PDFium in the Windows folder.
+- Not one, on purpose: the LaTeX readers of Connections (normal forms) and Understanding (symbols), the citation styles, the search's own folding (it keeps places).
+- best: a second copy is found by a tool; one that differs on purpose says why (`// own copy: …`) — `test:there_are_no_second_copies` `test:a_second_copy_is_found_under_any_name_and_layout`
+- best: a nested call ends with the outer one and keeps who asked — `test:a_nested_call_ends_with_the_outer_one` `test:a_nested_call_keeps_who_asked`
+- best: only what a model was shown can be cited — `test:only_what_was_shown_can_be_cited` `test:what_was_asked_for_is_shown_when_not_all_fits`
+- best: one correction, kept only when it is better — `test:an_answer_is_corrected_once_and_the_better_one_stands`
+- best: a quote keeps signs and decimal points — `test:what_changes_the_meaning_does` `test:powers_of_ten_are_part_of_the_number`
+- best: every prompt asked for is in the asset, and no other — `test:every_prompt_asked_for_is_there`
+check: `cargo xtask arch-check` · `cargo test -p ep-text -p ep-bus -p ep-inference-client`
 
 ## #harness One harness of the suites, one list of checks
 tags: e2e, suite, harness, check, release, ci, budgets, perf, chromium, page driver

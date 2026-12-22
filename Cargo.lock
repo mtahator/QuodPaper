@@ -1634,6 +1634,7 @@ name = "ep-inference-core"
 version = "0.1.0"
 dependencies = [
  "ep-inference-contract",
+ "ep-text",
  "futures",
  "parking_lot 0.13.0",
  "serde_json",

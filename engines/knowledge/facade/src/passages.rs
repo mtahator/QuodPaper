@@ -24,7 +24,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Knowledge, failed};
+use super::Knowledge;
 
 /// How many each list gives to the fusion.
 const EACH: usize = 100;
@@ -52,7 +52,7 @@ pub(crate) struct Store {
 }
 
 fn io(e: impl std::fmt::Display) -> CommandError {
-    failed("index", e.to_string())
+    CommandError::failed("index", e.to_string())
 }
 
 /// A file name for a model id.
@@ -212,7 +212,10 @@ impl Knowledge {
                     if cx.is_cancelled() {
                         return Err(CommandError::Cancelled);
                     }
-                    all.extend(e.embed(chunk).map_err(|m| failed("embedding", m))?);
+                    all.extend(
+                        e.embed(chunk)
+                            .map_err(|m| CommandError::failed("embedding", m))?,
+                    );
                 }
                 Ok(all)
             }
@@ -228,7 +231,12 @@ impl Knowledge {
                         .await;
                     match out {
                         Ok(o) if o.vectors.len() == chunk.len() => all.extend(o.vectors),
-                        Ok(_) => return Err(failed("embedding", "wrong number of vectors")),
+                        Ok(_) => {
+                            return Err(CommandError::failed(
+                                "embedding",
+                                "wrong number of vectors",
+                            ));
+                        }
                         Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
                         Err(e) => {
                             tracing::warn!(%e, "no vectors; search by words alone for a minute");
@@ -245,7 +253,7 @@ impl Knowledge {
     /// The index of the library that is open.
     pub(crate) async fn store(&self, cx: &Cx) -> Result<Arc<Store>, CommandError> {
         let p: Option<ProjectInfo> = self.call(cx, "workspace.current", json!(null)).await?;
-        let p = p.ok_or_else(|| failed("no_project", "open a library first"))?;
+        let p = p.ok_or_else(|| CommandError::failed("no_project", "open a library first"))?;
         let dir = PathBuf::from(&p.folder).join("index");
         let model = self.vectors_from(cx).await.map(|v| v.model());
         let mut s = self.store.lock();
@@ -297,7 +305,7 @@ impl Knowledge {
         let paper = i.paper;
         let passages = passage::passages(&paper, &sections, &chars(&texts));
         if passages.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_INDEXED,
                 "no passage of this paper could be placed",
             ));
