@@ -6,7 +6,7 @@ import { BusError } from "@quodpaper/bindings";
 import { IconButton, Skeleton, t } from "@quodpaper/kit";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { bus } from "../host";
+import { bus, cancelCall } from "../host";
 
 const W = 420;
 
@@ -14,9 +14,14 @@ export function TranslateCard(props: { paper: string; text: string; at: DOMRect;
   const [done, setDone] = createSignal<Translation | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   onMount(() => {
-    void bus("understanding.translate", { text: props.text, paper: props.paper })
+    const id = crypto.randomUUID();
+    let waiting = true;
+    void bus("understanding.translate", { text: props.text, paper: props.paper }, { id })
       .then(setDone)
-      .catch((e) => setError(e instanceof BusError ? e.message : String(e)));
+      .catch((e) => setError(e instanceof BusError ? e.message : String(e)))
+      .finally(() => (waiting = false));
+    // Closed before the answer: the model stops working on it.
+    onCleanup(() => waiting && void cancelCall(id));
     const esc = (e: KeyboardEvent): void => {
       if (e.key === "Escape") props.onClose();
     };
