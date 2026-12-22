@@ -20,7 +20,7 @@ use common::{Instead, Lib, lib_with, no_model, root};
 use ep_inference::Inference;
 use ep_knowledge::contract::{ChatTurn, TurnStatus};
 use ep_orchestration::Orchestration;
-use ep_orchestration::contract::{Gathered, ToolResult};
+use ep_orchestration::contract::{ChosenBy, Gathered, ToolResult};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -36,6 +36,11 @@ struct Case {
     answerable: bool,
     #[serde(default)]
     computed: bool,
+    /// Other pages that answer it too.
+    #[serde(default)]
+    also: Vec<u32>,
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 fn yes() -> bool {
@@ -49,7 +54,11 @@ struct Set {
 
 /// The cases; `EP_NUMBERS_PAPER=2111` keeps those of papers whose file names hold it.
 fn cases() -> Vec<Case> {
-    let t = std::fs::read_to_string(root().join("fixtures/golden/chat/numbers.toml")).unwrap();
+    cases_of("numbers.toml")
+}
+
+fn cases_of(set: &str) -> Vec<Case> {
+    let t = std::fs::read_to_string(root().join("fixtures/golden/chat").join(set)).unwrap();
     let only = std::env::var("EP_NUMBERS_PAPER").unwrap_or_default();
     let s: Set = toml::from_str(&t).unwrap();
     s.case
@@ -301,4 +310,74 @@ async fn gathering_the_facts() {
         }
     }
     println!("facts hold the answer: {held}/{asked}");
+}
+
+/// The golden questions of the chat, not on numbers: where the tools add something, the answer with
+/// it beside the answer without. Where they add nothing both ask the same.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
+async fn ordinary_questions_are_answered_as_well() {
+    let all = cases_of("questions.toml");
+    let Some(model) = common::real_model() else {
+        return;
+    };
+    let Some((l, files)) = library(&all, model, &vec![]).await else {
+        return;
+    };
+    let (mut same, mut asked) = (0, 0);
+    // [without, with]: the page is cited, the words are there, or it is refused as it should.
+    let (mut pages, mut words, mut refused, mut ms) = ([0; 2], [0; 2], [0; 2], [0; 2]);
+    let (mut answerable, mut not) = (0, 0);
+    for c in &all {
+        let paper = id(&l, &files, c);
+        let i = json!({ "question": c.q, "papers": [paper] });
+        let g: Gathered = serde_json::from_value(l.ok("orchestration.gather", i).await).unwrap();
+        // The chat has the tools the rules choose; not those the model may ask for here.
+        let ruled = g.trace.iter().any(|t| t.chosen_by == ChosenBy::Rules);
+        if g.facts.is_empty() || !ruled {
+            same += 1;
+            continue;
+        }
+        asked += 1;
+        answerable += usize::from(c.answerable);
+        not += usize::from(!c.answerable);
+        let mut line = String::new();
+        for (k, command) in ["knowledge.paper_chat", "orchestration.chat"]
+            .iter()
+            .enumerate()
+        {
+            let t0 = Instant::now();
+            let i = json!({ "question": c.q, "scope": { "papers": [paper] },
+                            "mode": c.mode.as_deref().unwrap_or("facts") });
+            let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
+            ms[k] += t0.elapsed().as_millis();
+            let low = t.answer.to_lowercase();
+            let page = t
+                .cites
+                .iter()
+                .any(|x| x.page == c.page || c.also.contains(&x.page));
+            let said = c
+                .expect
+                .iter()
+                .all(|e| e.split('|').any(|a| low.contains(&a.to_lowercase())));
+            let no = t.status == TurnStatus::CannotAnswer;
+            if c.answerable {
+                pages[k] += usize::from(page);
+                words[k] += usize::from(said);
+                line += &format!(
+                    "{}{} ",
+                    if page { 'p' } else { '-' },
+                    if said { 'w' } else { '-' }
+                );
+            } else {
+                refused[k] += usize::from(no);
+                line += if no { "no " } else { "?? " };
+            }
+        }
+        let tools: Vec<_> = g.facts.iter().map(|f| f.page).collect();
+        println!("{line} p{tools:?} - {}", c.q);
+    }
+    println!(
+        "same request {same}, asked both ways {asked}; without and with the tools: cites the page {pages:?} and expected words {words:?} of {answerable}, refused {refused:?} of {not}, ms {ms:?}"
+    );
 }
