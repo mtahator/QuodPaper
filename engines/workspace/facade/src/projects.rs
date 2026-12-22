@@ -10,6 +10,7 @@ use ep_store::rusqlite::params;
 use ep_types::PaperId;
 use ep_workspace_contract::{AddToProject, AddedToProject, errors};
 use ep_workspace_core::clean_tags;
+use serde_json::json;
 
 use super::library::not_found;
 use super::{Workspace, blocking, open_folder, sql_err, store_file};
@@ -38,6 +39,7 @@ impl Workspace {
         let root = PathBuf::from(&i.folder);
         let here = o.root.clone();
         let extra = clean_tags(&i.tags);
+        let by = cx.clone();
         blocking(move || {
             // The other folder is only written to, never cleared of its removed papers here.
             let there = open_folder(&root, false)?;
@@ -50,6 +52,14 @@ impl Workspace {
             let (mut added, mut already) = (0, 0);
             for ((p, path), id) in papers.into_iter().zip(ids) {
                 let (copy, came_back) = store_file(&there, &path, id, now, p.source_url.clone())?;
+                if came_back {
+                    // Said in that library's history; nothing shows it now, so nothing is told.
+                    there.record(
+                        &by,
+                        "workspace.papers_restored",
+                        json!({ "papers": [copy.paper.id] }),
+                    );
+                }
                 if copy.already_present && !came_back {
                     already += 1;
                 } else {
