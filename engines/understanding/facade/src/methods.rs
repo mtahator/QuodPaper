@@ -11,7 +11,7 @@ use ep_understanding_core::methods::{self, Field, Found};
 use serde_json::{Value, json};
 
 use super::equations::Pages;
-use super::{Understanding, ms};
+use super::{Understanding, head, ms};
 
 /// Most pages read.
 const PAGES: u32 = 60;
@@ -55,9 +55,10 @@ fn squash(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Where the methods begin, to show the model that part first.
+/// Where the methods begin (byte), to show the model that part first.
 fn methods_start(text: &str) -> usize {
-    let lower = text.to_lowercase();
+    // ASCII only, so that the places in the copy are the places in the text.
+    let lower = text.to_ascii_lowercase();
     [
         "materials and methods",
         "\nmethods",
@@ -153,8 +154,7 @@ impl Understanding {
         text: &str,
         empty: &[Field],
     ) -> Result<(Vec<Found>, String), CommandError> {
-        let start = methods_start(text);
-        let shown: String = text.chars().skip(start).take(SHOWN).collect();
+        let shown = head(&text[methods_start(text)..], SHOWN).to_string();
         let names: Vec<&str> = empty.iter().map(|f| f.name()).collect();
         let question = format!(
             "Fields: {}. Answer only from the paper text in the data.",

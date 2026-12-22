@@ -51,6 +51,11 @@ impl Pages {
         Some((p.page, y))
     }
 
+    /// Page and top of the character that begins at byte `at` of the text.
+    pub(crate) fn place_byte(&self, at: usize) -> Option<(u32, f32)> {
+        self.place(self.text.get(..at)?.chars().count())
+    }
+
     /// Where a rectangle of a page begins.
     fn near(&self, rect: &ep_types::PageRect) -> usize {
         self.parts

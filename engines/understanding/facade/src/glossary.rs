@@ -37,7 +37,7 @@ impl Understanding {
             .chain(glossary::terms_in(&pages.text));
         let mut entries: Vec<GlossaryEntry> = found
             .filter_map(|e| {
-                let (page, y) = pages.place(e.at)?;
+                let (page, y) = pages.place_byte(e.at)?;
                 Some(GlossaryEntry {
                     term: e.term,
                     meaning: e.meaning,
