@@ -63,6 +63,8 @@ struct World {
     open: bool,
     /// Where each model request said its text may go.
     went: Vec<Value>,
+    /// What `document.paper_text` was asked.
+    read: Vec<Value>,
 }
 
 fn reg(
@@ -168,8 +170,10 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]),
         )
     });
-    reg(&bus, "document.text", |_| {
-        Err(CommandError::failed("bad_page", "none"))
+    let w = Arc::clone(&world);
+    reg(&bus, "document.paper_text", move |i| {
+        w.lock().read.push(i);
+        Err(CommandError::failed("unreadable", "none"))
     });
     reg(&bus, "document.contents", |_| {
         Err(CommandError::failed("no_object", "none"))
@@ -826,4 +830,24 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
         assert!(went.len() >= 3, "{went:?}");
         assert!(went.iter().all(|s| s == to), "{went:?}");
     }
+}
+
+#[tokio::test]
+async fn a_paper_s_pages_are_read_in_one_call_and_it_is_profiled_without_them() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert_eq!(
+        infos.len(),
+        2,
+        "a failed reading loses only the equation lines"
+    );
+    let read = world.lock().read.clone();
+    assert_eq!(read.len(), 2, "once a paper");
+    assert!(
+        read.iter()
+            .all(|i| i["text_only"] == true && i["background"] == true),
+        "{read:?}"
+    );
 }

@@ -7,7 +7,6 @@ use ep_connections_contract::profile::{
     TextReference,
 };
 use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
-use ep_document_contract::PageText;
 use ep_document_contract::{CitationMarker, Contents, Equation};
 use ep_inference_contract::{Embedded, Embedder};
 use ep_knowledge_contract::Passage;
@@ -76,6 +75,21 @@ fn cut_to(text: &str, budget: f64) -> String {
     }
     let head = &text[..end];
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
+}
+
+/// The lines that read as equations, with their page. Running heads and feet are left out.
+fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
+    let mut lines = Vec::new();
+    for p in read.pages {
+        let body = p.body();
+        lines.extend(
+            body.text
+                .lines()
+                .filter(|l| looks_like_equation(l))
+                .map(|l| (body.page, l.to_owned())),
+        );
+    }
+    lines
 }
 
 /// A paragraph cut for embedding.
@@ -239,21 +253,19 @@ impl Connections {
                     entries: m.entries,
                 }));
             }
-            if let Ok(t) = self
-                .call::<PageText>(
-                    cx,
-                    "document.text",
-                    json!({ "file": file, "page": page, "background": true }),
-                )
-                .await
-            {
-                lines.extend(
-                    t.text
-                        .lines()
-                        .filter(|l| looks_like_equation(l))
-                        .map(|l| (page, l.to_owned())),
-                );
-            }
+        }
+        // Every page at once. Without it only the equation lines are lost.
+        match self
+            .call::<ep_document_contract::PaperText>(
+                cx,
+                "document.paper_text",
+                json!({ "file": file, "text_only": true, "background": true }),
+            )
+            .await
+        {
+            Ok(read) => lines = equation_lines(read),
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => {}
         }
         let mut formulas = Vec::new();
         if let Ok(c) = self
@@ -350,7 +362,26 @@ impl Connections {
 
 #[cfg(test)]
 mod tests {
-    use super::cut;
+    #![allow(clippy::unwrap_used)]
+
+    use super::{cut, equation_lines};
+
+    #[test]
+    fn equation_lines_come_from_the_body_of_every_page_not_its_running_head() {
+        let page = |n: u32| {
+            serde_json::json!({ "page": n, "text": "E = ∇u\n∇²u = 0", "boxes": [], "words": [],
+                "lines": [], "unknown": 0,
+                "source": "pdf", "furniture": [{ "start": 0, "end": 6 }] })
+        };
+        let read = serde_json::from_value(serde_json::json!({
+            "text_version": "v", "pages": [page(1), page(2)], "headings": []
+        }))
+        .unwrap();
+        assert_eq!(
+            equation_lines(read),
+            [(1, "∇²u = 0".to_owned()), (2, "∇²u = 0".to_owned())]
+        );
+    }
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {
