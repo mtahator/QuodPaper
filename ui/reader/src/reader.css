@@ -3411,7 +3411,8 @@ body,
   padding: var(--space-2) var(--space-4) 0;
 }
 
-.link-button {
+/* A crumb of the folder path looks quieter than a link in a sentence. */
+.folder-path .link-button {
   padding: var(--space-1);
   border: none;
   border-radius: var(--radius);
@@ -3422,8 +3423,8 @@ body,
   cursor: pointer;
 }
 
-.link-button:hover,
-.link-button[aria-current] {
+.folder-path .link-button:hover,
+.folder-path .link-button[aria-current] {
   color: var(--fg);
 }
 
