@@ -17,6 +17,13 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Stopping a question also stops the work it started; closing the translation card stops the model.
 - One damaged page, or one section that cannot be read, no longer loses the whole paper's work.
 - A paper whose file changed is read again instead of keeping what the old file said.
+- Removed papers that have attachments are deleted properly, and adding the file of a removed paper
+  brings it back. Counts and tags leave removed papers out.
+- Two programs with one library open (the app and `ep`) keep one unbroken history, and neither
+  deletes removed papers while the other may still bring them back.
+- The MCP server gives nothing of papers that are kept offline, and only reads the library.
+- Connections reads a whole library (not only its first 200 papers), finds names in the plural, and
+  asks again when another model is chosen.
 - History: two entries of the same moment are both kept, and *Open* goes to the right chat.
 - Links: a review keeps what it confirmed when it is stopped or fails; an "OK, but …" of the model
   is not shown as *checked*.

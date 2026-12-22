@@ -519,6 +519,7 @@ const en = {
   "supplement.files": "Supplementary files",
   "supplement.detach": "Take off this paper",
   "supplement.open": "Open {name}",
+  "supplement.deleted": "{name} was deleted from the library. Add the PDF again to open it.",
   "sheet.rows": "{shown} of {all} rows",
   "sheet.search": "Search the sheet",
   "sheet.filter": "Filter {column}",

@@ -363,8 +363,12 @@ export function App(): JSX.Element {
 
   // An SI PDF opens as a paper; at the figure or table a mention names, when it is found (plan C7).
   supplements.open = (a, label) => {
-    if (a.kind !== "pdf" || !a.as_paper) {
+    if (a.kind !== "pdf") {
       setSheetOpen(a);
+      return;
+    }
+    if (!a.as_paper) {
+      showToast(t("supplement.deleted", { name: a.name }));
       return;
     }
     void openPlace(a.as_paper, async (p) => {
