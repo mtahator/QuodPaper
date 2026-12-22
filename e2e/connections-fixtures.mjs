@@ -41,7 +41,7 @@ console.log(`profiled ${infos.length} papers (${infos.filter((i) => i.vectors).l
 const graph = call("connections.graph", {});
 const edges = graph.edges.map((e) => ({ a: name.get(e.a), b: name.get(e.b), type: e.kind, confidence: e.confidence }));
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, "connections-pairs.json"), JSON.stringify({ edges }, null, 1));
+writeFileSync(join(out, "connections-pairs.json"), JSON.stringify({ papers: files, edges }, null, 1));
 writeFileSync(join(out, "connections-graph.json"), JSON.stringify(graph, null, 1));
 
 // A quote stands when its letters are in the text of its page (or runs on to the next one):

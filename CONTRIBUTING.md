@@ -109,7 +109,7 @@ pnpm --filter @quodpaper/reader-host bundle    # target/release/bundle: nsis/ on
 cargo xtask tools                              # ep and ep-mcp as an archive, in target/tools/
 ```
 
-Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask connections-score`.
+Connections on the fixtures, measured: `node e2e/connections-fixtures.mjs target/debug/ep.exe <data-dir>` (EP_LLM_DIR for the embedding model), then `cargo xtask eval connections`.
 
 **Product name.** The product is **QuodPaper** (the paid QuodLab is a separate, private repository: ADR-018). The name lives only in `product.toml`; `cargo xtask set-name "<Name>"` changes it everywhere it is shown (window title, installer, UI title), and `arch-check` fails if one of those places is edited by hand. Some identifiers keep the first working name, ElectroPaper, on purpose, because changing them would lose what people already have: the data folder (`storage` in `product.toml`), the app id `app.electropaper.reader` (window state), the PDF file type `ElectroPaper.PDF` and the library manifest `electropaper-project.toml`. They are never shown.
 

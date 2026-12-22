@@ -11,16 +11,16 @@
 //! cargo xtask tools           the archive with `ep` and `ep-mcp` for a release (target/tools)
 //! cargo xtask fetch-fixtures [part of a name...]  download pinned fixture papers and verify their hashes
 //! cargo xtask fetch-models [--all]  download the pinned page models (bundled ones; --all: every one)
-//! cargo xtask intel-score [--review] [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
-//! cargo xtask connections-score [--methods <json>] [--pairs <json>]  score method relations and paper edges against fixtures/golden/connections
+//! cargo xtask eval [<set>…] [--save-baseline] [--allow-missing]  measure quality against fixtures/golden
+//! cargo xtask intel-score [--review] [--paper <part of name>]  `eval intel`, missing papers allowed
+//! cargo xtask connections-score [--methods <json>] [--pairs <json>]  `eval connections`, missing results allowed
 //! cargo xtask wiki-pack <plan|select|build|sample|check>  build a knowledge pack from Wikipedia pages (only `select --network` downloads)
 //! ```
 
 mod arch;
-mod connections_score;
 mod download;
+mod eval;
 mod fixtures;
-mod intel_score;
 mod layout;
 mod models;
 mod natives;
@@ -57,12 +57,13 @@ fn main() -> ExitCode {
         Some("package-check") => vc_runtime::check(&args[1..]),
         Some("fetch-fixtures") => fixtures::fetch(&root, &args[1..]),
         Some("fetch-models") => models::fetch(&root, &args[1..]),
-        Some("intel-score") => intel_score::run(&root, &args[1..]),
+        Some("eval") => eval::run(&root, &args[1..]),
+        Some("intel-score") => eval::intel::run(&root, &args[1..]),
         Some("wiki-pack") => wiki_pack::run(&root, &args[1..]),
-        Some("connections-score") => connections_score::run(&root, &args[1..]),
+        Some("connections-score") => eval::connections::run(&root, &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | intel-score | connections-score>"
+                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | eval | intel-score | connections-score>"
             );
             return ExitCode::from(2);
         }
