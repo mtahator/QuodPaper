@@ -69,7 +69,7 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
-import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, toggleSplit, updatePaper } from "./shell/session";
+import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
 import { SheetView } from "./intel/SheetView";
@@ -178,6 +178,16 @@ export function App(): JSX.Element {
   const [status, setStatus] = createStore<Record<string, ViewerStatus>>({});
   const [marks, setMarks] = createStore<Record<string, Marks>>({});
   const apis = new Map<string, ViewerApi>();
+  // What is kept for a tab goes with it, however it was closed (its button, Ctrl+W, the paper
+  // removed, the split joined).
+  createEffect(() => {
+    const open = tabIds();
+    untrack(() => {
+      for (const id of apis.keys()) if (!open.has(id)) apis.delete(id);
+      for (const id of Object.keys(status)) if (!open.has(id)) setStatus(id, undefined as unknown as ViewerStatus);
+      for (const id of Object.keys(marks)) if (!open.has(id)) setMarks(id, undefined as unknown as Marks);
+    });
+  });
 
   const report = (e: unknown): void => {
     setError(e instanceof BusError ? e.message : String((e as Error)?.message ?? e));
@@ -850,10 +860,7 @@ export function App(): JSX.Element {
                           onClick={() => activate(pi(), tab.id)}
                           onContextMenu={(e) => {
                             e.preventDefault();
-                            const close = (): void => {
-                              apis.delete(tab.id);
-                              closeTab(pi(), tab.id);
-                            };
+                            const close = (): void => closeTab(pi(), tab.id);
                             openMenu(
                               tab.paper.title ?? tab.paper.original_name ?? "",
                               [
@@ -875,7 +882,6 @@ export function App(): JSX.Element {
                             class="tab-close"
                             onClick={(e) => {
                               e.stopPropagation();
-                              apis.delete(tab.id);
                               closeTab(pi(), tab.id);
                             }}
                           />

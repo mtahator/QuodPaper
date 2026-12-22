@@ -28,6 +28,11 @@ const [session, setSession] = createStore<Session>({ panes: [{ tabs: [], active:
 
 export { session };
 
+/** Every open tab, in either pane. */
+export function tabIds(): Set<string> {
+  return new Set(session.panes.flatMap((p) => p.tabs.map((t) => t.id)));
+}
+
 /** The active tab of the focused pane. */
 export function activeTab(): Tab | null {
   const pane = session.panes[session.focused];
