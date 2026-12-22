@@ -15,6 +15,7 @@ members = [
     "foundation/os",
     "foundation/os-windows",
     "foundation/os-unix",
+    "hosts/app",
     "hosts/cli",
     "hosts/mcp",
     "hosts/reader/src-tauri",
