@@ -100,7 +100,7 @@ tags: text, analysis, preparation, stages, cache, single flight, persian, right-
 connects: #pdfium #search #ocr #labels #equations
 practice: fact longwork
 - One text extraction per page shared by search, preparation and the text layer; one analysis per file at a time (`engines/document/facade/src/intel.rs`).
-- A whole paper's text is one command, `document.paper_text` (`engines/document/facade/src/paper.rs`): every page as `document.text` gives it, its source (PDF, OCR, unread scan), furniture as ranges, section headings. Positions are characters. Do not rebuild it page by page.
+- A whole paper's text is one command, `document.paper_text` (`engines/document/facade/src/paper.rs`): every page as `document.text` gives it, its source (PDF, OCR, unread scan), furniture as ranges, section headings. Positions are characters. `PaperPage::body` is a page without its furniture, every position kept. Do not rebuild it page by page.
 - Stages: text → OCR → outline → objects → links → equations. "Prepared" is published before the slow equations stage too.
 - Bump `INTEL_IMPL` when results change, or old caches are served.
 - Right-to-left lines are read again from where their letters stand (`engines/document/core/src/rtl.rs`, ADR-003): PDFium gives most Persian words with their letters reversed, English inside them word by word from the right, both brackets as `)`, and ends a line around a raised citation. Anything that walks along a line (hit boxes, quads, the text layer) goes both ways.
@@ -108,6 +108,7 @@ practice: fact longwork
 - best: text is in reading order whatever its direction, with numbers, English and brackets inside — `test:right_to_left_text_is_read_in_logical_order` `test:numbers_and_english_in_a_persian_line_keep_their_order` `test:a_raised_citation_keeps_its_place_in_the_line` `test:persian_text_is_read_in_order_and_found`
 - best: text can be selected on a large book at once — `test:text_selectable`
 - best: a whole paper's text comes at once, with each page's source, furniture and the headings, and a new version once a page is recognised — `test:paper_text_gives_every_page_with_furniture_and_headings`
+- best: a damaged page loses only itself; a list made while a page is unread is not kept as the paper's — `test:one_damaged_page_does_not_lose_the_others` `test:a_page_that_fails_does_not_cut_the_symbols_short_for_good`
 - best: a file is answered the same however often it is read: a recognised page stays a scanned page, its objects are found again, a half-read formula is not kept, a broken preparation can run again — `test:a_scanned_page_stays_scanned_on_the_second_reading` `test:objects_are_found_again_once_a_page_was_recognised` `test:a_formula_read_in_part_is_not_kept` `test:a_preparation_that_broke_can_run_again`
 - best: documents that are not papers get nothing academic invented — `test:non_academic_documents`
 check: `cargo test -p ep-document --test intel` · `cargo test -p ep-document-core rtl` · `cargo test -p ep-document --test pdf`
@@ -172,6 +173,7 @@ practice: fact
 - best: a mention naming several things shows them one at a time with arrows and ← / →, and says when one is not in this PDF (`ui/reader/src/intel/MentionPeek.tsx`, layout part `peek_range`) — `test:a mention steps through every thing it names, round at both ends` `test:the popover opens on the first thing in the paper; material outside it still gets an underline`
 - The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Assistant → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
 - best: a link changes only when the model says so twice; a missed citation is kept only when the sentence has the entry's surname and year — `test:a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added` `test:agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure`
+- best: a review stopped or failed midway keeps what it confirmed; "OK, but …" is not agreement — `test:a_confirmed_change_is_kept_when_a_later_question_fails` `test:an_ok_with_a_reservation_is_not_checked`
 - best: an entry the rules could not read is read by the model, keeping only fields found in the entry, and they fill only empty fields — `test:an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kept` `test:read_fields_fill_only_what_the_rules_left_empty`
 - best: a change must fit the name and year at the marker itself — `test:a_change_must_fit_the_words_at_the_marker_itself`; on the golden papers with the real model nothing gets worse — `test:review_score` (`cargo xtask intel-score --review`)
 - best: corrections change, add and doubt markers, and Undo brings back what the rules found — `test:corrections_change_add_and_doubt_markers_and_go_with_undo`
@@ -681,6 +683,7 @@ practice: command engine ai page
 - best: edits are a tree — going back and editing starts a branch, any step can be the state, Undo and Redo follow the branch left, steps can be marked, an older line migrates — `test:history_is_a_tree_with_branches_and_marks` · `test:an_older_history_becomes_a_line`
 - best: the line through the state and its branch points, pure — `test:the line runs from the paper as opened through the state to the end of its branch` · `test:rows say what is done, the state and what was undone, and where it branches` · `test:the other branches are listed by their end`
 - best: the person sees steps, goes back, branches, marks, and opens what AI said — `test:edits_are_steps_oldest_first` `test:a_step_shows_its_annotation` `test:back_then_on_makes_a_branch_and_nothing_is_lost` `test:a_step_is_marked` `test:ai_entries_apart_corrected_never_deleted` `test:a_question_opens_its_chat`
+- best: entries of one moment are all kept, and a question or answer names its chat (older entries are found by their words) — `test:entries_of_one_moment_have_their_own_ids` `test:every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted`
 check: `cargo test -p ep-knowledge --test provenance` · `cargo test -p ep-workspace --test folders` · `cargo test -p ep-document --test annotations` · `node --test ui/reader/tests/history-tree.test.mjs` · `node e2e/history.mjs <reader.exe> <scratch> <out>`
 
 ## #inference Language models (M5)
@@ -825,6 +828,7 @@ practice: engine ai test
 - best: every prompt asked for is in the asset, and no other — `test:every_prompt_asked_for_is_there` `test:every_question_has_its_prompt`
 - best: what is said of a table agrees with its cells, whoever says it — `test:what_is_said_of_a_table_agrees_with_its_cells` `test:an_answer_about_a_table_agrees_with_its_cells`
 - best: a unit after a number ends a sentence, an initial does not — `test:a_unit_ends_a_sentence_and_an_initial_does_not`
+- best: a contract's document and its code name one version — `test:a_version_is_read_from_a_document_and_from_code` `test:there_are_no_second_copies`
 check: `cargo xtask arch-check` · `cargo test -p ep-text -p ep-bus -p ep-inference-client`
 
 ## #harness One harness of the suites, one list of checks

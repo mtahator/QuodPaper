@@ -12,6 +12,21 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Fixed
+- Answers cite only passages the model was really shown; the numbers of quick reads, outlines,
+  comparison tables, explanations of tables and answers from outside sources are checked by code.
+- Stopping a question also stops the work it started; closing the translation card stops the model.
+- One damaged page, or one section that cannot be read, no longer loses the whole paper's work.
+- A paper whose file changed is read again instead of keeping what the old file said.
+- History: two entries of the same moment are both kept, and *Open* goes to the right chat.
+- Links: a review keeps what it confirmed when it is stopped or fails; an "OK, but …" of the model
+  is not shown as *checked*.
+- Search inside a section works. Mentions of "Table II" or "Figure 3-2" are found.
+- Corrections of citation links are kept with the library, not in a cache that may be cleared.
+- Notes keep the text before a place link when they are exported.
+- Tables with a merged heading keep every exported column in place.
+- Formulas are drawn the same in notes and answers, also with spaces inside `$$`.
+- Tab stays inside an open dialog, and pop-ups close in one way.
+- The citation style shown is the one last chosen; *Connected* shows a paper's new title.
 - Answers about a table: every number is checked against its own row and column, and so are "not
   given" and "for all models". Needs the page models.
 - Tables whose columns are numbered ("Layer 1 2 3") are read with that row as the heading.
@@ -22,6 +37,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - A missing `curl` is explained, with how to install it.
 
 ### Changed
+- A library opened by this version cannot be opened by an earlier one (`document.sqlite` is
+  version 3).
 - The Linux packages no longer hold each llama.cpp library three times.
 
 ## 0.1.0-alpha (2026-12-21)
