@@ -59,7 +59,9 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
     // A program that cannot be started has no pid, and says why a moment later.
     if (app.pid === undefined && !failed) await new Promise((r) => app.once("error", r));
     let target;
-    for (let i = 0; i < 300 && !target; i++) {
+    // A first start on a busy computer takes its time; an app that ended is seen at once.
+    const until = Date.now() + 60_000;
+    while (!target && Date.now() < until) {
       if (failed) throw new Error(`the app did not start: ${failed.message}`);
       if (gone(app)) throw new Error(`the app ended before it showed a page (exit ${app.exitCode ?? app.signalCode})`);
       try {
