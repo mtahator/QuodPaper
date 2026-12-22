@@ -85,19 +85,14 @@ QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts liv
 ## Check your work
 
 ```
-pnpm install                                   # once, and after UI dependency changes
-pnpm -r typecheck
-pnpm -r test                                  # UI helpers and theme contrast (node --test)
-pnpm -r lint                                  # tokens only: no raw colours or fonts in CSS
-pnpm --filter @quodpaper/reader-ui build    # the Reader host embeds the built UI
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run --workspace
-cargo xtask arch-check
-cargo xtask schema-check                       # regenerates spec/schemas and ui/bindings, then compares
-cargo deny check
-cargo check --target x86_64-unknown-linux-gnu -p ep-types -p ep-policy -p ep-document-core -p ep-workspace-core   # portability (pure crates)
+pnpm install                  # once, and after UI dependency changes
+cargo xtask check --fast      # while working: format, architecture, practices, UI, the harness of the suites
+cargo xtask check             # before a pull request: every check (the list is xtask/src/checks.rs)
 ```
+
+`check` needs `cargo-deny` and `cargo-machete` (`cargo install cargo-deny cargo-machete`). CI runs the same checks (a test holds it to the list), with `cargo nextest` for the tests. It does not run the end-to-end suites, which need the built app (`cargo xtask release`), nor the quality measures, which need papers and models (`cargo xtask eval`). From Windows, also try the pure crates for Linux: `cargo check --target x86_64-unknown-linux-gnu -p ep-types -p ep-policy -p ep-document-core -p ep-workspace-core`.
+
+An end-to-end suite is `node e2e/<name>.mjs <reader.exe> <scratch-dir> <out-dir>`, a file of `e2e/` that calls `suite()` (`e2e/lib.mjs`).
 
 After changing a command's input or output: `cargo xtask gen`, review the diff in `spec/schemas/` and `ui/bindings/src/`, and commit both.
 

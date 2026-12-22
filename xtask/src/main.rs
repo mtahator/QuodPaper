@@ -1,6 +1,7 @@
 //! Repository automation for `QuodPaper`.
 //!
 //! ```text
+//! cargo xtask check [--fast|--full]  every check of a change (checks.rs)
 //! cargo xtask arch-check      dependency rules + OS isolation (technical-structure.md §3.3)
 //! cargo xtask set-name "<N>" rename the product everywhere (source: product.toml)
 //! cargo xtask gen             JSON Schemas (spec/schemas) and TypeScript bindings (ui/bindings)
@@ -18,6 +19,7 @@
 //! ```
 
 mod arch;
+mod checks;
 mod download;
 mod eval;
 mod fixtures;
@@ -47,6 +49,7 @@ fn main() -> ExitCode {
             Some(n) => product::set_name(&root, n),
             None => Err(anyhow::anyhow!("usage: cargo xtask set-name \"<Name>\"")),
         },
+        Some("check") => checks::run(&root, &args[1..]),
         Some("practices") => practices::run(&root, &args[1..]),
         Some("release") => release::run(&root, &args[1..]),
         Some("topics") => topics::run(&root, &args[1..]),
@@ -63,7 +66,7 @@ fn main() -> ExitCode {
         Some("connections-score") => eval::connections::run(&root, &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | eval | intel-score | connections-score>"
+                "usage: cargo xtask <check | arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | eval | intel-score | connections-score>"
             );
             return ExitCode::from(2);
         }

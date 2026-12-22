@@ -26,7 +26,7 @@ writeFileSync(page, `<!doctype html><meta charset="utf-8">
 
 const app = join(work, "app.sh");
 writeFileSync(app, `#!/bin/sh
-exec "${chromium}" --headless=new --no-sandbox --disable-gpu --disable-background-networking --disable-component-update --no-first-run $WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS --user-data-dir="$WEBVIEW2_USER_DATA_FOLDER" "${pathToFileURL(page)}"
+exec "${chromium}" --headless=new --no-sandbox --disable-gpu --disable-background-networking --disable-component-update --no-first-run --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" $WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS --user-data-dir="$WEBVIEW2_USER_DATA_FOLDER" "${pathToFileURL(page)}"
 `);
 chmodSync(app, 0o755);
 
