@@ -135,11 +135,12 @@ impl ProcessSpawner for Servers {
                     piece(
                         r#"{"choices":[{"delta":{"content":"i"}}],"usage":{"prompt_tokens":1,"completion_tokens":60}}"#,
                     );
-                    piece("[DONE]");
-                    let _ = s.write_all(b"0\r\n\r\n");
+                    // Counted first: the other side goes on as soon as it hears the end.
                     if !warmup {
                         answers.fetch_add(1, Ordering::SeqCst);
                     }
+                    piece("[DONE]");
+                    let _ = s.write_all(b"0\r\n\r\n");
                 });
             }
         });

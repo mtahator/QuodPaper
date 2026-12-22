@@ -65,7 +65,7 @@ const key = (k, code, vk, modifiers = 0) =>
 try {
   await s.until(`document.querySelectorAll(".tab").length === 2 ? true : null`, 20000);
   const banner = await s.until(`document.querySelector(".ep-banner")?.textContent || null`, 10000);
-  check("each_file_of_a_batch_is_added_on_its_own", !!banner && banner.includes("library-notes-renamed.pdf (not a PDF)") && !banner.includes(scratch), { banner });
+  check("each_file_of_a_batch_is_added_on_its_own", !!banner && banner.includes("library-notes-renamed.pdf was not added (not a PDF)") && !banner.includes(scratch), { banner });
   await s.js(`document.querySelector(".ep-banner button")?.click()`);
   await s.until(`document.querySelector(".pane.focused img.page-canvas")`, 20000);
 
