@@ -6,10 +6,12 @@
 
 mod catalog;
 mod embed;
+mod network;
 mod select;
 mod servers;
 mod vision;
 
+pub use network::{RequestPurpose, report_request};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 

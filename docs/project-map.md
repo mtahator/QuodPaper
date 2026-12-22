@@ -652,6 +652,7 @@ practice: command engine data page
 - best: nothing is asked online until the person allows it — `test:references_are_known_offline_and_looked_up_only_when_allowed` `test:references_listed_offline_and_nothing_asked`
 - best: a copy is downloaded only by the person and only when it is open access — `test:a_copy_is_fetched_only_when_it_is_open_access`
 - best: every request is visible in Settings — `test:settings_lists_every_request`
+- best: every request of the app is in the network log, also to remote models and downloads, also when it fails, and without a key — `test:requests_made_elsewhere_are_in_the_log_newest_first` `test:only_requests_to_other_computers_are_reported_also_when_they_fail` `test:a_download_that_fails_is_reported_too` `test:an_address_is_kept_without_what_could_be_a_secret`
 check: `cargo test -p ep-knowledge-adapter-scholar` · `cargo test -p ep-knowledge --test references` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
 
 ## #cite Citing and reference files (C1)

@@ -124,7 +124,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
-- 0.15.0 (2026-12-22): adding the file of a removed paper (`add_file`, `attach`, `zotero_import`, `add_to_project`) brings it back; deleting removed papers no longer fails when one has attachments, and waits while another program has the library open; restoring one or several papers both records and publishes `workspace.paper_added`; `ProjectInfo.papers` and `list_tags` leave removed papers out; `air_gap` also knows the earlier versions of a paper's file.
+- 0.15.0 (2026-12-22): `Provenance.chat`, the chat a question or an answer belongs to; adding the file of a removed paper (`add_file`, `attach`, `zotero_import`, `add_to_project`) brings it back; deleting removed papers no longer fails when one has attachments, and waits while another program has the library open; restoring one or several papers both records and publishes `workspace.paper_added`; `ProjectInfo.papers` and `list_tags` leave removed papers out; `air_gap` also knows the earlier versions of a paper's file.
 - 0.14.0 (2026-12-14): `save_outline` / `get_outlines` — the AI outline kept with its paper in `outlines/`.
 - 0.13.0 (2026-12-13): `add_to_project` — copy papers with their details and tags into another project folder, which is not opened (P1.M7.BRG.1, plan C12).
 - 0.12.0 (2026-12-13): supplementary files — `attach`, `attachments`, `detach`, event `attachments_changed`; migration 10 (C7).

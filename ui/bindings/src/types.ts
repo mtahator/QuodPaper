@@ -2730,26 +2730,33 @@ export type NearPagesQuery = {
 };
 
 /** One request to the network (event `knowledge.network`, `knowledge.network_log`). */
-export interface NetworkEntry {
+export type NetworkEntry = {
   /** When (Unix ms). */
   at_ms: number;
   /** Answered from the cache, without the network. */
   cached: boolean;
   /** How long it took. */
   ms: number;
-  /** Which source. */
+  /** The host asked, when it was not a source. */
+  name?: string | null;
+  /** What for. */
+  purpose?: NetworkPurpose;
+  /** Which source (`entry` when it was not one). */
   source: ScholarName;
   /** HTTP status (0: no answer). */
   status: number;
   /** What was asked. */
   url: string;
-}
+};
 
 /** Input of `knowledge.network_log`. */
 export type NetworkLogRequest = {
   /** Most entries, newest first (default 200). */
   limit?: number | null;
 };
+
+/** What a request was for. */
+export type NetworkPurpose = "source" | "model" | "download";
 
 /** Whether scholarly sources may be asked (`knowledge.network_setting`, `knowledge.set_network`). */
 export interface NetworkSetting {

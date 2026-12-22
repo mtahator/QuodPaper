@@ -273,6 +273,35 @@ impl Knowledge {
             .collect()
     }
 
+    /// Keep a request in the log and say so.
+    fn log_request(&self, e: &NetworkEntry) {
+        {
+            let mut n = self.net.lock();
+            n.log.push_back(e.clone());
+            while n.log.len() > LOG {
+                n.log.pop_front();
+            }
+        }
+        if let Ok(b) = self.model.link().bus() {
+            b.events().publish(events::NETWORK, json!(e), e.at_ms);
+        }
+    }
+
+    /// A request made elsewhere in the app: a model on another computer, a download.
+    pub(crate) fn other_request(&self, data: &serde_json::Value, at_ms: i64) {
+        let number = |k: &str| data[k].as_u64().unwrap_or(0);
+        self.log_request(&NetworkEntry {
+            at_ms,
+            purpose: serde_json::from_value(data["purpose"].clone()).unwrap_or_default(),
+            source: ScholarName::Entry,
+            name: data["name"].as_str().map(str::to_string),
+            url: data["url"].as_str().unwrap_or_default().to_string(),
+            status: u16::try_from(number("status")).unwrap_or(0),
+            ms: u32::try_from(number("ms")).unwrap_or(u32::MAX),
+            cached: false,
+        });
+    }
+
     /// The client, when the person allows the network.
     async fn scholar(&self, cx: &Cx) -> Result<Arc<Scholar>, CommandError> {
         let st = self.store(cx).await?;
@@ -293,18 +322,10 @@ impl Knowledge {
             .fetch
             .clone()
             .ok_or_else(|| CommandError::failed(errors::NETWORK_OFF, "no network here"))?;
-        let link = self.model.link().clone();
         let me = self.me.read().clone();
         let on: OnEntry = Arc::new(move |e: &NetworkEntry| {
             if let Some(k) = me.upgrade() {
-                let mut n = k.net.lock();
-                n.log.push_back(e.clone());
-                while n.log.len() > LOG {
-                    n.log.pop_front();
-                }
-            }
-            if let Ok(b) = link.bus() {
-                b.events().publish(events::NETWORK, json!(e), e.at_ms);
+                k.log_request(e);
             }
         });
         let s = Arc::new(Scholar::new(fetch, Some(cache.clone())).on_entry(on));

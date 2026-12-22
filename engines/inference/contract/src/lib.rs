@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.9.0";
+pub const VERSION: &str = "0.10.0";
 
 /// Command names.
 pub mod commands {
@@ -62,6 +62,9 @@ pub mod events {
     pub const MODEL_FALLBACK: &str = "model.fallback";
     /// The runtime stopped: `{ model }`.
     pub const MODEL_UNLOADED: &str = "model.unloaded";
+    /// A request left this computer, or tried to: `{ purpose, name, url, status, ms }`. Published by
+    /// whoever made it; Knowledge keeps the log.
+    pub const NETWORK_REQUEST: &str = "network.request";
     /// Folders, choices or models changed: `{}`.
     pub const MODELS_CHANGED: &str = "inference.models_changed";
     /// A picture was read: `{ id, done, total, text }`.

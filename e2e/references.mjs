@@ -71,13 +71,24 @@ await suite("references", async (t) => {
     await s.key("Escape");
     await s.js("getSelection().removeAllRanges()");
 
+    // A download that finds nobody (an address of this computer where nothing listens) is logged too,
+    // without what follows the "?".
+    await s.js(`window.__TAURI_INTERNALS__.invoke("download_pdf", { url: "http://127.0.0.1:9/a.pdf?key=secret" }).then(() => true, () => false)`);
+    await sleep(500);
+    const download = (await log())?.find((e) => e.purpose === "download");
+    check("a_download_is_logged_without_its_query", download?.url === "http://127.0.0.1:9/a.pdf" && download.status === 0, { download });
+
     // Every request is listed in Settings.
     const requests = (await log())?.length ?? 0;
     await s.key(",", { ctrl: true });
     const shown = await s.until(`document.querySelectorAll(".ep-dialog .net-log tbody tr").length || null`, 5000);
     const crossref = await s.js(`[...document.querySelectorAll(".ep-dialog .net-log tbody tr")].some((r) => r.textContent.includes("Crossref") && r.textContent.includes("10.1016/j.jcp.2018.10.045"))`);
+    const row = await s.js(`[...document.querySelectorAll(".ep-dialog .net-log tbody tr")].find((r) => r.textContent.includes("a.pdf"))?.textContent ?? null`);
+    await click(".ep-dialog button, .ep-dialog [role=tab]", "Sources");
+    await sleep(500);
+    await s.js(`document.querySelector(".ep-dialog .net-log")?.scrollIntoView()`);
     await s.shot("references-settings-log.png");
-    check("settings_lists_every_request", requests > 0 && shown === Math.min(requests, 200) && crossref, { requests, shown });
+    check("settings_lists_every_request", requests > 0 && shown === Math.min(requests, 200) && crossref && /Download/.test(row ?? ""), { requests, shown, row });
   } finally {
     await s.close();
   }
