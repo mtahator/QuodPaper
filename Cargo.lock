@@ -1914,7 +1914,6 @@ dependencies = [
  "anyhow",
  "ep-app",
  "ep-bus",
- "ep-config",
  "ep-document",
  "ep-inference",
  "ep-knowledge-adapter-scholar",

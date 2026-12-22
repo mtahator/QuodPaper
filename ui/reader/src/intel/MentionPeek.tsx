@@ -43,7 +43,7 @@ export function MentionPeek(props: MentionPeekProps): JSX.Element {
   onMount(() => {
     const key = (e: KeyboardEvent): void => {
       if (targets.length < 2 || e.ctrlKey || e.altKey || e.metaKey) return;
-      if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]")) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         e.stopPropagation();

@@ -216,9 +216,9 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       }, 0);
     };
     const onKey = (e: KeyboardEvent): void => {
-      const el = e.target as HTMLElement;
       if (askOpen() || mapOf()) return;
-      if (el.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
+      // A key can come from the window itself, which has no `closest`.
+      if (e.target instanceof Element && e.target.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
       if (e.key === "Escape" && drag()) {
         press = null;
         setDrag(null);
