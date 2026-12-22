@@ -20,7 +20,7 @@ use ep_inference_contract::{
 };
 pub use marks::Marked;
 use marks::Marks;
-pub use prompt::{Prompt, PromptError, Prompts};
+pub use prompt::{Prompt, PromptAsset, PromptError, Prompts};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -41,7 +41,11 @@ impl Ask {
 
     /// The same with the words and the length of a [`Prompt`].
     pub fn prompt(task: impl Into<String>, p: &Prompt, question: impl Into<String>) -> Self {
-        Self::new(task, p.system.as_str(), question).tokens(p.tokens)
+        let ask = Self::new(task, p.system.as_str(), question);
+        match p.tokens {
+            Some(most) => ask.tokens(most),
+            None => ask,
+        }
     }
 
     /// A whole conversation.
@@ -108,12 +112,14 @@ pub struct Said<T> {
 }
 
 /// How a model is asked to correct itself.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Correction<'a> {
     /// The job, for routing.
     pub task: &'a str,
     /// What it is told before the list of what is wrong.
     pub words: &'a str,
+    /// Its first answer.
+    pub first: String,
 }
 
 /// The language models, as an engine sees them. Clones share the bus and the marks.
@@ -179,7 +185,7 @@ impl Model {
         })
     }
 
-    /// Have an answer corrected once. `faults` are what code found wrong in `first`, the answer to
+    /// Have an answer corrected once. `faults` are what code found wrong in the first answer to
     /// `ask`; when there are any, they go back to the model with what `say` says of them. The new
     /// answer is taken when `read` accepts it and fewer faults are left in it. Returns the answer
     /// that stands with the faults still in it, for the caller to take out.
@@ -191,11 +197,11 @@ impl Model {
         cx: &Cx,
         ask: Ask,
         how: Correction<'_>,
-        first: String,
         read: impl Fn(&str) -> Option<String>,
         faults: impl Fn(&str) -> Vec<F>,
         say: impl Fn(&F) -> String,
     ) -> Result<(String, Vec<F>), CommandError> {
+        let first = how.first;
         let wrong = faults(&first);
         if wrong.is_empty() {
             return Ok((first, wrong));

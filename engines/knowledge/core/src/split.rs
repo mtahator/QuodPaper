@@ -72,6 +72,7 @@ impl Piece {
 
 /// Sentences of a text ([`ep_text::sentences`]), white space made one.
 #[must_use]
+// own copy: those of `ep_text`, each on one line.
 pub fn sentences(text: &str) -> Vec<String> {
     ep_text::sentences(text)
         .into_iter()

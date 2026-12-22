@@ -3,7 +3,7 @@
 // at once; a comment being typed after a pause, and whenever the card closes (`textDraft`).
 
 import type { Annotation, AnnotationKind, Category } from "@quodpaper/bindings";
-import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t, primary } from "@quodpaper/kit";
+import { Button, Card, IconButton, type IconName, type MessageKey, Segmented, Swatches, t, primary, place } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
@@ -29,15 +29,11 @@ export const KIND_ICON: Record<AnnotationKind, IconName> = {
   arrow: "move-up-right",
 };
 
-function place(a: Annotation, scale: number, pageWidth: number, pageHeight: number): JSX.CSSProperties {
-  const right = a.rect.x1 * scale + 12;
-  const left = right + CARD_W > pageWidth ? Math.max(4, a.rect.x0 * scale - CARD_W - 12) : right;
-  return {
-    position: "absolute",
-    left: `${Math.max(4, Math.min(left, pageWidth - CARD_W - 4))}px`,
-    top: `${Math.max(4, Math.min(a.rect.y0 * scale, pageHeight - 340))}px`,
-    width: `${CARD_W}px`,
-  };
+/** Beside the mark on its page: to the right of it, else to the left. */
+function beside(a: Annotation, scale: number, pageWidth: number, pageHeight: number): JSX.CSSProperties {
+  const at = { left: a.rect.x0 * scale, top: a.rect.y0 * scale, right: a.rect.x1 * scale, bottom: a.rect.y1 * scale };
+  const p = place(at, { w: CARD_W, h: 340 }, { w: pageWidth, h: pageHeight, top: 4, bottom: 0 }, { prefer: ["right", "left"], gap: 12, margin: 4 });
+  return { position: "absolute", left: `${p.left}px`, top: `${p.top}px`, width: `${CARD_W}px` };
 }
 
 export const kindLabel = (k: Annotation["kind"]): string => t(`annot.kind.${k}` as MessageKey);
@@ -89,7 +85,7 @@ export function Editor(props: { paper: string; annotation: Annotation; scale: nu
   const markColors = (): boolean => isMarkup(a().kind) || a().kind === "note";
 
   return (
-    <div class="annot-card-host" style={place(a(), props.scale, props.pageWidth, props.pageHeight)} {...stop}>
+    <div class="annot-card-host" style={beside(a(), props.scale, props.pageWidth, props.pageHeight)} {...stop}>
       <Card
         class="annot-card"
         title={kindLabel(a().kind)}
@@ -201,7 +197,7 @@ export function PendingEditor(props: { paper: string; annotation: Annotation; sc
   };
   onMount(() => box.focus());
   return (
-    <div class="annot-card-host" style={place(props.annotation, props.scale, props.pageWidth, props.pageHeight)} {...stop}>
+    <div class="annot-card-host" style={beside(props.annotation, props.scale, props.pageWidth, props.pageHeight)} {...stop}>
       <Card
         class="annot-card pending"
         title={kindLabel(props.annotation.kind)}

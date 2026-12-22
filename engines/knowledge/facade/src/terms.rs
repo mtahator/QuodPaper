@@ -10,7 +10,7 @@ use ep_knowledge_core::passage::{abbreviations, defines_term};
 use ep_types::PageQuad;
 use serde_json::json;
 
-use crate::{Knowledge, failed};
+use crate::Knowledge;
 
 /// Most places listed.
 const MOST: usize = 400;
@@ -66,7 +66,7 @@ impl Knowledge {
     /// The paper could not be read.
     pub async fn term_usage(&self, cx: &Cx, i: TermRequest) -> Result<TermUsage, CommandError> {
         if i.term.trim().is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 ep_knowledge_contract::errors::NOTHING_TO_FIND,
                 "no term was given",
             ));

@@ -2,15 +2,14 @@
 //!
 //! `fixtures/golden/intel/<paper>.toml` holds, for each golden paper, every reference entry,
 //! every citation marker with its entries, every figure/table mention with its targets and every
-//! figure/table box. `intel_score` (ignored; run through `cargo xtask intel-score`) runs the
-//! engine on each paper and writes precision, recall and F1 to `target/intel-score.json`.
-//! The scoring itself is tested on small made-up cases, so it runs in every test pass.
+//! figure/table box. `intel_score` (ignored; run through `cargo xtask eval intel`) runs the
+//! engine on each paper and writes the counts to `target/intel-score.json`.
+//! The counting itself is tested on small made-up cases, so it runs in every test pass.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::panic,
-    clippy::too_many_lines,
-    clippy::cast_precision_loss
+    clippy::too_many_lines
 )]
 
 use std::collections::HashMap;
@@ -74,7 +73,7 @@ struct GoldObject {
 
 // ---------------------------------------------------------------- scoring
 
-/// Precision, recall and F1 of one measure.
+/// The counts of one measure; `cargo xtask eval intel` makes precision, recall and F1 of them.
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 struct Score {
     /// What the engine found that the labels confirm.
@@ -86,28 +85,6 @@ struct Score {
 }
 
 impl Score {
-    fn precision(self) -> f32 {
-        if self.found == 0 {
-            1.0
-        } else {
-            self.hits as f32 / self.found as f32
-        }
-    }
-    fn recall(self) -> f32 {
-        if self.labelled == 0 {
-            1.0
-        } else {
-            self.hits as f32 / self.labelled as f32
-        }
-    }
-    fn f1(self) -> f32 {
-        let (p, r) = (self.precision(), self.recall());
-        if p + r == 0.0 {
-            0.0
-        } else {
-            2.0 * p * r / (p + r)
-        }
-    }
     fn add(self, o: Self) -> Self {
         Self {
             hits: self.hits + o.hits,
@@ -305,7 +282,6 @@ fn the_scorer_counts_hits_misses_and_extras() {
     let (s, map) = match_references(&found, &gold);
     assert_eq!((s.hits, s.found, s.labelled), (2, 3, 2));
     assert_eq!(map.get(&1), Some(&2));
-    assert!((s.precision() - 2.0 / 3.0).abs() < 1e-6 && (s.recall() - 1.0).abs() < 1e-6);
 
     let links = overlap(&[(3, 1), (3, 1), (4, 2)], &[(3, 1), (4, 2), (4, 3)]);
     assert_eq!((links.hits, links.found, links.labelled), (2, 3, 3));
@@ -337,10 +313,6 @@ fn the_scorer_counts_hits_misses_and_extras() {
     let (s, right) = score_objects(&boxes, &g);
     assert_eq!((s.hits, s.found, s.labelled, right), (1, 2, 2, 1));
     assert_eq!(norm_label("FIGURE 4"), "Figure 4");
-    assert!(
-        Score::default().f1() > 0.99,
-        "nothing to find and nothing found is perfect"
-    );
 }
 
 // ---------------------------------------------------------------- running the engine
@@ -693,9 +665,9 @@ async fn score_paper(
 }
 
 /// Scores every golden paper (or `EP_INTEL_PAPER`, a part of its file name) and writes
-/// `target/intel-score.json`. Run with `cargo xtask intel-score`.
+/// `target/intel-score.json`. Run with `cargo xtask eval intel`.
 #[tokio::test]
-#[ignore = "slow: runs the engine on the golden papers; cargo xtask intel-score"]
+#[ignore = "slow: runs the engine on the golden papers; cargo xtask eval intel"]
 async fn intel_score() {
     let dir = ep_testkit::pdfium().expect("PDFium not fetched (cargo xtask fetch-natives pdfium)");
     let pdfium = ep_document::start_pdfium(&dir).expect("pdfium");
@@ -730,13 +702,8 @@ async fn intel_score() {
         |f: fn(&PaperScore) -> Score| papers.iter().map(f).fold(Score::default(), Score::add);
     let row = |name: &str, s: Score| {
         eprintln!(
-            "  {name:<12} P {:>5.1}%  R {:>5.1}%  F1 {:>5.1}%   ({} of {} found, {} labelled)",
-            100.0 * s.precision(),
-            100.0 * s.recall(),
-            100.0 * s.f1(),
-            s.hits,
-            s.found,
-            s.labelled
+            "  {name:<12} {} of {} found, {} labelled",
+            s.hits, s.found, s.labelled
         );
     };
     for p in &papers {

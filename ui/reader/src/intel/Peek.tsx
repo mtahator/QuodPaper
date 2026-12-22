@@ -3,11 +3,11 @@
 // and Back returns to the sentence.
 
 import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindings";
-import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
+import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { canExplain, explain } from "../assistant/explain";
-import { bus, openExternal, renderUrl } from "../host";
+import { bus, renderUrl } from "../host";
 import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
 import { WorkView } from "../references/WorkView";
@@ -31,13 +31,6 @@ const KIND: Record<string, { icon: IconName; label: () => string }> = {
   caption: { icon: "image", label: () => t("intel.figure") },
 };
 
-function place(at: DOMRect, h = 360): JSX.CSSProperties {
-  const left = Math.max(8, Math.min(window.innerWidth - W - 8, at.left + at.width / 2 - W / 2));
-  const below = at.bottom + 8;
-  const top = below + h > window.innerHeight - 30 ? Math.max(8, at.top - h - 8) : below;
-  return { left: `${left}px`, top: `${top}px`, width: `${W}px` };
-}
-
 const refsCache = new Map<string, Promise<Reference[]>>();
 function plainReferences(file: BlobRef): Promise<Reference[]> {
   let p = refsCache.get(file.hash);
@@ -53,34 +46,13 @@ const pin = (paper: string, p: Parameters<typeof pinTo>[1]): void => pinTo(paper
 
 export function PeekHost(props: { paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
   let box: HTMLDivElement | undefined;
-  onMount(() => {
-    const down = (e: PointerEvent): void => {
-      if (tableOpen()) return;
-      if (peek() && box && !box.contains(e.target as Node) && !(e.target as HTMLElement).closest(".mention")) setPeek(null);
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && peek() && !tableOpen()) {
-        e.stopPropagation();
-        setPeek(null);
-      }
-    };
+  const dismiss: DismissOptions = {
+    close: () => setPeek(null),
+    inside: (el) => !!box?.contains(el) || !!el.closest(".mention"),
+    blocked: () => !!tableOpen(),
     // Scrolling or zooming the page closes a hover popover (design language §17.7).
-    const moved = (e: Event): void => {
-      const p = peek();
-      if (!p?.hover) return;
-      if (e.type === "wheel" || (e.target instanceof HTMLElement && e.target.classList.contains("scroller"))) setPeek(null);
-    };
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("keydown", key, true);
-    window.addEventListener("scroll", moved, true);
-    window.addEventListener("wheel", moved, { capture: true, passive: true });
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("keydown", key, true);
-      window.removeEventListener("scroll", moved, true);
-      window.removeEventListener("wheel", moved, true);
-    });
-  });
+    scrolled: (e) => !!peek()?.hover && (e.type === "wheel" || (e.target instanceof HTMLElement && e.target.classList.contains("scroller"))),
+  };
   return (
     <>
     <Show when={tableOpen()} keyed>
@@ -88,7 +60,18 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
     </Show>
     <Show when={peek()} keyed>
       {(p) => (
-        <div class="peek" ref={box} style={place(p.at)} onPointerEnter={hoverStay} onPointerLeave={() => p.hover && hoverLeave()}>
+        <Popover
+          class="peek"
+          anchor={p.at}
+          size={{ w: W, h: 360 }}
+          sized
+          where={{ prefer: ["below", "above"] }}
+          bars={{ bottom: 30 }}
+          dismiss={dismiss}
+          ref={(el) => (box = el)}
+          onPointerEnter={hoverStay}
+          onPointerLeave={() => p.hover && hoverLeave()}
+        >
           {p.kind === "citation" ? (
             <CitationPeek p={p} paper={props.paper} goTo={props.goTo} />
           ) : p.kind === "mention" ? (
@@ -108,7 +91,7 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
           ) : (
             <RegionPeek p={p} paper={props.paper} goTo={props.goTo} />
           )}
-        </div>
+        </Popover>
       )}
     </Show>
     </>

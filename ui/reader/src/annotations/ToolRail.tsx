@@ -3,8 +3,8 @@
 // At the bottom: undo, redo, show/hide annotations and Save into PDF.
 
 import type { Category } from "@quodpaper/bindings";
-import { IconButton, type IconName, Segmented, Swatches, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { IconButton, type IconName, Segmented, Swatches, t, dismissable } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 
 import { categoryLabel } from "./Editor";
 import {
@@ -83,21 +83,13 @@ export function ToolRail(props: { paper: string; onSave: () => void; saving: boo
     setFlyout({ top: r.top });
   };
 
-  onMount(() => {
-    const close = (e: PointerEvent): void => {
-      const target = e.target as HTMLElement;
-      if (!target.closest(".tool-rail, .tool-flyout")) setFlyout(null);
-    };
-    const esc = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") setFlyout(null);
-    };
-    window.addEventListener("pointerdown", close, true);
-    window.addEventListener("keydown", esc, true);
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", close, true);
-      window.removeEventListener("keydown", esc, true);
-    });
-  });
+  // Esc also goes on: it puts the tool down.
+  createEffect(
+    on(
+      () => !!flyout(),
+      (open) => open && onCleanup(dismissable({ close: () => setFlyout(null), inside: (el) => !!el.closest(".tool-rail, .tool-flyout"), escape: "pass" })),
+    ),
+  );
 
   const colorOf = (tl: Tool): string | undefined => (tl === "select" || tl === "eraser" ? undefined : usesMarkColors(tl) ? markColor() : inkColor());
 

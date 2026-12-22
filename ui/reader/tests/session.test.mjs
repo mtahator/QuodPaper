@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activate, openTab, paperOnScreen, papersShown, session, setShowLibrary, showInOther, splitSame, toggleSplit } from "../src/shell/session.ts";
+import { activate, closeTab, openTab, paperOnScreen, papersShown, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit } from "../src/shell/session.ts";
 
 const paper = (id) => ({ id, title: id, original_name: `${id}.pdf` });
 
@@ -61,4 +61,12 @@ test("commands_act_on_the_paper_on_screen", () => {
   activate(0, session.panes[0].active);
   assert.equal(paperOnScreen()?.id, "other");
   toggleSplit();
+});
+
+test("the open tabs are named, so what is kept for a closed one can go", () => {
+  openTab(paper("z"));
+  const id = session.panes[session.focused].active;
+  assert.ok(tabIds().has(id));
+  closeTab(session.focused, id);
+  assert.ok(!tabIds().has(id));
 });

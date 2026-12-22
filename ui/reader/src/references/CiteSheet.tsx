@@ -2,34 +2,34 @@
 // or saved as a reference file. The citations are made by the Publishing engine.
 
 import type { Entry, Format, Source, Style } from "@quodpaper/bindings";
-import { Button, Dialog, type MessageKey, openMenu, showToast, t } from "@quodpaper/kit";
+import { AS_TEXT, Button, Dialog, type MessageKey, kept, oneOf, openMenu, showToast, t } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { For, type JSX, Show, createEffect, createSignal, on } from "solid-js";
 
-import { bus } from "../host";
+import { bus, cancelCall } from "../host";
+import { createCall } from "../shell/engine-call";
 import { FORMATS, STYLES, fileName, runs } from "./cite";
 
-const STYLE_KEY = "ep.cite.style";
-
-function lastStyle(): Style {
-  const s = localStorage.getItem(STYLE_KEY) as Style | null;
-  return s && STYLES.includes(s) ? s : "apa";
-}
+const STYLE = kept<Style>("ep.cite.style", "apa", oneOf(STYLES), AS_TEXT);
 
 export function CiteSheet(props: { title: string; sources: Source[]; onClose: () => void }): JSX.Element {
-  const [style, setStyle] = createSignal<Style>(lastStyle());
+  const [style, setStyle] = createSignal<Style>(STYLE.read());
   const [entries, setEntries] = createSignal<Entry[] | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+  // The entries of the style chosen last: a late answer of an earlier one is dropped.
+  const call = createCall(cancelCall);
   createEffect(
     on(style, (s) => {
-      localStorage.setItem(STYLE_KEY, s);
+      STYLE.write(s);
       setFailure(null);
-      bus("publishing.cite", { sources: props.sources, style: s })
-        .then((c) => setEntries(c.entries))
-        .catch((e: unknown) => setFailure(why(e)));
+      void call
+        .run((id) => bus("publishing.cite", { sources: props.sources, style: s }, { id }))
+        .then((r) => {
+          if (r) r.ok ? setEntries(r.value.entries) : setFailure(r.failure.message);
+        });
     }),
   );
 

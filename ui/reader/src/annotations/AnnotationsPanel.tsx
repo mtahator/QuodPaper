@@ -6,6 +6,7 @@ import { t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { categoryLabel, kindLabel } from "./Editor";
+import { passes } from "./filter";
 import { CATEGORIES, annotationsOf, colorNames, repliesOf, setPicked } from "./state";
 
 export function AnnotationsPanel(props: { paper: Paper; current: number; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
@@ -20,17 +21,9 @@ export function AnnotationsPanel(props: { paper: Paper; current: number; onGoTo:
   const authors = createMemo(() => [...new Set((annotationsOf(props.paper.id)?.annotations ?? []).map((a) => a.author).filter((x): x is string => !!x))].sort());
 
   const list = createMemo(() => {
-    const q = query().trim().toLowerCase();
-    const cs = colors();
-    return all().filter((a) => {
-      if (cs.size > 0 && !cs.has(a.color)) return false;
-      if (cat() && a.category !== cat()) return false;
-      if (author() && a.author !== author()) return false;
-      if (thisPage() && a.page !== props.current) return false;
-      if (!q) return true;
-      const replies = repliesOf(props.paper.id, a.id).map((r) => r.body ?? "");
-      return [a.body ?? "", a.text ?? "", ...replies].some((s) => s.toLowerCase().includes(q));
-    });
+    const q = query().trim();
+    const filter = { colors: [...colors()], category: cat(), author: author(), page: thisPage() ? props.current : null, words: q ? [q] : [] };
+    return all().filter((a) => passes(a, filter, repliesOf(props.paper.id, a.id).map((r) => r.body ?? "")));
   });
 
   const toggleColor = (c: string): void => {

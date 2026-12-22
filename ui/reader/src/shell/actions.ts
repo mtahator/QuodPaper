@@ -1,7 +1,7 @@
 // Every user action in one table (P1.M2.SH.6): the command palette lists them, the keymap binds
 // them, and the keymap settings page lets the user change the keys.
 
-import { bind } from "@quodpaper/kit";
+import { bind, kept } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 export interface Action {
@@ -14,18 +14,10 @@ export interface Action {
   enabled?: () => boolean;
 }
 
-const KEY = "ep.keymap";
+const KEPT = kept<Record<string, string>>("ep.keymap", {}, (v) => typeof v === "object" && v !== null);
 const [actions, setActions] = createSignal<Action[]>([]);
-const [overrides, setOverridesSignal] = createSignal<Record<string, string>>(load());
+const [overrides, setOverridesSignal] = createSignal<Record<string, string>>(KEPT.read());
 let unbinds: (() => void)[] = [];
-
-function load(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
 
 export { actions, overrides };
 
@@ -55,10 +47,6 @@ export function setKeys(id: string, keys: string | null): void {
   if (keys) o[id] = keys;
   else delete o[id];
   setOverridesSignal(o);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(o));
-  } catch {
-    // Custom keys are a convenience.
-  }
+  KEPT.write(o);
   rebind();
 }
