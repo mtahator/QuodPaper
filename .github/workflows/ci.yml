@@ -38,6 +38,9 @@ jobs:
         run: pnpm -r test
       - name: ui tokens only
         run: pnpm -r lint
+      # The harness of the end-to-end suites, without the app (`cargo xtask check` lists all checks).
+      - name: end-to-end harness and tools
+        run: node --test e2e/tests/*.test.mjs
       - name: ui build
         run: pnpm --filter @quodpaper/reader-ui build
       # PDFium for the Document engine tests and the installer (llama.cpp is not needed here).
@@ -118,6 +121,9 @@ jobs:
           cache: pnpm
       - name: ui build
         run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
+      # On Windows the harness's tests that start a stand-in app are skipped; here they run.
+      - name: end-to-end harness
+        run: node --test e2e/tests/*.test.mjs
       # The libraries pinned for linux-x64 in natives.toml and the bundled page models: the app's
       # build script needs every resource tauri.linux.conf.json lists. The CPU-only llama.cpp is
       # not a resource and is left out.

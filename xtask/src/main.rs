@@ -1,6 +1,7 @@
 //! Repository automation for `QuodPaper`.
 //!
 //! ```text
+//! cargo xtask check [--fast|--full]  every check of a change (checks.rs)
 //! cargo xtask arch-check      dependency rules + OS isolation (technical-structure.md §3.3)
 //! cargo xtask set-name "<N>" rename the product everywhere (source: product.toml)
 //! cargo xtask gen             JSON Schemas (spec/schemas) and TypeScript bindings (ui/bindings)
@@ -11,16 +12,17 @@
 //! cargo xtask tools           the archive with `ep` and `ep-mcp` for a release (target/tools)
 //! cargo xtask fetch-fixtures [part of a name...]  download pinned fixture papers and verify their hashes
 //! cargo xtask fetch-models [--all]  download the pinned page models (bundled ones; --all: every one)
-//! cargo xtask intel-score [--review] [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
-//! cargo xtask connections-score [--methods <json>] [--pairs <json>]  score method relations and paper edges against fixtures/golden/connections
+//! cargo xtask eval [<set>…] [--save-baseline] [--allow-missing]  measure quality against fixtures/golden
+//! cargo xtask intel-score [--review] [--paper <part of name>]  `eval intel`, missing papers allowed
+//! cargo xtask connections-score [--methods <json>] [--pairs <json>]  `eval connections`, missing results allowed
 //! cargo xtask wiki-pack <plan|select|build|sample|check>  build a knowledge pack from Wikipedia pages (only `select --network` downloads)
 //! ```
 
 mod arch;
-mod connections_score;
+mod checks;
 mod download;
+mod eval;
 mod fixtures;
-mod intel_score;
 mod layout;
 mod models;
 mod natives;
@@ -47,6 +49,7 @@ fn main() -> ExitCode {
             Some(n) => product::set_name(&root, n),
             None => Err(anyhow::anyhow!("usage: cargo xtask set-name \"<Name>\"")),
         },
+        Some("check") => checks::run(&root, &args[1..]),
         Some("practices") => practices::run(&root, &args[1..]),
         Some("release") => release::run(&root, &args[1..]),
         Some("topics") => topics::run(&root, &args[1..]),
@@ -57,12 +60,13 @@ fn main() -> ExitCode {
         Some("package-check") => vc_runtime::check(&args[1..]),
         Some("fetch-fixtures") => fixtures::fetch(&root, &args[1..]),
         Some("fetch-models") => models::fetch(&root, &args[1..]),
-        Some("intel-score") => intel_score::run(&root, &args[1..]),
+        Some("eval") => eval::run(&root, &args[1..]),
+        Some("intel-score") => eval::intel::run(&root, &args[1..]),
         Some("wiki-pack") => wiki_pack::run(&root, &args[1..]),
-        Some("connections-score") => connections_score::run(&root, &args[1..]),
+        Some("connections-score") => eval::connections::run(&root, &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | intel-score | connections-score>"
+                "usage: cargo xtask <check | arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | eval | intel-score | connections-score>"
             );
             return ExitCode::from(2);
         }
