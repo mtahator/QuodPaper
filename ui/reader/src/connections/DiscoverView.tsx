@@ -13,16 +13,17 @@ import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from 
 import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
 import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { createCall, type Failure } from "../shell/engine-call";
 import { byline, fetchCopy, openPaper } from "../references/state";
 import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, workLabel, workRadius } from "./discoverLook";
-import { FIELD_HUES, flatOf, isDark, legendRect } from "./MapView";
-import { type Camera, DEFAULT_CAMERA, clamp, pick, project, toSegment } from "./scene";
+import { FIELD_HUES } from "./MapView";
+import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
+import { pick, toSegment } from "./scene";
 import { relationWords } from "./Shared";
-import { FITTED, type Pt, type View, fitTo, hull, placeLabels, shortTitle, toScreen, zoomAt } from "./view2d";
+import { FITTED, hull, placeLabels, shortTitle } from "./view2d";
 
 
 /** How a work is linked to the paper, in words. */
@@ -86,8 +87,6 @@ const sameWork = (a: DiscoveredWork["work"] | undefined, b: DiscoveredWork["work
   if (da && db) return da === db;
   return a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
 };
-type Mode = "flat" | "depth";
-
 const MODE = kept<Mode>("ep.discover-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
 
 export function DiscoverView(props: { paper: { id: string; title?: string | null; original_name?: string }; onClose: () => void }): JSX.Element {
@@ -109,7 +108,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       setFound(r.value);
       setTopics(null);
       setPicked(null);
-      setView(FITTED);
+      graph.setView(FITTED);
     } else if (r.failure.kind !== "cancelled") setError(said(r.failure));
   };
   const said = (f: Failure): string => (f.kind === "network_off" ? t("discover.network_off") : f.message);
@@ -206,12 +205,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const setMode = (m: Mode): void => {
     setModeSignal(m);
     MODE.write(m);
-    setSpinning(m === "depth");
   };
-  const [view, setView] = createSignal<View>(FITTED);
-  const [camera, setCamera] = createSignal<Camera>(DEFAULT_CAMERA);
-  const [spinning, setSpinning] = createSignal(mode() === "depth");
-  const [hover, setHover] = createSignal<Picked>(null);
   // The link under the pointer (only links that are drawn can be pointed at).
   const [hoverLink, setHoverLink] = createSignal<LinkTopic | null>(null);
   // Journals (design §19.5): off until asked for; then each work wears a band in its journal's
@@ -223,11 +217,38 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     return d && showJournals() ? journalsOf(d, isDark(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim())) : [];
   });
   const journalOf = createMemo((): Map<number, Journal> => new Map(journals().flatMap((j) => j.works.map((i) => [i, j] as const))));
-  const [picked, setPicked] = createSignal<Picked>(null);
+  // The canvas: its size, views, pointer and keys (`graph-view.ts`).
+  const graph = createGraphView<NonNullable<Picked>>({
+    mode,
+    spots: () => found()?.works ?? null,
+    pad: 60,
+    initial: { w: 800, h: 560 },
+    under: (x, y) => under(x, y),
+    draw: (ctx, f) => draw(ctx, f),
+    watch: () => {
+      found();
+      showLinks();
+      hiddenKinds();
+      kept();
+      topics();
+      hoverLink();
+      journalOf();
+      journal();
+      matches();
+    },
+    pickAt: (index) => ({ kind: "work", index }),
+    // A link is pointed at only where no work or group is.
+    onPoint: (p, u) => {
+      const near = u ? undefined : linkSegs.map((g) => ({ g, d: toSegment(p.x, p.y, g.a, g.b) })).sort((x, y) => x.d - y.d)[0];
+      const l = near && near.d <= 6 ? near.g.link : null;
+      if (l !== hoverLink()) setHoverLink(l);
+    },
+    onLeave: () => setHoverLink(null),
+  });
+  const { hover, picked, setPicked, focusIndex } = graph;
   const [showLinks, setShowLinks] = createSignal(true);
   const [hiddenKinds, setHiddenKinds] = createSignal<ReadonlySet<WorkKind>>(new Set());
   const [query, setQuery] = createSignal("");
-  const [focusIndex, setFocusIndex] = createSignal(0);
   const [filter, setFilter] = createSignal<WorkFilter>(NO_FILTER);
   const [showFilters, setShowFilters] = createSignal(false);
   /** How each work's citations rank among its neighbours: its size. */
@@ -279,38 +300,16 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     return out;
   });
 
-  let canvas!: HTMLCanvasElement;
   let box!: HTMLDivElement;
   let legend: HTMLDivElement | undefined;
-  let size = { w: 800, h: 560 };
   let hits: { id: string; x: number; y: number; r: number; z: number }[] = [];
   let linkSegs: { a: { x: number; y: number }; b: { x: number; y: number }; link: LinkTopic }[] = [];
-  let shown: Pt[] = [];
   const regions = document.createElement("canvas");
-  const [sized, setSized] = createSignal(0);
 
-  const placesNow = (d: Discovery): { x: number; y: number; z: number; scale: number }[] => {
-    const { w, h } = size;
-    if (mode() === "flat") {
-      sized();
-      const flat = d.works.map(flatOf);
-      const f = fitTo(flat, w, h, 60);
-      return flat.map((q) => ({ ...toScreen(q, f, view(), w, h), z: 0, scale: 1 }));
-    }
-    return d.works.map((x) => project([x.at[0] ?? 0, x.at[1] ?? 0, x.at[2] ?? 0], camera(), w, h));
-  };
-
-  const draw = (): void => {
+  const draw = (ctx: CanvasRenderingContext2D, { w, h, dpr }: { w: number; h: number; dpr: number }): void => {
     const d = found();
-    const ctx = canvas?.getContext("2d");
-    if (!ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    const { w, h } = size;
-    if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
-    if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
     if (!d) return;
+    const canvas = graph.canvas();
     const style = getComputedStyle(box);
     const fg = style.getPropertyValue("--fg").trim() || "#222";
     const muted = style.getPropertyValue("--fg-muted").trim() || "#777";
@@ -319,8 +318,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     const dark = isDark(style.getPropertyValue("--bg").trim());
     const depth = mode() === "depth";
     const fade = (z: number): number => (depth ? Math.max(0.4, Math.min(1, 0.7 + z * 0.35)) : 1);
-    const pts = placesNow(d);
-    shown = pts;
+    const pts = graph.places(d.works);
     const on = lit();
     const sel = picked() ?? hover();
     const focus = sel?.kind === "work" ? sel.index : null;
@@ -449,7 +447,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      const isOn = focus === i || (focusIndex() === i && document.activeElement === canvas) || matches().has(i);
+      const isOn = focus === i || (focusIndex() === i && graph.focused()) || matches().has(i);
       if (isOn) {
         ctx.strokeStyle = accent;
         ctx.lineWidth = 2.5;
@@ -492,13 +490,6 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       });
     const placed = placeLabels(wishes, dots, w, h, [...blocked, ...placedGroups]);
     const texts = new Map([...groupWishes, ...wishes].map((l) => [l.id, l.text]));
-    const halo = (text: string, x: number, y: number): void => {
-      ctx.strokeStyle = bg;
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = "round";
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
-    };
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     for (const l of placed) {
@@ -507,14 +498,14 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       ctx.font = `${strongOne ? 650 : 500} 11.5px system-ui, sans-serif`;
       ctx.fillStyle = fg;
       ctx.globalAlpha = on !== null && !on.has(i) ? 0.35 : strongOne ? 1 : 0.85;
-      halo(texts.get(l.id) ?? "", l.x, l.y + 1);
+      halo(ctx, bg, texts.get(l.id) ?? "", l.x, l.y + 1);
     }
     ctx.font = "650 12.5px system-ui, sans-serif";
     for (const l of placedGroups) {
       const ci = Number(l.id.slice(1));
       ctx.fillStyle = fg;
       ctx.globalAlpha = sel?.kind === "group" && sel.index !== ci ? 0.45 : 1;
-      halo(texts.get(l.id) ?? "", l.x, l.y + 1);
+      halo(ctx, bg, texts.get(l.id) ?? "", l.x, l.y + 1);
       hits.push({ id: l.id, x: l.x + l.w / 2, y: l.y + l.h / 2, r: Math.max(l.w, l.h) / 2, z: -1 });
     }
     // The names of the links of the work chosen, each on its link where it covers no other.
@@ -543,97 +534,15 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
     ctx.textBaseline = "alphabetic";
   };
 
-  // Drawing: on every change; in 3D it turns slowly until touched.
-  let frame = 0;
-  let dirty = true;
-  const tick = (): void => {
-    if (mode() === "depth" && spinning() && found()) {
-      setCamera((c) => ({ ...c, yaw: c.yaw + 0.0025 }));
-      dirty = true;
-    }
-    if (dirty) {
-      dirty = false;
-      draw();
-    }
-    frame = requestAnimationFrame(tick);
-  };
-  onMount(() => {
-    const ro = new ResizeObserver(() => {
-      const r = canvas.getBoundingClientRect();
-      size = { w: Math.max(200, r.width), h: Math.max(200, r.height) };
-      setSized((n) => n + 1);
-      dirty = true;
-    });
-    ro.observe(canvas);
-    frame = requestAnimationFrame(tick);
-    onCleanup(() => {
-      ro.disconnect();
-      cancelAnimationFrame(frame);
-    });
-  });
-  createEffect(() => {
-    found();
-    camera();
-    view();
-    mode();
-    showLinks();
-    hiddenKinds();
-    kept();
-    topics();
-    hover();
-    hoverLink();
-    journalOf();
-    journal();
-    picked();
-    matches();
-    focusIndex();
-    sized();
-    dirty = true;
-  });
-
-  // Pointer: drag moves (flat) or turns (3D), the wheel zooms at the pointer, a click chooses.
-  let drag: { x: number; y: number; moved: boolean } | null = null;
-  const local = (e: MouseEvent): Pt => {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
   const under = (x: number, y: number): Picked => {
     const id = pick(x, y, hits);
     if (!id) return null;
     return { kind: id.startsWith("w") ? "work" : "group", index: Number(id.slice(1)) };
   };
-  const zoomBy = (factor: number, at?: Pt): void => {
-    if (mode() === "flat") setView((v) => zoomAt(v, factor, at?.x ?? size.w / 2, at?.y ?? size.h / 2, size.w, size.h));
-    else setCamera((c) => clamp({ ...c, zoom: c.zoom * factor }));
-  };
-  const fitView = (): void => {
-    setView(FITTED);
-    setCamera(DEFAULT_CAMERA);
-  };
-  const screenOrder = (): number[] =>
-    shown
-      .map((p, i) => ({ p, i }))
-      .sort((a, b) => Math.round(a.p.y / 40) - Math.round(b.p.y / 40) || a.p.x - b.p.x)
-      .map((x) => x.i);
-  const keys = (e: KeyboardEvent): void => {
-    const n = found()?.works.length ?? 0;
-    if (!n) return;
-    const order = screenOrder();
-    const at = order.indexOf(focusIndex());
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") setFocusIndex(order[(at + 1) % n] ?? 0);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") setFocusIndex(order[(at - 1 + n) % n] ?? 0);
-    else if (e.key === "Enter") setPicked({ kind: "work", index: focusIndex() });
-    else if (e.key === "+" || e.key === "=") zoomBy(1.25);
-    else if (e.key === "-") zoomBy(0.8);
-    else if (e.key === "0") fitView();
-    else return;
-    e.preventDefault();
-    setSpinning(false);
-  };
   const hoverText = (): string => {
     const s = hover();
     const d = found();
-    if (!s || !d || drag) return "";
+    if (!s || !d || graph.dragging()) return "";
     if (s.kind === "group") return t("discover.group_of", { name: groupName(s.index), n: d.clusters[s.index]?.works.length ?? 0 });
     if (s.kind === "topic") return capital(s.name);
     const w = d.works[s.index]?.work;
@@ -732,58 +641,11 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
               <p class="muted map-empty">{t("discover.intro")}</p>
             </Show>
             <canvas
-              ref={canvas}
+              ref={graph.ref}
               class="map-canvas"
               tabIndex={0}
               aria-label={mode() === "flat" ? t("discover.canvas_label") : t("discover.canvas_label_3d")}
-              onPointerDown={(e) => {
-                setSpinning(false);
-                setHover(null);
-                drag = { ...local(e), moved: false };
-                canvas.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                const p = local(e);
-                if (drag) {
-                  const dx = p.x - drag.x;
-                  const dy = p.y - drag.y;
-                  if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-                  if (drag.moved) {
-                    if (mode() === "flat") setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
-                    else setCamera((c) => clamp({ ...c, yaw: c.yaw + dx * 0.008, pitch: c.pitch + dy * 0.008 }));
-                    drag = { ...p, moved: true };
-                  }
-                  canvas.style.cursor = "grabbing";
-                  return;
-                }
-                const u = under(p.x, p.y);
-                if (JSON.stringify(u) !== JSON.stringify(hover())) setHover(u);
-                // A link is pointed at only where no work or group is.
-                const near = u ? undefined : linkSegs.map((g) => ({ g, d: toSegment(p.x, p.y, g.a, g.b) })).sort((x, y) => x.d - y.d)[0];
-                const l = near && near.d <= 6 ? near.g.link : null;
-                if (l !== hoverLink()) setHoverLink(l);
-                canvas.style.cursor = u ? "pointer" : "grab";
-              }}
-              onPointerUp={(e) => {
-                const was = drag;
-                drag = null;
-                canvas.style.cursor = "grab";
-                if (was && !was.moved) {
-                  const p = local(e);
-                  setPicked(under(p.x, p.y));
-                }
-              }}
-              onPointerLeave={() => {
-                setHover(null);
-                setHoverLink(null);
-              }}
-              onWheel={(e) => {
-                e.preventDefault();
-                setSpinning(false);
-                zoomBy(Math.exp(-e.deltaY * 0.0015), local(e));
-              }}
-              onDblClick={(e) => zoomBy(1.6, local(e))}
-              onKeyDown={keys}
+              {...graph.events}
             />
             <Show when={hoverText() && !hoverLink()}>
               <div class="map-hover-text">{hoverText()}</div>
@@ -818,9 +680,9 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
             </Show>
             <Show when={found()}>
               <div class="map-zoom">
-                <IconButton icon="zoom-in" size="sm" label={t("map.zoom_in")} onClick={() => zoomBy(1.3)} />
-                <IconButton icon="zoom-out" size="sm" label={t("map.zoom_out")} onClick={() => zoomBy(1 / 1.3)} />
-                <button type="button" class="map-fit" onClick={fitView}>
+                <IconButton icon="zoom-in" size="sm" label={t("map.zoom_in")} onClick={() => graph.zoomBy(1.3)} />
+                <IconButton icon="zoom-out" size="sm" label={t("map.zoom_out")} onClick={() => graph.zoomBy(1 / 1.3)} />
+                <button type="button" class="map-fit" onClick={graph.fitView}>
                   {t("map.fit")}
                 </button>
               </div>

@@ -4,10 +4,10 @@
 
 import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindings";
 import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { canExplain, explain } from "../assistant/explain";
-import { bus, openExternal, renderUrl } from "../host";
+import { bus, renderUrl } from "../host";
 import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
 import { WorkView } from "../references/WorkView";

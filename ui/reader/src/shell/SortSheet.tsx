@@ -1,14 +1,13 @@
 // Suggested folders for the selected papers (design language §17.10): the groups are shown first;
 // names can be changed, papers put elsewhere, groups left out. Only the person's approval moves them.
 
-import { BusError, type FolderSuggestion, type Paper } from "@quodpaper/bindings";
+import { type FolderSuggestion, type Paper } from "@quodpaper/bindings";
 import { Button, Dialog, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
 import { languageModels } from "../assistant/explain";
 import { bus, cancelCall, onBusEvent } from "../host";
-import { setSettingsOpen } from "../intel/state";
 import { type FolderGroup, collections, pathOf, titleOf } from "../library";
 import { createCall, needsModel } from "./engine-call";
 import { NoModel } from "./NoModel";
