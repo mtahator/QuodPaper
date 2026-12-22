@@ -55,13 +55,14 @@ fn world(replay: Replay) -> Arc<Bus> {
 
 fn world_of(pages: [&'static str; 2], replay: Replay) -> Arc<Bus> {
     let bus = Arc::new(Bus::default());
-    on(
-        &bus,
-        "document.info",
-        |_| json!({ "pages": 2, "sizes": [{ "width": 600.0, "height": 800.0 }, { "width": 600.0, "height": 800.0 }], "encrypted": false }),
-    );
-    on(&bus, "document.text", move |i| {
-        text(pages, usize::try_from(i["page"].as_u64().unwrap()).unwrap())
+    on(&bus, "document.paper_text", move |_| {
+        let page = |n| {
+            let mut p = text(pages, n);
+            p["source"] = json!("pdf");
+            p["furniture"] = json!([]);
+            p
+        };
+        json!({ "text_version": "1", "pages": [page(1), page(2)], "headings": [] })
     });
     Inference::with_backend(Arc::new(replay))
         .register(&bus)

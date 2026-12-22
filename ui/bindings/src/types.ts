@@ -3531,6 +3531,8 @@ export type Provenance = {
   assets?: string[];
   /** When. */
   at_ms: number;
+  /** The chat a question or an answer belongs to. */
+  chat?: string | null;
   /** The person's correction, kept beside the original. */
   edited?: string | null;
   /** Letters, digits and `-`. */

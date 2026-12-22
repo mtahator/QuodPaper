@@ -1,7 +1,7 @@
 //! `understanding.explain_region` and its kin (P1.M5.UND.3–5): what is on the page is explained from
 //! what the paper says about it. What code knows comes first, then a streamed draft, the check, and
-//! the checks by code: abbreviations stand for what the paper says, and a sentence with a number from
-//! nowhere is left out.
+//! the checks by code: a statement about a table agrees with its cells, abbreviations stand for what
+//! the paper says, and a sentence with a number from nowhere is left out.
 
 use std::time::Instant;
 
@@ -9,16 +9,18 @@ use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
     DocObject, Hit, ObjectKind, ObjectRef, PageObjects, PageText, RegionHit,
 };
+use ep_inference_client::{Ask, Correction};
+use ep_text::tables::{CellTable, faults, without};
 use ep_types::PageRect;
 use ep_understanding_contract::{
     Basis, Evidence, ExplainRegion, ExplainStatus, ExplainTimings, ExplainedKind, FigureSeen,
     ObjectExplanation, Symbol, UnitsCheck, errors,
 };
-use ep_understanding_core::{abbreviations, numbers};
+use ep_understanding_core::{abbreviations, numbers, written};
 use serde_json::json;
 
 use super::draft::Draft;
-use super::prompts::prompts;
+use super::prompts::{PROMPTS, prompts};
 use super::{PASSAGE_CHARS, Understanding, around, head, ms, numbered, squash, tables, tail};
 
 /// Most places that mention it.
@@ -65,6 +67,8 @@ pub(crate) struct Known {
     pub(crate) units: Option<UnitsCheck>,
     pub(crate) latex: Option<String>,
     pub(crate) seen: Option<FigureSeen>,
+    /// The cells, to check what is said of them, and the part of `data` that holds them.
+    pub(crate) table: Option<(CellTable, usize)>,
 }
 
 impl Known {
@@ -75,6 +79,15 @@ impl Known {
                 self.based_on.push(basis);
             }
         }
+    }
+
+    /// What the model is given, without part `at`.
+    fn around(&self, at: usize) -> String {
+        let others = self.data.iter().enumerate().filter(|(i, _)| *i != at);
+        others
+            .map(|(_, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -304,6 +317,16 @@ impl Understanding {
                 {
                     let g = tables::grid(&table);
                     if g.cells.len() > 1 {
+                        known.table = CellTable::new(
+                            t.label().as_deref().unwrap_or("Table"),
+                            t.object
+                                .as_ref()
+                                .and_then(|o| o.text.as_deref())
+                                .unwrap_or_default(),
+                            &g.cells,
+                            g.header_rows,
+                        )
+                        .map(|c| (c, known.data.len()));
                         known.add(
                             Basis::Cells,
                             "The table",
@@ -326,6 +349,45 @@ impl Understanding {
             ExplainedKind::Equation => {}
         }
         known
+    }
+
+    /// An explanation of a table that agrees with its cells (`ep_text::tables`): statements they
+    /// contradict go back to the model once; those still wrong are taken out and counted.
+    /// `around` is what else is known of the table: a number that stands there is fine.
+    async fn agrees_with_the_cells(
+        &self,
+        cx: &Cx,
+        ask: Ask,
+        text: &str,
+        table: &CellTable,
+        around: &str,
+    ) -> Result<(String, u32), CommandError> {
+        let source = |_: &[u32]| (around.to_string(), vec![table]);
+        let how = Correction {
+            task: "explain.table.correct",
+            words: &PROMPTS.get("explain.table.correct")?.system,
+            first: text.to_string(),
+        };
+        let read = |said: &str| {
+            let said = numbers::whole(&written::written(said.trim()));
+            (!said.is_empty()).then_some(said)
+        };
+        let (text, wrong) = self
+            .model
+            .corrected(
+                cx,
+                ask,
+                how,
+                read,
+                |t| faults(t, &source),
+                |f| format!("\"{}\" - {}", f.sentence.trim(), f.why),
+            )
+            .await?;
+        Ok(if wrong.is_empty() {
+            (text, 0)
+        } else {
+            without(&text, &wrong)
+        })
     }
 
     /// `understanding.explain_region`, and with `must` `explain_equation` and `explain_figure`.
@@ -443,17 +505,40 @@ impl Understanding {
         let before = out.text.clone();
         match corrected {
             // A single remark is no new explanation.
-            Some(c) if 2 * numbers::sentences(&c).len() < numbers::sentences(&out.text).len() => {
+            Some(c) if 2 * ep_text::sentences(&c).len() < ep_text::sentences(&out.text).len() => {
                 out.status = ExplainStatus::Unchecked;
             }
             Some(c) => out.text = c,
             None => {}
         }
+        // What it says of the cells is checked by code: corrected once, else taken out.
+        let mut refuted = 0;
+        if let Some((table, at)) = &known.table {
+            let ask = Ask::new(
+                format!("explain.{name}"),
+                level.told(words.object_draft(t.kind)),
+                question.clone(),
+            )
+            .data(data.clone())
+            .tokens(level.draft);
+            let (text, left) = self
+                .agrees_with_the_cells(cx, ask, &out.text, table, &known.around(*at))
+                .await?;
+            if text != out.text {
+                out.text = text;
+                out.status = match out.status {
+                    ExplainStatus::Checked => ExplainStatus::Corrected,
+                    s => s,
+                };
+            }
+            refuted = left;
+            out.left_out = left;
+        }
         let (kept, left, changed) = abbreviations::faithful(&out.text, &stand_for);
         let (kept, unknown) = numbers::supported(&kept, &[&data, &question]);
         if changed || unknown > 0 {
             out.text = kept;
-            out.left_out = left + unknown;
+            out.left_out = refuted + left + unknown;
             if out.status == ExplainStatus::Checked {
                 out.status = ExplainStatus::Corrected;
             }
@@ -477,7 +562,7 @@ impl Understanding {
     }
 }
 
-fn kind_name(kind: ExplainedKind) -> &'static str {
+pub(crate) fn kind_name(kind: ExplainedKind) -> &'static str {
     match kind {
         ExplainedKind::Paragraph => "paragraph",
         ExplainedKind::Equation => "equation",

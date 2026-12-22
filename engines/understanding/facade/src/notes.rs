@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{DocInfo, Equation, Hit, ObjectKind, PageObjects, PageText};
+use ep_document_contract::{Equation, Hit, ObjectKind, PageObjects, TextSource};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     Continuation, ContinueNotes, DrawnFormula, Evidence, MathDrawn, MathMarkup, MathWord,
@@ -33,7 +33,7 @@ const MOST_FORMULAS: usize = 500;
 /// The paper's symbols offered as hints.
 const MOST_SYMBOLS: usize = 200;
 /// Pages read for the paper's symbols.
-const PAGES_READ: u32 = 60;
+const PAGES_READ: usize = 60;
 
 /// Names of numbers written as two letters ("Re is the Reynolds number").
 const NUMBER_NAMES: [&str; 17] = [
@@ -262,24 +262,14 @@ impl Understanding {
         if let Some(kept) = self.symbols.lock().get(&key) {
             return kept.clone();
         }
-        let Ok(info) = self
-            .link()
-            .call::<DocInfo>(cx, "document.info", json!({ "file": file }))
-            .await
-        else {
+        let Ok(pages) = self.paper(cx, file, PAGES_READ, true).await else {
             return vec![];
         };
         let mut out: Vec<PaperSymbol> = Vec::new();
         let mut whole = true;
-        for page in 1..=info.pages.min(PAGES_READ) {
-            let Ok(t) = self
-                .link()
-                .call::<PageText>(cx, "document.text", json!({ "file": file, "page": page }))
-                .await
-            else {
-                whole = false;
-                continue;
-            };
+        for p in pages {
+            whole &= p.source != TextSource::Unread;
+            let t = p.body();
             for d in symbols::definitions(&t.text) {
                 let Some(latex) = paper_symbol(&d) else {
                     continue;
@@ -292,12 +282,12 @@ impl Understanding {
                     latex,
                     printed: d.printed.trim().to_owned(),
                     meaning: head(d.meaning.trim(), 80).to_owned(),
-                    page,
+                    page: t.page,
                 });
             }
         }
         // A list without a page is given, but not kept as the paper's.
-        if whole && !cx.cancel.is_cancelled() {
+        if whole {
             self.symbols.lock().insert(key, out.clone());
         }
         out

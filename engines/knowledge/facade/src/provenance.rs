@@ -15,9 +15,6 @@ use uuid::Uuid;
 
 use super::{Knowledge, PROMPTS};
 
-/// The prompts of an explanation.
-const EXPLAIN_ASSETS: &[&str] = &["explain.draft@1", "explain.check@1"];
-
 /// The prompts an answer of this kind is made with, by name and version.
 fn asked(turn: &ChatTurn) -> Vec<String> {
     let names: &[&str] = match turn.mode {
@@ -95,7 +92,13 @@ impl Knowledge {
     }
 
     /// A chat turn: the question and the answer (with the passages or works it stands on).
-    pub(crate) async fn remember_turn(&self, cx: &Cx, turn: &ChatTurn, papers: &[PaperId]) {
+    pub(crate) async fn remember_turn(
+        &self,
+        cx: &Cx,
+        chat: &str,
+        turn: &ChatTurn,
+        papers: &[PaperId],
+    ) {
         let paper = turn
             .cites
             .first()
@@ -113,6 +116,7 @@ impl Knowledge {
                 model: None,
                 assets: vec![],
                 sources: vec![],
+                chat: Some(chat.to_string()),
                 edited: None,
             },
         )
@@ -131,6 +135,7 @@ impl Knowledge {
                 model: turn.model.clone(),
                 assets: asked(turn),
                 sources: sources(turn),
+                chat: Some(chat.to_string()),
                 edited: None,
             },
         )
@@ -194,8 +199,14 @@ impl Knowledge {
                         at_ms,
                         text,
                         model: data["model"].as_str().map(str::to_string),
-                        assets: EXPLAIN_ASSETS.iter().map(|a| (*a).to_string()).collect(),
+                        assets: data["assets"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|a| a.as_str().map(str::to_string))
+                            .collect(),
                         sources,
+                        chat: None,
                         edited: None,
                     },
                 )
@@ -225,6 +236,7 @@ impl Knowledge {
                         model: None,
                         assets: vec![],
                         sources: vec![],
+                        chat: None,
                         edited: None,
                     },
                 )

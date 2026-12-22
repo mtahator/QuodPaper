@@ -126,6 +126,20 @@ pub struct PaperPage {
     pub furniture: Vec<TextRange>,
 }
 
+impl PaperPage {
+    /// The page without its furniture: those characters are spaces (line breaks stay), so every
+    /// position is where it was.
+    #[must_use]
+    pub fn body(self) -> PageText {
+        let inside = |i: u32| self.furniture.iter().any(|r| (r.start..r.end).contains(&i));
+        let text = (0u32..)
+            .zip(self.text.text.chars())
+            .map(|(i, c)| if c != '\n' && inside(i) { ' ' } else { c })
+            .collect();
+        PageText { text, ..self.text }
+    }
+}
+
 /// A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PaperHeading {
@@ -263,4 +277,29 @@ pub mod pdf_errors {
     pub const BAD_PAGE: &str = "bad_page";
     /// The PDF backend did not answer in time (a pathological file).
     pub const TIMEOUT: &str = "timeout";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn furniture_is_blanked_and_offsets_stay() {
+        let page = PaperPage {
+            text: PageText {
+                page: 1,
+                text: "Journal of Things 12\nBody text here.\n".into(),
+                boxes: vec![],
+                words: vec![],
+                lines: vec![],
+                unknown: 0,
+            },
+            source: TextSource::Pdf,
+            furniture: vec![TextRange { start: 0, end: 20 }],
+        };
+        assert_eq!(
+            page.body().text,
+            format!("{}\nBody text here.\n", " ".repeat(20))
+        );
+    }
 }

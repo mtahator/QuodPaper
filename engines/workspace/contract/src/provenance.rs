@@ -57,6 +57,9 @@ pub struct Provenance {
     /// What it stands on.
     #[serde(default)]
     pub sources: Vec<SourceRef>,
+    /// The chat a question or an answer belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     /// The person's correction, kept beside the original.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited: Option<String>,

@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
-use ep_document_contract::{Hit, PageText, SearchResult};
+use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
 use ep_inference_client::{Marked, Model, Sensitivity};
 use ep_text::{head, squash, tail};
 use ep_types::BlobRef;
@@ -166,12 +166,29 @@ impl Understanding {
         file: &BlobRef,
         paper: Option<&str>,
         page: u32,
-        kind: &str,
+        what: Option<ExplainedKind>,
         about: &str,
         text: &str,
         model: &str,
         evidence: &[Evidence],
     ) {
+        let version = prompts::prompts().version;
+        let mut assets = match what {
+            None => vec![
+                format!("explain.draft@{version}"),
+                format!("explain.check@{version}"),
+            ],
+            Some(k) => {
+                let name = objects::kind_name(k);
+                vec![
+                    format!("explain.{name}@{version}"),
+                    format!("explain.{name}.check@{version}"),
+                ]
+            }
+        };
+        if what == Some(ExplainedKind::Table) {
+            assets.push(prompts::PROMPTS.used("explain.table.correct"));
+        }
         self.link().publish(
                 cx,
                 events::EXPLAINED,
@@ -179,7 +196,8 @@ impl Understanding {
                     "file": file.hash.to_string(),
                     "paper": paper,
                     "page": page,
-                    "kind": kind,
+                    "kind": if what.is_some() { "object" } else { "selection" },
+                    "assets": assets,
                     "about": about,
                     "text": text,
                     "model": model,
@@ -288,6 +306,19 @@ impl Understanding {
             .await
             .map(|r| r.hits)
             .unwrap_or_default()
+    }
+
+    /// The first `most` pages of a paper without their running heads and page numbers.
+    async fn paper(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        most: usize,
+        text_only: bool,
+    ) -> Result<Vec<PaperPage>, CommandError> {
+        let input = json!({ "file": file, "text_only": text_only });
+        let read: PaperText = self.link().call(cx, "document.paper_text", input).await?;
+        Ok(read.pages.into_iter().take(most).collect())
     }
 
     /// The text of a page; empty when it cannot be read.
@@ -473,7 +504,7 @@ impl Understanding {
                     let (file, page) = (i.file.clone(), i.page);
                     let r = me.explain_span(&cx, i).await;
                     if let Ok(e) = &r {
-                        me.explained(&cx, &file, None, page, "selection", &e.selection, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, None, page, None, &e.selection, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -547,7 +578,7 @@ impl Understanding {
                     let r = me.explain_region(&cx, i, None).await;
                     if let Ok(e) = &r {
                         let about = e.label.clone().unwrap_or_default();
-                        me.explained(&cx, &file, paper.as_deref(), page, "object", &about, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, paper.as_deref(), page, Some(e.kind), &about, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -582,7 +613,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,
@@ -620,7 +651,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,

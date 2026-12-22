@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::DocInfo;
+use ep_document_contract::PaperPage;
 use ep_inference_client::{Ask, Said};
 use ep_understanding_contract::{MethodField, MethodLine, MethodsCard, MethodsRequest};
 use ep_understanding_core::methods::{self, Field, Found};
@@ -17,7 +17,7 @@ use super::{Understanding, head, ms};
 use ep_text::squash;
 
 /// Most pages read.
-const PAGES: u32 = 60;
+const PAGES: usize = 60;
 /// Text shown to the model (characters).
 const SHOWN: usize = 14_000;
 /// Most lines the model may give.
@@ -94,18 +94,8 @@ impl Understanding {
     /// The file cannot be read, or the errors of `inference.complete` when the model is asked.
     pub async fn methods(&self, cx: &Cx, i: MethodsRequest) -> Result<MethodsCard, CommandError> {
         let started = Instant::now();
-        let info: DocInfo = self
-            .link()
-            .call(cx, "document.info", json!({ "file": i.file }))
-            .await?;
-        let mut pages = Vec::new();
-        for page in 1..=info.pages.min(PAGES) {
-            let t = self.page(cx, &i.file, page).await;
-            if !t.text.is_empty() {
-                pages.push(t);
-            }
-        }
-        let pages = Pages::new(pages);
+        let pages = self.paper(cx, &i.file, PAGES, false).await?;
+        let pages = Pages::new(pages.into_iter().map(PaperPage::body).collect());
         // Each line with whether the model gave it.
         let mut found: Vec<(Found, bool)> = methods::find(&pages.text)
             .into_iter()

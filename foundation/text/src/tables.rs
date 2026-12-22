@@ -5,9 +5,10 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 
-use crate::check::numbers;
-use crate::split::sentences;
-use crate::{is_stop, squash, words};
+use crate::cites::{cites, without_cites};
+use crate::markdown::{line_mark, prose};
+use crate::squash;
+use crate::words::{is_stop, words};
 
 /// A table with its rows and columns named.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -384,7 +385,7 @@ fn same(a: &str, b: &str) -> bool {
 fn nums(text: &[char]) -> Vec<Num> {
     let s: String = text.iter().collect();
     let at = |byte: usize| s[..byte].chars().count();
-    ep_text::numbers::scan(&s)
+    crate::numbers::scan(&s)
         .into_iter()
         .filter_map(|n| {
             let (start, value) = (at(n.at.start), n.value?);
@@ -679,7 +680,7 @@ fn row_of(line: &str) -> Vec<String> {
     line.trim()
         .trim_matches('|')
         .split('|')
-        .map(|c| squash(&crate::chat::without_cites(c)))
+        .map(|c| squash(&without_cites(c)))
         .collect()
 }
 
@@ -710,7 +711,7 @@ pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
                 heading = Some(row);
                 continue;
             };
-            let (_, tables) = source(&crate::chat::cites(t));
+            let (_, tables) = source(&cites(t));
             if let Some(why) = refute_row(head, &row, &tables) {
                 out.push(Fault {
                     line,
@@ -721,7 +722,7 @@ pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
             continue;
         }
         heading = None;
-        let (mark, body) = crate::chat::line_mark(raw);
+        let (mark, body) = line_mark(raw);
         let indent = raw.len() - t.len();
         let item = !mark.trim().is_empty();
         under.retain(|(i, _)| *i < indent);
@@ -734,8 +735,8 @@ pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
             .collect::<Vec<_>>()
             .join(" ");
         for s in sentences(body) {
-            let (text, tables) = source(&crate::chat::cites(&s));
-            let said = crate::chat::prose(&crate::chat::without_cites(&s));
+            let (text, tables) = source(&cites(&s));
+            let said = prose(&without_cites(&s));
             if let Some(why) = refute(&said, &above, &tables, &text) {
                 out.push(Fault {
                     line,
@@ -744,7 +745,7 @@ pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
                 });
             }
         }
-        let own = crate::chat::without_cites(body);
+        let own = without_cites(body);
         if item {
             under.push((indent, own));
         } else if own.trim_end().ends_with(':') || t.starts_with('#') {
@@ -754,9 +755,72 @@ pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
     out
 }
 
+/// A text without these statements, and how many were taken out.
+#[must_use]
+pub fn without(text: &str, faults: &[Fault]) -> (String, u32) {
+    let mut left_out = 0;
+    let mut lines = vec![];
+    for (line, raw) in text.trim().lines().enumerate() {
+        let wrong = |s: &str| faults.iter().any(|f| f.line == line && f.sentence == s);
+        if !faults.iter().any(|f| f.line == line) {
+            lines.push(raw.to_string());
+            continue;
+        }
+        if wrong(raw) {
+            left_out += 1;
+            continue;
+        }
+        let (mark, body) = line_mark(raw);
+        let all = sentences(body);
+        let kept: Vec<&str> = all
+            .iter()
+            .map(String::as_str)
+            .filter(|s| !wrong(s))
+            .collect();
+        left_out += u32::try_from(all.len() - kept.len()).unwrap_or(u32::MAX);
+        if !kept.is_empty() {
+            lines.push(format!("{mark}{}", kept.join(" ")));
+        }
+    }
+    (lines.join("\n"), left_out)
+}
+
+/// Numbers of a text, each once.
+fn numbers(s: &str) -> HashSet<String> {
+    crate::numbers::numbers(s).into_iter().collect()
+}
+
+/// Its sentences, each on one line.
+fn sentences(text: &str) -> Vec<String> {
+    crate::sentences(text)
+        .into_iter()
+        .map(|r| squash(&text[r]))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuted_statements_are_taken_out_and_the_rest_stays() {
+        let fault = |line, sentence: &str| Fault {
+            line,
+            sentence: sentence.into(),
+            why: String::new(),
+        };
+        let text = "It compares two models. A has 3.\n- B has 4. It is best.\n- C has 9.";
+        let wrong = [
+            fault(0, "A has 3."),
+            fault(1, "B has 4."),
+            fault(2, "C has 9."),
+        ];
+        assert_eq!(
+            without(text, &wrong),
+            ("It compares two models.\n- It is best.".to_string(), 3)
+        );
+        assert_eq!(without(text, &[]), (text.to_string(), 0));
+    }
 
     /// Table 2 of arXiv 2111.12066, as the Document engine reads it.
     fn table() -> CellTable {

@@ -45,3 +45,7 @@ system = "You read the methods of a research paper. For each field you are asked
 ["translate.selection"]
 version = 1
 system = "You translate a passage from a research paper into plain, faithful English. Keep every number, unit, symbol, name and citation exactly as written. Do not explain, shorten or add anything. Name the language the passage is in, in English. If the passage is English already, say so and give it back unchanged."
+
+["explain.table.correct"]
+version = 1
+system = "Some statements of this explanation do not agree with the cells of the table. Write the whole explanation again in the same form, and correct only these statements:"

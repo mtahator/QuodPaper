@@ -1,40 +1,14 @@
 //! Numbers in an answer must stand in what it was made from (guarantee 5).
-
 //! Where sentences end and which numbers a text names are `ep_text`'s rules.
-
-use std::sync::LazyLock;
 
 use ep_text::numbers::missing;
 use ep_text::sentences_whole;
-use regex::Regex;
-
-/// A unit of one capital that ends a sentence, and the capital that begins the next.
-static UNIT: LazyLock<Regex> = LazyLock::new(|| crate::re(r"\d\s?°?[A-Z]\.\s+(?P<next>\p{Lu})"));
-
-/// The sentences of a text, each with the space after it (joined, they are the text).
-///
-/// `ep_text`'s rule, and a sentence also ends after a unit of one capital ("0.31 K. It"), which
-/// that rule takes for the initial of a name: one unsupported number would take two sentences.
-// own copy: of the sentence rule only for units; the rest is `ep_text::sentences_whole`.
-#[must_use]
-pub fn sentences(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    for s in sentences_whole(text) {
-        let mut from = 0;
-        for next in UNIT.captures_iter(s).filter_map(|c| c.name("next")) {
-            out.push(&s[from..next.start()]);
-            from = next.start();
-        }
-        out.push(&s[from..]);
-    }
-    out
-}
 
 /// Without a last sentence that was cut off; as it is when there is no other.
 #[must_use]
 pub fn whole(text: &str) -> String {
     let t = text.trim();
-    let mut all = sentences(t);
+    let mut all = sentences_whole(t);
     let cut = !t.ends_with(['.', '!', '?', '"', ')', ']', '\u{201d}']);
     if cut && all.len() > 1 {
         all.pop();
@@ -48,7 +22,7 @@ pub fn whole(text: &str) -> String {
 pub fn supported(answer: &str, sources: &[&str]) -> (String, u32) {
     let known = sources.join("\n");
     let (mut kept, mut left) = (String::new(), 0);
-    for s in sentences(answer) {
+    for s in sentences_whole(answer) {
         if missing(s, &known).is_empty() {
             kept.push_str(s);
         } else {
@@ -107,7 +81,7 @@ mod tests {
     fn sentences_join_to_the_text() {
         let t =
             "As in Fig. 3, it grows. E.g. at 2.5 m it is small! Why? Because (cf. Eq. 4) it is.";
-        let s = sentences(t);
+        let s = sentences_whole(t);
         assert_eq!(s.concat(), t);
         assert_eq!(s.len(), 4, "{s:?}");
     }

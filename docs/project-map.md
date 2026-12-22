@@ -604,7 +604,7 @@ practice: command engine ai page
 - best: passages get vectors from the embedding model of Inference; its failure leaves search by words — `test:the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_words` `test:golden_recall_by_words_and_by_meaning`
 - best: a closing "The paper does not say." after a real answer is dropped — `test:a_refusal_added_after_an_answer_is_dropped`
 - best: an answer cites only what it was shown; a sentence with a number its passage lacks is taken out — `test:an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out` `test:a_number_not_in_its_passage_is_taken_out`
-- best: a number about a table stands in the row and column it is said of; "not given" and "for all" are checked too, and the model corrects itself once (`engines/knowledge/core/src/tables.rs`) — `test:a_number_of_another_column_is_refuted` `test:a_value_in_the_table_is_not_missing` `test:a_bound_for_all_must_hold_for_all` `test:an_answer_about_a_table_agrees_with_its_cells` `test:an_answer_does_not_wait_for_the_list_of_all_tables`
+- best: a number about a table stands in the row and column it is said of; "not given" and "for all" are checked too, and the model corrects itself once (`foundation/text/src/tables.rs`) — `test:a_number_of_another_column_is_refuted` `test:a_value_in_the_table_is_not_missing` `test:a_bound_for_all_must_hold_for_all` `test:an_answer_about_a_table_agrees_with_its_cells` `test:an_answer_does_not_wait_for_the_list_of_all_tables`
 - best: a row that numbers the columns ("Layer 1 2 3") is the heading, and its columns are named "Layer 5", also "5 layers" — `test:a_row_that_numbers_the_columns_is_the_heading` `test:a_column_known_by_its_number_is_named`
 - best: symbols and abbreviations are looked for exactly, and the model may look again — `test:symbols_abbreviations_and_quotes_are_looked_for_exactly` `test:the_model_can_look_for_exact_words_before_it_answers`
 - best: what the papers do not say is said, never filled in — `test:what_the_papers_do_not_say_is_said_and_never_filled_in` `test:golden_answers_with_the_real_model`
@@ -814,7 +814,7 @@ practice: engine ai test
 - `ep_bus::Link` is an engine's way to the others: a nested call keeps who asked and ends with the call it is made in. `ep_bus::Task` ends with its owner.
 - `engines/inference/client` (`ep-inference-client`) is the only way to a language model: `Model` (`text`, `json`, `corrected`, `tokens`, and the mark of how far a text may go) and `Ask`. It is of `Role::Client`: only facades of engines that may use Inference depend on it.
 - What a model is told is in the engine's `facade/assets/prompts.toml`, each prompt with a version; provenance records `name@version`.
-- A check of what a model said is written once: code finds what is wrong, the model is asked once to correct it (`Model::corrected`), and what is still wrong is taken out. Table numbers (`engines/knowledge/core/src/tables.rs`) go this way.
+- A check of what a model said is written once: code finds what is wrong, the model is asked once to correct it (`Model::corrected`), and what is still wrong is taken out. Statements about a table (`ep_text::tables`: every number in the row and column it is said of) go this way in chat answers and in explanations of tables.
 - `testkit` (`ep-testkit`): the repository root, fixtures and PDFium for tests. A missing file skips the test and says so; with `EP_TEST_REQUIRE` set (Linux CI) it fails. Until 2026-12-22 every PDF test was skipped on Linux without a word, because it looked for PDFium in the Windows folder.
 - Not one, on purpose: the LaTeX readers of Connections (normal forms) and Understanding (symbols), the citation styles, the search's own folding (it keeps places).
 - best: a second copy is found by a tool; one that differs on purpose says why (`// own copy: …`) — `test:there_are_no_second_copies` `test:a_second_copy_is_found_under_any_name_and_layout`
@@ -822,7 +822,9 @@ practice: engine ai test
 - best: only what a model was shown can be cited — `test:only_what_was_shown_can_be_cited` `test:what_was_asked_for_is_shown_when_not_all_fits`
 - best: one correction, kept only when it is better — `test:an_answer_is_corrected_once_and_the_better_one_stands`
 - best: a quote keeps signs and decimal points — `test:what_changes_the_meaning_does` `test:powers_of_ten_are_part_of_the_number`
-- best: every prompt asked for is in the asset, and no other — `test:every_prompt_asked_for_is_there`
+- best: every prompt asked for is in the asset, and no other — `test:every_prompt_asked_for_is_there` `test:every_question_has_its_prompt`
+- best: what is said of a table agrees with its cells, whoever says it — `test:what_is_said_of_a_table_agrees_with_its_cells` `test:an_answer_about_a_table_agrees_with_its_cells`
+- best: a unit after a number ends a sentence, an initial does not — `test:a_unit_ends_a_sentence_and_an_initial_does_not`
 check: `cargo xtask arch-check` · `cargo test -p ep-text -p ep-bus -p ep-inference-client`
 
 ## #harness One harness of the suites, one list of checks

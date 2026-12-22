@@ -12,7 +12,7 @@ table every number stands near every name.
    ("Table 2"), brings the table as the Document engine reads it (`document.table`), written row by
    row with the column's name at each value. Tables over 1 500 characters are not shown, only used
    for the check. At most 4 tables per answer.
-2. **Code compares the answer with the cells** (`engines/knowledge/core/src/tables.rs`):
+2. **Code compares the answer with the cells** (`ep_text::tables`, `foundation/text/src/tables.rs`):
    - *A number and its name.* The number belongs to the name it is written with: `MLP: 0.209`,
      `MLP (0.209 …)`, `0.209 for MLP`. It is refuted when it stands in the table, but not in the row
      or column of that name, or not where the row and the column of the statement meet. The lines

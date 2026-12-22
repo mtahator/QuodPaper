@@ -1,6 +1,7 @@
 //! What is written once is not written again (part of `cargo xtask arch-check`): asking a model goes
 //! through `ep-inference-client`, and the helpers of `ep-text` have no second copy. A copy that
-//! differs on purpose says so in the lines above it: `// own copy: <why>`.
+//! differs on purpose says so in the lines above it: `// own copy: <why>`. And a contract's document and
+//! code name one version.
 
 use std::path::{Path, PathBuf};
 
@@ -105,6 +106,40 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The first `Version: 1.2.3` or `VERSION: &str = "1.2.3"` of a text.
+fn version(text: &str) -> Option<&str> {
+    text.lines().find_map(|l| {
+        let rest = l
+            .strip_prefix("Version: ")
+            .or_else(|| l.trim_start().strip_prefix("pub const VERSION: &str = \""))?;
+        rest.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .next()
+    })
+}
+
+/// A contract has one version: its document and its code say the same.
+fn versions(root: &Path) -> Vec<String> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(root.join("engines"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let read = |f: &str| std::fs::read_to_string(e.path().join(f)).unwrap_or_default();
+        let (doc, code) = (read("CONTRACT.md"), read("contract/src/lib.rs"));
+        if version(&doc) != version(&code) {
+            out.push(format!(
+                "engines/{}: CONTRACT.md is version {}, its code {}",
+                e.file_name().to_string_lossy(),
+                version(&doc).unwrap_or("?"),
+                version(&code).unwrap_or("?"),
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
 /// Every second copy in the engines, the hosts and the foundation.
 pub fn check(root: &Path) -> Vec<String> {
     let mut files = vec![];
@@ -112,7 +147,7 @@ pub fn check(root: &Path) -> Vec<String> {
         rust_files(&root.join(dir), &mut files);
     }
     files.sort();
-    let mut out = vec![];
+    let mut out = versions(root);
     for f in files {
         let path = f
             .strip_prefix(root)
@@ -153,6 +188,19 @@ mod tests {
         assert_eq!(copies("engines/a/core/src/lib.rs", &why).len(), 0);
         let test = format!("#[cfg(test)]\nmod tests {{\n{COPY}}}\n");
         assert_eq!(copies("engines/a/core/src/lib.rs", &test).len(), 0);
+    }
+
+    #[test]
+    fn a_version_is_read_from_a_document_and_from_code() {
+        assert_eq!(
+            version("# A\n\nVersion: 0.9.1      Stability: x"),
+            Some("0.9.1")
+        );
+        assert_eq!(
+            version("pub const VERSION: &str = \"0.9.0\";"),
+            Some("0.9.0")
+        );
+        assert_eq!(version("none"), None);
     }
 
     #[test]

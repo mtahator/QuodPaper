@@ -211,23 +211,26 @@ async fn a_page_that_fails_does_not_cut_the_symbols_short_for_good() {
         stability: ep_bus::Stability::Experimental,
         permission: ep_bus::Permission::read(),
     };
-    bus.register(spec("document.info"), |_cx, _i: Value| async {
-        Ok::<_, CommandError>(json!({ "pages": 3, "sizes": [], "encrypted": false }))
-    })
-    .unwrap();
     let broken = Arc::new(AtomicBool::new(true));
     let now = broken.clone();
-    bus.register(spec("document.text"), move |_cx, i: Value| {
+    bus.register(spec("document.paper_text"), move |_cx, _i: Value| {
         let broken = now.load(Ordering::SeqCst);
         async move {
-            let text = match i["page"].as_u64() {
-                Some(1) => "where ρ is the density.",
-                Some(2) if broken => return Err(CommandError::failed("io", "not now")),
-                Some(2) => "where μ is the viscosity.",
-                Some(3) => "where λ is the wavelength.",
-                _ => return Err(CommandError::failed("io", "no such page")),
+            let page = |n: u32, text: &str, source: &str| {
+                json!({
+                "page": n, "text": text, "boxes": [], "words": [], "lines": [], "unknown": 0,
+                "source": source, "furniture": [] })
             };
-            Ok(json!({ "page": i["page"], "text": text, "boxes": [], "words": [], "lines": [], "unknown": 0 }))
+            let second = if broken {
+                ("", "unread")
+            } else {
+                ("where μ is the viscosity.", "pdf")
+            };
+            Ok::<_, CommandError>(json!({ "text_version": "1", "headings": [], "pages": [
+                page(1, "where ρ is the density.", "pdf"),
+                page(2, second.0, second.1),
+                page(3, "where λ is the wavelength.", "pdf"),
+            ] }))
         }
     })
     .unwrap();

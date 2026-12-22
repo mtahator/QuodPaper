@@ -2,7 +2,7 @@
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
-    Contents, LinkTarget, ObjectKind, OutlineItem, PageText, PaperText, TextRange,
+    Contents, LinkTarget, ObjectKind, OutlineItem, PageText, PaperPage, PaperText,
 };
 use ep_inference_client::Said;
 use ep_knowledge_contract::{
@@ -134,14 +134,7 @@ impl Knowledge {
                 json!({ "file": file, "background": true }),
             )
             .await?;
-        let pages: Vec<PageText> = read
-            .pages
-            .into_iter()
-            .map(|p| PageText {
-                text: blank(&p.text.text, &p.furniture),
-                ..p.text
-            })
-            .collect();
+        let pages: Vec<PageText> = read.pages.into_iter().map(PaperPage::body).collect();
         if pages.iter().all(|p| p.text.trim().is_empty()) {
             return Err(CommandError::failed(
                 errors::NO_TEXT,
@@ -539,28 +532,5 @@ impl Knowledge {
             json!({ "paper": d.paper, "data": data }),
         )
         .await
-    }
-}
-
-/// A text with the characters of these ranges replaced by spaces (line breaks stay).
-fn blank(text: &str, ranges: &[TextRange]) -> String {
-    let inside = |i: u32| ranges.iter().any(|r| (r.start..r.end).contains(&i));
-    (0u32..)
-        .zip(text.chars())
-        .map(|(i, c)| if c != '\n' && inside(i) { ' ' } else { c })
-        .collect()
-}
-
-#[cfg(test)]
-mod furniture_tests {
-    use super::*;
-
-    #[test]
-    fn furniture_is_blanked_and_offsets_stay() {
-        let head = TextRange { start: 0, end: 20 };
-        assert_eq!(
-            blank("Journal of Things 12\nBody text here.\n", &[head]),
-            format!("{}\nBody text here.\n", " ".repeat(20))
-        );
     }
 }

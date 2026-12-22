@@ -50,7 +50,7 @@ pub fn all(text: &str, most: usize) -> Vec<String> {
 #[must_use]
 pub fn faithful(answer: &str, known: &[(String, String)]) -> (String, u32, bool) {
     let (mut kept, mut left, mut changed) = (String::new(), 0, false);
-    for s in crate::numbers::sentences(answer) {
+    for s in ep_text::sentences_whole(answer) {
         if let Some(t) = known
             .iter()
             .try_fold(s.to_string(), |s, (abbr, words)| expanded(&s, abbr, words))

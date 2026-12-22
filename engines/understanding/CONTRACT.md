@@ -94,7 +94,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 ## Events (hub)
 - `understanding.explaining` `{ id, phase: draft | checking | check, text }` — the text so far of the answer shown: the draft while it streams (`draft`), the finished draft while it is checked (`checking`), the corrected text if there is one (`check`).
 
-- `understanding.explained` `{ file, paper?, page, kind: selection | object, about, text, model, sources: [{ page, quote }] }` — an explanation was made (of a selection, a region, an equation or a figure); the Knowledge engine keeps it as provenance (PRV.1).
+- `understanding.explained` `{ file, paper?, page, kind: selection | object, about, text, model, assets: ["task@version"], sources: [{ page, quote }] }` — an explanation was made (of a selection, a region, an equation or a figure); the Knowledge engine keeps it as provenance (PRV.1).
 - `understanding.symbols` `{ id, symbols }` — the symbols of an equation, as they are found (sent again when more is known).
 - `understanding.looking` `{ id, done, total, label, text }` — pictures looked at, and the text of the one being read as it grows.
 
@@ -124,7 +124,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
-- 0.9.1 (2026-12-22): "OK, but …" is not `checked`; numbers, sentences and quotes are compared by the rules of `ep-text`; `review_links` keeps each batch as it is confirmed; `math_words` reads the pages `document.info` counts and keeps only a whole list.
+- 0.9.1 (2026-12-22): what is said of a table is checked against its cells by code (corrected once, task `explain.table.correct`, then taken out and counted in `left_out`); `understanding.explained` names its prompts (`assets`); "OK, but …" is not `checked`; numbers, sentences and quotes are compared by the rules of `ep-text`; `review_links` keeps each batch as it is confirmed; `math_words` reads the pages `document.info` counts and keeps only a whole list.
 - 0.9.0 (2026-12-13): `translate` — a selection into English with the model; numbers lost in the translation are named (P1.M7.UI.2, plan C12).
 - 0.8.0 (2026-12-13): `glossary` — abbreviations, defined terms and symbols, each where the paper defines it (P1.M7.UND.2, plan 2026-12-12 C12).
 - 0.7.0 (2026-12-13): `methods` — the methods and statistics card, code first, every line with its located quote (plan 2026-12-12 C8).

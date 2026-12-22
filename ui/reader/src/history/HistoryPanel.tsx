@@ -195,8 +195,9 @@ const whole = (e: Provenance): Entry => ({
 /** What AI said; annotation changes are the Edits. */
 const AI_KINDS: ProvenanceKind[] = ["question", "answer", "explanation", "summary"];
 
-/** The kept chat a question or answer belongs to: the one with that question (or answer). */
+/** The kept chat a question or answer belongs to. Entries of earlier versions do not name theirs: there it is the one with that question (or answer). */
 async function chatOf(paper: string, e: Entry): Promise<string | null> {
+  if (e.chat) return e.chat;
   const chats = await bus("knowledge.chats", { scope: { papers: [paper] } }).catch(() => []);
   const same = (a: string, b: string): boolean => a.trim().slice(0, 200) === b.trim().slice(0, 200);
   for (const info of chats) {
@@ -234,8 +235,7 @@ function AiLog(props: { paper: Paper; onGoTo: (page: number, y: number | null) =
   const open = async (e: Entry): Promise<void> => {
     if (e.kind === "question" || e.kind === "answer") {
       const id = await chatOf(props.paper.id, e);
-      if (id) {
-        await openChat(id);
+      if (id && (await openChat(id))) {
         openAssistant();
         return;
       }

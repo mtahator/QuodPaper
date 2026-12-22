@@ -55,13 +55,14 @@ fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sy
 
 async fn glossary(pages: [&'static str; 2]) -> Glossary {
     let bus = Arc::new(Bus::default());
-    on(
-        &bus,
-        "document.info",
-        |_| json!({ "pages": 2, "sizes": [{ "width": 600.0, "height": 800.0 }, { "width": 600.0, "height": 800.0 }], "encrypted": false }),
-    );
-    on(&bus, "document.text", move |i| {
-        text(pages, usize::try_from(i["page"].as_u64().unwrap()).unwrap())
+    on(&bus, "document.paper_text", move |_| {
+        let page = |n| {
+            let mut p = text(pages, n);
+            p["source"] = json!("pdf");
+            p["furniture"] = json!([]);
+            p
+        };
+        json!({ "text_version": "1", "pages": [page(1), page(2)], "headings": [] })
     });
     // No model answers: the glossary never asks one.
     Inference::with_backend(Arc::new(Replay::new()))

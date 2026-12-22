@@ -64,7 +64,6 @@ struct Levels {
 #[derive(Deserialize)]
 pub(crate) struct Prompts {
     /// Version of the words.
-    #[cfg(test)]
     pub(crate) version: u32,
     pub(crate) span: Span,
     paragraph: Draft,
@@ -138,11 +137,12 @@ mod tests {
             include_str!("sorting.rs"),
             include_str!("tables.rs"),
             include_str!("methods.rs"),
+            include_str!("objects.rs"),
             include_str!("translate.rs"),
         ]
         .concat();
         let names: Vec<&str> = PROMPTS.all().unwrap().names().collect();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         for name in names {
             assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
             let p = PROMPTS.get(name).unwrap();
