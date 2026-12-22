@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::Knowledge;
 
 /// The prompts of a chat answer, by task and version.
-const CHAT_ASSETS: &[&str] = &["chat.step@1", "chat.answer@1"];
+const CHAT_ASSETS: &[&str] = &["chat.step@1", "chat.answer@1", "chat.correct@1"];
 /// The prompt of an answer from outside sources.
 const OUTSIDE_ASSETS: &[&str] = &["chat.answer@1", "chat.outside@1"];
 /// The prompts of an explanation.
