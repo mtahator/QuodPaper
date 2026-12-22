@@ -8,6 +8,7 @@ import { For, type JSX, Show, createMemo, createSignal, onMount } from "solid-js
 import { bus } from "../host";
 import { titleOf } from "../library";
 import { type MarkRow, colorsOf, filterRows } from "./highlights";
+import { PlaceChip } from "./PlaceChip";
 
 const CATEGORIES = ["definition", "method", "result", "question", "to_check"];
 
@@ -83,7 +84,7 @@ export function HighlightsView(props: { onOpenAt: (p: Paper, page: number, y: nu
                           <span class="muted"> {r.body}</span>
                         </Show>
                       </span>
-                      <span class="loc-chip">{t("explain.page_chip", { n: r.page })}</span>
+                      <PlaceChip page={r.page} />
                     </button>
                   </li>
                 </>

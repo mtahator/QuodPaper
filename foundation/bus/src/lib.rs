@@ -15,9 +15,11 @@ mod command;
 mod cx;
 mod hub;
 pub mod ipc;
+mod link;
 pub mod testing;
 
 pub use bus::{Bus, RegisterError, Spec, Transport, call_typed};
 pub use command::{CommandError, CommandInfo, Envelope, Permission, Stability};
 pub use cx::{Clock, Cx, FakeClock, IdSource, RandomIds, SeqIds, SystemClock};
 pub use hub::{BusEvent, EventHub, Recv, Subscription};
+pub use link::{Link, Task};

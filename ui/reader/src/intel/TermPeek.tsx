@@ -8,6 +8,7 @@ import { For, type JSX, Show, createResource } from "solid-js";
 
 import { bus } from "../host";
 import { setPeek } from "./state";
+import { PlaceChip } from "../shell/PlaceChip";
 
 const MAX_SHOWN = 60;
 
@@ -30,7 +31,7 @@ export function TermPeek(props: { paper: string; term: string; goTo: (page: numb
     return (
       <li>
         <button type="button" class="term-use" onClick={() => go(p.u)}>
-          <span class="loc-chip">{t("terms.page", { page: p.u.page })}</span>
+          <PlaceChip page={p.u.page} label={t("terms.page", { page: p.u.page })} />
           <span class="term-quote">
             <Show when={i >= 0} fallback={p.u.quote}>
               {p.u.quote.slice(0, i)}
@@ -56,9 +57,7 @@ export function TermPeek(props: { paper: string; term: string; goTo: (page: numb
                   <div class="term-pages" aria-label={t("terms.per_page")}>
                     <For each={x().per_page}>
                       {(pc) => (
-                        <button type="button" class="loc-chip" onClick={() => (setPeek(null), props.goTo(pc.page, 0))}>
-                          {t("terms.page_count", { page: pc.page, n: pc.count })}
-                        </button>
+                        <PlaceChip page={pc.page} label={t("terms.page_count", { page: pc.page, n: pc.count })} onClick={() => (setPeek(null), props.goTo(pc.page, 0))} />
                       )}
                     </For>
                   </div>

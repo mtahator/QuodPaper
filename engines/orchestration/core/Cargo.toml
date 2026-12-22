@@ -1,0 +1,13 @@
+[package]
+name = "ep-orchestration-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Orchestration engine core: which tools a question needs, which table it speaks of (pure, no I/O)"
+
+[dependencies]
+ep-text = { path = "../../../foundation/text" }
+
+[lints]
+workspace = true

@@ -1,18 +1,20 @@
-; Installer steps added to the generated NSIS installer (tauri.conf.json: bundle.windows.nsis).
+; Installer text and steps added to the generated NSIS installer (tauri.conf.json:
+; bundle.windows.nsis; docs/design/first-run-setup.md). This file is included before the pages,
+; so the defines below set the text of the welcome and finish pages.
 ;
-; The layout model (figures, tables and equations; about 78 MB) is optional (ADR-013). The
-; installer asks once; on "Yes" it leaves a flag next to the app, and the app downloads the
-; model on its first start, verified against its pinned checksum, with progress in the status
-; line. A silent install (/S) answers "No". The model can also be got or removed later in
-; Settings.
+; The choices (AI model, page models, online sources, theme) are asked by the app on its first
+; start, in its own theme, not here.
+
+!define MUI_WELCOMEPAGE_TITLE "Welcome to QuodPaper"
+!define MUI_WELCOMEPAGE_TEXT "The paper reader that shows its work.$\r$\n$\r$\nAsk your papers and every answer cites the page it came from. Explain any term in place, pin figures and tables from several papers, and discover the literature around a paper.$\r$\n$\r$\nThis takes about a minute. When QuodPaper first starts, it helps you choose your AI model and what to download.$\r$\n$\r$\nClick Next to continue."
+!define MUI_FINISHPAGE_TITLE "QuodPaper is ready"
+!define MUI_FINISHPAGE_TEXT "QuodPaper is installed.$\r$\n$\r$\nOn its first start, a short setup lets you pick a theme, connect or download an AI model, and choose the page models. You can change everything later in Settings."
 
 !macro NSIS_HOOK_POSTINSTALL
   ; PDF files opened with the app show the Quod PDF icon, not the app's own.
   WriteRegStr HKCU "Software\Classes\ElectroPaper.PDF\DefaultIcon" "" "$INSTDIR\icons\pdf.ico"
-  MessageBox MB_YESNO|MB_ICONQUESTION "Also get the layout model (about 78 MB)?$\r$\n$\r$\nIt finds figures, tables and equations on every page, so you can jump to them and open them in place. It runs on this computer; nothing about your papers is sent anywhere.$\r$\n$\r$\nIt is downloaded the first time the Reader starts. You can also get it or remove it later in Settings." /SD IDNO IDNO ep_skip_layout_model
-    FileOpen $0 "$INSTDIR\get-layout-model" w
-    FileClose $0
-  ep_skip_layout_model:
+  ; A flag the first alpha's installer could leave; the first-run setup asks instead.
+  Delete "$INSTDIR\get-layout-model"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

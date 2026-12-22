@@ -3,33 +3,7 @@
 
 import type { Cite, Hit, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import {
-  Banner,
-  Button,
-  Dialog,
-  Icon,
-  IconButton,
-  type MenuItem,
-  Panel,
-  StatusItem,
-  StatusLine,
-  PAPERS,
-  TEXT_SIZES,
-  THEMES,
-  density,
-  hideToast,
-  openMenu,
-  paperChoice,
-  setDensity,
-  setPaper,
-  setTextSize,
-  setTheme,
-  showToast,
-  t,
-  textSize,
-  theme,
-  primary,
-} from "@quodpaper/kit";
+import { Banner, Button, Dialog, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 
@@ -37,7 +11,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
-import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
+import { addTextLayer, canAddTextLayer, download, fetchModel, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
 import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
@@ -69,7 +43,7 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
-import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, toggleSplit, updatePaper } from "./shell/session";
+import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
 import { SheetView } from "./intel/SheetView";
@@ -78,6 +52,7 @@ import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
+import { Setup, setupDone } from "./shell/Setup";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -118,6 +93,8 @@ export function App(): JSX.Element {
   const [findFocus, setFindFocus] = createSignal(0);
   const [palette, setPalette] = createSignal(false);
   const [keymap, setKeymap] = createSignal(false);
+  /** The first-run setup: once on a new computer, and again from the palette. */
+  const [setup, setSetup] = createSignal(!setupDone());
   const [confirm, setConfirm] = createSignal<{ message: string; detail?: string; answer: (ok: boolean) => void } | null>(null);
   const [urlPrompt, setUrlPrompt] = createSignal(false);
   const [savingPdf, setSavingPdf] = createSignal(false);
@@ -137,23 +114,12 @@ export function App(): JSX.Element {
     setPrinting(p);
   };
   // Share of the first pane in split view (design language §17.6), remembered.
-  const readSplit = (): number => {
-    try {
-      const v = Number(globalThis.localStorage?.getItem("ep.pane-split"));
-      return v >= 0.15 && v <= 0.85 ? v : 0.5;
-    } catch {
-      return 0.5;
-    }
-  };
-  const [split, setSplit] = createSignal(readSplit());
+  const keptSplit = kept("ep.pane-split", 0.5, (v) => typeof v === "number" && v >= 0.15 && v <= 0.85);
+  const [split, setSplit] = createSignal(keptSplit.read());
   // Pins are kept while their paper is open (plan C4).
   const saveSplit = (v: number): void => {
     setSplit(v);
-    try {
-      globalThis.localStorage?.setItem("ep.pane-split", String(v));
-    } catch {
-      // A convenience.
-    }
+    keptSplit.write(v);
   };
   let panesBox: HTMLDivElement | undefined;
   const dragSplit = (e: PointerEvent): void => {
@@ -162,19 +128,25 @@ export function App(): JSX.Element {
     const handle = e.currentTarget as HTMLElement;
     handle.classList.add("dragging");
     const min = Math.min(0.45, 280 / box.width);
-    const move = (m: PointerEvent): void => saveSplit(Math.min(1 - min, Math.max(min, (m.clientX - box.left) / box.width)));
-    const up = (): void => {
-      handle.classList.remove("dragging");
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    followPointer({
+      move: (m) => saveSplit(Math.min(1 - min, Math.max(min, (m.clientX - box.left) / box.width))),
+      end: () => handle.classList.remove("dragging"),
+    });
   };
   const [note, setNote] = createSignal<string | null>(null);
   const [status, setStatus] = createStore<Record<string, ViewerStatus>>({});
   const [marks, setMarks] = createStore<Record<string, Marks>>({});
   const apis = new Map<string, ViewerApi>();
+  // What is kept for a tab goes with it, however it was closed (its button, Ctrl+W, the paper
+  // removed, the split joined).
+  createEffect(() => {
+    const open = tabIds();
+    untrack(() => {
+      for (const id of apis.keys()) if (!open.has(id)) apis.delete(id);
+      for (const id of Object.keys(status)) if (!open.has(id)) setStatus(id, undefined as unknown as ViewerStatus);
+      for (const id of Object.keys(marks)) if (!open.has(id)) setMarks(id, undefined as unknown as Marks);
+    });
+  });
 
   const report = (e: unknown): void => {
     setError(e instanceof BusError ? e.message : String((e as Error)?.message ?? e));
@@ -331,28 +303,33 @@ export function App(): JSX.Element {
     });
   });
 
+  // One way to open a paper at a place, by the paper or its id (fetched when it is not open);
+  // what goes wrong is said. `where` may have to be looked up in the paper.
+  type Place = { page: number; y: number };
+  const openPlace = async (who: Paper | string, where: Place | ((p: Paper) => Promise<Place>)): Promise<Paper | null> => {
+    try {
+      const p = typeof who === "string" ? (openPapers().find((x) => x.id === who) ?? (await bus("workspace.get_paper", { id: who }))) : who;
+      const at = typeof where === "function" ? await where(p) : where;
+      openAt(p, at.page, at.y);
+      return p;
+    } catch (e) {
+      showToast((e as Error).message ?? String(e));
+      return null;
+    }
+  };
+
   // A pinned card goes back to its place: the paper comes forward, or is opened at the place.
   onOpenPlace((paper, page, y) => {
     // Shown in a pane: that view scrolls there.
     if (session.panes.some((pane) => pane.tabs.some((tb) => tb.id === pane.active && tb.paper.id === paper))) return goToPlace(paper, page, y);
     // Open in a tab behind another: its view is made again when the tab comes forward, so the
     // place waits for the new view (the old one is gone) instead of its last place being kept.
-    const behind = openPapers().find((p) => p.id === paper);
-    if (behind) {
-      for (const pane of session.panes) for (const tb of pane.tabs) if (tb.paper.id === paper) apis.delete(tb.id);
-      return openAt(behind, page, y);
-    }
-    void bus("workspace.get_paper", { id: paper })
-      .then((p) => openAt(p, page, y))
-      .catch((e: unknown) => showToast((e as Error).message ?? String(e)));
+    for (const pane of session.panes) for (const tb of pane.tabs) if (tb.paper.id === paper) apis.delete(tb.id);
+    void openPlace(paper, { page, y });
   });
 
   // A paper named by id (a reference in the library, or a copy just added) opens in a tab.
-  useOpener((id) => {
-    const open = openPapers().find((p) => p.id === id);
-    if (open) return openAt(open, 1, 0);
-    void bus("workspace.get_paper", { id }).then((p) => openAt(p, 1, 0));
-  });
+  useOpener((id) => void openPlace(id, { page: 1, y: 0 }));
   startNetwork();
 
   // A cited passage (chat): its paper comes forward (opened when needed), the page goes to the
@@ -373,14 +350,9 @@ export function App(): JSX.Element {
           }
       return false;
     };
-    const open = openPapers().find((p) => p.id === cite.paper);
-    if (open) {
-      openAt(open, cite.page, Math.max(0, y - 60));
-      mark();
-      return;
-    }
-    void bus("workspace.get_paper", { id: cite.paper }).then((p) => {
-      openAt(p, cite.page, Math.max(0, y - 60));
+    void openPlace(cite.paper, { page: cite.page, y: Math.max(0, y - 60) }).then((p) => {
+      if (!p) return;
+      // The tab may still be on its way.
       const end = Date.now() + 15000;
       const again = (): void => {
         if (!mark() && Date.now() < end) window.setTimeout(again, 50);
@@ -389,18 +361,21 @@ export function App(): JSX.Element {
     });
   };
 
-  // A place of a paper that may not be open yet (asking the library).
   // An SI PDF opens as a paper; at the figure or table a mention names, when it is found (plan C7).
   supplements.open = (a, label) => {
-    if (a.kind !== "pdf" || !a.as_paper) {
+    if (a.kind !== "pdf") {
       setSheetOpen(a);
       return;
     }
-    void bus("workspace.get_paper", { id: a.as_paper }).then(async (p) => {
-      if (!label) return openAt(p, 1, 0);
+    if (!a.as_paper) {
+      showToast(t("supplement.deleted", { name: a.name }));
+      return;
+    }
+    void openPlace(a.as_paper, async (p) => {
+      if (!label) return { page: 1, y: 0 };
       const c = await bus("document.contents", { file: p.file }).catch(() => null);
       const o = c ? findLabelled([...c.figures, ...c.tables], label) : null;
-      openAt(p, o?.rect.page ?? 1, Math.max(0, (o?.rect.y0 ?? 0) - 40));
+      return { page: o?.rect.page ?? 1, y: Math.max(0, (o?.rect.y0 ?? 0) - 40) };
     });
   };
   const openAt = (p: Paper, page: number, y: number): void => {
@@ -441,6 +416,7 @@ export function App(): JSX.Element {
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
+    { id: "setup", title: () => t("setup.again"), run: () => setSetup(true) },
     { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => openFindBar() },
     { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", run: openFind },
     { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
@@ -583,10 +559,7 @@ export function App(): JSX.Element {
   onMount(async () => {
     startUnderstanding();
     void refreshLanguageModels();
-    void refreshModels().then(async () => {
-      // The user chose the layout model while installing: get it now, progress in the status line.
-      if ((await installChoice()) && !layoutModel()?.present) void fetchModel("egret-medium").then((ok) => ok && prepareAll());
-    });
+    void refreshModels();
     try {
       await openDefaultLibrary();
       await restore(async (id) => bus("workspace.get_paper", { id }).catch(() => null));
@@ -680,18 +653,15 @@ export function App(): JSX.Element {
   const resize = (e: PointerEvent, side: "left" | "right"): void => {
     const startX = e.clientX;
     const startW = side === "left" ? leftWidth() : rightWidth();
-    const move = (m: PointerEvent): void => {
-      const d = side === "left" ? m.clientX - startX : startX - m.clientX;
-      const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : 300, startW + d));
-      if (side === "left") setLeftWidth(w);
-      else setRightWidth(w);
-    };
-    const up = (): void => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    followPointer({
+      move: (m) => {
+        const d = side === "left" ? m.clientX - startX : startX - m.clientX;
+        const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : 300, startW + d));
+        if (side === "left") setLeftWidth(w);
+        else setRightWidth(w);
+      },
+      end: () => {},
+    });
   };
 
   const unsaved = (): boolean => !!(current().paper && annotationsOf(current().paper?.id ?? "")?.unsaved);
@@ -849,10 +819,7 @@ export function App(): JSX.Element {
                           onClick={() => activate(pi(), tab.id)}
                           onContextMenu={(e) => {
                             e.preventDefault();
-                            const close = (): void => {
-                              apis.delete(tab.id);
-                              closeTab(pi(), tab.id);
-                            };
+                            const close = (): void => closeTab(pi(), tab.id);
                             openMenu(
                               tab.paper.title ?? tab.paper.original_name ?? "",
                               [
@@ -874,7 +841,6 @@ export function App(): JSX.Element {
                             class="tab-close"
                             onClick={(e) => {
                               e.stopPropagation();
-                              apis.delete(tab.id);
                               closeTab(pi(), tab.id);
                             }}
                           />
@@ -1060,6 +1026,9 @@ export function App(): JSX.Element {
       </Show>
       <Show when={settings()}>
         <Settings onClose={() => setSettings(false)} onModelReady={prepareAll} />
+      </Show>
+      <Show when={setup()}>
+        <Setup onClose={() => setSetup(false)} onModelReady={prepareAll} />
       </Show>
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />

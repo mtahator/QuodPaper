@@ -23,10 +23,6 @@ use serde_json::{Value, json};
 
 static PDF: OnceLock<Arc<dyn ep_document::Backend>> = OnceLock::new();
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
-
 struct Blobs(Arc<Workspace>);
 impl BlobAccess for Blobs {
     fn path_of(&self, hash: &Hash) -> Option<PathBuf> {
@@ -75,13 +71,13 @@ fn read(dir: &Path, rel: &str) -> String {
 
 #[tokio::test]
 async fn the_library_as_files_comes_back_whole() {
-    let natives = root().join(".natives/pdfium/bin");
-    let manual = root().join("fixtures/documents/product-manual.pdf");
-    let report = root().join("fixtures/documents/report-business.pdf");
-    if !natives.exists() || !manual.exists() || !report.exists() {
-        eprintln!("skipped: PDFium or a fixture is missing");
+    let (Some(natives), Some(manual), Some(report)) = (
+        ep_testkit::pdfium(),
+        ep_testkit::file("fixtures/documents/product-manual.pdf"),
+        ep_testkit::file("fixtures/documents/report-business.pdf"),
+    ) else {
         return;
-    }
+    };
     PDF.get_or_init(|| ep_document::start_pdfium(&natives).unwrap());
     let tmp = tempfile::tempdir().unwrap();
     let bus = library(&tmp.path().join("one")).await;

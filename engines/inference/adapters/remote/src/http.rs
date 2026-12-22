@@ -1,6 +1,7 @@
 //! HTTPS (and plain HTTP to this computer) with a streamed answer.
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -13,8 +14,23 @@ pub const CLIENT_NAME: &str = "QuodPaper/0.1";
 /// Longest wait for a server to begin answering.
 const BEGIN: Duration = Duration::from_secs(60);
 
+/// A request that left this computer, or tried to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    /// The address asked.
+    pub url: String,
+    /// HTTP status (0: no answer).
+    pub status: u16,
+    /// Until the answer began.
+    pub ms: u32,
+}
+
+/// Told of every request that leaves this computer.
+pub type OnSent = Arc<dyn Fn(&Sent) + Send + Sync>;
+
 /// A client for one or more servers.
 pub struct Client {
+    on_sent: Option<OnSent>,
     pool: Pool<hyper_rustls::HttpsConnector<HttpConnector>, Full<Bytes>>,
 }
 
@@ -26,6 +42,7 @@ impl Default for Client {
             .enable_http1()
             .build();
         Self {
+            on_sent: None,
             pool: Pool::builder(TokioExecutor::new()).build(https),
         }
     }
@@ -68,6 +85,15 @@ impl Response {
 }
 
 impl Client {
+    /// A client that reports every request to another computer.
+    #[must_use]
+    pub fn reporting(on_sent: OnSent) -> Self {
+        Self {
+            on_sent: Some(on_sent),
+            ..Self::default()
+        }
+    }
+
     /// Send a request.
     ///
     /// # Errors
@@ -93,10 +119,21 @@ impl Client {
         let req = b
             .body(Full::new(Bytes::from(body.unwrap_or_default())))
             .map_err(|e| e.to_string())?;
-        let res = tokio::time::timeout(BEGIN, self.pool.request(req))
-            .await
-            .map_err(|_| "the server did not answer in time".to_string())?
-            .map_err(|e| e.to_string())?;
+        let t0 = Instant::now();
+        let res = match tokio::time::timeout(BEGIN, self.pool.request(req)).await {
+            Ok(r) => r.map_err(|e| e.to_string()),
+            Err(_) => Err("the server did not answer in time".to_string()),
+        };
+        if let Some(f) = &self.on_sent
+            && !crate::on_this_computer(url)
+        {
+            f(&Sent {
+                url: url.to_string(),
+                status: res.as_ref().map_or(0, |r| r.status().as_u16()),
+                ms: u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX),
+            });
+        }
+        let res = res?;
         Ok(Response {
             status: res.status().as_u16(),
             body: res.into_body(),

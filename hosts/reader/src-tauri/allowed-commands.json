@@ -85,6 +85,7 @@
     "knowledge.network_log",
     "knowledge.network_setting",
     "knowledge.paper_chat",
+    "orchestration.chat",
     "knowledge.passages",
     "knowledge.references",
     "knowledge.related",

@@ -1,6 +1,8 @@
 // Every highlight and comment of the library in one place (P1.M7.UI.4). Pure: the rows, their
 // filter and the colours there are.
 
+import { passes } from "../annotations/filter.ts";
+
 export interface MarkRow {
   paper: string;
   title: string;
@@ -23,15 +25,9 @@ export interface MarkFilter {
 
 /** The rows that pass the filter, by paper title, then page, then place. */
 export function filterRows(rows: readonly MarkRow[], f: MarkFilter): MarkRow[] {
-  const words = (f.words ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const filter = { paper: f.paper, colors: f.color ? [f.color] : [], category: f.category, words: (f.words ?? "").split(/\s+/).filter(Boolean) };
   return rows
-    .filter((r) => !f.paper || r.paper === f.paper)
-    .filter((r) => !f.color || r.color.toLowerCase() === f.color.toLowerCase())
-    .filter((r) => !f.category || r.category === f.category)
-    .filter((r) => {
-      const hay = `${r.text ?? ""} ${r.body} ${r.title}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    })
+    .filter((r) => passes(r, filter, [r.title]))
     .sort((a, b) => a.title.localeCompare(b.title) || a.paper.localeCompare(b.paper) || a.page - b.page || a.y - b.y);
 }
 

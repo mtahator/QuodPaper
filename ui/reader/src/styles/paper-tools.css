@@ -1,0 +1,400 @@
+/* Tables exactly (plan C6). */
+.data-table th.merged {
+  text-align: center;
+  border-bottom: 1px solid var(--border);
+}
+.data-table .unchecked {
+  outline: 1px dashed var(--warning);
+  outline-offset: -2px;
+}
+.data-table tr.error-row td {
+  padding-top: 0;
+  color: var(--fg-muted);
+  font-size: 0.92em;
+}
+.data-table tr.statistic-row:first-of-type td,
+.data-table tr:not(.statistic-row) + tr.statistic-row td {
+  border-top: 1px solid var(--border);
+}
+.table-notes {
+  margin-top: var(--space-2);
+  font-size: 0.9em;
+  color: var(--fg-muted);
+}
+.table-notes p,
+.table-unchecked-note {
+  margin: var(--space-1) 0 0;
+}
+
+/* Supplementary files (plan C7): under the paper in the library, and a sheet beside the paper. */
+.paper-files {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 var(--space-5, 28px);
+  list-style: none;
+}
+.paper-files li {
+  display: flex;
+  align-items: center;
+}
+.paper-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 0.9em;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.paper-file:hover {
+  color: var(--accent);
+}
+.sheet-view {
+  position: fixed;
+  top: 48px;
+  right: 0;
+  bottom: 28px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(48vw, 820px);
+  padding: var(--space-3);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+}
+.sheet-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.sheet-grid {
+  display: grid;
+}
+.sheet-grid > .sheet-head,
+.sheet-grid > .sheet-filter {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+}
+.sheet-head {
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-align: start;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.sheet-filter {
+  top: 26px;
+  height: 26px;
+  border-radius: 0;
+}
+.sheet-body {
+  position: relative;
+}
+.sheet-cell {
+  height: 26px;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  line-height: 26px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The methods card (plan C8). */
+.methods-lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.methods-lines dt {
+  grid-column: 1;
+  color: var(--fg-muted);
+}
+.methods-lines dd {
+  grid-column: 2;
+  margin: 0;
+}
+.methods-quote {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 0.9em;
+}
+
+/* The cross-paper matrix (plan C9). */
+.matrix-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.matrix-table td.matrix-cell {
+  min-width: 160px;
+  vertical-align: top;
+}
+.matrix-table th[scope="row"] {
+  /* A paper title is read across, not one word a line. */
+  min-width: 160px;
+  max-width: 220px;
+  text-align: start;
+}
+
+/* Glossary of a paper (P1.M7.UND.2). */
+.glossary-list {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+.glossary-list dt {
+  font-weight: 600;
+}
+.glossary-list dd {
+  margin: 0;
+}
+
+/* All highlights of the library (P1.M7.UI.4). */
+.highlights-view {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+}
+.highlights-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+/* The search takes the room left, so its words are not cut. */
+.highlights-tools input[type="search"] {
+  flex: 1 1 16em;
+}
+.highlights-tools h2 {
+  margin: 0 var(--space-2) 0 0;
+}
+.highlights-colors {
+  display: flex;
+  gap: var(--space-1);
+}
+.highlights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.highlights-paper {
+  margin-top: var(--space-3);
+  font-weight: 600;
+}
+.highlight-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.highlight-row:hover {
+  background: var(--bg-hover);
+}
+.highlight-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.highlight-text {
+  flex: 1;
+}
+
+/* AI outline and Quick Read (P1.M7.UND.4–5). */
+.outline-switch {
+  margin-bottom: var(--space-2);
+}
+.ai-outline-section h4 {
+  margin: var(--space-2) 0 var(--space-1);
+}
+.ai-outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quoted-point {
+  margin-bottom: var(--space-2);
+}
+.quoted-go {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.quoted-go:hover {
+  background: var(--bg-hover);
+}
+.quoted-go > span:first-child {
+  flex: 1;
+}
+.quoted-point q {
+  display: block;
+  padding-inline-start: var(--space-1);
+}
+
+/* A selection in English (P1.M7.UI.2). */
+.translate-card {
+  position: fixed;
+  z-index: 40;
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.translate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.translate-text {
+  white-space: pre-wrap;
+}
+.translate-warn {
+  color: var(--warning);
+}
+
+/* The paper view other hosts embed, with its method panel slot (P1.M7.BRG.3). */
+.paper-view {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.paper-view > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.method-panel {
+  width: 320px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border);
+  padding: var(--space-2);
+}
+
+/* Connected panel and the connections map (Stage E, design connections-2026-12-16 §16.9). */
+.connected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.connected-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.connected-head {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.connected-list,
+.connected-quotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.connected-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.connected-row,
+.connected-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.connected-title {
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.connected-kind {
+  color: var(--accent);
+}
+.connected-sentence {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+.connected-quotes blockquote,
+.connected-quote blockquote {
+  margin: 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--accent-soft);
+  font-family: var(--font-read);
+  font-size: var(--text-sm);
+  line-height: var(--leading-read);
+}
+.connected-quote:hover blockquote {
+  border-left-color: var(--accent);
+}
+.method-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.method-card dt {
+  color: var(--fg-muted);
+}
+.method-card dd {
+  margin: 0;
+}

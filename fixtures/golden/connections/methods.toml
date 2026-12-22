@@ -6,7 +6,7 @@
 #   special_case_of    a is a special case of b (⊂)
 #   generalisation_of  a generalises b (⊃)
 #   variant_of         a close method that differs in a named way (≈)
-# `field` is where the name is used. `cargo xtask connections-score` reads this file and compares
+# `field` is where the name is used. `cargo xtask eval connections` reads this file and compares
 # it with `target/connections-methods.json`, the relations the engine found between the names.
 # A relation counts when the engine gives the same relation for the same two names in either
 # order (special_case_of read backwards is generalisation_of).

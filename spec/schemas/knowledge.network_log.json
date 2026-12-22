@@ -37,9 +37,21 @@
             "minimum": 0,
             "type": "integer"
           },
+          "name": {
+            "description": "The host asked, when it was not a source.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "$ref": "#/$defs/NetworkPurpose",
+            "default": "source",
+            "description": "What for."
+          },
           "source": {
             "$ref": "#/$defs/ScholarName",
-            "description": "Which source."
+            "description": "Which source (`entry` when it was not one)."
           },
           "status": {
             "description": "HTTP status (0: no answer).",
@@ -62,6 +74,26 @@
           "cached"
         ],
         "type": "object"
+      },
+      "NetworkPurpose": {
+        "description": "What a request was for.",
+        "oneOf": [
+          {
+            "const": "source",
+            "description": "A scholarly or web source.",
+            "type": "string"
+          },
+          {
+            "const": "model",
+            "description": "A model on another computer.",
+            "type": "string"
+          },
+          {
+            "const": "download",
+            "description": "A file the person asked for: a model, a PDF from an address.",
+            "type": "string"
+          }
+        ]
       },
       "ScholarName": {
         "description": "A scholarly source.",

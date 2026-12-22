@@ -9,9 +9,9 @@ mod model;
 mod sources;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 pub use ep_connections_contract as contract;
 use ep_connections_contract::profile::{ProfileInfo, ProfileLibrary, ProfileRequest};
 use ep_connections_contract::work::{
@@ -25,10 +25,14 @@ use ep_connections_contract::{
 use ep_connections_core::graph::{self, BadInput};
 use ep_connections_core::ports::{PackShelf, PortError, Tables};
 use ep_connections_core::registry::Registry;
-use ep_workspace_contract::ProjectInfo;
-use parking_lot::{Mutex, RwLock};
+use ep_inference_client::Model;
+use ep_workspace_contract::{Paper, ProjectInfo};
+use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+/// Papers asked of the workspace at once (its most).
+const PAGE: usize = 10_000;
 
 /// The folder of the engine's tables inside a project folder.
 pub const FOLDER: &str = "connections";
@@ -45,22 +49,19 @@ enum TablesFrom {
 pub struct Connections {
     tables: TablesFrom,
     packs: Arc<dyn PackShelf>,
-    bus: RwLock<Weak<Bus>>,
+    /// The bus, and the language models on it.
+    model: Model,
     registry: Mutex<Option<Arc<Registry>>>,
     /// One profiling or relinking at a time.
     work: tokio::sync::Mutex<()>,
 }
 
-pub(crate) fn failed(kind: &str, e: impl std::fmt::Display) -> CommandError {
-    CommandError::failed(kind, e)
-}
-
 pub(crate) fn store_failed(e: PortError) -> CommandError {
-    failed(errors::STORE, e)
+    CommandError::failed(errors::STORE, e)
 }
 
 fn bad_input(e: BadInput) -> CommandError {
-    failed(errors::BAD_INPUT, e)
+    CommandError::failed(errors::BAD_INPUT, e)
 }
 
 fn spec(name: &'static str, summary: &'static str, permission: Permission) -> Spec {
@@ -79,7 +80,7 @@ impl Connections {
         Arc::new(Self {
             tables: TablesFrom::Fixed(tables),
             packs,
-            bus: RwLock::new(Weak::new()),
+            model: Model::default(),
             registry: Mutex::new(None),
             work: tokio::sync::Mutex::new(()),
         })
@@ -92,17 +93,10 @@ impl Connections {
         Arc::new(Self {
             tables: TablesFrom::Project(Mutex::new(None)),
             packs: Arc::new(ep_connections_adapter_pack::Library::new(packs.into())),
-            bus: RwLock::new(Weak::new()),
+            model: Model::default(),
             registry: Mutex::new(None),
             work: tokio::sync::Mutex::new(()),
         })
-    }
-
-    pub(crate) fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
@@ -112,22 +106,30 @@ impl Connections {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let env = Envelope::new(command, input);
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("output", format!("{command}: {e}")))
+        self.model.link().call(cx, command, input).await
     }
 
     pub(crate) fn publish(&self, cx: &Cx, kind: &str, data: Value) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(kind, data, cx.clock.now_ms());
+        self.model.link().publish(cx, kind, data);
+    }
+
+    /// Every paper of the open library, in the order added: page after page, as the workspace
+    /// gives at most [`PAGE`] at once (and 200 when not asked for more).
+    pub(crate) async fn library_papers(&self, cx: &Cx) -> Result<Vec<Paper>, CommandError> {
+        let mut all: Vec<Paper> = Vec::new();
+        loop {
+            let page: Vec<Paper> = self
+                .call(
+                    cx,
+                    "workspace.list_papers",
+                    json!({ "limit": PAGE, "offset": all.len(), "sort": "added" }),
+                )
+                .await?;
+            let full = page.len() == PAGE;
+            all.extend(page);
+            if !full {
+                return Ok(all);
+            }
         }
     }
 
@@ -138,7 +140,9 @@ impl Connections {
             TablesFrom::Project(slot) => {
                 let p: Option<ProjectInfo> =
                     self.call(cx, "workspace.current", json!(null)).await?;
-                let p = p.ok_or_else(|| failed(errors::NO_PROJECT, "open a library first"))?;
+                let p = p.ok_or_else(|| {
+                    CommandError::failed(errors::NO_PROJECT, "open a library first")
+                })?;
                 let dir = PathBuf::from(&p.folder).join(FOLDER);
                 let mut s = slot.lock();
                 if let Some((d, t)) = s.as_ref()
@@ -146,7 +150,8 @@ impl Connections {
                 {
                     return Ok(Arc::clone(t));
                 }
-                std::fs::create_dir_all(&dir).map_err(|e| failed(errors::STORE, e))?;
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| CommandError::failed(errors::STORE, e))?;
                 let t: Arc<dyn Tables> = Arc::new(
                     ep_connections_adapter_store::StoreTables::open(&dir).map_err(store_failed)?,
                 );
@@ -164,7 +169,7 @@ impl Connections {
     /// A command is there already.
     #[allow(clippy::too_many_lines)] // one entry per command
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         macro_rules! reg {
             ($name:expr, $summary:expr, $perm:expr, |$me:ident, $cx:ident, $i:ident: $t:ty| $body:expr) => {{
                 let me = Arc::clone(self);
@@ -269,7 +274,7 @@ impl Connections {
                 let info = me
                     .packs
                     .install(&i.folder)
-                    .map_err(|e| failed(errors::NO_PACK, e))?;
+                    .map_err(|e| CommandError::failed(errors::NO_PACK, e))?;
                 me.relink_if_open(cx).await;
                 Ok::<_, CommandError>(info)
             }
@@ -281,7 +286,7 @@ impl Connections {
             |me, cx, i: PackRemove| {
                 me.packs
                     .remove(&i.id)
-                    .map_err(|e| failed(errors::NO_PACK, e))?;
+                    .map_err(|e| CommandError::failed(errors::NO_PACK, e))?;
                 me.relink_if_open(cx).await;
                 Ok::<_, CommandError>(())
             }
@@ -364,7 +369,7 @@ impl Connections {
             .await?
             .edge(id)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NOT_FOUND, format!("no connection {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no connection {id}")))
     }
 
     async fn method(&self, cx: &Cx, id: &str) -> Result<MethodNode, CommandError> {
@@ -372,7 +377,7 @@ impl Connections {
             .await?
             .node(id)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NOT_FOUND, format!("no method {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))
     }
 
     /// Profile one paper and make the edges again.
@@ -397,13 +402,7 @@ impl Connections {
         let papers = if let Some(p) = &i.papers {
             p.clone()
         } else {
-            let all: Vec<ep_workspace_contract::Paper> = self
-                .call(
-                    cx,
-                    "workspace.list_papers",
-                    json!({ "offset": 0, "sort": "added" }),
-                )
-                .await?;
+            let all = self.library_papers(cx).await?;
             all.into_iter().map(|p| p.id).collect()
         };
         let mut out = Vec::new();

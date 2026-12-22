@@ -12,8 +12,12 @@ const SOURCE: Record<string, string> = {
   arxiv: "arXiv",
   crossref: "Crossref",
   europe_pmc: "Europe PMC",
+  wikipedia: "Wikipedia",
   entry: "—",
 };
+
+/** What a request was for, when it was not a source. */
+const PURPOSE = { source: undefined, model: "refs.log_model", download: "refs.log_download" } as const;
 
 const time = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -46,7 +50,10 @@ export function ScholarlySources(): JSX.Element {
               {(e) => (
                 <tr>
                   <td>{time(e.at_ms)}</td>
-                  <td>{SOURCE[e.source] ?? e.source}</td>
+                  <td>
+                    {e.name ?? SOURCE[e.source] ?? e.source}
+                    <Show when={PURPOSE[e.purpose ?? "source"]}>{(k) => <div class="muted">{t(k())}</div>}</Show>
+                  </td>
                   <td class="net-url" title={e.url}>
                     {e.url}
                   </td>

@@ -9,7 +9,7 @@
 # method_applied_to_problem, same_problem, cross_field_analogy, shared_data, shared_source,
 # related, and none.
 #
-# `cargo xtask connections-score` compares these with `target/connections-pairs.json` (the
+# `cargo xtask eval connections` compares these with `target/connections-pairs.json` (the
 # engine's edges) and prints precision@5 per paper and the edge type accuracy. A pair with
 # `pending` names papers that are not fixtures yet: adding them is a download, asked first; the
 # scorer counts them apart and does not score them.

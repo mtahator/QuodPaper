@@ -1,6 +1,8 @@
 //! An answer from a table (P1.M5.UND.6): which cells and which operation come from a plan, the
 //! cells are picked, the number computed and the sentence written here.
 
+use ep_text::squash;
+use ep_text::tables::heading;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -257,10 +259,6 @@ pub struct Answer {
     pub unit: Option<String>,
 }
 
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// Which of the names the question says, as whole words; a name inside a longer one that is said
 /// ("FNO" in "PITT FNO") does not count.
 fn said(names: &[String], question: &str) -> Vec<usize> {
@@ -313,26 +311,20 @@ impl Grid {
         let last = heads.len().saturating_sub(1);
         (0..self.columns())
             .map(|c| {
-                let mut parts: Vec<String> = Vec::new();
-                for (r, row) in heads.iter().enumerate() {
-                    let own = squash(&row[c]);
-                    let text =
-                        if own.is_empty() && r < last && c > 0 && !heads[last][c].trim().is_empty()
-                        {
-                            let left = (1..c).rev().find(|k| !row[*k].trim().is_empty());
-                            let right = (c + 1..row.len()).find(|k| !row[*k].trim().is_empty());
-                            left.or(right).map(|k| squash(&row[k])).unwrap_or_default()
-                        } else {
-                            own
-                        };
-                    if !text.is_empty() && !parts.contains(&text) {
-                        parts.push(text);
-                    }
-                }
-                if parts.is_empty() {
-                    format!("column {}", c + 1)
-                } else {
-                    parts.join(" ")
+                let above = heads.iter().enumerate().map(|(r, row)| {
+                    let filled = |k: &usize| !row[*k].trim().is_empty();
+                    let gap = !filled(&c) && r < last && c > 0 && !heads[last][c].trim().is_empty();
+                    let from = if gap {
+                        let left = (1..c).rev().find(filled);
+                        left.or_else(|| (c + 1..row.len()).find(filled))
+                    } else {
+                        Some(c)
+                    };
+                    (row[0].as_str(), from.map_or("", |k| row[k].as_str()))
+                });
+                match heading(above) {
+                    name if name.is_empty() => format!("column {}", c + 1),
+                    name => name,
                 }
             })
             .collect()
@@ -1138,7 +1130,7 @@ mod tests {
             1,
         );
         let a = g.answer(&plan(Op::Smallest, &[], &[0])).unwrap();
-        assert_eq!(a.text, "Smallest of L2 over 3 columns: 6.05%, for 3.");
+        assert_eq!(a.text, "Smallest of L2 over 3 columns: 6.05%, for Layer 3.");
     }
 
     #[test]

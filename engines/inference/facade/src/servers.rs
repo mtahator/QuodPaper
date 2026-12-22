@@ -6,18 +6,19 @@
 
 use std::sync::Arc;
 
+use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
     AddServer, LlmRequest, Runs, Sensitivity, Server, ServerModels, ServerRef, SetServerModels,
     errors,
 };
 use ep_inference_core::InferenceBackend;
-use ep_inference_remote::http::Client;
+use ep_inference_remote::http::{Client, Sent};
 use ep_inference_remote::{
     Remote, Target, check_address, check_secure, list_models, on_this_computer,
 };
 
-use super::{Inference, failed};
+use super::Inference;
 
 /// Builds the backend of a server model (tests put a stand-in here).
 pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend> + Send + Sync>;
@@ -68,7 +69,14 @@ impl Inference {
 
     fn client(&self) -> Arc<Client> {
         self.client
-            .get_or_init(|| Arc::new(Client::default()))
+            .get_or_init(|| {
+                let bus = self.bus.read().clone();
+                Arc::new(Client::reporting(Arc::new(move |s: &Sent| {
+                    if let Some(b) = bus.upgrade() {
+                        report_request(&b, RequestPurpose::Model, &s.url, s.status, s.ms);
+                    }
+                })))
+            })
             .clone()
     }
 
@@ -119,8 +127,9 @@ impl Inference {
     }
 
     pub(crate) fn add_server(&self, cx: &Cx, i: &AddServer) -> Result<Server, CommandError> {
-        let address = check_address(&i.address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
-        check_secure(&address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
+        let address =
+            check_address(&i.address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
+        check_secure(&address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
         let name = i.name.trim();
         if name.is_empty() {
             return Err(CommandError::InvalidInput {
@@ -129,15 +138,17 @@ impl Inference {
         }
         let id = cx.ids.next().simple().to_string()[..12].to_string();
         let key = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let mut key_until_closed = false;
         if let Some(k) = key {
             let keys = self.keys.read().clone().ok_or_else(|| {
-                failed(
+                CommandError::failed(
                     errors::IO,
                     "there is no key store here; the key is not kept",
                 )
             })?;
             keys.set(&key_name(&id), k)
-                .map_err(|e| failed(errors::IO, e.to_string()))?;
+                .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
+            key_until_closed = !keys.lasts(&key_name(&id));
         }
         let server = Server {
             id,
@@ -147,6 +158,7 @@ impl Inference {
             address,
             models: vec![],
             has_key: key.is_some(),
+            key_until_closed,
         };
         let s = server.clone();
         self.change(|c| c.servers.push(s))?;
@@ -163,11 +175,11 @@ impl Inference {
             c.routes.retain(|_, r| !r.starts_with(&prefix));
         })?;
         if !found {
-            return Err(failed(errors::NO_SERVER, i.id.clone()));
+            return Err(CommandError::failed(errors::NO_SERVER, i.id.clone()));
         }
         if let Some(keys) = self.keys.read().clone() {
             keys.delete(&key_name(&i.id))
-                .map_err(|e| failed(errors::IO, e.to_string()))?;
+                .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
         }
         Ok(())
     }
@@ -179,14 +191,14 @@ impl Inference {
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| failed(errors::NO_SERVER, id.to_string()))
+            .ok_or_else(|| CommandError::failed(errors::NO_SERVER, id.to_string()))
     }
 
     pub(crate) async fn server_models(&self, i: &ServerRef) -> Result<ServerModels, CommandError> {
         let s = self.server(&i.id)?;
         let models = list_models(&self.client(), &self.target(&s))
             .await
-            .map_err(|e| failed(errors::SERVER_FAILED, e))?;
+            .map_err(|e| CommandError::failed(errors::SERVER_FAILED, e))?;
         Ok(ServerModels { models })
     }
 

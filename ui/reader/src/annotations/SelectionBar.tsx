@@ -2,7 +2,7 @@
 // colours first, then other marks, comment, add to notes, copy and cite — icons with tooltips.
 // One click makes the mark; it is stored at once. Explain (AI) comes first after the colours.
 
-import { IconButton, t } from "@quodpaper/kit";
+import { IconButton, t, Popover } from "@quodpaper/kit";
 import { For, type JSX } from "solid-js";
 
 import { COLORS, colorNames } from "./state";
@@ -22,14 +22,19 @@ export interface SelectionBarProps {
 }
 
 export function SelectionBar(props: SelectionBarProps): JSX.Element {
-  const W = 490;
-  const left = Math.max(8, Math.min(window.innerWidth - W - 8, props.at.left + props.at.width / 2 - W / 2));
-  const above = props.at.top - 48;
-  const top = above < 60 ? props.at.bottom + 8 : above;
   // Keep the selection: pressing a button must not clear it before the click runs.
   const keep = (e: MouseEvent): void => e.preventDefault();
   return (
-    <div class="selection-bar ep-card" role="toolbar" aria-label={t("annot.selection_bar")} style={{ left: `${left}px`, top: `${top}px` }} onMouseDown={keep}>
+    <Popover
+      class="selection-bar ep-card"
+      role="toolbar"
+      aria-label={t("annot.selection_bar")}
+      anchor={props.at}
+      size={{ w: 490, h: 40 }}
+      where={{ prefer: ["above", "below"] }}
+      bars={{ top: 60 }}
+      onMouseDown={keep}
+    >
       <For each={COLORS}>
         {(c) => (
           <button
@@ -55,6 +60,6 @@ export function SelectionBar(props: SelectionBarProps): JSX.Element {
       <IconButton icon="languages" size="sm" label={t("translate.action")} onClick={props.onTranslate} />
       <IconButton icon="copy" size="sm" label={t("annot.copy")} shortcut="Ctrl+C" onClick={props.onCopy} />
       <IconButton icon="quote" size="sm" label={t("annot.cite_hint")} shortcut="Ctrl+Shift+C" onClick={props.onCite} />
-    </div>
+    </Popover>
   );
 }

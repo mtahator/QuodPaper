@@ -179,13 +179,32 @@ pub struct NetworkLogRequest {
     pub limit: Option<u32>,
 }
 
+/// What a request was for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkPurpose {
+    /// A scholarly or web source.
+    #[default]
+    Source,
+    /// A model on another computer.
+    Model,
+    /// A file the person asked for: a model, a PDF from an address.
+    Download,
+}
+
 /// One request to the network (event `knowledge.network`, `knowledge.network_log`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NetworkEntry {
     /// When (Unix ms).
     pub at_ms: i64,
-    /// Which source.
+    /// What for.
+    #[serde(default)]
+    pub purpose: NetworkPurpose,
+    /// Which source (`entry` when it was not one).
     pub source: ScholarName,
+    /// The host asked, when it was not a source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// What was asked.
     pub url: String,
     /// HTTP status (0: no answer).

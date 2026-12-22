@@ -7,23 +7,16 @@ use std::time::{Duration, Instant};
 
 use ep_document_adapter_pdfium::PdfiumBackend;
 use ep_document_core::pdf::{BackendError, PdfBackend, page_text};
+use ep_testkit::root;
 use lopdf::encryption::{EncryptionState, EncryptionVersion, Permissions};
 use lopdf::{Document, Object, dictionary};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
-}
 
 fn fixture() -> PathBuf {
     root().join("fixtures/papers/fawiki-artificial-neural-network.pdf")
 }
 
 fn backend() -> Option<PdfiumBackend> {
-    let dir = root().join(".natives/pdfium/bin");
-    if !dir.exists() {
-        eprintln!("skipped: PDFium not fetched (cargo xtask fetch-natives pdfium)");
-        return None;
-    }
+    let dir = ep_testkit::pdfium()?;
     Some(PdfiumBackend::start(&dir).expect("load pdfium"))
 }
 

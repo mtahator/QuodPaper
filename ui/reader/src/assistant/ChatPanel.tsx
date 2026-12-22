@@ -32,6 +32,8 @@ import {
   web,
 } from "./chat";
 import { chooseModels, languageModels, refreshLanguageModels } from "./explain";
+import { chipsByPage } from "../shell/chips";
+import { PlaceChip } from "../shell/PlaceChip";
 
 export interface ChatPanelProps {
   paper: Paper;
@@ -189,11 +191,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     if (e.key === "Escape" && modelsOpen()) setModelsOpen(false);
   };
 
-  const PaperChip = (p: { c: Cite }): JSX.Element => (
-    <button type="button" class="loc-chip" data-tip={p.c.quote} onClick={() => props.onCite(p.c)}>
-      {chipLabel(p.c)}
-    </button>
-  );
+  const PaperChip = (p: { c: Cite }): JSX.Element => <PlaceChip page={p.c.page} label={chipLabel(p.c)} tip={p.c.quote} onClick={() => props.onCite(p.c)} />;
   const WebChip = (p: { w: WebSource; long?: boolean }): JSX.Element => (
     <button type="button" class="web-chip" data-tip={`${p.w.title} — ${p.w.quote}`} onClick={() => p.w.url && void openExternal(p.w.url)}>
       <Icon name="globe" size={12} />
@@ -214,17 +212,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         }}
       </For>
     );
-    const ordered = (): Cite[] => {
-      const seen = new Set<string>();
-      return [...p.turn.cites]
-        .sort((a, b) => a.paper.localeCompare(b.paper) || a.page - b.page)
-        .filter((c) => {
-          const k = `${c.paper}:${c.page}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        });
-    };
+    const ordered = (): Cite[] => chipsByPage(p.turn.cites);
     const status = (): string | null => {
       switch (p.turn.status) {
         case "cannot_answer":
@@ -239,6 +227,8 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           return null;
       }
     };
+    /** Why the tables could not be read, when the answer may be missing something for it. */
+    const blind = (): string | undefined => (p.turn.status === "supported" ? undefined : (p.turn.looked ?? []).find((l) => l.tool === "table" && l.reason && !l.unsure)?.reason ?? undefined);
     return (
       <div class="chat-answer ai-text" data-status={p.turn.status}>
         <Show when={p.turn.mode === "quick_read" && p.turn.status !== "outside"}>
@@ -288,6 +278,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         <Show when={p.turn.status !== "cannot_answer" && p.turn.status !== "outside" && p.turn.answer}>
           <RichText text={p.turn.answer} cite={citeChips} markUncited={p.turn.status !== "unsupported"} />
         </Show>
+        <Show when={blind()}>{(why) => <p class="chat-status muted">{t("chat.tables_unread", { reason: why() })}</p>}</Show>
         <Show when={status()}>
           <p class="chat-status muted" role="status">
             {status()}
@@ -300,7 +291,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             </Show>
             <Show when={p.turn.status === "unsupported" && !p.turn.model}>
               {" "}
-              <button type="button" class="link" onClick={() => setSettingsOpen(true)}>
+              <button type="button" class="link-button" onClick={() => setSettingsOpen(true)}>
                 {t("explain.open_settings")}
               </button>
             </Show>
@@ -561,7 +552,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </Button>
             }
           >
-            <input class="field" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
+            <input class="ep-input" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
           </Dialog>
         )}
       </Show>

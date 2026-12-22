@@ -15,10 +15,10 @@ ignore = [
     # (muda -> gtk -> glib-macros), which is not built for Windows. Revisit at the port stage.
     { id = "RUSTSEC-2024-0370", reason = "Linux-only transitive dependency of Tauri; review at the port stage" },
     # Unmaintained as standalone crates (merged into zbus). Linux D-Bus support of the
-    # single-instance plugin; not built for Windows. Revisit at the port stage.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux-only dependency of tauri-plugin-single-instance" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names: Linux-only dependency of tauri-plugin-single-instance" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: Linux-only dependency of tauri-plugin-single-instance" },
+    # single-instance plugin and of our keyring store (foundation/os-unix); not built for Windows. Revisit at the port stage.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux-only, through zbus (single-instance plugin, keyring store)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: Linux-only, through zbus (single-instance plugin, keyring store)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: Linux-only, through zbus (single-instance plugin, keyring store)" },
     # Unmaintained (not a vulnerability), published 2026-11-18. chrono is a required dependency of
     # pdfium-render 0.9.5 (the latest), used there for PDF date fields; no release without it
     # exists. Revisit when pdfium-render moves to jiff or time.

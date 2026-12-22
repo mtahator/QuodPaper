@@ -6,10 +6,13 @@
 
 mod catalog;
 mod embed;
+mod network;
 mod select;
 mod servers;
 mod vision;
 
+pub use catalog::MEASURED_FILE;
+pub use network::{RequestPurpose, report_request};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 
@@ -92,24 +95,17 @@ pub struct Inference {
     server_backends: RwLock<Option<ServerBackends>>,
 }
 
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 fn from_backend(e: BackendError) -> CommandError {
     match e {
         BackendError::NoModel(m) => {
-            failed(errors::NO_MODEL, format!("no language model found ({m})"))
+            CommandError::failed(errors::NO_MODEL, format!("no language model found ({m})"))
         }
-        BackendError::NoRuntime(m) => failed(
+        BackendError::NoRuntime(m) => CommandError::failed(
             errors::NO_RUNTIME,
             format!("no llama.cpp build found ({m})"),
         ),
-        BackendError::StartFailed(m) => failed(errors::START_FAILED, m),
-        BackendError::Failed(m) => failed(errors::RUNTIME_FAILED, m),
+        BackendError::StartFailed(m) => CommandError::failed(errors::START_FAILED, m),
+        BackendError::Failed(m) => CommandError::failed(errors::RUNTIME_FAILED, m),
         BackendError::Cancelled => CommandError::Cancelled,
     }
 }
@@ -288,7 +284,7 @@ impl Inference {
     /// It is not a folder, or the choice could not be kept.
     pub fn add_folder(&self, dir: &Path) -> Result<(), CommandError> {
         if !dir.is_dir() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_A_FOLDER,
                 format!("{} is not a folder", dir.display()),
             ));
@@ -310,7 +306,7 @@ impl Inference {
         let mut next = c.clone();
         f(&mut next);
         next.write(self.choices_file.as_deref())
-            .map_err(|e| failed(errors::IO, e.to_string()))?;
+            .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
         *c = next;
         Ok(())
     }
@@ -375,20 +371,20 @@ impl Inference {
     }
 
     /// The models in the order they are tried.
-    fn order(&self, c: &Catalog, backend: Backend) -> Vec<Found> {
-        select::order(&self.choices.read().order, &c.models, backend)
+    fn order(&self, c: &Catalog) -> Vec<Found> {
+        select::order(&self.choices.read().order, &c.models)
     }
 
     /// Models, folders, their order and the runtime.
     fn overview(&self, c: &Catalog) -> Models {
         let (backend, build) = self.runtime();
-        let suggested = catalog::suggested(&c.models, backend).map(|m| m.id.clone());
+        let suggested = catalog::suggested(&c.models).map(|m| m.id.clone());
         // Cloned first: a second lock in the same statement would wait for itself.
         let status = self.status.lock().clone();
         let loaded = status.model.filter(|_| status.state == RunState::Ready);
         let problems = self.problems.lock().clone();
         let choices = self.choices.read().clone();
-        let order = self.order(c, backend).into_iter().map(|m| m.id).collect();
+        let order = self.order(c).into_iter().map(|m| m.id).collect();
         let memory = self.memory.lock().clone();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Models {
@@ -463,7 +459,7 @@ impl Inference {
                     .any(|m| m.id == *id && m.kind == ModelKind::Chat)
             };
             if let Some(id) = order.iter().find(|id| !chat(id)) {
-                return Err(failed(
+                return Err(CommandError::failed(
                     errors::NO_MODEL,
                     format!("{id} is not a model that writes answers"),
                 ));
@@ -524,6 +520,30 @@ impl Inference {
         }
     }
 
+    /// The graphics card a model would run on, with its memory: asked of the build now (it takes
+    /// about a second). Nothing when models run on the processor, or the only card is part of it.
+    pub async fn graphics_card(&self) -> Option<Memory> {
+        let (backend, exe) = self.runtime();
+        if matches!(backend, Backend::Cpu | Backend::None) {
+            return None;
+        }
+        let spawner = self.spawner.clone()?;
+        let file = self.log_file.as_ref()?.with_file_name("llama-devices.log");
+        let all = devices::ask(&exe?, &spawner, &file).await;
+        let d = devices::best(&all).filter(|d| !d.integrated())?;
+        Some(Memory {
+            device: d.name.clone(),
+            total: d.total,
+            free: d.free,
+        })
+    }
+
+    /// Memory of the computer (RAM), when the machine says.
+    #[must_use]
+    pub fn computer_memory(&self) -> Option<u64> {
+        self.machine.read().as_ref().and_then(|m| m.memory())
+    }
+
     /// Free memory of the graphics card, measured now (it takes about a second, and may not answer).
     async fn measure(&self, exe: &Path) -> Option<(Memory, String)> {
         let spawner = self.spawner.clone()?;
@@ -557,7 +577,8 @@ impl Inference {
         }
         let _one = self.starting.lock().await;
         let (backend, exe) = self.runtime();
-        let exe = exe.ok_or_else(|| failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
+        let exe = exe
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
         let c = self.searched(false).await;
         let order = match model {
             Some(id) => vec![
@@ -569,10 +590,10 @@ impl Inference {
                         message: format!("unknown model {id:?}"),
                     })?,
             ],
-            None => self.order(&c, backend),
+            None => self.order(&c),
         };
         let Some(first) = order.first().cloned() else {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NO_MODEL,
                 "no language model found; choose the folder that has one in Settings",
             ));
@@ -668,7 +689,9 @@ impl Inference {
         }
         // Asked for again, all of them are tried again.
         self.out.lock().clear();
-        Err(last.unwrap_or_else(|| failed(errors::START_FAILED, "no model could be started")))
+        Err(last.unwrap_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "no model could be started")
+        }))
     }
 
     async fn stop_current(&self, cx: &Cx) {
@@ -715,7 +738,7 @@ impl Inference {
         let spawner = self
             .spawner
             .clone()
-            .ok_or_else(|| failed(errors::NO_RUNTIME, "no process starter"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no process starter"))?;
         let mut r = Err(BackendError::StartFailed("not started".into()));
         // A model that cannot do the small cache is started without it.
         for compact in [true, false] {
@@ -830,7 +853,7 @@ impl Inference {
             return Ok((b.clone(), "fixed".into()));
         }
         let c = self.searched(false).await;
-        let order = self.order(&c, self.runtime().0);
+        let order = self.order(&c);
         let running = self.sidecar.read().clone();
         let at = match &running {
             // The one that looks at pictures does not answer questions.
@@ -846,8 +869,9 @@ impl Inference {
             self.load(cx, None).await?;
         }
         let running = self.sidecar.read().clone();
-        let s = running
-            .ok_or_else(|| failed(errors::START_FAILED, "the model runtime did not start"))?;
+        let s = running.ok_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "the model runtime did not start")
+        })?;
         let why = match self.status.lock().fallback {
             None => "first choice".to_string(),
             Some(Fallback::NotEnoughMemory) => "the first choice does not fit in memory".into(),
@@ -875,7 +899,7 @@ impl Inference {
         let c = self.searched(false).await;
         let out: HashSet<String> = self.out.lock().keys().cloned().collect();
         let next = self
-            .order(&c, self.runtime().0)
+            .order(&c)
             .iter()
             .any(|m| m.id != model && !out.contains(&m.id));
         if next {
@@ -968,7 +992,7 @@ impl Inference {
         };
         // Guarantee 4: local-only data never leaves the machine.
         if req.sensitivity == Sensitivity::LocalOnly && !backend.is_local() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::REMOTE_NOT_ALLOWED,
                 "this text may only go to a model on this computer",
             ));
@@ -1049,7 +1073,7 @@ impl Inference {
                 },
             });
         }
-        Err(failed(
+        Err(CommandError::failed(
             errors::BAD_OUTPUT,
             format!("the answer did not follow its schema: {last_err}"),
         ))

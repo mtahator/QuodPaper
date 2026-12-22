@@ -4,17 +4,18 @@
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{Equation, PageText};
+use ep_inference_client::Ask;
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     Basis, ExplainRegion, Symbol, UnitsCheck, UnitsResult, errors, events,
 };
 use ep_understanding_core::symbols::{self, Definition};
 use ep_understanding_core::{formula, units};
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::objects::{Known, Target, beside, quote, span};
 use super::prompts::prompts;
-use super::{Understanding, around, failed, locate, squash};
+use super::{Understanding, around, locate, squash};
 
 /// Text around an equation.
 const AROUND: usize = 600;
@@ -49,6 +50,11 @@ impl Pages {
         let (start, p) = self.parts.iter().rev().find(|(s, _)| *s <= at)?;
         let y = p.boxes.iter().skip(at - start).flatten().next()?[1];
         Some((p.page, y))
+    }
+
+    /// Page and top of the character that begins at byte `at` of the text.
+    pub(crate) fn place_byte(&self, at: usize) -> Option<(u32, f32)> {
+        self.place(self.text.get(..at)?.chars().count())
     }
 
     /// Where a rectangle of a page begins.
@@ -95,12 +101,9 @@ fn check(latex: &str, all: &[symbols::Symbol], rows: &[Symbol]) -> UnitsCheck {
 
 impl Understanding {
     fn publish_symbols(&self, cx: &Cx, id: Option<&str>, rows: &[Symbol]) {
-        if let (Some(id), Ok(bus)) = (id, self.bus()) {
-            bus.events().publish(
-                events::SYMBOLS,
-                json!({ "id": id, "symbols": rows }),
-                cx.clock.now_ms(),
-            );
+        if let Some(id) = id {
+            self.link()
+                .publish(cx, events::SYMBOLS, json!({ "id": id, "symbols": rows }));
         }
     }
 
@@ -145,10 +148,13 @@ impl Understanding {
     ) -> Result<(Known, Vec<usize>), CommandError> {
         let mut known = Known::default();
         let Some(o) = &target.object else {
-            return Err(failed(errors::NO_OBJECT, "no equation is here"));
+            return Err(CommandError::failed(
+                errors::NO_OBJECT,
+                "no equation is here",
+            ));
         };
         let input = json!({ "file": req.file, "object": { "page": target.rect.page, "id": o.id.as_str() } });
-        let eq: Equation = self.call(cx, "document.equation", input).await?;
+        let eq: Equation = self.link().call(cx, "document.equation", input).await?;
         let pages = self.symbol_pages(cx, &req.file, target.rect.page).await;
         let defs = symbols::definitions(&pages.text);
         let near = pages.near(&target.rect);
@@ -244,19 +250,17 @@ impl Understanding {
             "type": "object", "properties": fields, "required": names,
             "additionalProperties": false
         });
-        let said = self
-            .ask(
-                cx,
-                "explain.symbols",
-                prompts().symbols(),
-                format!("Symbols: {}", names.join(", ")),
-                format!("Text of the paper:\n{shown}"),
-                schema,
-                40 + 30 * u32::try_from(asked.len()).unwrap_or(0),
-            )
-            .await;
+        let ask = Ask::new(
+            "explain.symbols",
+            prompts().symbols(),
+            format!("Symbols: {}", names.join(", ")),
+        )
+        .data(format!("Text of the paper:\n{shown}"))
+        .schema(schema)
+        .tokens(40 + 30 * u32::try_from(asked.len()).unwrap_or(0));
+        let said = self.model.json::<Value>(cx, ask).await;
         let said = match said {
-            Ok((v, _)) => v,
+            Ok(said) => said.value,
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             // The explanation stands without them.
             Err(_) => return Ok(()),

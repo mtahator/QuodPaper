@@ -38,7 +38,7 @@ export function startNetwork(): void {
   void onBusEvent("knowledge.network", (e) => {
     const entry = e.data as NetworkEntry;
     setNetLog((l) => [entry, ...l].slice(0, 500));
-    if (!entry.cached) {
+    if (!entry.cached && (entry.purpose ?? "source") === "source") {
       setNetBusy(true);
       clearTimeout(quiet);
       quiet = setTimeout(() => setNetBusy(false), 2500);

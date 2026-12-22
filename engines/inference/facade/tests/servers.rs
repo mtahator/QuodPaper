@@ -166,3 +166,44 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     assert_eq!(ask(&bus, "explain.draft", "any").await, "from here");
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
+
+/// A system without a key store: what is set is there, and gone with the app.
+#[derive(Default)]
+struct NoKeyring(MemoryKeyStore);
+
+impl KeyStore for NoKeyring {
+    fn get(&self, name: &str) -> ep_os::Result<Option<String>> {
+        self.0.get(name)
+    }
+    fn set(&self, name: &str, secret: &str) -> ep_os::Result<()> {
+        self.0.set(name, secret)
+    }
+    fn delete(&self, name: &str) -> ep_os::Result<()> {
+        self.0.delete(name)
+    }
+    fn lasts(&self, _name: &str) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_will_not_last_is_said_so() {
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    engine.use_keys(Arc::new(NoKeyring::default()));
+    engine.register(&bus).unwrap();
+    let add = |key: Value| {
+        let bus = bus.clone();
+        async move {
+            let server = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org",
+                                 "key": key });
+            call::<Server>(&bus, "inference.add_server", server)
+                .await
+                .unwrap()
+        }
+    };
+    let with = add(json!("secret-key-1")).await;
+    assert!(with.has_key && with.key_until_closed);
+    let without = add(json!(null)).await;
+    assert!(!without.has_key && !without.key_until_closed);
+}

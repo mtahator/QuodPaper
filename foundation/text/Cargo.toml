@@ -1,0 +1,17 @@
+[package]
+name = "ep-text"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Text helpers every engine shares: sentences, quotes, numbers, folding, ids of works, evidence shown to a model"
+
+[dependencies]
+unicode-normalization.workspace = true
+whatlang.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

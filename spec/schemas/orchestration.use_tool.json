@@ -1,0 +1,221 @@
+{
+  "command": "orchestration.use_tool",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `orchestration.use_tool`: the same for every tool.",
+    "properties": {
+      "limit": {
+        "description": "At most this many facts (6; at most 20).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "papers": {
+        "description": "Only in these papers (ids); missing: the whole library.",
+        "items": {
+          "$ref": "#/$defs/PaperId"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "query": {
+        "description": "What to look for: a question, words or a term.",
+        "type": "string"
+      },
+      "tool": {
+        "description": "The tool's name (`orchestration.tools`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "query"
+    ],
+    "title": "UseTool",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "Fact": {
+        "description": "Something found, with its place.",
+        "properties": {
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "quads": {
+            "description": "Where on the page.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "Words printed in the paper.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What the tool makes of it, when that is more than the words: a table's cells, a computed\nvalue and the cells it stands on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "Its title.",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The tool that found it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "paper",
+          "title",
+          "page",
+          "quads",
+          "quote"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "ToolStatus": {
+        "description": "How a use of a tool ended.",
+        "oneOf": [
+          {
+            "const": "found",
+            "description": "Facts were found.",
+            "type": "string"
+          },
+          {
+            "const": "nothing",
+            "description": "It looked, and there is nothing.",
+            "type": "string"
+          },
+          {
+            "const": "unavailable",
+            "description": "It could not look (`reason`): no model, no time, a file that cannot be read.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `orchestration.use_tool`.",
+    "properties": {
+      "facts": {
+        "description": "What was found, best first.",
+        "items": {
+          "$ref": "#/$defs/Fact"
+        },
+        "type": "array"
+      },
+      "ms": {
+        "description": "Time taken.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "reason": {
+        "description": "Why it could not look.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "status": {
+        "$ref": "#/$defs/ToolStatus",
+        "description": "How it ended."
+      },
+      "tool": {
+        "description": "The tool.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "status",
+      "facts",
+      "ms"
+    ],
+    "title": "ToolResult",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Use one tool on papers or the whole library: facts, each with its page"
+}

@@ -83,6 +83,11 @@ pub trait KeyStore: Send + Sync {
     /// # Errors
     /// The store cannot be reached.
     fn delete(&self, name: &str) -> Result<()>;
+    /// Whether a stored secret is still there after the app closes. A system without a key store
+    /// may hold it in memory only; the person is told.
+    fn lasts(&self, _name: &str) -> bool {
+        true
+    }
 }
 
 /// A program to start.
@@ -215,6 +220,10 @@ pub trait Machine: Send + Sync {
     fn graphics_used(&self) -> Option<u64>;
     /// It runs on its battery, and less than half of it is left.
     fn low_on_power(&self) -> Option<bool>;
+    /// Memory of the computer (RAM), in bytes.
+    fn memory(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// App updates.

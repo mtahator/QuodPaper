@@ -2,20 +2,19 @@
 //! with a quote that stands in the passage it names.
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message};
+use ep_inference_client::Said;
 use ep_knowledge_contract::{
     CellStatus, MatrixCell, MatrixCellRequest, MatrixKind, PassageSearch, Scope, errors,
 };
+use ep_knowledge_core::squash;
 use serde_json::{Value, json};
 
-use crate::{Knowledge, failed};
+use crate::{Knowledge, ask};
 
 /// Passages shown to the model for one cell.
 const PASSAGES: u32 = 6;
 /// Characters of one passage shown.
 const SHOWN: usize = 1_600;
-
-const SYSTEM: &str = "You fill one cell of a table that compares research papers. You are given numbered passages from ONE paper and a question. Answer only from these passages. If they do not answer it, set stated to false. If they do, give a short value (a few words, the paper's own terms), the number of the passage, and a quote copied word for word from that passage that shows the value. Never guess and never use what you know from elsewhere.";
 
 /// The question of a column.
 fn question(kind: MatrixKind, custom: Option<&str>) -> Result<String, CommandError> {
@@ -31,22 +30,21 @@ fn question(kind: MatrixKind, custom: Option<&str>) -> Result<String, CommandErr
         MatrixKind::Custom => {
             let q = custom.map(str::trim).unwrap_or_default();
             if q.is_empty() {
-                return Err(failed(errors::NOTHING_TO_FIND, "a custom column needs a question"));
+                return Err(CommandError::failed(errors::NOTHING_TO_FIND, "a custom column needs a question"));
             }
             q.to_string()
         }
     })
 }
 
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+/// Letters and digits a quote needs to mean something.
+const QUOTED: usize = 6;
 
-/// Whether a quote stands in a passage word for word (spaces aside), long enough to mean it.
+/// Whether a quote stands in a passage word for word, long enough to mean it.
 #[must_use]
 pub(crate) fn stands_in(passage: &str, quote: &str) -> bool {
-    let q = squash(quote.trim_matches(['"', '“', '”', '…', '.', ' ']));
-    q.chars().count() >= 8 && squash(passage).contains(&q)
+    let quote = quote.trim_matches(['"', '“', '”', '…', '.', ' ']);
+    ep_text::quote::stands(passage, quote, QUOTED)
 }
 
 impl Knowledge {
@@ -112,27 +110,8 @@ impl Knowledge {
             "required": ["stated", "value", "passage", "quote"],
             "additionalProperties": false
         });
-        let mut req = LlmRequest::new(
-            "matrix.cell",
-            vec![
-                Message::system(SYSTEM),
-                Message::user(format!("Question: {asked}")),
-            ],
-        );
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(data);
-        req.schema = Some(schema);
-        req.limits.max_tokens = 400;
-        req.limits.temperature = 0.0;
-        let answer: LlmResponse = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await?;
-        let said: Value = serde_json::from_str(&answer.content)
-            .map_err(|e| failed("bad_output", e.to_string()))?;
+        let told = ask("matrix.cell", format!("Question: {asked}"), schema)?;
+        let Said { value: said, model } = self.model.json::<Value>(cx, told.data(data)).await?;
         let stated = said["stated"].as_bool().unwrap_or(false);
         let value = squash(said["value"].as_str().unwrap_or_default());
         let quote = squash(said["quote"].as_str().unwrap_or_default());
@@ -142,7 +121,12 @@ impl Knowledge {
             .and_then(|n| n.checked_sub(1))
             .and_then(|n| hits.get(n));
         match hit {
-            Some(h) if stated && !value.is_empty() && stands_in(&h.passage.text, &quote) => {
+            Some(h)
+                if stated
+                    && !value.is_empty()
+                    && stands_in(&h.passage.text, &quote)
+                    && ep_text::numbers::missing(&value, &h.passage.text).is_empty() =>
+            {
                 Ok(MatrixCell {
                     paper: i.paper,
                     status: CellStatus::Stated,
@@ -150,10 +134,10 @@ impl Knowledge {
                     quote: Some(quote),
                     page: Some(h.passage.pages[0]),
                     quads: h.passage.quads.clone(),
-                    model: answer.model,
+                    model,
                 })
             }
-            _ => Ok(none(answer.model)),
+            _ => Ok(none(model)),
         }
     }
 }

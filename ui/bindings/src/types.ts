@@ -359,6 +359,20 @@ export interface Chat {
   updated_ms: number;
 }
 
+/** Something found in a paper, given to a chat as evidence (`orchestration.chat`). */
+export type ChatFact = {
+  /** 1-based page. */
+  page: number;
+  /** The paper. */
+  paper: PaperId;
+  /** Where on the page. */
+  quads: PageQuad[];
+  /** Words printed in the paper. */
+  quote: string;
+  /** What was made of them: a value computed from a table's cells. */
+  said?: string | null;
+};
+
 /** Input of `workspace.remove_chat`. */
 export interface ChatId {
   /** The chat. */
@@ -392,6 +406,13 @@ export interface ChatRef {
 export type ChatRequest = {
   /** The chat; a new one when missing. */
   chat?: string | null;
+  /**
+   * Found for this question before it is asked: evidence that comes first. Facts of other papers
+   * than the chat's are left out.
+   */
+  facts?: ChatFact[];
+  /** What was done to find them; kept in the turn. */
+  looked?: Looked[];
   /** What the answer may stand on: facts in passages only, or the paper as a whole. */
   mode?: ChatMode;
   /** The person allows asking trusted outside sources when the papers cannot answer. */
@@ -417,6 +438,8 @@ export type ChatTurn = {
   asked_ms: number;
   /** What it stands on. */
   cites: Cite[];
+  /** Tools used before it was asked. */
+  looked?: Looked[];
   /** How it was answered. */
   mode?: ChatMode;
   /** The model. */
@@ -438,6 +461,9 @@ export type ChatTurn = {
   /** Web texts the answer cites. */
   web?: WebSource[];
 };
+
+/** Who chose a tool. */
+export type ChosenBy = "rules" | "model";
 
 /** An in-text citation marker ("[12]", "[3–5, 9]", "(Smith et al., 2020)"). */
 export type CitationMarker = {
@@ -1293,6 +1319,27 @@ export type ExternalId = {
   source: string;
 };
 
+/** Something found, with its place. */
+export type Fact = {
+  /** 1-based page. */
+  page: number;
+  /** The paper. */
+  paper: PaperId;
+  /** Where on the page. */
+  quads: PageQuad[];
+  /** Words printed in the paper. */
+  quote: string;
+  /**
+   * What the tool makes of it, when that is more than the words: a table's cells, a computed
+   * value and the cells it stands on.
+   */
+  said?: string | null;
+  /** Its title. */
+  title: string;
+  /** The tool that found it. */
+  tool: string;
+};
+
 /** Input of `knowledge.fetch_fulltext`. */
 export interface FetchFulltext {
   /** The work; its open-access PDF is fetched. */
@@ -1472,6 +1519,22 @@ export interface FurnitureLine {
   start: number;
   /** The text. */
   text: string;
+}
+
+/** Input of `orchestration.gather`. */
+export type GatherRequest = {
+  /** Only in these papers (ids); missing: the whole library. */
+  papers?: PaperId[] | null;
+  /** The question. */
+  question: string;
+};
+
+/** Output of `orchestration.gather`. */
+export interface Gathered {
+  /** What was found, in the order of the tools. */
+  facts: Fact[];
+  /** Every tool used. */
+  trace: ToolCall[];
 }
 
 /** Input of `workspace.get_chats`. */
@@ -2120,6 +2183,8 @@ export interface LlmServer {
   has_key?: boolean;
   /** Id. */
   id: string;
+  /** The system has no key store: the key was held in memory only, until the app closed. */
+  key_until_closed?: boolean;
   /** What it speaks. */
   kind: LlmServerKind;
   /** Models offered beside the local ones. */
@@ -2252,6 +2317,25 @@ export type LookAtFigures = {
   paper: string;
   /** Send progress. */
   stream?: ExplainStream | null;
+};
+
+/** A tool used for a question before it was asked (`orchestration.chat`). */
+export type Looked = {
+  /** The prompt (`name@version`) by which a model chose the tool; none when rules did. */
+  asked?: string | null;
+  /** Facts found. */
+  facts: number;
+  /** What was asked of it. */
+  query: string;
+  /** Why it could not look: then 0 facts do not mean that there are none. */
+  reason?: string | null;
+  /** The tool. */
+  tool: string;
+  /**
+   * The question only perhaps needed it ("at the same time"): that it could not look is no
+   * sign that the answer misses something.
+   */
+  unsure?: boolean;
 };
 
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */
@@ -2728,26 +2812,33 @@ export type NearPagesQuery = {
 };
 
 /** One request to the network (event `knowledge.network`, `knowledge.network_log`). */
-export interface NetworkEntry {
+export type NetworkEntry = {
   /** When (Unix ms). */
   at_ms: number;
   /** Answered from the cache, without the network. */
   cached: boolean;
   /** How long it took. */
   ms: number;
-  /** Which source. */
+  /** The host asked, when it was not a source. */
+  name?: string | null;
+  /** What for. */
+  purpose?: NetworkPurpose;
+  /** Which source (`entry` when it was not one). */
   source: ScholarName;
   /** HTTP status (0: no answer). */
   status: number;
   /** What was asked. */
   url: string;
-}
+};
 
 /** Input of `knowledge.network_log`. */
 export type NetworkLogRequest = {
   /** Most entries, newest first (default 200). */
   limit?: number | null;
 };
+
+/** What a request was for. */
+export type NetworkPurpose = "source" | "model" | "download";
 
 /** Whether scholarly sources may be asked (`knowledge.network_setting`, `knowledge.set_network`). */
 export interface NetworkSetting {
@@ -3150,6 +3241,22 @@ export interface PaperFile {
   paper: PaperId;
 }
 
+/** A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading. */
+export interface PaperHeading {
+  /** 1 for top level. */
+  depth: number;
+  /** One past the last character of the heading line (of its first line, if it wraps). */
+  end: number;
+  /** "4.2", "II", "A", or empty for unnumbered names. */
+  number: string;
+  /** 1-based page of the heading line. */
+  page: number;
+  /** First character of the heading line in that page's text. */
+  start: number;
+  /** Heading text without the number. */
+  title: string;
+}
+
 /**
  * A paper (a PDF in the library or a project).
  * 
@@ -3182,6 +3289,35 @@ export type PaperNotes = {
   text: string;
   /** Increases with every save; 0 when nothing was written yet. */
   version: number;
+};
+
+/** One page of `PaperText`: the fields of `PageText`, and what is known about them. */
+export type PaperPage = {
+  /**
+   * One box per character (`[x0, y0, x1, y1]`), or `None` for generated characters such as
+   * line breaks.
+   */
+  boxes: (number[] | null)[];
+  /**
+   * Running heads and feet, page numbers, side strips and print notes, as ranges of `text`,
+   * in order.
+   */
+  furniture: TextRange[];
+  /** Lines. */
+  lines: TextSpan[];
+  /** 1-based page. */
+  page: number;
+  /** Where the text came from. */
+  source: TextSource;
+  /**
+   * The characters, in content order, except that a line holding right-to-left letters is in
+   * reading order. Line ends are `\n`; a soft hyphen is U+00AD.
+   */
+  text: string;
+  /** Characters the font could not map to text (U+FFFD, private use); never quote these. */
+  unknown: number;
+  /** Words. */
+  words: TextSpan[];
 };
 
 /** What a profile holds, in numbers (`connections.profile_paper` output). */
@@ -3254,6 +3390,32 @@ export interface PaperSymbol {
   preview: string;
   /** As the paper prints it. */
   printed: string;
+}
+
+/** Output of `document.paper_text`: the text of a whole paper. */
+export interface PaperText {
+  /** Section headings, in order. */
+  headings: PaperHeading[];
+  /** Every page, in order. */
+  pages: PaperPage[];
+  /**
+   * Changes exactly when the text does (a scanned page was recognised, or the rules changed):
+   * key what is derived from this text by it.
+   */
+  text_version: string;
+}
+
+/** Input of `document.paper_text`. */
+export interface PaperTextRequest {
+  /** Nobody is waiting: pages that are looked at go first. */
+  background?: boolean;
+  /** The stored PDF. */
+  file: BlobRef;
+  /**
+   * Leave out the character boxes and words (much smaller): each page's `boxes` and `words`
+   * come back empty.
+   */
+  text_only?: boolean;
 }
 
 /** A few sentences of a paper with their place on the page. */
@@ -3458,6 +3620,8 @@ export type Provenance = {
   assets?: string[];
   /** When. */
   at_ms: number;
+  /** The chat a question or an answer belongs to. */
+  chat?: string | null;
   /** The person's correction, kept beside the original. */
   edited?: string | null;
   /** Letters, digits and `-`. */
@@ -4293,6 +4457,17 @@ export interface TermUsage {
   uses: Use[];
 }
 
+/** Characters `[start, end)` of one page's text (characters, as `TextSpan`, not bytes). */
+export interface TextRange {
+  /** One past the last character. */
+  end: number;
+  /** First character. */
+  start: number;
+}
+
+/** Where the text of a page came from. */
+export type TextSource = "pdf" | "ocr" | "unread";
+
 /** A run of characters (a word or a line) and its box. */
 export interface TextSpan {
   /** One past the last character. */
@@ -4315,6 +4490,51 @@ export interface ThumbnailsRequest {
 
 /** A tool the model used. */
 export type Tool = "find_in_paper" | "search" | "read_section";
+
+/** One use of a tool, as the trace keeps it. */
+export type ToolCall = {
+  /** Who chose it. */
+  chosen_by: ChosenBy;
+  /** Facts found. */
+  facts: number;
+  /** Time taken. */
+  ms: number;
+  /** What was asked of it. */
+  query: string;
+  /** Why it could not look. */
+  reason?: string | null;
+  /** How it ended. */
+  status: ToolStatus;
+  /** The tool. */
+  tool: string;
+};
+
+/** A tool, as a model or a program chooses it. */
+export interface ToolInfo {
+  /** Its name. */
+  name: string;
+  /** It asks the language model. */
+  needs_model: boolean;
+  /** What it finds, and for what `query`. */
+  summary: string;
+}
+
+/** Output of `orchestration.use_tool`. */
+export type ToolResult = {
+  /** What was found, best first. */
+  facts: Fact[];
+  /** Time taken. */
+  ms: number;
+  /** Why it could not look. */
+  reason?: string | null;
+  /** How it ended. */
+  status: ToolStatus;
+  /** The tool. */
+  tool: string;
+};
+
+/** How a use of a tool ended. */
+export type ToolStatus = "found" | "nothing" | "unavailable";
 
 /** A topic and how many links of the walk are about it. */
 export type TopicCount = {
@@ -4339,6 +4559,13 @@ export interface TraceMention {
 
 /** Input of `understanding.translate`. */
 export type TranslateRequest = {
+  /**
+   * The paper's file and the page the text is on: the language of the page tells that of a
+   * selection of two words.
+   */
+  file?: BlobRef | null;
+  /** See `file`. */
+  page?: number | null;
   /** The paper it is from (for where its text may go). */
   paper?: string | null;
   /** The selected text. */
@@ -4347,13 +4574,13 @@ export type TranslateRequest = {
 
 /** Output of `understanding.translate`. */
 export interface Translation {
-  /** It was English already; nothing was translated. */
+  /** It was English already; nothing was translated. Told by code, not by the model. */
   english: boolean;
   /** The language it was in, in English (`French`). */
   from: string;
   /** Numbers of the selection that are not in the translation (it should be read with care). */
   lost_numbers?: string[];
-  /** The model that translated. */
+  /** The model that translated; empty when it was English already and none was asked. */
   model: string;
   /** The text in English (the text itself when it is English already). */
   text: string;
@@ -4390,6 +4617,18 @@ export interface Use {
   /** The words around it. */
   quote: string;
 }
+
+/** Input of `orchestration.use_tool`: the same for every tool. */
+export type UseTool = {
+  /** At most this many facts (6; at most 20). */
+  limit?: number | null;
+  /** Only in these papers (ids); missing: the whole library. */
+  papers?: PaperId[] | null;
+  /** What to look for: a question, words or a term. */
+  query: string;
+  /** The tool's name (`orchestration.tools`). */
+  tool: string;
+};
 
 /** A judge's answer. */
 export type Verdict = {
