@@ -186,7 +186,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
     else next.delete(m);
     setTicked(next);
   };
-  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
+  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
   return (
     <li class="model-row server-row">
       <div class="model-text">

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use common::{lib, no_model, root};
 use ep_knowledge_adapter_scholar::Recorded;
-use ep_knowledge_contract::{NetworkEntry, ReferenceEntry, ScholarName, Work};
+use ep_knowledge_contract::{NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work};
 use serde_json::{Value, json};
 
 const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
@@ -207,4 +207,45 @@ async fn resolution_rate_on_the_fixture_papers() {
         share(with_title)
     );
     assert!(all > 200 && share(with_title) > 0.6);
+}
+
+#[tokio::test]
+async fn requests_made_elsewhere_are_in_the_log_newest_first() {
+    let Some(l) = lib(&[], no_model()).await else {
+        return;
+    };
+    let sent = |purpose: &str, url: &str, status: u16, at: i64| {
+        l.bus.events().publish(
+            "network.request",
+            json!({ "purpose": purpose, "name": "example.org", "url": url, "status": status, "ms": 7 }),
+            at,
+        );
+    };
+    sent("model", "https://example.org/v1/chat/completions", 200, 1);
+    sent("download", "https://example.org/a.pdf", 0, 2);
+    let mut log: Vec<NetworkEntry> = vec![];
+    for _ in 0..200 {
+        log = serde_json::from_value(l.ok("knowledge.network_log", json!({})).await).unwrap();
+        if log.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let seen: Vec<_> = log
+        .iter()
+        .map(|e| (e.purpose, e.status, e.name.as_deref()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (NetworkPurpose::Download, 0, Some("example.org")),
+            (NetworkPurpose::Model, 200, Some("example.org")),
+        ]
+    );
+    // An entry written before there were purposes is one of a source.
+    let old: NetworkEntry = serde_json::from_value(
+        json!({ "at_ms": 1, "source": "arxiv", "url": "u", "status": 200, "ms": 1, "cached": false }),
+    )
+    .unwrap();
+    assert_eq!(old.purpose, NetworkPurpose::Source);
 }

@@ -3,18 +3,20 @@
 //! answers from the numbered evidence only; code checks the cites and the numbers.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ep_bus::{CommandError, Cx, Envelope};
 use ep_document_contract::SearchResult as DocResult;
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role as Who, Stream as LlmStream};
 use ep_knowledge_contract::{
-    Chat, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite, OutsideSource,
-    PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName, ScholarSearch, Scope,
-    SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
+    Chat, ChatFact, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite,
+    OutsideSource, PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName,
+    ScholarSearch, Scope, SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
 };
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
 };
+use ep_knowledge_core::tables::{CellTable, faults as table_faults};
 use ep_knowledge_core::{content, head};
 use ep_types::PageQuad;
 use ep_workspace_contract::KeptChat;
@@ -22,6 +24,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::digest::Item;
+use super::tables;
 use super::{Knowledge, failed};
 
 /// Tool steps before the model must answer.
@@ -37,6 +40,8 @@ const SECTION_CHARS: usize = 6000;
 const PLANNED_MOST: usize = 12;
 /// Exact hits per look.
 const EXACT: usize = 12;
+/// Facts taken with a question.
+const GIVEN: usize = 12;
 /// Questions and answers of the chat given to the model.
 const HISTORY: usize = 4;
 /// Papers whose files are searched for exact words.
@@ -143,11 +148,13 @@ fn web_block(web: &[WebText]) -> String {
 
 /// A piece of evidence with what is needed to cite it.
 #[derive(Debug, Clone)]
-struct Found {
-    ev: Evidence,
-    paper: PaperId,
-    passage: Option<String>,
-    quads: Vec<PageQuad>,
+pub(super) struct Found {
+    pub(super) ev: Evidence,
+    pub(super) paper: PaperId,
+    pub(super) passage: Option<String>,
+    pub(super) quads: Vec<PageQuad>,
+    /// The tables it lies on, read cell by cell.
+    pub(super) tables: Vec<Arc<CellTable>>,
 }
 
 fn step_schema() -> Value {
@@ -383,6 +390,7 @@ impl Knowledge {
                     paper,
                     passage: None,
                     quads: h.rects.iter().map(PageQuad::from_rect).collect(),
+                    tables: vec![],
                 })
             })
             .collect())
@@ -442,6 +450,7 @@ impl Knowledge {
                     paper,
                     passage: None,
                     quads: vec![],
+                    tables: vec![],
                 });
             };
             if !d.summary.trim().is_empty() {
@@ -540,6 +549,7 @@ impl Knowledge {
                     paper,
                     passage: Some(p.id.clone()),
                     quads: p.quads.clone(),
+                    tables: vec![],
                 });
             }
         }
@@ -596,6 +606,7 @@ impl Knowledge {
                     paper: h.passage.paper,
                     passage: Some(h.passage.id.clone()),
                     quads: h.passage.quads.clone(),
+                    tables: vec![],
                 }
             })
             .collect())
@@ -612,9 +623,16 @@ impl Knowledge {
             return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
         }
         let asked = cx.clock.now_ms();
+        // Read without the cancel, so that a question stopped at once finds its chat.
+        let free = Cx::new(
+            cx.actor.clone(),
+            cx.correlation,
+            cx.clock.clone(),
+            cx.ids.clone(),
+        );
         let chat = match &i.chat {
             Some(id) => self
-                .chat(cx, id.clone())
+                .chat(&free, id.clone())
                 .await?
                 .ok_or_else(|| failed(errors::NO_CHAT, id.clone()))?,
             None => Chat {
@@ -626,6 +644,37 @@ impl Knowledge {
                 updated_ms: asked,
             },
         };
+        let sid = i.stream.as_ref().map(|s| s.id.clone());
+        let mode = i.mode;
+        let kept = AtomicBool::new(false);
+        let papers = chat.scope.papers.clone();
+        let r = self
+            .answer_in(cx, i, question.clone(), chat.clone(), asked, &kept)
+            .await;
+        // Stopped before anything was said: the question is kept all the same.
+        if matches!(r, Err(CommandError::Cancelled)) && !kept.load(Ordering::Relaxed) {
+            let turn = ChatTurn {
+                question,
+                status: TurnStatus::Stopped,
+                mode,
+                asked_ms: asked,
+                ..ChatTurn::default()
+            };
+            let _ = self.finish(cx, sid.as_deref(), chat, turn, papers).await;
+        }
+        r
+    }
+
+    #[allow(clippy::too_many_lines)] // the steps of one answer, in order
+    async fn answer_in(
+        &self,
+        cx: &Cx,
+        i: ChatRequest,
+        question: String,
+        chat: Chat,
+        asked: i64,
+        kept: &AtomicBool,
+    ) -> Result<ChatTurn, CommandError> {
         let stream = i.stream.as_ref().map(|s| s.id.clone());
         let sid = stream.as_deref();
         // Quick Read of more than one paper is answered as Understanding.
@@ -686,6 +735,8 @@ impl Knowledge {
         self.say_detail(cx, sid, &chat.id, ChatStep::Planning, None);
         let plan = ep_knowledge_core::plan::plan(&question);
         let mut found = vec![];
+        // Found before the question was asked: only of this chat's papers.
+        let mut given = given(&i.facts, papers.as_deref());
         let read_sections = !plan.roles.is_empty();
         if read_sections {
             let names = role_names(&plan.roles);
@@ -738,7 +789,7 @@ impl Knowledge {
         if items.is_empty() {
             // The whole library: exact words in the papers the passages came from.
             let mut seen = vec![];
-            for f in &found {
+            for f in given.iter().chain(&found) {
                 if !seen.contains(&f.paper) && seen.len() < 5 {
                     seen.push(f.paper);
                     items.push(self.item(cx, f.paper).await?);
@@ -753,6 +804,18 @@ impl Knowledge {
         let exact = exact_terms(&question);
         let more = self.find_exact(cx, &items, &exact, 0).await?;
         add_new(&mut found, more, usize::MAX);
+        if !given.is_empty() {
+            if items.len() > 1 {
+                for f in &mut given {
+                    let of = items.iter().find(|i| i.id == f.paper.to_string());
+                    f.ev.paper_title = of
+                        .map(|i| head(&i.title, 50).to_string())
+                        .unwrap_or_default();
+                }
+            }
+            let rest = std::mem::replace(&mut found, given);
+            add_new(&mut found, rest, usize::MAX);
+        }
         renumber(&mut found);
         let several = items.len() > 1;
         let mut turn = ChatTurn {
@@ -839,6 +902,7 @@ impl Knowledge {
                 Err(CommandError::Cancelled) => {
                     turn.status = TurnStatus::Stopped;
                     turn.model = model;
+                    kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }
@@ -918,7 +982,10 @@ impl Knowledge {
                 break;
             }
         }
-        // 3. The answer, streamed.
+        // 3. The tables the passages lie on, and those the question names, cell by cell.
+        self.with_tables(cx, &question, &items, &mut found).await;
+        let has_tables = found.iter().any(|f| !f.tables.is_empty());
+        // 4. The answer, streamed.
         self.say_chat(
             cx,
             sid,
@@ -938,11 +1005,11 @@ impl Knowledge {
         } else {
             ANSWER_SYSTEM
         };
-        let system = if web.is_empty() {
-            base.to_string()
-        } else {
-            format!("{base}{WEB_NOTE}")
-        };
+        let system = format!(
+            "{base}{}{}",
+            if has_tables { tables::NOTE } else { "" },
+            if web.is_empty() { "" } else { WEB_NOTE }
+        );
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
@@ -950,7 +1017,7 @@ impl Knowledge {
         req.sensitivity = self.marks.of(cx);
         req.data = Some(format!(
             "{}{}",
-            evidence_block(&evs(&found), several),
+            evidence_block(&tables::shown(&found), several),
             web_block(&web)
         ));
         req.limits.max_tokens = 600;
@@ -971,6 +1038,7 @@ impl Knowledge {
                 turn.answer.clone_from(&text.lock());
                 turn.status = TurnStatus::Stopped;
                 turn.model = model;
+                kept.store(true, Ordering::Relaxed);
                 let _ = self.finish(cx, sid, chat, turn, papers).await;
                 return Err(CommandError::Cancelled);
             }
@@ -985,9 +1053,9 @@ impl Knowledge {
             Err(e) => return Err(e),
         };
         turn.model = Some(out.model);
-        // 4. Checked by code.
+        // 5. Checked by code.
         self.say_chat(cx, sid, &chat.id, ChatStep::Checking, None, None);
-        let answer = without_closing_refusal(out.content.trim());
+        let mut answer = without_closing_refusal(out.content.trim());
         if refuses(&answer) {
             turn.answer = NOT_SAID.into();
             turn.status = TurnStatus::CannotAnswer;
@@ -998,11 +1066,66 @@ impl Knowledge {
         }
         let by_n = |n: u32| found.iter().find(|f| f.ev.n == n);
         let web_n = |n: u32| web.iter().find(|w| w.n == n);
-        let checked = check_answer(&answer, &|n| {
-            by_n(n)
-                .map(|f| f.ev.text.clone())
+        let seen = tables::shown(&found);
+        let text_of = |n: u32| {
+            seen.iter()
+                .find(|e| e.n == n)
+                .map(|e| e.text.clone())
                 .or_else(|| web_n(n).map(|w| w.text.clone()))
-        });
+        };
+        let source = |ns: &[u32]| {
+            let from: Vec<&Found> = found
+                .iter()
+                .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
+                .collect();
+            let texts: Vec<&str> = from.iter().map(|f| f.ev.text.as_str()).collect();
+            let tables = from.iter().flat_map(|f| f.tables.iter().map(Arc::as_ref));
+            (texts.join("\n"), tables.collect())
+        };
+        let mut faults = table_faults(&answer, &source);
+        // What the cells contradict goes back to the model once, with what they say.
+        if !faults.is_empty() {
+            req.task = "chat.correct".into();
+            req.stream = None;
+            req.messages.push(Message {
+                role: Who::Assistant,
+                content: answer.clone(),
+            });
+            let list: Vec<String> = faults
+                .iter()
+                .map(|f| format!("- \"{}\" - {}", f.sentence.trim(), f.why))
+                .collect();
+            req.messages.push(Message::user(format!(
+                "{}\n{}",
+                tables::CORRECT,
+                list.join("\n")
+            )));
+            let again: Result<LlmResponse, _> = self
+                .call(
+                    cx,
+                    "inference.complete",
+                    serde_json::to_value(&req).unwrap_or_default(),
+                )
+                .await;
+            match again {
+                Ok(a) => {
+                    let a = without_closing_refusal(a.content.trim());
+                    let left = table_faults(&a, &source);
+                    if !a.is_empty() && !refuses(&a) && left.len() < faults.len() {
+                        (answer, faults) = (a, left);
+                    }
+                }
+                Err(CommandError::Cancelled) => {
+                    turn.answer = answer;
+                    turn.status = TurnStatus::Stopped;
+                    kept.store(true, Ordering::Relaxed);
+                    let _ = self.finish(cx, sid, chat, turn, papers).await;
+                    return Err(CommandError::Cancelled);
+                }
+                Err(e) => tracing::info!(%e, "the answer was not corrected"),
+            }
+        }
+        let checked = check_answer(&answer, &text_of, &faults);
         let named = cites(&answer);
         turn.cites = named
             .iter()
@@ -1252,6 +1375,30 @@ impl Knowledge {
         );
         Ok(turn)
     }
+}
+
+/// The facts given with a question, as evidence.
+fn given(facts: &[ChatFact], papers: Option<&[PaperId]>) -> Vec<Found> {
+    facts
+        .iter()
+        .filter(|f| papers.is_none_or(|p| p.contains(&f.paper)))
+        .take(GIVEN)
+        .map(|f| Found {
+            ev: Evidence {
+                n: 0,
+                paper_title: String::new(),
+                page: f.page,
+                text: match &f.said {
+                    Some(s) => format!("{} {}", f.quote, s),
+                    None => f.quote.clone(),
+                },
+            },
+            paper: f.paper,
+            passage: None,
+            quads: f.quads.clone(),
+            tables: vec![],
+        })
+        .collect()
 }
 
 /// Add the passages not shown yet, up to `most` in all; how many were added.

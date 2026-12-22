@@ -13,6 +13,8 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; PDF files opened with the app show the Quod PDF icon, not the app's own.
   WriteRegStr HKCU "Software\Classes\ElectroPaper.PDF\DefaultIcon" "" "$INSTDIR\icons\pdf.ico"
+  ; A flag the first alpha's installer could leave; the first-run setup asks instead.
+  Delete "$INSTDIR\get-layout-model"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

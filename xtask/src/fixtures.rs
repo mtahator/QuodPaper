@@ -36,12 +36,17 @@ struct Paper {
     get: Option<String>,
 }
 
-pub fn fetch(root: &Path) -> anyhow::Result<()> {
-    let manifest: Manifest = toml::from_str(
+/// Fetch every paper, or only those with one of `only` in their name (when not empty).
+pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
+    let mut manifest: Manifest = toml::from_str(
         &fs::read_to_string(root.join("fixtures").join("papers.toml"))
             .context("reading fixtures/papers.toml")?,
     )
     .context("parsing fixtures/papers.toml")?;
+    manifest
+        .paper
+        .retain(|p| only.is_empty() || only.iter().any(|o| p.file.contains(o.as_str())));
+    anyhow::ensure!(!manifest.paper.is_empty(), "no paper named {only:?}");
     let cache = root.join(".fixtures").join("papers");
     let (mut cached, mut downloaded, mut missing) = (0, 0, 0);
     for p in &manifest.paper {

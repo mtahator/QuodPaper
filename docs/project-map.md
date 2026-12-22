@@ -191,7 +191,9 @@ tags: model, download, settings, install, egret, group
 connects: #equations #ocr #inference #natives
 practice: file setting
 - Page models: `engines/document/facade/src/models.rs` (`group_of`; the host downloads and removes a whole group, pinned by SHA-256).
-- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the installer, changed in Settings.
+- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the first-run setup, changed in Settings.
+- Every download uses the one `curl` of `hosts/reader/src-tauri/src/curl.rs`; when it is missing the app says how to install it.
+- best: downloads use this system's curl, and a missing one is explained — `test:downloads_use_this_system_s_curl` `test:a_missing_curl_says_how_to_get_it`
 - Language models: #inference.
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`
 check: `node e2e/intel.mjs <reader.exe> <scratch> <out>`
@@ -203,8 +205,12 @@ practice: file release
 - `natives.toml` pins URL and SHA-256; `xtask/src/natives.rs` unpacks; a `files` map copies chosen files out of a package.
 - ONNX Runtime comes from NuGet: its GitHub releases went offline on 2026-11-17.
 - `chrono` (through pdfium-render) is an accepted "unmaintained" advisory in `deny.toml`.
+- The Visual C++ runtime ships with the Windows app: `fetch-natives vc-runtime` copies it from Visual Studio, `cargo xtask package-check <installed folder>` refuses an app without it (`xtask/src/vc_runtime.rs`; design `docs/design/install-2026-12-22.md`).
+- `cargo xtask tools` packs `ep`, `ep-mcp` and PDFium for a release (`xtask/src/tools.rs`).
+- best: an installed app brings the runtime it names — `test:an_installed_app_brings_the_runtime_it_names` `test:the_newest_runtime_is_chosen_by_number`
+- best: the tools come with what they load — `test:the_tools_come_with_what_they_load`
 - best: operating system code stays in its adapters — `test:finds_cfg_and_std_os`
-check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan`
+check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime`
 
 ## #viewer Pages, previews, zoom, motion
 tags: viewer, scroll, zoom, pinch, touch, blur, preview, thumb, restore
@@ -401,7 +407,11 @@ practice: engine
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
 - best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
 check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
-- Not yet: PDFium and llama.cpp for Linux are listed but not pinned (their hashes need the archives); the secret store on Linux (keys of model servers) is not wired.
+- Keys of model servers: `SecretStore` (`foundation/os-unix/src/secrets.rs`), the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2).
+- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
+- best: a key without a keyring is held in memory, never in a file — `test:without_a_keyring_a_key_is_held_until_the_app_closes`
+- best: a key is kept in a real keyring (CI starts one) — `test:a_key_is_kept_in_the_keyring`
+- best: a key that will not last is said so — `test:a_key_that_will_not_last_is_said_so`
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
@@ -582,6 +592,8 @@ practice: command engine ai page
 - best: passages get vectors from the embedding model of Inference; its failure leaves search by words — `test:the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_words` `test:golden_recall_by_words_and_by_meaning`
 - best: a closing "The paper does not say." after a real answer is dropped — `test:a_refusal_added_after_an_answer_is_dropped`
 - best: an answer cites only what it was shown; a sentence with a number its passage lacks is taken out — `test:an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out` `test:a_number_not_in_its_passage_is_taken_out`
+- best: a number about a table stands in the row and column it is said of; "not given" and "for all" are checked too, and the model corrects itself once (`engines/knowledge/core/src/tables.rs`) — `test:a_number_of_another_column_is_refuted` `test:a_value_in_the_table_is_not_missing` `test:a_bound_for_all_must_hold_for_all` `test:an_answer_about_a_table_agrees_with_its_cells` `test:an_answer_does_not_wait_for_the_list_of_all_tables`
+- best: a row that numbers the columns ("Layer 1 2 3") is the heading, and its columns are named "Layer 5", also "5 layers" — `test:a_row_that_numbers_the_columns_is_the_heading` `test:a_column_known_by_its_number_is_named`
 - best: symbols and abbreviations are looked for exactly, and the model may look again — `test:symbols_abbreviations_and_quotes_are_looked_for_exactly` `test:the_model_can_look_for_exact_words_before_it_answers`
 - best: what the papers do not say is said, never filled in — `test:what_the_papers_do_not_say_is_said_and_never_filled_in` `test:golden_answers_with_the_real_model`
 - best: chats are kept with the library, go on with their history, keep their scope — `test:chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed` `test:chats_and_references_are_kept_with_the_library`
@@ -591,6 +603,7 @@ practice: command engine ai page
 - best: a cite opens its page with the passage marked — `test:a_chip_marks_its_passage` `test:answer_cites_page_2`
 - best: Stop keeps what was said, marked stopped — `test:stop_keeps_the_answer_as_stopped`
 - best: when the papers cannot answer, outside sources are asked only when allowed and asked for, and the answer is labelled — `test:the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowed` `test:cannot_answer_then_outside_sources_labelled` (fall-back in `outside` of `engines/knowledge/facade/src/chat.rs`; recorded reply `fixtures/replay/scholar/openalex-search-quantum.json`)
+- best: Stop keeps the question and what was said, wherever it lands — `test:a_stopped_question_is_kept` `test:a_question_stopped_while_the_tools_look_is_kept` `test:stop_keeps_the_answer_as_stopped`
 - Composer (design §17.18): one card — `+` (what to ask about), the pill of toggles (Web), the model's name, the round Send/Stop; keys follow Settings → Assistant → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
 - best: Ctrl+Enter adds a line and Enter sends, swapped by the setting; the box grows — `test:composer_ctrl_enter_new_line_enter_sends` `test:send_key_follows_the_setting`
 - Web (`ChatRequest.web`): Wikipedia, OpenAlex and Semantic Scholar beside the passages, numbered after them, cited as `WebSource` in the web colour (`web_texts` in `engines/knowledge/facade/src/chat.rs`; Wikipedia in `engines/knowledge/adapters/scholar/src/sources.rs` and `parse.rs`; recorded replies `fixtures/replay/scholar/*-pinn.json`).
@@ -618,6 +631,7 @@ practice: command engine data page
 - best: nothing is asked online until the person allows it — `test:references_are_known_offline_and_looked_up_only_when_allowed` `test:references_listed_offline_and_nothing_asked`
 - best: a copy is downloaded only by the person and only when it is open access — `test:a_copy_is_fetched_only_when_it_is_open_access`
 - best: every request is visible in Settings — `test:settings_lists_every_request`
+- best: every request of the app is in the network log, also to remote models and downloads, also when it fails, and without a key — `test:requests_made_elsewhere_are_in_the_log_newest_first` `test:only_requests_to_other_computers_are_reported_also_when_they_fail` `test:a_download_that_fails_is_reported_too` `test:an_address_is_kept_without_what_could_be_a_secret`
 check: `cargo test -p ep-knowledge-adapter-scholar` · `cargo test -p ep-knowledge --test references` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
 
 ## #cite Citing and reference files (C1)
@@ -663,7 +677,7 @@ check: `cargo test -p ep-knowledge --test provenance` · `cargo test -p ep-works
 tags: inference, llm, model folder, search models, suggestion, order, first choice, second choice, fallback, memory full, vram, keep ready, slow, gguf, llama.cpp, sidecar, qwen, replay, schema, vulkan, cuda
 connects: #explain #bus #natives #models
 practice: engine ai file setting
-- Contract `engines/inference/CONTRACT.md`; decision `docs/adr/ADR-005-local-model-runtime.md`. Qwen3-4B Q4_K_M on GPUs ≥ 4 GB, LFM2.5-1.2B Q8 otherwise.
+- Contract `engines/inference/CONTRACT.md`; decision `docs/adr/ADR-005-local-model-runtime.md`. Qwen3-4B Q4_K_M is suggested with and without a graphics card.
 - `llama-server` is a child on 127.0.0.1, random port, one-time key, started through the Job Object spawner so it ends with the app (`engines/inference/adapters/llamacpp/src/lib.rs`; HTTP in `http.rs` beside it).
 - Paper text goes only into the labelled DATA section (`prepare` in `engines/inference/core/src/lib.rs`); prefill is a trailing assistant message; a schema is enforced, checked, retried once.
 - Models are found by themselves: folders and their sub-folders, each GGUF recognised by its header (`engines/inference/core/src/gguf.rs`, `engines/inference/facade/src/catalog.rs`); one model answers everything, in the user's order (`engines/inference/facade/src/select.rs`, `ui/reader/src/shell/LanguageModels.tsx`), by the free memory (`engines/inference/adapters/llamacpp/src/devices.rs`, what others use: `foundation/os-windows/src/machine.rs`). Choices: `llm.json` in the app's models folder.
@@ -682,7 +696,8 @@ practice: engine ai file setting
 - best: the state can be asked while a model runs — `test:models_and_status_answer_while_a_model_runs`
 - best: models are found wherever they are in the folder, by what they are — `test:models_in_sub_folders_are_found_by_what_they_are` `test:folder_is_searched_with_its_sub_folders`
 - best: a file from outside is untrusted: broken headers are errors, never crashes — `test:broken_headers_are_errors_never_crashes`
-- best: the suggestion fits the machine; the order is kept, and gone models are left out — `test:the_suggestion_fits_the_machine` `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
+- best: the model measured to answer right is suggested, with a graphics card or without; a small one that answers badly is not put first — `test:the_measured_model_is_suggested_on_every_machine` `test:without_the_first_the_largest_smaller_model_is_next`
+- best: the order is kept, and gone models are left out — `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
 - best: one model for all work, loaded once, ready before it is asked — `test:one_model_answers_every_task_and_stays_loaded` `test:a_model_is_made_ready_before_it_is_asked` `test:the_model_stays_ready`
 - best: memory is measured, other programs count, the next model takes over and says why — `test:a_full_memory_means_the_next_model` `test:memory_that_comes_free_late_is_waited_for` `test:what_other_programs_use_counts` `test:a_model_that_does_not_start_gives_way_to_the_next`
 - Graphics card (design §17.19): `Choices.no_gpu` keeps the model on the processor (`inference.choose { use_gpu }`, a running model starts again); `Status.place` says all, part or none on the card; every layer is forced onto the card only when the whole model fits the free memory measured.
@@ -729,6 +744,24 @@ practice: ai popup command
 - best: the menu is about what is under the pointer, short, and without AI rows when there is no model — `test:the_menu_is_about_what_is_under_the_pointer` `test:short_menus_at_once` `test:no_ai_rows_without_a_model`
 - best: simpler and deeper answer in the same card — `test:simpler_and_deeper_in_the_same_card` `test:simpler_and_deeper_add_to_what_the_model_is_told`
 check: `cargo test -p ep-understanding-core -p ep-understanding` · `node e2e/objects.mjs <reader.exe> <scratch> <out>`
+
+## #orchestration Tools over papers, for the chat, the Lab and MCP
+tags: orchestration, harness, tools, use_tool, gather, facts, trace, tool choice, table tool, compute, define, exact words, mcp, agents, lab, number questions
+connects: #knowledge #objects #inference #golden
+practice: engine command ai longwork test
+- Design `docs/design/harness-2026-12-22.md`; contract `engines/orchestration/CONTRACT.md`. Crates: `contract`, `core` (pure: `route.rs` rules, `fit.rs` which table, `cells.rs` a table written out), `facade` (`tool.rs` the `Tool` trait, `tools.rs` the five tools, `lib.rs` gather and chat).
+- It stands above every engine and acts only over the bus; none may use it. Hosts and the Lab add tools with `Orchestration::add_tool`.
+- `ep-mcp` (`hosts/mcp`) offers `tools`, `use_tool` and `gather` over the whole library; reads of the engines behind them are not offered twice.
+- Questions on numbers in tables: `fixtures/golden/chat/numbers.toml`, measured by `engines/orchestration/facade/tests/numbers.rs` (`--ignored`; `reading` without a language model, `answers` with one, `ordinary` the chat's other golden questions with and without the tools). Results: §8 of the design.
+- What we say in public about accuracy and memory: `docs/accuracy.md` (measure again when the chat, the tools or the suggested models change). Memory of the running app with a model on the processor: `e2e/memory.mjs`.
+- best: a table is found by the names asked for, and its cells come with their row, column and page — `test:a_table_is_found_by_the_names_asked_for`
+- best: what could not be looked at is "unavailable", never "nothing" — `test:what_cannot_be_looked_at_is_not_called_absent`
+- best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
+- best: rules choose the tools; the model only when they found nothing, from a closed list — `test:the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_list`
+- best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts` `test:quick_read_gathers_nothing`
+- The Reader asks through `orchestration.chat` (`ui/reader/src/assistant/chat.ts`).
+- best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
+check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp` · `node e2e/memory.mjs <reader.exe> <scratch> <out>`
 
 ## #connections Connections between papers (Stage E)
 tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures, wiki-pack, pack builder, embeddings, profiles, method cards, explanations, sources, connected panel, library map, 3d map, discover, citation graph, references and citations

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::Knowledge;
 
 /// The prompts of a chat answer, by task and version.
-const CHAT_ASSETS: &[&str] = &["chat.step@1", "chat.answer@1"];
+const CHAT_ASSETS: &[&str] = &["chat.step@1", "chat.answer@1", "chat.correct@1"];
 /// The prompt of an answer from outside sources.
 const OUTSIDE_ASSETS: &[&str] = &["chat.answer@1", "chat.outside@1"];
 /// The prompts of an explanation.
@@ -187,6 +187,7 @@ impl Knowledge {
                 )
                 .await;
             }
+            ep_inference_contract::events::NETWORK_REQUEST => self.other_request(data, at_ms),
             ep_annotation_events::CHANGED => {
                 let Some(paper) = data["paper"].as_str().and_then(|p| p.parse().ok()) else {
                     return;
@@ -226,6 +227,7 @@ impl Knowledge {
         let subs = [
             ep_understanding_events::EXPLAINED,
             ep_annotation_events::CHANGED,
+            ep_inference_contract::events::NETWORK_REQUEST,
         ]
         .map(|prefix| bus.events().subscribe(prefix));
         self.waiting.lock().extend(subs);

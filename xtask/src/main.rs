@@ -6,7 +6,10 @@
 //! cargo xtask gen             JSON Schemas (spec/schemas) and TypeScript bindings (ui/bindings)
 //! cargo xtask schema-check    committed schemas and bindings match the generated ones
 //! cargo xtask fetch-natives [name...]  download pinned native libraries and verify their hashes
-//! cargo xtask fetch-fixtures  download pinned fixture papers and verify their hashes
+//!                             (vc-runtime: the Visual C++ runtime, copied from Visual Studio)
+//! cargo xtask package-check <folder>  an installed Windows app brings the runtime it needs
+//! cargo xtask tools           the archive with `ep` and `ep-mcp` for a release (target/tools)
+//! cargo xtask fetch-fixtures [part of a name...]  download pinned fixture papers and verify their hashes
 //! cargo xtask fetch-models [--all]  download the pinned page models (bundled ones; --all: every one)
 //! cargo xtask intel-score [--review] [--paper <part of name>]  score references, citations, mentions and boxes against fixtures/golden/intel
 //! cargo xtask connections-score [--methods <json>] [--pairs <json>]  score method relations and paper edges against fixtures/golden/connections
@@ -26,8 +29,10 @@ mod practices;
 mod product;
 mod release;
 mod schema;
+mod tools;
 mod topics;
 mod ts;
+mod vc_runtime;
 mod wiki_pack;
 
 use std::path::{Path, PathBuf};
@@ -48,14 +53,16 @@ fn main() -> ExitCode {
         Some("gen") => schema::generate(&root),
         Some("schema-check") => schema::check(&root),
         Some("fetch-natives") => natives::fetch(&root, &args[1..]),
-        Some("fetch-fixtures") => fixtures::fetch(&root),
+        Some("tools") => tools::run(&root),
+        Some("package-check") => vc_runtime::check(&args[1..]),
+        Some("fetch-fixtures") => fixtures::fetch(&root, &args[1..]),
         Some("fetch-models") => models::fetch(&root, &args[1..]),
         Some("intel-score") => intel_score::run(&root, &args[1..]),
         Some("wiki-pack") => wiki_pack::run(&root, &args[1..]),
         Some("connections-score") => connections_score::run(&root, &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | fetch-fixtures | fetch-models | intel-score | connections-score>"
+                "usage: cargo xtask <arch-check | topics | practices | release | gen | schema-check | set-name | fetch-natives | package-check | tools | fetch-fixtures | fetch-models | intel-score | connections-score>"
             );
             return ExitCode::from(2);
         }

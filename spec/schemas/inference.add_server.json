@@ -93,6 +93,11 @@
         "description": "Id.",
         "type": "string"
       },
+      "key_until_closed": {
+        "default": false,
+        "description": "The system has no key store: the key was held in memory only, until the app closed.",
+        "type": "boolean"
+      },
       "kind": {
         "$ref": "#/$defs/LlmServerKind",
         "description": "What it speaks."

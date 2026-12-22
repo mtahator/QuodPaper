@@ -25,7 +25,8 @@ app, with the app's own theme.
 Images are generated from the brand marks (`hosts/reader/src-tauri/windows/make-images.py`):
 `sidebar.bmp` 164×314 and `header.bmp` 150×57, 24-bit, colours from `docs/brand/README.md` and the
 dark theme tokens. The installer no longer asks about the layout model in a message box; the
-first-run setup asks instead. The old flag (`get-layout-model`) is still honoured.
+first-run setup asks instead. The old flag
+(`get-layout-model`) is no longer read (install-2026-12-22.md §5).
 
 ## First-run setup (the app)
 

@@ -6,13 +6,14 @@
 
 use std::sync::Arc;
 
+use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
     AddServer, LlmRequest, Runs, Sensitivity, Server, ServerModels, ServerRef, SetServerModels,
     errors,
 };
 use ep_inference_core::InferenceBackend;
-use ep_inference_remote::http::Client;
+use ep_inference_remote::http::{Client, Sent};
 use ep_inference_remote::{
     Remote, Target, check_address, check_secure, list_models, on_this_computer,
 };
@@ -68,7 +69,14 @@ impl Inference {
 
     fn client(&self) -> Arc<Client> {
         self.client
-            .get_or_init(|| Arc::new(Client::default()))
+            .get_or_init(|| {
+                let bus = self.bus.read().clone();
+                Arc::new(Client::reporting(Arc::new(move |s: &Sent| {
+                    if let Some(b) = bus.upgrade() {
+                        report_request(&b, RequestPurpose::Model, &s.url, s.status, s.ms);
+                    }
+                })))
+            })
             .clone()
     }
 
@@ -129,6 +137,7 @@ impl Inference {
         }
         let id = cx.ids.next().simple().to_string()[..12].to_string();
         let key = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let mut key_until_closed = false;
         if let Some(k) = key {
             let keys = self.keys.read().clone().ok_or_else(|| {
                 failed(
@@ -138,6 +147,7 @@ impl Inference {
             })?;
             keys.set(&key_name(&id), k)
                 .map_err(|e| failed(errors::IO, e.to_string()))?;
+            key_until_closed = !keys.lasts(&key_name(&id));
         }
         let server = Server {
             id,
@@ -147,6 +157,7 @@ impl Inference {
             address,
             models: vec![],
             has_key: key.is_some(),
+            key_until_closed,
         };
         let s = server.clone();
         self.change(|c| c.servers.push(s))?;

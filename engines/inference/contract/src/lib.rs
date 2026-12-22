@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.10.1";
 
 /// Command names.
 pub mod commands {
@@ -62,6 +62,9 @@ pub mod events {
     pub const MODEL_FALLBACK: &str = "model.fallback";
     /// The runtime stopped: `{ model }`.
     pub const MODEL_UNLOADED: &str = "model.unloaded";
+    /// A request left this computer, or tried to: `{ purpose, name, url, status, ms }`. Published by
+    /// whoever made it; Knowledge keeps the log.
+    pub const NETWORK_REQUEST: &str = "network.request";
     /// Folders, choices or models changed: `{}`.
     pub const MODELS_CHANGED: &str = "inference.models_changed";
     /// A picture was read: `{ id, done, total, text }`.
@@ -438,6 +441,9 @@ pub struct Server {
     /// A key is kept for it in the key store (the key itself is never shown).
     #[serde(default)]
     pub has_key: bool,
+    /// The system has no key store: the key was held in memory only, until the app closed.
+    #[serde(default)]
+    pub key_until_closed: bool,
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,

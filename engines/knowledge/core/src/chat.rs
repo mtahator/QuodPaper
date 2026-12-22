@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use crate::check::wrong_numbers;
 use crate::split::sentences;
+use crate::tables::Fault;
 
 /// Most characters of evidence shown to the model.
 pub const EVIDENCE_CHARS: usize = 6000;
@@ -181,7 +182,7 @@ pub struct Checked {
 }
 
 /// The mark a Markdown line starts with (indent, quote, bullet, number, task box) and the rest.
-fn line_mark(line: &str) -> (&str, &str) {
+pub(crate) fn line_mark(line: &str) -> (&str, &str) {
     let b = line.as_bytes();
     let mut i = 0;
     let skip_spaces = |i: &mut usize| {
@@ -218,7 +219,7 @@ fn line_mark(line: &str) -> (&str, &str) {
 
 /// What a sentence says in words: formulas and inline code taken out (their digits are not
 /// claims taken from a source).
-fn prose(s: &str) -> String {
+pub(crate) fn prose(s: &str) -> String {
     let mut out = String::new();
     let mut skip: Option<char> = None;
     let mut chars = s.chars().peekable();
@@ -253,8 +254,15 @@ fn prose(s: &str) -> String {
 /// as written; in other lines a sentence holding a number that none of its cites (or, without
 /// cites of its own, none of the answer's) holds is taken out; a paragraph or list item that
 /// cites nothing is counted (a line ending in `:` and table rows need no cite of their own).
+/// What the tables contradict (`refuted`, [`crate::tables::faults`]) is taken out too.
 #[must_use]
-pub fn check_answer(answer: &str, text_of: &dyn Fn(u32) -> Option<String>) -> Checked {
+pub fn check_answer(
+    answer: &str,
+    text_of: &dyn Fn(u32) -> Option<String>,
+    refuted: &[Fault],
+) -> Checked {
+    let is_refuted =
+        |line: usize, s: &str| refuted.iter().any(|f| f.line == line && f.sentence == s);
     let all = cites(answer);
     let source_of = |from: &[u32]| -> String {
         from.iter()
@@ -267,7 +275,7 @@ pub fn check_answer(answer: &str, text_of: &dyn Fn(u32) -> Option<String>) -> Ch
     let mut uncited = 0;
     let mut fence: Option<&str> = None;
     let mut math = false;
-    for line in answer.trim().lines() {
+    for (at, line) in answer.trim().lines().enumerate() {
         let t = line.trim_start();
         if let Some(f) = fence {
             if t.starts_with(f) {
@@ -300,7 +308,8 @@ pub fn check_answer(answer: &str, text_of: &dyn Fn(u32) -> Option<String>) -> Ch
             // A table row: its numbers must stand in the answer's sources.
             let row = without_cites(t);
             if t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
-                || wrong_numbers(&prose(&row), &source_of(&all)).is_empty()
+                || (!is_refuted(at, line)
+                    && wrong_numbers(&prose(&row), &source_of(&all)).is_empty())
             {
                 out.push(line.to_string());
             } else {
@@ -313,7 +322,9 @@ pub fn check_answer(answer: &str, text_of: &dyn Fn(u32) -> Option<String>) -> Ch
         for s in sentences(body) {
             let own = cites(&s);
             let from = if own.is_empty() { all.clone() } else { own };
-            if wrong_numbers(&prose(&without_cites(&s)), &source_of(&from)).is_empty() {
+            if !is_refuted(at, &s)
+                && wrong_numbers(&prose(&without_cites(&s)), &source_of(&from)).is_empty()
+            {
                 kept.push(s);
             } else {
                 wrong.extend(from);
@@ -461,7 +472,7 @@ mod tests {
             _ => None,
         };
         let answer = "## How it is trained\n\n**The steps are:**\n\n1. The residual is weighted by 0.5 [1].\n2. It ran for 500 iterations [2].\n- [ ] Plain words with no source.\n\n$$\nL = 3 x^2 + 7\n$$\n\n```python\nfor i in range(42):\n    pass\n```\n\nThe energy is $E = 9 m c^2$ and `n_iter = 77` [2].";
-        let c = check_answer(answer, &text);
+        let c = check_answer(answer, &text, &[]);
         // The wrong number goes with its sentence; list marks, the formula and the code stay.
         assert!(!c.answer.contains("500"), "{}", c.answer);
         assert!(
@@ -488,6 +499,7 @@ mod tests {
         let c = check_answer(
             "| Set | Accuracy |\n|---|---|\n| test | 91.2% |\n| train | 99.9% |\n\nSee the table [1].",
             &text,
+            &[],
         );
         assert!(
             c.answer.contains("| test | 91.2% |") && !c.answer.contains("99.9"),

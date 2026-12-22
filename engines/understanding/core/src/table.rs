@@ -325,6 +325,13 @@ impl Grid {
                         } else {
                             own
                         };
+                    // "Layer | 1 | 2": a number takes the name of its row.
+                    let name = squash(&row[0]);
+                    let text = if c > 0 && !name.is_empty() && text.parse::<u32>().is_ok() {
+                        format!("{name} {text}")
+                    } else {
+                        text
+                    };
                     if !text.is_empty() && !parts.contains(&text) {
                         parts.push(text);
                     }
@@ -1138,7 +1145,7 @@ mod tests {
             1,
         );
         let a = g.answer(&plan(Op::Smallest, &[], &[0])).unwrap();
-        assert_eq!(a.text, "Smallest of L2 over 3 columns: 6.05%, for 3.");
+        assert_eq!(a.text, "Smallest of L2 over 3 columns: 6.05%, for Layer 3.");
     }
 
     #[test]

@@ -6,10 +6,12 @@
 
 mod catalog;
 mod embed;
+mod network;
 mod select;
 mod servers;
 mod vision;
 
+pub use network::{RequestPurpose, report_request};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 
@@ -375,20 +377,20 @@ impl Inference {
     }
 
     /// The models in the order they are tried.
-    fn order(&self, c: &Catalog, backend: Backend) -> Vec<Found> {
-        select::order(&self.choices.read().order, &c.models, backend)
+    fn order(&self, c: &Catalog) -> Vec<Found> {
+        select::order(&self.choices.read().order, &c.models)
     }
 
     /// Models, folders, their order and the runtime.
     fn overview(&self, c: &Catalog) -> Models {
         let (backend, build) = self.runtime();
-        let suggested = catalog::suggested(&c.models, backend).map(|m| m.id.clone());
+        let suggested = catalog::suggested(&c.models).map(|m| m.id.clone());
         // Cloned first: a second lock in the same statement would wait for itself.
         let status = self.status.lock().clone();
         let loaded = status.model.filter(|_| status.state == RunState::Ready);
         let problems = self.problems.lock().clone();
         let choices = self.choices.read().clone();
-        let order = self.order(c, backend).into_iter().map(|m| m.id).collect();
+        let order = self.order(c).into_iter().map(|m| m.id).collect();
         let memory = self.memory.lock().clone();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Models {
@@ -593,7 +595,7 @@ impl Inference {
                         message: format!("unknown model {id:?}"),
                     })?,
             ],
-            None => self.order(&c, backend),
+            None => self.order(&c),
         };
         let Some(first) = order.first().cloned() else {
             return Err(failed(
@@ -854,7 +856,7 @@ impl Inference {
             return Ok((b.clone(), "fixed".into()));
         }
         let c = self.searched(false).await;
-        let order = self.order(&c, self.runtime().0);
+        let order = self.order(&c);
         let running = self.sidecar.read().clone();
         let at = match &running {
             // The one that looks at pictures does not answer questions.
@@ -899,7 +901,7 @@ impl Inference {
         let c = self.searched(false).await;
         let out: HashSet<String> = self.out.lock().keys().cloned().collect();
         let next = self
-            .order(&c, self.runtime().0)
+            .order(&c)
             .iter()
             .any(|m| m.id != model && !out.contains(&m.id));
         if next {
