@@ -395,3 +395,25 @@ async fn the_lab_adds_a_tool() {
         (ToolStatus::Found, "run 7")
     );
 }
+
+/// Stop keeps the question, and what was said, wherever it lands: in a new chat and in a kept one.
+#[tokio::test]
+async fn a_question_stopped_while_the_tools_look_is_kept() {
+    let long = "The manual explains this [1]. ".repeat(2000);
+    let model = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", &long);
+    let Some((l, _)) = library(&[MANUAL], replay(model), &faked()).await else {
+        return;
+    };
+    let q = "How much lower is the MAE of PhysNet than of MLP for the hidden state?";
+    let new = json!({ "question": q, "scope": { "papers": [l.ids[0]] } });
+    let c = common::stopped(&l, "orchestration.chat", new, true).await;
+    assert_eq!(c["turns"][0]["question"], q);
+    assert_eq!(c["turns"][0]["status"], "stopped");
+    let next = json!({ "question": "And then?", "chat": c["id"] });
+    let c = common::stopped(&l, "orchestration.chat", next, false).await;
+    assert_eq!(c["turns"][1]["status"], "stopped");
+    let said = c["turns"][1]["answer"].as_str().unwrap();
+    assert!(said.starts_with("The"), "{said}");
+}

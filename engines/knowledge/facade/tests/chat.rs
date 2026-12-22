@@ -344,3 +344,25 @@ async fn the_model_reads_the_sections_it_asks_for_before_it_answers() {
     );
     assert!(t.plan.is_some());
 }
+
+/// Stop keeps the question, and what was said, wherever it lands: in a new chat and in a kept one.
+#[tokio::test]
+async fn a_stopped_question_is_kept() {
+    let long = "The manual explains this [1]. ".repeat(2000);
+    let model = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", &long);
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(model))).await else {
+        return;
+    };
+    let q = "How do I clean the grinder?";
+    let new = json!({ "question": q, "scope": { "papers": [l.ids[0]] } });
+    let c = common::stopped(&l, "knowledge.paper_chat", new, true).await;
+    assert_eq!(c["turns"][0]["question"], q);
+    assert_eq!(c["turns"][0]["status"], "stopped");
+    let next = json!({ "question": "And then?", "chat": c["id"] });
+    let c = common::stopped(&l, "knowledge.paper_chat", next, false).await;
+    assert_eq!(c["turns"][1]["status"], "stopped");
+    let said = c["turns"][1]["answer"].as_str().unwrap();
+    assert!(said.starts_with("The"), "{said}");
+}

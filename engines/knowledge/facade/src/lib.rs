@@ -680,7 +680,13 @@ impl Knowledge {
             cmd::PAPER_CHAT,
             "Ask a chat with papers; the answer cites the passages it stands on",
             Permission::create(),
-            |me, cx, i: ChatRequest| me.paper_chat(&cx, i).await
+            |me, cx, i: ChatRequest| {
+                // In a task of its own: the bus drops the handler of a cancelled call, and a stopped
+                // answer is kept.
+                tokio::spawn(async move { me.paper_chat(&cx, i).await })
+                    .await
+                    .map_err(|e| failed("io", e.to_string()))?
+            }
         );
         reg!(
             cmd::CHATS,

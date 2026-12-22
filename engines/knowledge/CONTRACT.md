@@ -22,7 +22,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.passages` | `{ paper }` → `[Passage]` | read |
 | `knowledge.search` | `PassageSearch { query, scope: Scope, limit? (10, ≤ 50), kinds? }` → `PassageResults { hits: [PassageHit], text_us, vector_us, used_vectors }` (hybrid: words and meaning, fused and re-ranked) | read |
 | `knowledge.locate` | `LocateRequest { paper, quote, page? }` → `Located { page, quads, exact, score, matched }` or `null` | read |
-| `knowledge.paper_chat` | `ChatRequest { chat?, scope?, question, outside, web, stream?: { id }, facts? }` → `ChatTurn` (a new chat when `chat` is missing; streamed; stopped by cancelling the call) | create |
+| `knowledge.paper_chat` | `ChatRequest { chat?, scope?, question, outside, web, stream?: { id }, facts? }` → `ChatTurn` (a new chat when `chat` is missing; streamed; stopped by cancelling the call, which keeps the question and what was said as `stopped`, a moment after the call returns; `knowledge.chatting` says `done`) | create |
 | `knowledge.chats` | `{ scope? }` → `[ChatInfo { id, title, scope, turns, updated_ms }]` (newest first) | read |
 | `knowledge.chat` | `{ id }` → `Chat` or `null` | read |
 | `knowledge.rename_chat` | `{ id, title }` → `ChatInfo` | create |

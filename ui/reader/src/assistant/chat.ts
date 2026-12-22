@@ -71,12 +71,19 @@ export function setWeb(on: boolean): void {
 }
 
 let listening = false;
+/** Called with the chat's id when the turn of a question is kept. */
+const keptIn = new Map<string, (chat: string) => void>();
+/** Longest wait for a stopped question to be kept. */
+const KEEP_MS = 3000;
+/** Counts the times another chat was opened, or a new one started. */
+let view = 0;
 
 function listen(): void {
   if (listening) return;
   listening = true;
   void onBusEvent("knowledge.chatting", (e) => {
     const d = e.data as { id: string; chat: string; step: ChatStep; text?: string | null; detail?: string | null };
+    if (d.step === "done") keptIn.get(d.id)?.(d.chat);
     setAsking((a) =>
       a && a.id === d.id ? { ...a, chat: d.chat, step: d.step, detail: d.detail ?? undefined, text: d.text ?? a.text } : a,
     );
@@ -91,6 +98,7 @@ export function chooseScope(s: PaperScope | null): void {
 
 /** Start again with no chat in view. */
 export function newChat(): void {
+  view++;
   stopAnswer();
   setChat(null);
   setFailure(null);
@@ -103,6 +111,7 @@ export async function loadChats(paper: string): Promise<void> {
 
 /** Show a kept chat. */
 export async function openChat(id: string): Promise<void> {
+  view++;
   stopAnswer();
   const c = await bus("knowledge.chat", { id }).catch(() => null);
   setChat(c);
@@ -120,6 +129,8 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   const id = crypto.randomUUID();
   setAsking({ id, question: q, step: "planning", text: "" });
   const c = chat();
+  const here = view;
+  const kept = new Promise<string | null>((done) => keptIn.set(id, done));
   try {
     const turn = await bus(
       "orchestration.chat",
@@ -127,16 +138,21 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
       { id },
     );
     // The turn is kept by the engine; read the chat back (a new one is named by the events).
-    const kept = c?.id ?? asking()?.chat;
-    if (kept) setChat(await bus("knowledge.chat", { id: kept }).catch(() => c));
+    const at = c?.id ?? asking()?.chat;
+    if (at) setChat(await bus("knowledge.chat", { id: at }).catch(() => c));
     return turn;
   } catch (e) {
     const err = e as BusError;
-    if (err.error?.code !== "cancelled") setFailure(err.message ?? String(e));
+    const stopped = err.error?.code === "cancelled";
+    if (!stopped) setFailure(err.message ?? String(e));
+    // A stopped question is kept a moment after the call ends; a new chat has its name only then.
+    const named = stopped ? await Promise.race([kept, new Promise<null>((r) => setTimeout(() => r(null), KEEP_MS))]) : null;
     const cur = chat();
-    if (cur) setChat(await bus("knowledge.chat", { id: cur.id }).catch(() => cur));
+    const at = cur?.id ?? named;
+    if (at && here === view) setChat(await bus("knowledge.chat", { id: at }).catch(() => cur));
     return null;
   } finally {
+    keptIn.delete(id);
     setAsking((a) => (a?.id === id ? null : a));
   }
 }

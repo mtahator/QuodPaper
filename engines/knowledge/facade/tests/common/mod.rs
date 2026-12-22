@@ -214,3 +214,55 @@ pub fn real_model() -> Option<Arc<Inference>> {
         None,
     ))
 }
+
+/// Ask through `command` and stop: at once, or when the first words of the answer are there.
+/// The chat as it is kept afterwards.
+pub async fn stopped(l: &Lib, command: &str, mut i: Value, at_once: bool) -> Value {
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(20);
+    let turns = |c: &Value| c[0]["turns"].as_u64().unwrap_or(0);
+    let scope = json!({ "scope": { "papers": [l.ids[0]] } });
+    let before = turns(&l.ok("knowledge.chats", scope.clone()).await);
+    i["stream"] = json!({ "id": "stop" });
+    let mut said = l.bus.events().subscribe("knowledge.chatting");
+    let env = Envelope::new(command, i);
+    let id = env.id;
+    let bus = l.bus.clone();
+    let run = tokio::spawn(async move { bus.call(env).await });
+    tokio::time::timeout(LONGEST, async {
+        if !at_once {
+            loop {
+                if let ep_bus::Recv::Event(e) = said.recv().await
+                    && e.data["step"] == "answering"
+                    && e.data["text"].as_str().is_some_and(|t| !t.is_empty())
+                {
+                    break;
+                }
+            }
+        }
+        while !l.bus.cancel(id) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the answer is under way");
+    let r = run.await.unwrap();
+    assert!(matches!(r, Err(CommandError::Cancelled)), "{r:?}");
+    let chat = tokio::time::timeout(LONGEST, async {
+        loop {
+            let c = l.ok("knowledge.chats", scope.clone()).await;
+            if turns(&c) > before {
+                break c[0]["id"].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stopped question is kept");
+    let c = l.ok("knowledge.chat", json!({ "id": chat })).await;
+    assert_eq!(
+        c["turns"].as_array().unwrap().len() as u64,
+        before + 1,
+        "kept once"
+    );
+    c
+}

@@ -6,7 +6,7 @@ mod tools;
 
 use std::sync::{Arc, Weak};
 
-use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
 use ep_inference_contract::{LlmRequest, LlmResponse, Message, Sensitivity};
 use ep_knowledge_contract::{Chat, ChatFact, ChatMode, ChatRequest, ChatTurn, Scope};
 pub use ep_orchestration_contract as contract;
@@ -125,7 +125,13 @@ impl Orchestration {
             ),
             move |cx: Cx, i: ChatRequest| {
                 let me = Arc::clone(&me);
-                async move { me.chat(&cx, i).await }
+                // In a task of its own: the bus drops the handler of a cancelled call, and a question
+                // stopped while the tools look is still handed on, to be kept.
+                async move {
+                    tokio::spawn(async move { me.chat(&cx, i).await })
+                        .await
+                        .map_err(|e| failed("io", e))?
+                }
             },
         )
     }
@@ -396,13 +402,29 @@ impl Orchestration {
     /// # Errors
     /// The errors of `knowledge.paper_chat`.
     pub async fn chat(&self, cx: &Cx, mut i: ChatRequest) -> Result<ChatTurn, CommandError> {
-        match self.facts_for(cx, &i).await {
-            Ok(facts) => i.facts = facts,
-            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-            Err(_) => {}
+        // Also when stopped here it goes on: Knowledge keeps the question.
+        if let Ok(facts) = self.facts_for(cx, &i).await {
+            i.facts = facts;
         }
         let input = serde_json::to_value(&i).map_err(|e| failed("bad_output", e))?;
-        call(&self.weak(), cx, "knowledge.paper_chat", input, None).await
+        let bus = self
+            .weak()
+            .upgrade()
+            .ok_or_else(|| failed("io", "the bus is gone"))?;
+        let mut env = Envelope::new("knowledge.paper_chat", input);
+        env.actor = cx.actor.clone();
+        let id = env.id;
+        let mut run = std::pin::pin!(bus.call(env));
+        let v = tokio::select! {
+            // Asked first, so that a question stopped before is taken in and then stopped.
+            biased;
+            r = &mut run => r?,
+            () = cx.cancel.cancelled() => {
+                bus.cancel(id);
+                run.await?
+            }
+        };
+        serde_json::from_value(v).map_err(|e| failed("bad_output", e))
     }
 
     async fn facts_for(&self, cx: &Cx, i: &ChatRequest) -> Result<Vec<ChatFact>, CommandError> {

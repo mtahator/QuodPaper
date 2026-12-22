@@ -3,6 +3,7 @@
 //! answers from the numbered evidence only; code checks the cites and the numbers.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ep_bus::{CommandError, Cx, Envelope};
 use ep_document_contract::SearchResult as DocResult;
@@ -622,9 +623,16 @@ impl Knowledge {
             return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
         }
         let asked = cx.clock.now_ms();
+        // Read without the cancel, so that a question stopped at once finds its chat.
+        let free = Cx::new(
+            cx.actor.clone(),
+            cx.correlation,
+            cx.clock.clone(),
+            cx.ids.clone(),
+        );
         let chat = match &i.chat {
             Some(id) => self
-                .chat(cx, id.clone())
+                .chat(&free, id.clone())
                 .await?
                 .ok_or_else(|| failed(errors::NO_CHAT, id.clone()))?,
             None => Chat {
@@ -636,6 +644,37 @@ impl Knowledge {
                 updated_ms: asked,
             },
         };
+        let sid = i.stream.as_ref().map(|s| s.id.clone());
+        let mode = i.mode;
+        let kept = AtomicBool::new(false);
+        let papers = chat.scope.papers.clone();
+        let r = self
+            .answer_in(cx, i, question.clone(), chat.clone(), asked, &kept)
+            .await;
+        // Stopped before anything was said: the question is kept all the same.
+        if matches!(r, Err(CommandError::Cancelled)) && !kept.load(Ordering::Relaxed) {
+            let turn = ChatTurn {
+                question,
+                status: TurnStatus::Stopped,
+                mode,
+                asked_ms: asked,
+                ..ChatTurn::default()
+            };
+            let _ = self.finish(cx, sid.as_deref(), chat, turn, papers).await;
+        }
+        r
+    }
+
+    #[allow(clippy::too_many_lines)] // the steps of one answer, in order
+    async fn answer_in(
+        &self,
+        cx: &Cx,
+        i: ChatRequest,
+        question: String,
+        chat: Chat,
+        asked: i64,
+        kept: &AtomicBool,
+    ) -> Result<ChatTurn, CommandError> {
         let stream = i.stream.as_ref().map(|s| s.id.clone());
         let sid = stream.as_deref();
         // Quick Read of more than one paper is answered as Understanding.
@@ -863,6 +902,7 @@ impl Knowledge {
                 Err(CommandError::Cancelled) => {
                     turn.status = TurnStatus::Stopped;
                     turn.model = model;
+                    kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }
@@ -998,6 +1038,7 @@ impl Knowledge {
                 turn.answer.clone_from(&text.lock());
                 turn.status = TurnStatus::Stopped;
                 turn.model = model;
+                kept.store(true, Ordering::Relaxed);
                 let _ = self.finish(cx, sid, chat, turn, papers).await;
                 return Err(CommandError::Cancelled);
             }
@@ -1077,6 +1118,7 @@ impl Knowledge {
                 Err(CommandError::Cancelled) => {
                     turn.answer = answer;
                     turn.status = TurnStatus::Stopped;
+                    kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }

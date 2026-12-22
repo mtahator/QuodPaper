@@ -20,7 +20,7 @@ One set of tools over papers for whoever answers a question: the Reader's chat, 
 - `status`: `found`; `nothing` — it looked and there is nothing; `unavailable` — it could not look, `reason` says why (no page models, no language model, no time). The two are never mixed up.
 - `papers` missing: the whole library. `table`, `compute` and `define` then read the three papers whose passages fit best.
 - `gather` uses the tools the rules name; a question no rule knows is searched in the passages. When the rules' tools find nothing the language model picks from the tools not used yet (closed list, enforced schema), at most 3 times and 20 s in all. `trace` names every use, who chose it (`rules`, `model`) and how it ended.
-- `chat` gathers, then calls `knowledge.paper_chat` with the facts as evidence. Tools that fail do not stop the chat. In the mode `quick_read` nothing is gathered: it reads the whole paper itself. The Reader asks through `chat`.
+- `chat` gathers, then calls `knowledge.paper_chat` with the facts as evidence. Tools that fail do not stop the chat. A question stopped while the tools look is still handed on, so that it is kept as `stopped`. In the mode `quick_read` nothing is gathered: it reads the whole paper itself. The Reader asks through `chat`.
 
 ## Tools
 
