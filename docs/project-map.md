@@ -752,6 +752,7 @@ practice: engine command ai longwork test
 - It stands above every engine and acts only over the bus; none may use it. Hosts and the Lab add tools with `Orchestration::add_tool`.
 - `ep-mcp` (`hosts/mcp`) offers `tools`, `use_tool` and `gather` over the whole library; reads of the engines behind them are not offered twice.
 - Questions on numbers in tables: `fixtures/golden/chat/numbers.toml`, measured by `engines/orchestration/facade/tests/numbers.rs` (`--ignored`; `reading` without a language model, `answers` with one, `ordinary` the chat's other golden questions with and without the tools). Results: §8 of the design.
+- What we say in public about accuracy and memory: `docs/accuracy.md` (measure again when the chat, the tools or the suggested models change). Memory of the running app with a model on the processor: `e2e/memory.mjs`.
 - best: a table is found by the names asked for, and its cells come with their row, column and page — `test:a_table_is_found_by_the_names_asked_for`
 - best: what could not be looked at is "unavailable", never "nothing" — `test:what_cannot_be_looked_at_is_not_called_absent`
 - best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
@@ -759,7 +760,7 @@ practice: engine command ai longwork test
 - best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts` `test:quick_read_gathers_nothing`
 - The Reader asks through `orchestration.chat` (`ui/reader/src/assistant/chat.ts`).
 - best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
-check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp`
+check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp` · `node e2e/memory.mjs <reader.exe> <scratch> <out>`
 
 ## #connections Connections between papers (Stage E)
 tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures, wiki-pack, pack builder, embeddings, profiles, method cards, explanations, sources, connected panel, library map, 3d map, discover, citation graph, references and citations

@@ -26,7 +26,7 @@
   <a href="#contributing">Contribute</a>
 </p>
 
-QuodPaper reads scientific papers with you. Ask a question and each point of the answer links to the page it comes from; one click opens the passage, marked. When the papers don't say, it tells you so. Double-click any term, equation or figure for a short explanation in place. Pin figures and tables from several papers while you read, and follow the citation trail into the literature around a paper. It works with OpenAI, Anthropic, Ollama, any OpenAI-compatible server, or a model on your own computer.
+QuodPaper reads scientific papers with you. Ask a question and each point of the answer links to the page it comes from; one click opens the passage, marked. When the papers don't say, it is built to tell you so. Double-click any term, equation or figure for a short explanation in place. Pin figures and tables from several papers while you read, and follow the citation trail into the literature around a paper. It works with OpenAI, Anthropic, Ollama, any OpenAI-compatible server, or a model on your own computer.
 
 > [!NOTE]
 > **Alpha, for Windows and Linux.** Early but usable, and used every day by its author. macOS is on the [roadmap](#roadmap).
@@ -39,7 +39,7 @@ QuodPaper reads scientific papers with you. Ask a question and each point of the
 2. **Check** each point of the answer: it carries page chips for the passages it stands on.
 3. **Click** a chip and the paper opens on that page with the passage marked.
 
-No made-up citations: when the papers don't answer the question, QuodPaper says so instead of guessing.
+A citation always leads to a real passage of your paper, and numbers are checked against the text and, with the page models, against their own row and column of the table. When the papers don't answer, QuodPaper is built to say so instead of guessing. It still makes mistakes, more with small models: [what we measured](docs/accuracy.md).
 
 ### AI that shows its work, everywhere in the app
 
@@ -117,7 +117,7 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 
 ## Also inside
 
-- **Figures, tables and equations** recognised on the page, equations as LaTeX, and offline OCR for scanned PDFs.
+- **Figures, tables and equations** recognised on the page, equations as LaTeX, and offline OCR for scanned PDFs (English, about 11 seconds a page).
 - **References:** a card for every citation, plus papers that cite this one.
 - **Terms:** see where a term is used across the paper, with its definition first.
 - **Annotations:** highlight, underline, comment and draw, with undo and redo.
@@ -126,7 +126,7 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 ## For tools and agents: CLI and MCP server
 
 - **`ep`**, a command-line tool to import, search and query your papers from scripts.
-- **An MCP server** (`ep-mcp`), so AI agents and assistants can read your library, with citations.
+- **An MCP server** (`ep-mcp`), so AI agents and assistants can search your whole library: passages, exact words, tables and definitions, each with its paper and page.
 
 They are not part of the installer. From the release after 0.1.0-alpha, get `QuodPaper-tools_…` beside the installers; until then, build them with `cargo xtask tools`.
 
@@ -138,7 +138,7 @@ Download the latest version from [Releases](https://github.com/mtahator/QuodPape
 - **Debian or Ubuntu:** `sudo apt install ./QuodPaper_…_amd64.deb`
 - **Any Linux:** make `QuodPaper_…_amd64.AppImage` executable and run it. Downloads inside the app need `curl`.
 
-**Requirements:** a 64-bit system with 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: with 4 GB of VRAM, local models answer in seconds.
+**Requirements:** a 64-bit system with 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: Qwen3-4B took about 20 to 30 seconds an answer with 4 GB of VRAM, and 35 to 45 without. With 8 GB RAM, which we have not tested, connect a model server: models small enough to fit easily [answer badly](docs/accuracy.md).
 
 ## Roadmap
 
