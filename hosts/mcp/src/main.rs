@@ -30,8 +30,6 @@ const HIDDEN: &[&str] = &[
     "workspace.classify",
     "workspace.open_project",
     "workspace.open_default_library",
-    // It keeps the chat in the person's library; an agent writes its own answer.
-    "orchestration.chat",
     "workspace.zotero_status",
     "workspace.zotero_library",
 ];

@@ -260,6 +260,84 @@ async fn the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_l
     assert_eq!((g.trace.len(), g.facts.len()), (1, 0));
 }
 
+/// "Size" may ask for a number or not: the tables are looked at, and no model is asked for more.
+#[tokio::test]
+async fn an_unsure_question_costs_no_model() {
+    let model = Replay::new().on_with("tool.choose", None, |_| panic!("the model was asked"));
+    let Some((l, _)) = library(&[REPORT], replay(model), &faked()).await else {
+        return;
+    };
+    let g = gather(&l, "Does the office have the right size for visitors?").await;
+    let used: Vec<&str> = g.trace.iter().map(|c| c.tool.as_str()).collect();
+    assert_eq!(used, ["table", "search"], "{g:?}");
+}
+
+/// What the tools did is kept with the answer: also that a tool could not look, and why.
+#[tokio::test]
+async fn an_answer_says_what_was_looked_at() {
+    let mut blind = faked();
+    blind[1].1 = |i| on_page(i, false);
+    let model = Replay::new()
+        .on("tool.choose", r#"{"tool":"exact","query":"zzyzxq"}"#)
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", "The report does not say.");
+    let Some((l, _)) = library(&[REPORT], replay(model), &blind).await else {
+        return;
+    };
+    let i = json!({ "question": "What does Table 2 say?", "scope": { "papers": [l.ids[0]] } });
+    let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
+    let table = &t.looked[0];
+    assert_eq!((table.tool.as_str(), table.facts), ("table", 0), "{t:?}");
+    assert!(table.reason.as_deref().unwrap().contains("page models"));
+    assert_eq!(
+        (t.looked[1].tool.as_str(), t.looked[1].asked.as_deref()),
+        ("exact", Some("tool.choose@1"))
+    );
+    // Provenance names the prompt that chose.
+    let all = l
+        .ok("knowledge.history", json!({ "paper": l.ids[0] }))
+        .await;
+    assert!(all.to_string().contains("tool.choose@1"), "{all}");
+}
+
+/// "At the same time" is no question on a number: the chat need not say that no table was read.
+#[tokio::test]
+async fn a_table_perhaps_needed_is_kept_as_unsure() {
+    let mut blind = faked();
+    blind[1].1 = |i| on_page(i, false);
+    let model = Replay::new()
+        .on("tool.choose", r#"{"tool":"none","query":""}"#)
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", "The report does not say.");
+    let Some((l, _)) = library(&[REPORT], replay(model), &blind).await else {
+        return;
+    };
+    for (question, unsure) in [
+        ("Do the visitors come at the same time?", true),
+        ("What does Table 2 say?", false),
+    ] {
+        let i = json!({ "question": question, "scope": { "papers": [l.ids[0]] } });
+        let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
+        let table = &t.looked[0];
+        assert!(table.tool == "table" && table.reason.is_some(), "{t:?}");
+        assert_eq!(table.unsure, unsure, "{question}");
+    }
+}
+
+/// It keeps the chat in the library, so it is no plain read (an agent is not offered it).
+#[tokio::test]
+async fn asking_a_chat_is_not_a_read() {
+    let Some((l, _)) = library(&[REPORT], no_model(), &faked()).await else {
+        return;
+    };
+    for c in l.bus.commands() {
+        if c.name.starts_with("orchestration.") {
+            let read = c.permission == ep_bus::Permission::read();
+            assert_eq!(read, c.name != "orchestration.chat", "{}", c.name);
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_chat_answers_from_the_facts() {
     let answer = |p: &ep_inference::Prepared| {

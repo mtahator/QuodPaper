@@ -75,6 +75,49 @@
         ],
         "type": "object"
       },
+      "Looked": {
+        "description": "A tool used for a question before it was asked (`orchestration.chat`).",
+        "properties": {
+          "asked": {
+            "description": "The prompt (`name@version`) by which a model chose the tool; none when rules did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facts": {
+            "description": "Facts found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What was asked of it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it could not look: then 0 facts do not mean that there are none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "The tool.",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "facts"
+        ],
+        "type": "object"
+      },
       "PagePoint": {
         "description": "A point on a page.",
         "properties": {
@@ -163,6 +206,13 @@
         "description": "Found for this question before it is asked: evidence that comes first. Facts of other papers\nthan the chat's are left out.",
         "items": {
           "$ref": "#/$defs/ChatFact"
+        },
+        "type": "array"
+      },
+      "looked": {
+        "description": "What was done to find them; kept in the turn.",
+        "items": {
+          "$ref": "#/$defs/Looked"
         },
         "type": "array"
       },
@@ -285,6 +335,49 @@
           "quads",
           "quote",
           "numbers_ok"
+        ],
+        "type": "object"
+      },
+      "Looked": {
+        "description": "A tool used for a question before it was asked (`orchestration.chat`).",
+        "properties": {
+          "asked": {
+            "description": "The prompt (`name@version`) by which a model chose the tool; none when rules did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facts": {
+            "description": "Facts found.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What was asked of it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it could not look: then 0 facts do not mean that there are none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "The tool.",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "facts"
         ],
         "type": "object"
       },
@@ -551,6 +644,13 @@
         },
         "type": "array"
       },
+      "looked": {
+        "description": "Tools used before it was asked.",
+        "items": {
+          "$ref": "#/$defs/Looked"
+        },
+        "type": "array"
+      },
       "mode": {
         "$ref": "#/$defs/ChatMode",
         "default": "facts",
@@ -631,7 +731,7 @@
   "permission": {
     "data": [],
     "destination": "device",
-    "operation": "read"
+    "operation": "create"
   },
   "stability": "experimental",
   "streaming": false,

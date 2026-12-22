@@ -11,6 +11,7 @@ mod select;
 mod servers;
 mod vision;
 
+pub use catalog::MEASURED_FILE;
 pub use network::{RequestPurpose, report_request};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;

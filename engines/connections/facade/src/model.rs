@@ -150,25 +150,6 @@ impl Connections {
         Some(hash(&format!("{:?}{first:?}{server:?}", m.runs)))
     }
 
-    /// Whether these papers' text may leave this computer (Knowledge decides, design §16).
-    async fn sensitivity(&self, cx: &Cx, papers: &[PaperId]) -> Sensitivity {
-        #[derive(Deserialize)]
-        struct S {
-            local_only: bool,
-        }
-        match self
-            .call::<S>(
-                cx,
-                "knowledge.sensitivity",
-                json!({ "papers": papers, "files": [] }),
-            )
-            .await
-        {
-            Ok(S { local_only: false }) => Sensitivity::Any,
-            _ => Sensitivity::LocalOnly,
-        }
-    }
-
     /// The paper's own methods as the local model reads them (design §20.8), merged into its
     /// profile; asked once per text and kept. With no model, or a failed call, the profile
     /// stays as code read it.
@@ -204,7 +185,7 @@ impl Connections {
         let answer = if let Some(kept) = kept_answer(t, "own_methods", &key, models)? {
             kept
         } else {
-            let sensitivity = self.sensitivity(cx, &[p.paper]).await;
+            let sensitivity = self.model.of_papers(cx, &[p.paper], &[], None).await;
             let _mark = self.model.mark(cx, sensitivity);
             let question = ask("own_methods", user, data, own::SCHEMA)?;
             match self.model.text(cx, question).await {
@@ -363,7 +344,7 @@ impl Connections {
         let sensitivity = if papers.is_empty() {
             Sensitivity::Any
         } else {
-            self.sensitivity(cx, &papers).await
+            self.model.of_papers(cx, &papers, &[], None).await
         };
         let _mark = self.model.mark(cx, sensitivity);
         let mut parts = Vec::new();
@@ -427,7 +408,7 @@ impl Connections {
             }
             return Ok(e);
         }
-        let sensitivity = self.sensitivity(cx, &[e.a, e.b]).await;
+        let sensitivity = self.model.of_papers(cx, &[e.a, e.b], &[], None).await;
         let _mark = self.model.mark(cx, sensitivity);
         let question = ask("explain", user, data, explain::SCHEMA)?;
         let r = self.model.text(cx, question).await?;

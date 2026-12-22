@@ -22,7 +22,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.16.0";
+pub const VERSION: &str = "0.17.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -96,6 +96,7 @@ pub mod commands {
     /// Allow or stop asking scholarly sources.
     pub const SET_NETWORK: &str = "knowledge.set_network";
     /// Whether the text of some papers must stay on this computer.
+    // own copy: the name itself.
     pub const SENSITIVITY: &str = "knowledge.sensitivity";
     /// What AI said and what changed about a paper.
     pub const HISTORY: &str = "knowledge.history";

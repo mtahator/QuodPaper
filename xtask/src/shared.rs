@@ -15,7 +15,7 @@ struct Rule {
     instead: &'static str,
 }
 
-const RULES: [Rule; 5] = [
+const RULES: [Rule; 8] = [
     Rule {
         written: &["\"inference.complete\"", "commands::COMPLETE"],
         home: "engines/inference/",
@@ -40,6 +40,21 @@ const RULES: [Rule; 5] = [
         written: &["fnfailed(kind:&str"],
         home: "foundation/bus/",
         instead: "`CommandError::failed`",
+    },
+    Rule {
+        written: &["\"knowledge.sensitivity\""],
+        home: "engines/inference/client/",
+        instead: "`ep_inference_client::Model::mark_papers`",
+    },
+    Rule {
+        written: &["span==0"],
+        home: "engines/document/",
+        instead: "`Table::texts` of the Document contract",
+    },
+    Rule {
+        written: &["\"table\"|\"tables\""],
+        home: "foundation/text/",
+        instead: "`ep_text::tables::named`",
     },
 ];
 

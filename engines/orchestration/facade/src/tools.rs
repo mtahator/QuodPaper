@@ -2,9 +2,7 @@
 //! engine that knows; nothing is worked out twice.
 
 use ep_bus::CommandError;
-use ep_document_contract::{
-    Contents, DocObject, ObjectKind, PageObjects, RowKind, SearchResult, Table,
-};
+use ep_document_contract::{Contents, DocObject, ObjectKind, PageObjects, SearchResult, Table};
 use ep_knowledge_contract::{PassageResults, TermUsage};
 use ep_orchestration_contract::{Fact, ToolInfo};
 use ep_orchestration_core::{cells, fit, route};
@@ -216,27 +214,6 @@ impl Fitting<'_> {
     }
 }
 
-/// The cells as text; a merged heading names every column it covers, and the standard errors under
-/// a value are no values.
-fn grid(t: &Table) -> Vec<Vec<String>> {
-    t.rows
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| t.kinds.get(*i) != Some(&RowKind::Error))
-        .map(|(_, r)| {
-            let mut out: Vec<String> = Vec::with_capacity(r.len());
-            for c in r {
-                out.push(if c.span == 0 {
-                    out.last().cloned().unwrap_or_default()
-                } else {
-                    squash(&c.text)
-                });
-            }
-            out
-        })
-        .collect()
-}
-
 /// Where the tables of a paper are: all of them, or, when that takes too long, those on the pages
 /// whose passages fit.
 async fn tables_of(ask: &Ask<'_>, p: &PaperItem) -> Result<Vec<DocObject>, CommandError> {
@@ -357,7 +334,7 @@ async fn read<'a>(
             json!({ "file": paper.file, "object": { "page": object.rect.page, "id": object.id } }),
         )
         .await?;
-    let rows = grid(&t);
+    let rows = t.entries();
     let words: Vec<String> = rows
         .iter()
         .enumerate()

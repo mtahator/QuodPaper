@@ -19,6 +19,8 @@ const TIME: Duration = Duration::from_secs(8);
 const RUNS_WELL: u64 = 3_000_000_000;
 /// The model measured to answer right, with a graphics card and without (ADR-005).
 const MEASURED: &str = "qwen3-4b-instruct-2507";
+/// Its file, by which the setup finds it among the models it offers.
+pub const MEASURED_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
 /// Longest context used.
 const CONTEXT: u32 = 8192;
 /// Folders never searched.
@@ -43,7 +45,7 @@ const KNOWN: &[Known] = &[
     Known {
         id: MEASURED,
         name: "Qwen3 4B Instruct (2507), Q4_K_M",
-        file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        file: MEASURED_FILE,
         licence: "Apache-2.0",
     },
     Known {

@@ -4,59 +4,33 @@
 use std::fmt::Write;
 
 use ep_text::squash;
+use ep_text::tables::{heading, row_said};
 
 /// Longest text of a table (characters); the rows after it are counted, not shown.
 const MOST: usize = 2_400;
-
-/// Names of the columns: the headings above each, joined. A number takes the name of its row:
-/// "Layer 5".
-fn columns(heads: &[Vec<String>], width: usize) -> Vec<String> {
-    (0..width)
-        .map(|j| {
-            let mut name: Vec<String> = vec![];
-            for h in heads {
-                let mut c = h.get(j).map(|c| squash(c)).unwrap_or_default();
-                let row = h.first().map(|c| squash(c)).unwrap_or_default();
-                if j > 0 && !row.is_empty() && c.parse::<u32>().is_ok() {
-                    c = format!("{row} {c}");
-                }
-                if !c.is_empty() && !name.contains(&c) {
-                    name.push(c);
-                }
-            }
-            name.join(" ")
-        })
-        .collect()
-}
 
 /// "Table 2: Tr: MLP = 0.209; LSTM = 0.226. …", or none for a table without cells.
 #[must_use]
 pub fn shown(label: &str, rows: &[Vec<String>], header_rows: usize) -> Option<String> {
     let (heads, body) = rows.split_at(header_rows.min(rows.len()));
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let names = columns(heads, width);
+    let names: Vec<String> = (1..width)
+        .map(|j| {
+            heading(
+                heads
+                    .iter()
+                    .filter_map(|h| Some((&**h.first()?, &**h.get(j)?))),
+            )
+        })
+        .collect();
     let mut out = format!("{}, cell by cell:", squash(label));
     let (mut written, mut left) = (0, 0);
     for r in body {
-        let cells: Vec<String> = r
-            .iter()
-            .enumerate()
-            .skip(1)
-            .map(|(j, c)| (j, squash(c)))
-            .filter(|(_, c)| !c.is_empty())
-            .map(|(j, c)| match names[j].as_str() {
-                "" => c,
-                n => format!("{n} = {c}"),
-            })
-            .collect();
-        let name = r.first().map(|c| squash(c)).unwrap_or_default();
-        if cells.is_empty() && name.is_empty() {
+        let Some((name, cells)) = r.split_first() else {
             continue;
-        }
-        let line = match (name.as_str(), cells.is_empty()) {
-            (n, true) => format!(" [{n}]"),
-            ("", false) => format!(" {}.", cells.join("; ")),
-            (n, false) => format!(" {n}: {}.", cells.join("; ")),
+        };
+        let Some(line) = row_said(&squash(name), &names, cells).map(|l| format!(" {l}")) else {
+            continue;
         };
         if left > 0 || out.chars().count() + line.chars().count() > MOST {
             left += 1;
@@ -112,6 +86,15 @@ mod tests {
         assert!(
             s.chars().count() < MOST + 40 && s.ends_with("more rows)"),
             "{s}"
+        );
+    }
+
+    #[test]
+    fn an_empty_heading_row_names_nothing() {
+        let t = rows(&[&[], &["", "MLP"], &["Tr", "0.209"]]);
+        assert_eq!(
+            shown("Table 2", &t, 2).as_deref(),
+            Some("Table 2, cell by cell: Tr: MLP = 0.209.")
         );
     }
 

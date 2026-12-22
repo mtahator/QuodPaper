@@ -288,9 +288,13 @@ fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
     }
 }
 
-/// The model measured to answer right (ADR-005), and the memory from which it is suggested although
-/// it is slow: a computer sold with 16 GB says a little less.
-const MEASURED: &str = "qwen3-4b-instruct";
+/// The model measured to answer right: the one the Inference engine suggests too.
+fn measured() -> Option<&'static str> {
+    let of = |o: &&Offer| o.spec.file == ep_inference::MEASURED_FILE;
+    OFFERS.iter().find(of).map(|o| o.spec.id)
+}
+/// The memory from which it is suggested although it is slow: a computer sold with 16 GB says a
+/// little less.
 const ROOMY: u64 = 12 * GIB;
 
 /// The one to suggest: the largest that is fast, else the smallest that runs. With enough memory it
@@ -302,7 +306,7 @@ fn best<'a>(fits: &[(&'a str, &str)], ram: Option<u64>) -> Option<&'a str> {
         .or_else(|| fits.iter().position(|(_, f)| *f != "no"))?;
     let measured = fits
         .iter()
-        .position(|(id, f)| *id == MEASURED && *f != "no")
+        .position(|(id, f)| Some(*id) == measured() && *f != "no")
         .filter(|_| ram.is_some_and(|r| r >= ROOMY));
     Some(fits[measured.map_or(at, |m| m.max(at))].0)
 }
@@ -486,9 +490,10 @@ mod tests {
                 .collect();
             best(&fits, Some(ram))
         };
+        assert!(measured().is_some(), "the measured model is offered");
         // 16 GB, less what the hardware keeps.
-        assert_eq!(suggested(15 * GIB, None), Some(MEASURED));
-        assert_eq!(suggested(15 * GIB, Some(2 * GIB)), Some(MEASURED));
+        assert_eq!(suggested(15 * GIB, None), measured());
+        assert_eq!(suggested(15 * GIB, Some(2 * GIB)), measured());
         // A larger one that is fast on the card stays the suggestion.
         assert_eq!(suggested(15 * GIB, Some(8 * GIB)), Some("qwen3-8b"));
     }

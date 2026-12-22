@@ -49,6 +49,30 @@ pub struct ChatRequest {
     /// than the chat's are left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<ChatFact>,
+    /// What was done to find them; kept in the turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked: Vec<Looked>,
+}
+
+/// A tool used for a question before it was asked (`orchestration.chat`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Looked {
+    /// The tool.
+    pub tool: String,
+    /// What was asked of it.
+    pub query: String,
+    /// Facts found.
+    pub facts: u32,
+    /// Why it could not look: then 0 facts do not mean that there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The prompt (`name@version`) by which a model chose the tool; none when rules did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// The question only perhaps needed it ("at the same time"): that it could not look is no
+    /// sign that the answer misses something.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 /// Something found in a paper, given to a chat as evidence (`orchestration.chat`).
@@ -187,6 +211,9 @@ pub struct ChatTurn {
     pub cites: Vec<Cite>,
     /// Tools the model used.
     pub steps: Vec<Step>,
+    /// Tools used before it was asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked: Vec<Looked>,
     /// Outside sources, for `outside`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside: Vec<OutsideSource>,

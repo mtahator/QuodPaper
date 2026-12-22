@@ -357,6 +357,7 @@ const en = {
   "chat.step.answering": "Writing",
   "chat.step.checking": "Checking against the passages",
   "chat.not_found": "Not found in the paper.",
+  "chat.tables_unread": "The tables could not be read ({reason}).",
   "chat.partly": "Partly supported: what could not be checked was left out, and what has no source is marked.",
   "chat.unsupported": "Not supported by the passages.",
   "chat.stopped": "Stopped",
