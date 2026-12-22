@@ -14,10 +14,11 @@ use ep_document_core::search;
 use ep_types::{BlobRef, Hash};
 use serde_json::json;
 
+use crate::intel::INTEL_IMPL;
 use crate::{Document, blocking};
 
-/// Version of what `document.paper_text` keeps; bump with the rules of headings or furniture.
-const PAPER_IMPL: &str = "intel-9/paper-1";
+/// Version of what `document.paper_text` keeps (with `INTEL_IMPL`, the version of the rules).
+const PAPER_IMPL: &str = "paper-1";
 
 /// The headings, with the one the reference list was found after when the heading rules did not
 /// take it: a reference list is always a section of its own.
@@ -95,7 +96,7 @@ impl Document {
         cache_key(
             "document.paper_text",
             PAPER_IMPL,
-            &json!({ "file": file.hash, "ocr": recognised }),
+            &json!({ "file": file.hash, "ocr": recognised, "rules": INTEL_IMPL }),
         )
     }
 

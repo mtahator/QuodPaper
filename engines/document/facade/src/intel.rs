@@ -33,7 +33,7 @@ use crate::models::{self, LAYOUT};
 use crate::{Document, ReadPage, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
-const INTEL_IMPL: &str = "intel-9";
+pub(crate) const INTEL_IMPL: &str = "intel-9";
 /// Version of cached LaTeX. "complete": only formulas whose every line was read are kept (before,
 /// a formula read in part stayed for good).
 const LATEX_IMPL: &str = "intel-9/complete";
