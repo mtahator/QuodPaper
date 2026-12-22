@@ -99,12 +99,15 @@ tags: text, analysis, preparation, stages, cache, single flight, persian, right-
 connects: #pdfium #search #ocr #labels #equations
 practice: fact longwork
 - One text extraction per page shared by search, preparation and the text layer; one analysis per file at a time (`engines/document/facade/src/intel.rs`).
+- A whole paper's text is one command, `document.paper_text` (`engines/document/facade/src/paper.rs`): every page as `document.text` gives it, its source (PDF, OCR, unread scan), furniture as ranges, section headings. Positions are characters. Do not rebuild it page by page.
 - Stages: text → OCR → outline → objects → links → equations. "Prepared" is published before the slow equations stage too.
 - Bump `INTEL_IMPL` when results change, or old caches are served.
 - Right-to-left lines are read again from where their letters stand (`engines/document/core/src/rtl.rs`, ADR-003): PDFium gives most Persian words with their letters reversed, English inside them word by word from the right, both brackets as `)`, and ends a line around a raised citation. Anything that walks along a line (hit boxes, quads, the text layer) goes both ways.
 - Was wrong until 2026-12-17: Persian text came in PDFium's order, so find, copy, quotes and passages of Persian papers were garbled. Passages indexed before keep the old text until the paper is indexed again.
 - best: text is in reading order whatever its direction, with numbers, English and brackets inside — `test:right_to_left_text_is_read_in_logical_order` `test:numbers_and_english_in_a_persian_line_keep_their_order` `test:a_raised_citation_keeps_its_place_in_the_line` `test:persian_text_is_read_in_order_and_found`
 - best: text can be selected on a large book at once — `test:text_selectable`
+- best: a whole paper's text comes at once, with each page's source, furniture and the headings, and a new version once a page is recognised — `test:paper_text_gives_every_page_with_furniture_and_headings`
+- best: a file is answered the same however often it is read: a recognised page stays a scanned page, its objects are found again, a half-read formula is not kept, a broken preparation can run again — `test:a_scanned_page_stays_scanned_on_the_second_reading` `test:objects_are_found_again_once_a_page_was_recognised` `test:a_formula_read_in_part_is_not_kept` `test:a_preparation_that_broke_can_run_again`
 - best: documents that are not papers get nothing academic invented — `test:non_academic_documents`
 check: `cargo test -p ep-document --test intel` · `cargo test -p ep-document-core rtl` · `cargo test -p ep-document --test pdf`
 
@@ -118,6 +121,7 @@ practice: command longwork panel
 - best: hits arrive while the search runs — `test:find_streams`
 - best: limits cut hits, never counts — `test:limits_cut_hits_but_not_counts`
 - best: a hit is one box per line in either direction — `test:a_right_to_left_hit_is_one_rectangle_per_line`
+- best: a section filter holds from the first search on (no partial results before the headings are known) — `test:search_leaves_the_reference_list_out_when_asked`
 check: `cargo test -p ep-document-core search`
 
 ## #labels Captions, figure and table numbers
@@ -154,6 +158,9 @@ practice: fact
 - best: raised small numbers are citations, units and affiliations are not — `test:raised_small_numbers_are_citations_but_units_and_affiliations_are_not`
 - best: the PDF's own links confirm and add markers — `test:the_pdfs_own_links_confirm_and_add_markers`
 - best: ranges, lists, panels and material outside the PDF — `test:ranges_lists_panels_and_material_outside_the_pdf`
+- best: "Table IV" and, where the paper numbers so, "Fig. 4-2" meet their captions; running heads mention nothing — `test:mentions_meet_roman_and_hyphenated_numbers_and_skip_running_heads`
+- Corrections made with the language model are the person's data: `document.sqlite`, table `correction` (`engines/document/facade/src/corrections.rs`), not the result cache.
+- best: corrections made together are all kept and outlive the cache — `test:corrections_made_together_are_all_kept_and_outlive_the_cache` `test:corrections_found_in_the_cache_are_taken_over_once`
 - best: end matter, year letters, organisations and broken DOIs — `test:end_matter_year_letters_organisations_and_broken_dois` `test:a_first_line_split_in_two_does_not_start_an_entry_below_it`
 - best: pictures of one figure join it, logos and running-head pictures are furniture, a table the model missed is taken from under its caption — `test:panels_join_their_figure_and_logos_are_furniture`
 - best: furniture is blanked in passages and offsets stay — `test:furniture_is_blanked_and_offsets_stay`

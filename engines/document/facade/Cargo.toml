@@ -17,9 +17,11 @@ ep-blob = { path = "../../../foundation/blob" }
 ep-types = { path = "../../../foundation/types" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-store = { path = "../../../foundation/store" }
+ep-text = { path = "../../../foundation/text" }
 tracing.workspace = true
 tokio.workspace = true
 parking_lot.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 png = "=0.18.1"
 
