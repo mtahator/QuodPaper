@@ -15,7 +15,13 @@ pub fn shown(label: &str, rows: &[Vec<String>], header_rows: usize) -> Option<St
     let (heads, body) = rows.split_at(header_rows.min(rows.len()));
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let names: Vec<String> = (1..width)
-        .map(|j| heading(heads.iter().filter_map(|h| Some((&*h[0], &**h.get(j)?)))))
+        .map(|j| {
+            heading(
+                heads
+                    .iter()
+                    .filter_map(|h| Some((&**h.first()?, &**h.get(j)?))),
+            )
+        })
         .collect();
     let mut out = format!("{}, cell by cell:", squash(label));
     let (mut written, mut left) = (0, 0);
@@ -80,6 +86,15 @@ mod tests {
         assert!(
             s.chars().count() < MOST + 40 && s.ends_with("more rows)"),
             "{s}"
+        );
+    }
+
+    #[test]
+    fn an_empty_heading_row_names_nothing() {
+        let t = rows(&[&[], &["", "MLP"], &["Tr", "0.209"]]);
+        assert_eq!(
+            shown("Table 2", &t, 2).as_deref(),
+            Some("Table 2, cell by cell: Tr: MLP = 0.209.")
         );
     }
 
