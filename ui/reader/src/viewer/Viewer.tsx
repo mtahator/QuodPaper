@@ -4,7 +4,7 @@
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t, primary } from "@quodpaper/kit";
+import { type MenuItem, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
@@ -748,11 +748,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (e.pointerType === "mouse" && e.offsetX >= scroller.clientWidth) {
       measureThumb();
       setThumbDrag(true);
-      const up = (): void => {
-        setThumbDrag(false);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointerup", up);
+      followPointer({ end: () => setThumbDrag(false) });
       return;
     }
     if (e.pointerType !== "touch") return;
@@ -1051,12 +1047,9 @@ function LinkPreview(props: { doc: PDFDocumentProxy; target: { page: number; top
     const viewport = page.getViewport({ scale: s * ratio });
     await page.render({ canvas, viewport, annotationMode: 0, transform: [1, 0, 0, 1, 0, -top * ratio] }).promise.catch(() => {});
   });
-  const left = Math.min(window.innerWidth - W - 16, props.target.at.left);
-  const below = props.target.at.bottom + 8;
-  const top = below + H > window.innerHeight ? props.target.at.top - H - 8 : below;
   return (
-    <div class="link-preview" style={{ left: `${left}px`, top: `${top}px`, width: `${W}px`, height: `${H}px` }}>
+    <Popover class="link-preview" anchor={props.target.at} size={{ w: W, h: H }} sized="both" where={{ prefer: ["below", "above"], align: "start" }} bars={{ top: 0, bottom: 0 }}>
       <canvas ref={canvas} style={{ width: `${W}px`, height: `${H}px` }} />
-    </div>
+    </Popover>
   );
 }

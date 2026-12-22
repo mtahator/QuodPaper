@@ -6,13 +6,11 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{lib, root};
+use common::{MANUAL, lib, root};
 use ep_bus::{CommandError, Envelope};
 use ep_inference::{Inference, Replay};
 use ep_workspace_contract::{Provenance, ProvenanceKind};
 use serde_json::json;
-
-const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
 
 fn entries(v: serde_json::Value) -> Vec<Provenance> {
     serde_json::from_value(v).unwrap_or_default()
@@ -24,7 +22,7 @@ async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_
         "chat.answer",
         "The authors start from physics-informed neural networks [1].",
     );
-    let Some(l) = lib(&[PAPER], Inference::with_backend(Arc::new(replay))).await else {
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
         return;
     };
     let _ = root();

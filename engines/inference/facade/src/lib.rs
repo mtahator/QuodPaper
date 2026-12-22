@@ -92,24 +92,17 @@ pub struct Inference {
     server_backends: RwLock<Option<ServerBackends>>,
 }
 
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 fn from_backend(e: BackendError) -> CommandError {
     match e {
         BackendError::NoModel(m) => {
-            failed(errors::NO_MODEL, format!("no language model found ({m})"))
+            CommandError::failed(errors::NO_MODEL, format!("no language model found ({m})"))
         }
-        BackendError::NoRuntime(m) => failed(
+        BackendError::NoRuntime(m) => CommandError::failed(
             errors::NO_RUNTIME,
             format!("no llama.cpp build found ({m})"),
         ),
-        BackendError::StartFailed(m) => failed(errors::START_FAILED, m),
-        BackendError::Failed(m) => failed(errors::RUNTIME_FAILED, m),
+        BackendError::StartFailed(m) => CommandError::failed(errors::START_FAILED, m),
+        BackendError::Failed(m) => CommandError::failed(errors::RUNTIME_FAILED, m),
         BackendError::Cancelled => CommandError::Cancelled,
     }
 }
@@ -288,7 +281,7 @@ impl Inference {
     /// It is not a folder, or the choice could not be kept.
     pub fn add_folder(&self, dir: &Path) -> Result<(), CommandError> {
         if !dir.is_dir() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_A_FOLDER,
                 format!("{} is not a folder", dir.display()),
             ));
@@ -310,7 +303,7 @@ impl Inference {
         let mut next = c.clone();
         f(&mut next);
         next.write(self.choices_file.as_deref())
-            .map_err(|e| failed(errors::IO, e.to_string()))?;
+            .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
         *c = next;
         Ok(())
     }
@@ -463,7 +456,7 @@ impl Inference {
                     .any(|m| m.id == *id && m.kind == ModelKind::Chat)
             };
             if let Some(id) = order.iter().find(|id| !chat(id)) {
-                return Err(failed(
+                return Err(CommandError::failed(
                     errors::NO_MODEL,
                     format!("{id} is not a model that writes answers"),
                 ));
@@ -581,7 +574,8 @@ impl Inference {
         }
         let _one = self.starting.lock().await;
         let (backend, exe) = self.runtime();
-        let exe = exe.ok_or_else(|| failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
+        let exe = exe
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
         let c = self.searched(false).await;
         let order = match model {
             Some(id) => vec![
@@ -596,7 +590,7 @@ impl Inference {
             None => self.order(&c, backend),
         };
         let Some(first) = order.first().cloned() else {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NO_MODEL,
                 "no language model found; choose the folder that has one in Settings",
             ));
@@ -692,7 +686,9 @@ impl Inference {
         }
         // Asked for again, all of them are tried again.
         self.out.lock().clear();
-        Err(last.unwrap_or_else(|| failed(errors::START_FAILED, "no model could be started")))
+        Err(last.unwrap_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "no model could be started")
+        }))
     }
 
     async fn stop_current(&self, cx: &Cx) {
@@ -739,7 +735,7 @@ impl Inference {
         let spawner = self
             .spawner
             .clone()
-            .ok_or_else(|| failed(errors::NO_RUNTIME, "no process starter"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no process starter"))?;
         let mut r = Err(BackendError::StartFailed("not started".into()));
         // A model that cannot do the small cache is started without it.
         for compact in [true, false] {
@@ -870,8 +866,9 @@ impl Inference {
             self.load(cx, None).await?;
         }
         let running = self.sidecar.read().clone();
-        let s = running
-            .ok_or_else(|| failed(errors::START_FAILED, "the model runtime did not start"))?;
+        let s = running.ok_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "the model runtime did not start")
+        })?;
         let why = match self.status.lock().fallback {
             None => "first choice".to_string(),
             Some(Fallback::NotEnoughMemory) => "the first choice does not fit in memory".into(),
@@ -992,7 +989,7 @@ impl Inference {
         };
         // Guarantee 4: local-only data never leaves the machine.
         if req.sensitivity == Sensitivity::LocalOnly && !backend.is_local() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::REMOTE_NOT_ALLOWED,
                 "this text may only go to a model on this computer",
             ));
@@ -1073,7 +1070,7 @@ impl Inference {
                 },
             });
         }
-        Err(failed(
+        Err(CommandError::failed(
             errors::BAD_OUTPUT,
             format!("the answer did not follow its schema: {last_err}"),
         ))

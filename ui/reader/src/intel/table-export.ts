@@ -5,7 +5,8 @@
 export interface ExportCell {
   text: string;
   value?: number | null;
-  /** Columns this cell covers (merged header cells); 1 when missing. */
+  /** Columns this cell covers (merged header cells); 1 when missing, 0 for a cell that the one
+   *  before it covers (the engine keeps those in the row). */
   span?: number;
 }
 
@@ -23,6 +24,8 @@ export function flat(t: ExportTable): string[][] {
   return t.rows.map((r) => {
     const out: string[] = [];
     for (const c of r) {
+      // Already given by the cell that covers it.
+      if (c.span === 0) continue;
       out.push(c.text);
       for (let i = 1; i < (c.span ?? 1); i += 1) out.push("");
     }
@@ -82,7 +85,7 @@ export function exportTable(t: ExportTable, format: TableFormat): string {
     }
     case "latex": {
       const spec = `l${"r".repeat(Math.max(0, n - 1))}`;
-      const headLines = t.rows.slice(0, t.header_rows).map((r) => `${r.map((c) => ((c.span ?? 1) > 1 ? `\\multicolumn{${c.span}}{c}{${latexEscape(c.text)}}` : latexEscape(c.text))).join(" & ")} \\\\`);
+      const headLines = t.rows.slice(0, t.header_rows).map((r) => `${r.filter((c) => c.span !== 0).map((c) => ((c.span ?? 1) > 1 ? `\\multicolumn{${c.span}}{c}{${latexEscape(c.text)}}` : latexEscape(c.text))).join(" & ")} \\\\`);
       const lines = [
         `\\begin{tabular}{${spec}}`,
         "\\toprule",
