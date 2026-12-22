@@ -212,9 +212,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                     <section class="summary-section" classList={{ inner: s.level > 1 }}>
                       <div class="summary-head">
                         <strong>{s.title}</strong>
-                        <button type="button" class="loc-chip" onClick={() => at(s.pages[0])}>
-                          {pages(s)}
-                        </button>
+                        <PlaceChip page={s.pages[0]} label={pages(s)} onClick={() => at(s.pages[0])} />
                         <Show when={s.role && s.role !== "other"}>
                           <span class="muted small">{t(`summary.role.${s.role}` as MessageKey)}</span>
                         </Show>

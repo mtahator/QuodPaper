@@ -57,9 +57,7 @@ export function TermPeek(props: { paper: string; term: string; goTo: (page: numb
                   <div class="term-pages" aria-label={t("terms.per_page")}>
                     <For each={x().per_page}>
                       {(pc) => (
-                        <button type="button" class="loc-chip" onClick={() => (setPeek(null), props.goTo(pc.page, 0))}>
-                          {t("terms.page_count", { page: pc.page, n: pc.count })}
-                        </button>
+                        <PlaceChip page={pc.page} label={t("terms.page_count", { page: pc.page, n: pc.count })} onClick={() => (setPeek(null), props.goTo(pc.page, 0))} />
                       )}
                     </For>
                   </div>
