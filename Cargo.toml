@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "xtask",
     "foundation/types",
+    "foundation/text",
     "foundation/blob",
     "foundation/store",
     "foundation/events",

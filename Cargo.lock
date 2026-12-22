@@ -1885,6 +1885,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-text"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "ep-types"
 version = "0.1.0"
 dependencies = [
