@@ -59,7 +59,9 @@ The app, its window and its model servers together, two papers open, the graphic
 
 ## Repeat it
 
-`EP_LLM_DIR` is a folder with the GGUF model, `EP_MODELS_DIR` the folder of the page models:
+`EP_LLM_DIR` is a folder with the GGUF model and the search model (`e5-small-v2-q8_0.gguf`), `EP_MODELS_DIR` the
+folder of the page models. Without the search model passages are found by words only, and the results are not
+comparable with those above:
 
 ```
 cargo test --release -p ep-orchestration --test numbers -- --ignored --nocapture answers_with_the_real_model

@@ -68,10 +68,17 @@ pub struct Evidence {
 /// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
 /// the numbers that fitted. Only those may be cited: what was left out, the model never saw.
 ///
-/// Pieces from number `wanted` on (what the model asked for, a table the question names) go
-/// before the first ones when not all fit, up to two thirds of the room.
+/// When not all fit, those from number `named` on (tables the question names) come first, in up
+/// to half of the room; then the first pieces (what the tools gave, the best for the question),
+/// in up to two thirds of it; then those from `wanted` on (what the model asked for), and last
+/// the rest.
 #[must_use]
-pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (String, Vec<u32>) {
+pub fn evidence_block(
+    ev: &[Evidence],
+    several_papers: bool,
+    wanted: u32,
+    named: u32,
+) -> (String, Vec<u32>) {
     let line = |e: &Evidence| {
         if several_papers {
             format!("[{}] ({}, p. {}) {}\n", e.n, e.paper_title, e.page, e.text)
@@ -82,7 +89,9 @@ pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (St
     let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
     let mut used = 0;
     let mut shown: Vec<u32> = vec![];
-    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, room: usize| {
+    // At most `share` for these, and all of them within the room.
+    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, share: usize| {
+        let room = EVIDENCE_CHARS.min(used + share);
         for (n, l) in from {
             if !shown.contains(n) && used + l.len() <= room {
                 used += l.len();
@@ -91,8 +100,16 @@ pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (St
         }
     };
     take(
-        &mut lines.iter().filter(|(n, _)| *n >= wanted),
+        &mut lines.iter().filter(|(n, _)| *n >= named),
+        EVIDENCE_CHARS / 2,
+    );
+    take(
+        &mut lines.iter().filter(|(n, _)| *n < wanted),
         EVIDENCE_CHARS * 2 / 3,
+    );
+    take(
+        &mut lines.iter().filter(|(n, _)| *n >= wanted),
+        EVIDENCE_CHARS,
     );
     take(&mut lines.iter(), EVIDENCE_CHARS);
     let kept = lines.iter().filter(|(n, _)| shown.contains(n));
@@ -348,17 +365,29 @@ mod tests {
             text: "x".repeat(len),
         };
         let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
-        let (text, shown) = evidence_block(&first, false, 9);
+        let (text, shown) = evidence_block(&first, false, 9, u32::MAX);
         assert_eq!(shown, [1, 2, 3, 4, 5]);
         assert!(text.len() <= EVIDENCE_CHARS && text.starts_with("[1] (p. 1) "));
         // Found because the model asked: shown, in the order of the numbers.
         let mut more = first.clone();
         more.push(piece(9, 500));
-        let (text, shown) = evidence_block(&more, false, 9);
+        let (text, shown) = evidence_block(&more, false, 9, u32::MAX);
         assert_eq!(shown, [1, 2, 3, 4, 5, 9]);
         assert!(text.contains("\n[9] ("));
+        // Much found by asking does not push out the best of the first.
+        let mut more = first.clone();
+        more.extend((9..=14).map(|n| piece(n, 700)));
+        let (_, shown) = evidence_block(&more, false, 9, u32::MAX);
+        assert_eq!(shown, [1, 2, 3, 9, 10, 11, 12]);
+        // A long table the question names is shown, however much else was found.
+        more.push(piece(15, 1900));
+        let (_, shown) = evidence_block(&more, false, 9, u32::MAX);
+        assert!(!shown.contains(&15));
+        let (text, shown) = evidence_block(&more, false, 9, 15);
+        assert_eq!(shown, [1, 2, 3, 9, 15]);
+        assert!(text.len() <= EVIDENCE_CHARS);
         // A long one does not hide the shorter ones after it.
-        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9);
+        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9, u32::MAX);
         assert_eq!(shown, [2]);
     }
 

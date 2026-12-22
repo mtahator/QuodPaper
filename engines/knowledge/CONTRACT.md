@@ -53,7 +53,7 @@ Error kinds: `nothing_to_find`, `no_text` (a paper without any text), `not_index
 - Made from the digest's sections (the same cutting: outline, else headings, else pages; running heads and feet left out): sentences are gathered into passages of about **700 characters** (never past a section's end, never cutting a sentence), the last sentence of one passage repeated at the start of the next.
 - **Evidence is positional.** Every passage is located on its pages (below); one that cannot be located is not indexed. `quads` are its lines, in reading order.
 - **Kind** (no model): `definition` when a sentence defines ("X is defined as", "we define", "X denotes", "let X be", "X, which we call", "long form (ABBR)"); else `method` in method and data sections; `result` in results, discussion and conclusion sections, or where a sentence reports a measured number ("achieves 93.1 %", "reduced by 12 %"); else `text`.
-- Chunker version `CHUNKER = 1`; passages of an older chunker are made again.
+- Chunker version `CHUNKER = 4`; passages of an older chunker are made again.
 
 ## Indexes (KNO.3, ADR-008)
 - **`TextIndex` port**, adapter tantivy (BM25, English stemming; symbols kept as written and also with notation folded the way `document.search` folds it, `C_p` = `Cp`). **`VectorIndex` port**, adapter exact (f16 vectors in one array, brute-force dot products, recall 1.0). An approximate adapter only above ~1M vectors.

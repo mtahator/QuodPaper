@@ -876,7 +876,7 @@ impl Knowledge {
         // without looking further (each look reads every passage again).
         let rounds = if read_sections { 0 } else { TOOLS };
         let step = PROMPTS.get("chat.step")?;
-        // What is found from here on was asked for: it is shown before the first passages.
+        // What is found from here on was asked for: it is shown after the best of the first.
         let wanted = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
         for _ in 0..rounds {
             // Nothing in the papers, only web texts: straight to the answer.
@@ -886,7 +886,7 @@ impl Knowledge {
             let mut msgs = vec![Message::system(step.system.as_str())];
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
-            let (data, _) = evidence_block(&evs(&found), several, wanted);
+            let (data, _) = evidence_block(&evs(&found), several, wanted, u32::MAX);
             let ask = Ask::messages("chat.step", msgs)
                 .data(data)
                 .schema(step_schema())
@@ -979,6 +979,8 @@ impl Knowledge {
             }
         }
         // 3. The tables the passages lie on, and those the question names, cell by cell.
+        // One the question names and no passage lies on is added after all others.
+        let named = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
         self.with_tables(cx, &question, &items, &mut found).await;
         let has_tables = found.iter().any(|f| !f.tables.is_empty());
         // 4. The answer, streamed.
@@ -1011,7 +1013,7 @@ impl Knowledge {
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
-        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted);
+        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted, named);
         let ask = Ask::messages("chat.answer", msgs)
             .data(format!("{data}{}", web_block(&web)))
             .tokens(base.tokens.unwrap_or(600))
