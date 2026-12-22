@@ -1,0 +1,217 @@
+{
+  "command": "workspace.zotero_library",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `workspace.zotero_library`: where to read.",
+    "properties": {
+      "data_dir": {
+        "default": null,
+        "description": "Zotero's data folder: a copy of its `zotero.sqlite` is read. Without it, the running\nZotero is asked.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "title": "ZoteroSource",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "ZoteroCollection": {
+        "description": "A Zotero collection.",
+        "properties": {
+          "items": {
+            "description": "Items directly in it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Key.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name.",
+            "type": "string"
+          },
+          "parent": {
+            "description": "The collection it is in.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ZoteroFrom": {
+        "description": "Where a Zotero library was read from.",
+        "oneOf": [
+          {
+            "const": "api",
+            "description": "The running Zotero's local API.",
+            "type": "string"
+          },
+          {
+            "const": "copy",
+            "description": "A copy of `zotero.sqlite`.",
+            "type": "string"
+          }
+        ]
+      },
+      "ZoteroItem": {
+        "description": "A Zotero item (not an attachment or a note).",
+        "properties": {
+          "authors": {
+            "description": "Authors, \"Family, Given\" (or a single name).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "citekey": {
+            "description": "Citation key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "collections": {
+            "description": "Keys of the collections it is in.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "container": {
+            "description": "Journal, proceedings or book title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "doi": {
+            "description": "DOI.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue": {
+            "description": "Issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Key.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Zotero's item type (`journalArticle`, `book`, …).",
+            "type": "string"
+          },
+          "pages": {
+            "description": "Pages.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pdf": {
+            "description": "Where its first PDF is on this computer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "description": "Tags.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Web address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "volume": {
+            "description": "Volume.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "description": "Year.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "title",
+          "authors",
+          "tags",
+          "collections"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `workspace.zotero_library`.",
+    "properties": {
+      "collections": {
+        "description": "Collections.",
+        "items": {
+          "$ref": "#/$defs/ZoteroCollection"
+        },
+        "type": "array"
+      },
+      "from": {
+        "$ref": "#/$defs/ZoteroFrom",
+        "description": "Where it was read from."
+      },
+      "items": {
+        "description": "Items.",
+        "items": {
+          "$ref": "#/$defs/ZoteroItem"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "from",
+      "collections",
+      "items"
+    ],
+    "title": "ZoteroLibrary",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Zotero's collections and items, read from the running Zotero or a copy of its database"
+}

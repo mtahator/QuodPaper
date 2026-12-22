@@ -1,0 +1,65 @@
+{
+  "command": "workspace.zotero_status",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "output": {
+    "$defs": {
+      "ZoteroApi": {
+        "description": "Whether Zotero's local API answers.",
+        "oneOf": [
+          {
+            "const": "on",
+            "description": "Zotero runs and its local API answers.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "Zotero runs but *Allow other applications on this computer to communicate with Zotero* is off.",
+            "type": "string"
+          },
+          {
+            "const": "not_running",
+            "description": "Nothing answers: Zotero is not running.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `workspace.zotero_status`.",
+    "properties": {
+      "api": {
+        "$ref": "#/$defs/ZoteroApi",
+        "description": "The local API."
+      },
+      "better_bibtex": {
+        "description": "Better BibTeX answers (citation keys).",
+        "type": "boolean"
+      },
+      "data_dir": {
+        "description": "Zotero's data folder, when one with `zotero.sqlite` is in the usual place.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "api",
+      "better_bibtex"
+    ],
+    "title": "ZoteroStatus",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Whether Zotero can be read: its local API, Better BibTeX, its data folder"
+}

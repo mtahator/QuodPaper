@@ -1,0 +1,180 @@
+{
+  "command": "document.set_reference_fixes",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      },
+      "ReferenceFix": {
+        "description": "Fields of a reference entry read by the language model where the rules could not (plan\n2026-12-12 A6 c). Each field was checked to be in the entry's text.",
+        "properties": {
+          "authors": {
+            "default": [],
+            "description": "Authors as printed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The entry (`Reference::index`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "made_ms": {
+            "description": "When, milliseconds since 1970.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "description": "Model that read them.",
+            "type": "string"
+          },
+          "title": {
+            "default": null,
+            "description": "Title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "default": null,
+            "description": "Year.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "model",
+          "made_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `document.set_reference_fixes`: the file's fixes (an empty list removes them all).",
+    "properties": {
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The file."
+      },
+      "fixes": {
+        "description": "Every fix of the file.",
+        "items": {
+          "$ref": "#/$defs/ReferenceFix"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "file",
+      "fixes"
+    ],
+    "title": "SetReferenceFixes",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "ReferenceFix": {
+        "description": "Fields of a reference entry read by the language model where the rules could not (plan\n2026-12-12 A6 c). Each field was checked to be in the entry's text.",
+        "properties": {
+          "authors": {
+            "default": [],
+            "description": "Authors as printed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The entry (`Reference::index`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "made_ms": {
+            "description": "When, milliseconds since 1970.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "description": "Model that read them.",
+            "type": "string"
+          },
+          "title": {
+            "default": null,
+            "description": "Title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "default": null,
+            "description": "Year.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "model",
+          "made_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/ReferenceFix"
+    },
+    "title": "Array_of_ReferenceFix",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Keep the fields of reference entries read by the language model (an empty list removes them)"
+}

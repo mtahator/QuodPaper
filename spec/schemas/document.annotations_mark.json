@@ -1,0 +1,284 @@
+{
+  "command": "document.annotations_mark",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `document.annotations_mark`: name a step, or take its name off.",
+    "properties": {
+      "name": {
+        "description": "The name (at most 80 characters); missing or empty takes the mark off.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      },
+      "step": {
+        "description": "The step (0: the paper as it was first opened).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "paper",
+      "step"
+    ],
+    "title": "MarkStep",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "AnnotationKind": {
+        "description": "What an annotation is. Each maps to one standard PDF subtype (ADR-006).",
+        "oneOf": [
+          {
+            "const": "highlight",
+            "description": "Text mark-up: `/Highlight`.",
+            "type": "string"
+          },
+          {
+            "const": "underline",
+            "description": "Text mark-up: `/Underline`.",
+            "type": "string"
+          },
+          {
+            "const": "strike_out",
+            "description": "Text mark-up: `/StrikeOut`.",
+            "type": "string"
+          },
+          {
+            "const": "squiggly",
+            "description": "Text mark-up: `/Squiggly`.",
+            "type": "string"
+          },
+          {
+            "const": "note",
+            "description": "A note (sticky note) at a point: `/Text`. Replies are notes with a `parent`.",
+            "type": "string"
+          },
+          {
+            "const": "free_text",
+            "description": "Text drawn on the page: `/FreeText`.",
+            "type": "string"
+          },
+          {
+            "const": "ink",
+            "description": "Free-hand drawing: `/Ink`.",
+            "type": "string"
+          },
+          {
+            "const": "rectangle",
+            "description": "`/Square`.",
+            "type": "string"
+          },
+          {
+            "const": "ellipse",
+            "description": "`/Circle`.",
+            "type": "string"
+          },
+          {
+            "const": "line",
+            "description": "`/Line`.",
+            "type": "string"
+          },
+          {
+            "const": "arrow",
+            "description": "`/Line` with an arrowhead at the end.",
+            "type": "string"
+          }
+        ]
+      },
+      "HistoryStep": {
+        "description": "One step of a paper's history: one edit.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/StepAction",
+            "description": "What it did."
+          },
+          "at_ms": {
+            "description": "When.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changes": {
+            "description": "Annotations it changed.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The annotation to go to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AnnotationKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of its first annotation."
+          },
+          "page": {
+            "description": "Its page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "parent": {
+            "description": "The step it was made on (0: the paper as it was first opened).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "step": {
+            "description": "Its number (from 1).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "description": "Its words: the marked text, else the note (at most 160 characters).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "parent",
+          "at_ms",
+          "changes",
+          "action",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "StepAction": {
+        "description": "What a step did.",
+        "oneOf": [
+          {
+            "const": "added",
+            "description": "One or more annotations were added.",
+            "type": "string"
+          },
+          {
+            "const": "removed",
+            "description": "One or more were removed.",
+            "type": "string"
+          },
+          {
+            "const": "changed",
+            "description": "One or more were changed.",
+            "type": "string"
+          },
+          {
+            "const": "several",
+            "description": "Some of each.",
+            "type": "string"
+          }
+        ]
+      },
+      "StepMark": {
+        "description": "A name given to a step.",
+        "properties": {
+          "at_ms": {
+            "description": "When it was given.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "name",
+          "at_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `document.annotations_history`: every step (a tree: a step's parent may have other\nchildren, the branches), where the paper is now, and the marks.",
+    "properties": {
+      "head": {
+        "description": "The step the annotations are at now (0: as first opened).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "marks": {
+        "description": "Marks, oldest first.",
+        "items": {
+          "$ref": "#/$defs/StepMark"
+        },
+        "type": "array"
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      },
+      "redo": {
+        "description": "The step Redo goes to, if any.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "steps": {
+        "description": "Every step, oldest first.",
+        "items": {
+          "$ref": "#/$defs/HistoryStep"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "paper",
+      "head",
+      "steps",
+      "marks"
+    ],
+    "title": "AnnotationHistory",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Name a step of a paper's annotation history, or take its name off"
+}

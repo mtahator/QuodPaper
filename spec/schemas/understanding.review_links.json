@@ -1,0 +1,143 @@
+{
+  "command": "understanding.review_links",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `understanding.review_links`.",
+    "properties": {
+      "background": {
+        "default": false,
+        "description": "Run as background work, giving way to a person's questions.",
+        "type": "boolean"
+      },
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The paper's file."
+      },
+      "pages": {
+        "description": "Only these pages (all when left out).",
+        "items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "title": "ReviewLinks",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `understanding.review_links`: what the model did to the links.",
+    "properties": {
+      "added": {
+        "description": "Citations the rules had missed and the model found.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "changed": {
+        "description": "Links pointed at another entry (asked twice, the same answer both times).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "checked": {
+        "description": "Links asked about.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "kept": {
+        "description": "Links the model agreed with.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "model": {
+        "description": "Model that answered.",
+        "type": "string"
+      },
+      "repaired": {
+        "description": "Reference entries whose authors, year or title the model read (each field found in the\nentry's text), kept as `document.set_reference_fixes`.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "total_ms": {
+        "description": "Total time in milliseconds.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "unsure": {
+        "description": "Links the model doubted without a better answer.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "checked",
+      "kept",
+      "changed",
+      "added",
+      "unsure",
+      "repaired",
+      "model",
+      "total_ms"
+    ],
+    "title": "LinksReviewed",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The language model checks the paper's citation links and finds missed ones; corrections are kept as link overrides"
+}

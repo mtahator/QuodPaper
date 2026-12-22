@@ -1,0 +1,67 @@
+{
+  "command": "workspace.set_air_gap",
+  "input": {
+    "$defs": {
+      "CollectionId": {
+        "description": "A collection of papers.\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `workspace.set_air_gap`: one paper or one folder.",
+    "properties": {
+      "collection": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A folder (and everything in it)."
+      },
+      "on": {
+        "description": "Kept offline or not.",
+        "type": "boolean"
+      },
+      "paper": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PaperId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "A paper."
+      }
+    },
+    "required": [
+      "on"
+    ],
+    "title": "SetAirGap",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Keep a paper or a folder offline (its text stays on this computer), or stop"
+}

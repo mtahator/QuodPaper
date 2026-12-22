@@ -1,0 +1,127 @@
+{
+  "command": "understanding.translate",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `understanding.translate`.",
+    "properties": {
+      "file": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/BlobRef"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The paper's file and the page the text is on: the language of the page tells that of a\nselection of two words."
+      },
+      "page": {
+        "description": "See `file`.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "paper": {
+        "description": "The paper it is from (for where its text may go).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "text": {
+        "description": "The selected text.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "TranslateRequest",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `understanding.translate`.",
+    "properties": {
+      "english": {
+        "description": "It was English already; nothing was translated. Told by code, not by the model.",
+        "type": "boolean"
+      },
+      "from": {
+        "description": "The language it was in, in English (`French`).",
+        "type": "string"
+      },
+      "lost_numbers": {
+        "default": [],
+        "description": "Numbers of the selection that are not in the translation (it should be read with care).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "model": {
+        "description": "The model that translated; empty when it was English already and none was asked.",
+        "type": "string"
+      },
+      "text": {
+        "description": "The text in English (the text itself when it is English already).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text",
+      "from",
+      "english",
+      "model"
+    ],
+    "title": "Translation",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Translate a selection into English with the model; numbers lost in it are named"
+}

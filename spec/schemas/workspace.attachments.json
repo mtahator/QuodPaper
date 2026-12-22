@@ -1,0 +1,152 @@
+{
+  "command": "workspace.attachments",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `workspace.attachments`.",
+    "properties": {
+      "paper": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PaperId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "One paper's; all of them when missing."
+      }
+    },
+    "title": "AttachmentsQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "Attachment": {
+        "description": "A file attached to a paper.",
+        "properties": {
+          "added_ms": {
+            "description": "When it was attached (ms since 1970).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "as_paper": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PaperId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A PDF: the paper of the library that holds it."
+          },
+          "file": {
+            "$ref": "#/$defs/BlobRef",
+            "description": "The stored file."
+          },
+          "kind": {
+            "$ref": "#/$defs/AttachmentKind",
+            "description": "What it is."
+          },
+          "name": {
+            "description": "Its file name (\"Supplementary Data 1.csv\").",
+            "type": "string"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper it belongs to."
+          }
+        },
+        "required": [
+          "paper",
+          "file",
+          "name",
+          "kind",
+          "added_ms"
+        ],
+        "type": "object"
+      },
+      "AttachmentKind": {
+        "description": "What an attached file is.",
+        "oneOf": [
+          {
+            "const": "pdf",
+            "description": "A PDF, kept as a paper of the library (`as_paper`).",
+            "type": "string"
+          },
+          {
+            "const": "csv",
+            "description": "Comma-separated values.",
+            "type": "string"
+          },
+          {
+            "const": "tsv",
+            "description": "Tab-separated values.",
+            "type": "string"
+          }
+        ]
+      },
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/Attachment"
+    },
+    "title": "Array_of_Attachment",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The files attached to a paper, or to every paper"
+}

@@ -1,0 +1,193 @@
+{
+  "command": "knowledge.kept_outline",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.kept_outline`.",
+    "properties": {
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "KeptOutlineRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "AiOutline": {
+        "description": "Output of `knowledge.outline`.",
+        "properties": {
+          "kept": {
+            "default": false,
+            "description": "Kept from before (not made now).",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "The model that wrote it.",
+            "type": "string"
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "sections": {
+            "description": "Key sections, in reading order; empty when nothing could be quoted.",
+            "items": {
+              "$ref": "#/$defs/OutlineSection"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "paper",
+          "sections",
+          "model"
+        ],
+        "type": "object"
+      },
+      "OutlineSection": {
+        "description": "A key section of the AI outline.",
+        "properties": {
+          "bullets": {
+            "description": "2–4 bullets (fewer when the others' quotes did not stand).",
+            "items": {
+              "$ref": "#/$defs/QuotedPoint"
+            },
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based first page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "The section's heading.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "page",
+          "bullets"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "QuotedPoint": {
+        "description": "A point with the paper's words it rests on.",
+        "properties": {
+          "details": {
+            "description": "More about it (Quick Read answers); empty when there is none.",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page of the passage.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quads": {
+            "default": [],
+            "description": "Where the passage is.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "The paper's words, exactly as printed.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The point, short.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "quote",
+          "page"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+      {
+        "$ref": "#/$defs/AiOutline"
+      },
+      {
+        "type": "null"
+      }
+    ],
+    "title": "Nullable_AiOutline"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The AI outline kept with a paper, if there is one; nothing is made"
+}

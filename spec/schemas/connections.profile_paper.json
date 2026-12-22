@@ -1,0 +1,116 @@
+{
+  "command": "connections.profile_paper",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.profile_paper` input.",
+    "properties": {
+      "force": {
+        "default": false,
+        "description": "Make it again even when the kept one is current.",
+        "type": "boolean"
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "PaperProfileRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "What a profile holds, in numbers (`connections.profile_paper` output).",
+    "properties": {
+      "embedder": {
+        "default": null,
+        "description": "The embedding model of the vectors.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "equations": {
+        "description": "Equations that signed.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "made_ms": {
+        "description": "When it was made (Unix ms).",
+        "format": "int64",
+        "type": "integer"
+      },
+      "mentions": {
+        "description": "Method mentions.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      },
+      "paragraphs": {
+        "description": "Paragraphs kept.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "unembedded": {
+        "default": 0,
+        "description": "Paragraphs the embedding model refused even cut short: they have no vector (design §20.5).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "vectors": {
+        "description": "Paragraph vectors (0 without an embedding model).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "version": {
+        "description": "[`PROFILE_VERSION`] it was made with.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "paper",
+      "version",
+      "paragraphs",
+      "vectors",
+      "equations",
+      "mentions",
+      "made_ms"
+    ],
+    "title": "PaperProfileInfo",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Profile one paper (paragraphs, equations, methods, sources) and make the connections again"
+}

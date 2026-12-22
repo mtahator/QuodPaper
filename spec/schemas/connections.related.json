@@ -1,0 +1,486 @@
+{
+  "command": "connections.related",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.related` input.",
+    "properties": {
+      "limit": {
+        "default": null,
+        "description": "At most this many edges (10 by default, at most 100).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "RelatedQuery",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "Channel": {
+        "description": "A candidate finder (design §10.1).",
+        "oneOf": [
+          {
+            "const": "equation",
+            "description": "The same or a close equation signature.",
+            "type": "string"
+          },
+          {
+            "const": "method",
+            "description": "The same method node.",
+            "type": "string"
+          },
+          {
+            "const": "meaning",
+            "description": "Close paragraphs of the same role.",
+            "type": "string"
+          },
+          {
+            "const": "abstract",
+            "description": "Close field-neutral method cards.",
+            "type": "string"
+          },
+          {
+            "const": "words",
+            "description": "Shared rare terms and symbols.",
+            "type": "string"
+          },
+          {
+            "const": "quantities",
+            "description": "The same physical quantities and dimensions.",
+            "type": "string"
+          },
+          {
+            "const": "data",
+            "description": "The same data and tools.",
+            "type": "string"
+          },
+          {
+            "const": "sources",
+            "description": "The same sources, or a citation.",
+            "type": "string"
+          }
+        ]
+      },
+      "ChannelScore": {
+        "description": "The score one channel gave an edge.",
+        "properties": {
+          "channel": {
+            "$ref": "#/$defs/Channel",
+            "description": "The channel."
+          },
+          "score": {
+            "description": "Its calibrated score, 0–1.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "channel",
+          "score"
+        ],
+        "type": "object"
+      },
+      "ConnectionEvidence": {
+        "description": "One quote behind an edge.",
+        "properties": {
+          "page": {
+            "default": null,
+            "description": "The page (1-based), when it is in a paper.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "paper": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PaperId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The paper it is in, when it is in one."
+          },
+          "quote": {
+            "description": "The words, as they are in the text.",
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/$defs/Side",
+            "description": "Which side it stands for."
+          },
+          "source": {
+            "$ref": "#/$defs/EvidenceSource",
+            "description": "Where the quote comes from."
+          }
+        },
+        "required": [
+          "side",
+          "source",
+          "quote"
+        ],
+        "type": "object"
+      },
+      "ConnectionShared": {
+        "description": "One thing two papers share, behind an edge (design §19): a method, an equation, a term of\ntheir texts, their closest sections, or their sources.",
+        "properties": {
+          "a": {
+            "default": null,
+            "description": "How paper `a` writes it, when that differs from `name` or says more (its own name of a\nmethod, the equation as it gives it, its section).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "b": {
+            "default": null,
+            "description": "How paper `b` writes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "$ref": "#/$defs/Channel",
+            "description": "The channel that found it."
+          },
+          "cites": {
+            "default": false,
+            "description": "For sources: one paper cites the other.",
+            "type": "boolean"
+          },
+          "count": {
+            "default": 0,
+            "description": "For sources: how many references both list.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "What it is: the method's name, the equation's name, the term. Empty for the closest\nsections (`a` and `b` name them) and for sources.",
+            "type": "string"
+          },
+          "relation": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Relation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For two related methods, or two forms of an equation: how `a`'s stands to `b`'s."
+          },
+          "score": {
+            "description": "How much it counts, 0–1.",
+            "format": "double",
+            "type": "number"
+          },
+          "steps": {
+            "default": [],
+            "description": "For an equation: the special cases taken until the two forms are one, in words\n(\"steady state\"); empty when they are the same form.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel",
+          "name",
+          "score"
+        ],
+        "type": "object"
+      },
+      "Edge": {
+        "description": "A typed connection between two papers.",
+        "properties": {
+          "a": {
+            "$ref": "#/$defs/PaperId",
+            "description": "One paper."
+          },
+          "b": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The other paper."
+          },
+          "channels": {
+            "default": [],
+            "description": "What each channel found.",
+            "items": {
+              "$ref": "#/$defs/ChannelScore"
+            },
+            "type": "array"
+          },
+          "confidence": {
+            "description": "0–1.",
+            "format": "double",
+            "type": "number"
+          },
+          "evidence": {
+            "default": [],
+            "description": "The quotes on both sides.",
+            "items": {
+              "$ref": "#/$defs/ConnectionEvidence"
+            },
+            "type": "array"
+          },
+          "explanation": {
+            "default": null,
+            "description": "The one sentence shown on hover, when it passed its check.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explanation_dropped": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ExplanationDropped"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the model's sentence was not kept, when it was asked and none was (design §20.7)."
+          },
+          "id": {
+            "description": "Stable id of the edge.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/$defs/EdgeKind",
+            "description": "The type."
+          },
+          "shared": {
+            "default": [],
+            "description": "What the two papers share, the strongest first (design §19).",
+            "items": {
+              "$ref": "#/$defs/ConnectionShared"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "a",
+          "b",
+          "kind",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "EdgeKind": {
+        "description": "The type of a connection (design §10.3), strongest kinds first.",
+        "oneOf": [
+          {
+            "const": "same_equation",
+            "description": "The signatures match, or match after a named reduction.",
+            "type": "string"
+          },
+          {
+            "const": "same_method_other_names",
+            "description": "One method node (or equivalent nodes), with different names in the two papers.",
+            "type": "string"
+          },
+          {
+            "const": "same_method",
+            "description": "One method node, the same name.",
+            "type": "string"
+          },
+          {
+            "const": "special_case",
+            "description": "One paper's method is a special case or a generalisation of the other's.",
+            "type": "string"
+          },
+          {
+            "const": "method_applied_to_problem",
+            "description": "One paper's method solves the other paper's problem.",
+            "type": "string"
+          },
+          {
+            "const": "same_problem",
+            "description": "The problem fields of the cards match.",
+            "type": "string"
+          },
+          {
+            "const": "cross_field_analogy",
+            "description": "The cards are close, the fields of use differ, and no stronger type applies.",
+            "type": "string"
+          },
+          {
+            "const": "shared_data",
+            "description": "The same dataset, software, benchmark or reference genome.",
+            "type": "string"
+          },
+          {
+            "const": "shared_source",
+            "description": "The same source behind a method, or one paper cites the other.",
+            "type": "string"
+          },
+          {
+            "const": "related",
+            "description": "Only meaning or words.",
+            "type": "string"
+          }
+        ]
+      },
+      "EvidenceSource": {
+        "description": "Where a quote comes from.",
+        "oneOf": [
+          {
+            "const": "paper",
+            "description": "A paper of the library.",
+            "type": "string"
+          },
+          {
+            "const": "pack",
+            "description": "A knowledge pack page.",
+            "type": "string"
+          },
+          {
+            "const": "source",
+            "description": "A source read for a method (a shadow paper).",
+            "type": "string"
+          },
+          {
+            "const": "known",
+            "description": "A relation between two methods the engine knows without a pack (design §19.3).",
+            "type": "string"
+          }
+        ]
+      },
+      "ExplanationDropped": {
+        "description": "Why an explanation was not kept (design §20.7).",
+        "oneOf": [
+          {
+            "const": "not_related",
+            "description": "The model found that the quotes do not show the connection.",
+            "type": "string"
+          },
+          {
+            "const": "no_sentence",
+            "description": "The model wrote no sentence.",
+            "type": "string"
+          },
+          {
+            "const": "too_long",
+            "description": "The sentence was too long.",
+            "type": "string"
+          },
+          {
+            "const": "no_quotes",
+            "description": "The sentence named no quote it rests on.",
+            "type": "string"
+          },
+          {
+            "const": "unknown_quote",
+            "description": "It named a quote that was not given.",
+            "type": "string"
+          },
+          {
+            "const": "made_up_quote",
+            "description": "It put words in quotation marks that no quote has.",
+            "type": "string"
+          },
+          {
+            "const": "unreadable",
+            "description": "The answer was not complete JSON (cut off, or not JSON).",
+            "type": "string"
+          }
+        ]
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "Relation": {
+        "description": "How one method node stands to another (design §7).",
+        "oneOf": [
+          {
+            "const": "equivalent",
+            "description": "The same method under another name.",
+            "type": "string"
+          },
+          {
+            "const": "special_case_of",
+            "description": "A special case of the other.",
+            "type": "string"
+          },
+          {
+            "const": "generalisation_of",
+            "description": "A generalisation of the other.",
+            "type": "string"
+          },
+          {
+            "const": "variant_of",
+            "description": "A close method that differs in a named way.",
+            "type": "string"
+          },
+          {
+            "const": "same_family",
+            "description": "Only the meaning is close.",
+            "type": "string"
+          }
+        ]
+      },
+      "Side": {
+        "description": "Which side of an edge a piece of evidence is on.",
+        "oneOf": [
+          {
+            "const": "a",
+            "description": "Paper `a`.",
+            "type": "string"
+          },
+          {
+            "const": "b",
+            "description": "Paper `b`.",
+            "type": "string"
+          },
+          {
+            "const": "node",
+            "description": "The method node both papers meet at.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/Edge"
+    },
+    "title": "Array_of_Edge",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The strongest connections of one paper"
+}

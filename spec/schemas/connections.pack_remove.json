@@ -1,0 +1,31 @@
+{
+  "command": "connections.pack_remove",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`connections.pack_remove` input.",
+    "properties": {
+      "id": {
+        "description": "The pack's id.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "title": "PackRemoveRequest",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "destructive"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Remove an installed knowledge pack"
+}
