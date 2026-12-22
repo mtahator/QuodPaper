@@ -87,7 +87,11 @@ async fn glossary(pages: [&'static str; 2]) -> Glossary {
 #[tokio::test]
 async fn an_entry_after_non_ascii_text_has_its_own_page() {
     let g = glossary(GREEK).await;
-    let got: Vec<(&str, u32)> = g.entries.iter().map(|e| (e.term.as_str(), e.page)).collect();
+    let got: Vec<(&str, u32)> = g
+        .entries
+        .iter()
+        .map(|e| (e.term.as_str(), e.page))
+        .collect();
     assert_eq!(got, [("PVC", 2)]);
     assert!((g.entries[0].y - 100.0).abs() < 0.5, "{}", g.entries[0].y);
 }

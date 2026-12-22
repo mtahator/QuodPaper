@@ -2,16 +2,16 @@
 //! the numbers the translation lost, so the person knows to read it with care.
 
 use ep_bus::{CommandError, Cx};
+use ep_inference_client::{Ask, Said};
 use ep_understanding_contract::{TranslateRequest, Translation, errors};
 use ep_understanding_core::translate::numbers_lost;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{Understanding, failed};
+use super::Understanding;
+use super::prompts::asked;
 
 /// Most characters translated at once.
 const MOST: usize = 4_000;
-
-const SYSTEM: &str = "You translate a passage from a research paper into plain, faithful English. Keep every number, unit, symbol, name and citation exactly as written. Do not explain, shorten or add anything. Name the language the passage is in, in English. If the passage is English already, say so and give it back unchanged.";
 
 impl Understanding {
     /// The selection in English.
@@ -23,12 +23,15 @@ impl Understanding {
         cx: &Cx,
         i: TranslateRequest,
     ) -> Result<Translation, CommandError> {
-        let text = i.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = ep_text::squash(&i.text);
         if text.is_empty() {
-            return Err(failed(errors::EMPTY_SELECTION, "select some text first"));
+            return Err(CommandError::failed(
+                errors::EMPTY_SELECTION,
+                "select some text first",
+            ));
         }
         if text.chars().count() > MOST {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::TOO_LARGE,
                 format!("select at most {MOST} characters"),
             ));
@@ -44,17 +47,15 @@ impl Understanding {
             "additionalProperties": false
         });
         let tokens = u32::try_from(text.chars().count() / 2 + 200).unwrap_or(2_200);
-        let (v, model) = self
-            .ask(
-                cx,
-                "translate.selection",
-                SYSTEM,
-                "Translate the passage in the data.".into(),
-                text.clone(),
-                schema,
-                tokens,
-            )
-            .await?;
+        let ask = Ask::prompt(
+            "translate.selection",
+            asked("translate.selection"),
+            "Translate the passage in the data.",
+        )
+        .data(text.clone())
+        .schema(schema)
+        .tokens(tokens);
+        let Said { value: v, model } = self.model.json::<Value>(cx, ask).await?;
         let english = v["english"].as_bool().unwrap_or(false);
         let from = v["language"]
             .as_str()
@@ -71,7 +72,10 @@ impl Understanding {
                 .to_string()
         };
         if out.is_empty() {
-            return Err(failed("bad_output", "the model gave no translation"));
+            return Err(CommandError::failed(
+                "bad_output",
+                "the model gave no translation",
+            ));
         }
         Ok(Translation {
             lost_numbers: numbers_lost(&text, &out),

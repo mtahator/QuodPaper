@@ -1,7 +1,8 @@
 //! A streamed draft and its check: the way every explanation is made (spike S3).
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Stream};
+use ep_inference_client::Ask;
+use ep_inference_contract::LlmResponse;
 use ep_understanding_contract::{ExplainStatus, events};
 use ep_understanding_core::{numbers, written};
 use serde_json::json;
@@ -75,59 +76,37 @@ fn correction(said: &str) -> Option<&str> {
     (text.split_whitespace().count() >= 8 && !about_the_draft).then_some(text)
 }
 
-/// A task that ends with its owner.
-struct Forward(tokio::task::JoinHandle<()>);
-
-impl Drop for Forward {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 impl Understanding {
     /// Ask for a draft; it streams as `understanding.explaining`.
     pub(crate) async fn draft(&self, cx: &Cx, d: Draft<'_>) -> Result<LlmResponse, CommandError> {
         let draft_id = d.id.map(|s| format!("{s}:draft"));
-        let _forward = draft_id.as_ref().and_then(|did| {
-            let mut sub = self.bus().ok()?.events().subscribe("inference.token");
-            let (did, id) = (did.clone(), d.id.unwrap_or_default().to_string());
-            let mut text = d.prefill.clone().unwrap_or_default();
-            let bus = self.bus.read().clone();
-            let clock = cx.clock.clone();
-            let latex = d.latex;
-            Some(Forward(tokio::spawn(async move {
-                while let ep_bus::Recv::Event(e) = sub.recv().await {
-                    if e.data["id"] != did.as_str() {
-                        continue;
-                    }
-                    text.push_str(e.data["text"].as_str().unwrap_or_default());
-                    if let Some(bus) = bus.upgrade() {
-                        bus.events().publish(
-                            events::EXPLAINING,
-                            json!({ "id": id, "phase": "draft", "text": if latex { text.clone() } else { written::written_so_far(&text) } }),
-                            clock.now_ms(),
-                        );
-                    }
-                }
-            })))
-        });
         let latex = d.latex;
-        let mut req = LlmRequest::new(
-            d.task,
-            vec![Message::system(d.system), Message::user(d.question)],
-        );
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(d.data);
-        req.prefill = d.prefill;
-        req.limits.max_tokens = d.tokens;
-        req.stream = draft_id.map(|id| Stream { id });
-        let mut said: LlmResponse = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await?;
+        let _forward = draft_id.as_ref().and_then(|did| {
+            let id = d.id.unwrap_or_default().to_string();
+            let mut text = d.prefill.clone().unwrap_or_default();
+            let (link, cx) = (self.link().clone(), cx.clone());
+            self.model
+                .tokens(did.clone(), move |piece| {
+                    text.push_str(piece);
+                    let shown = if latex {
+                        text.clone()
+                    } else {
+                        written::written_so_far(&text)
+                    };
+                    link.publish(
+                        &cx,
+                        events::EXPLAINING,
+                        json!({ "id": id, "phase": "draft", "text": shown }),
+                    );
+                })
+                .ok()
+        });
+        let ask = Ask::new(d.task, d.system, d.question)
+            .data(d.data)
+            .prefill(d.prefill)
+            .tokens(d.tokens)
+            .stream(draft_id);
+        let mut said = self.model.text(cx, ask).await?;
         if !latex {
             said.content = written::written(&said.content);
         }
@@ -144,17 +123,8 @@ impl Understanding {
         data: String,
         tokens: u32,
     ) -> Result<(ExplainStatus, Option<String>), CommandError> {
-        let mut req = LlmRequest::new(task, vec![Message::system(system), Message::user(question)]);
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(data);
-        req.limits.max_tokens = tokens;
-        let said: LlmResponse = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await?;
+        let ask = Ask::new(task, system, question).data(data).tokens(tokens);
+        let said = self.model.text(cx, ask).await?;
         let said = written::written(said.content.trim());
         let said = said.trim();
         Ok(if says_ok(said) {

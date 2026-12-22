@@ -4,6 +4,8 @@
 
 use std::fmt::Write as _;
 
+use ep_text::squash;
+
 use crate::library::Mark;
 
 /// The format written.
@@ -13,10 +15,6 @@ pub enum NotesFormat {
     Markdown,
     /// Typst (`.typ`).
     Typst,
-}
-
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Text made safe inside Typst markup.
@@ -155,8 +153,8 @@ pub fn notes_document(
         NotesFormat::Typst => ("= ", "== "),
     };
     let text = |s: &str| match f {
-        NotesFormat::Markdown => one_line(s),
-        NotesFormat::Typst => typst_text(&one_line(s)),
+        NotesFormat::Markdown => squash(s),
+        NotesFormat::Typst => typst_text(&squash(s)),
     };
     let mut out = format!("{h1}{}\n\n{}\n", text(title), text(reference));
     if !marks.is_empty() {
@@ -166,7 +164,7 @@ pub fn notes_document(
             if let Some(t) = m.text.as_deref().filter(|t| !t.trim().is_empty()) {
                 let _ = write!(out, "“{}” ", text(t));
             }
-            let body = one_line(&m.body);
+            let body = squash(&m.body);
             if !body.is_empty() {
                 let _ = write!(out, "— {} ", text(&body));
             }

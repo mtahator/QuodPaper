@@ -1,7 +1,9 @@
-//! What the model is told: `assets/explain.toml`.
+//! What the model is told: `assets/explain.toml` for explanations, `assets/prompts.toml` for the
+//! questions that are answered in JSON.
 
 use std::sync::LazyLock;
 
+use ep_inference_client::{Prompt, Prompts as Asset};
 use ep_understanding_contract::{Depth, ExplainedKind};
 use serde::Deserialize;
 
@@ -120,9 +122,40 @@ pub(crate) fn prompts() -> &'static Prompts {
     &P
 }
 
+/// The prompt of a task that answers in JSON.
+pub(crate) fn asked(name: &str) -> &'static Prompt {
+    static P: LazyLock<Asset> = LazyLock::new(|| {
+        Asset::read(include_str!("../assets/prompts.toml"))
+            .unwrap_or_else(|_| unreachable!("an asset of this crate, read by a test"))
+    });
+    P.get(name)
+        .unwrap_or_else(|_| unreachable!("a prompt of this asset, read by a test"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_question_has_its_prompt() {
+        for task in [
+            "links.check",
+            "links.confirm",
+            "refs.parse",
+            "links.find",
+            "sort.names",
+            "sort.assign",
+            "table.plan",
+            "methods.card",
+            "translate.selection",
+        ] {
+            let p = asked(task);
+            assert!(
+                p.version >= 1 && p.tokens > 0 && p.system.len() > 80,
+                "{task}"
+            );
+        }
+    }
 
     #[test]
     fn the_asset_is_read_and_the_usual_depth_adds_nothing() {

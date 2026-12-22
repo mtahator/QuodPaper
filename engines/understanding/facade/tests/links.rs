@@ -249,7 +249,10 @@ async fn an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kep
 async fn a_confirmed_change_is_kept_when_a_later_question_fails() {
     // No recording for `links.find`: it fails after the check.
     let replay = Replay::new()
-        .on("links.check", r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"carbon"}]}"#)
+        .on(
+            "links.check",
+            r#"{"answers":[{"item":0,"verdict":"wrong","better":1,"why":"carbon"}]}"#,
+        )
         .on("links.confirm", r#"{"choice":2,"why":"carbon"}"#);
     let (bus, kept, _) = world(replay);
     let r = bus
@@ -273,10 +276,7 @@ async fn a_found_citation_is_placed_in_the_page_itself() {
         .on("links.check", r#"{"answers":[]}"#)
         .on("links.find", r#"{"found":[{"sentence":0,"entry":2}]}"#)
         .on("refs.parse", r#"{"entries":[]}"#);
-    let bus = Arc::new(Bus::new(
-        Arc::new(FakeClock::at(4200)),
-        Arc::new(RandomIds),
-    ));
+    let bus = Arc::new(Bus::new(Arc::new(FakeClock::at(4200)), Arc::new(RandomIds)));
     let (bus, kept, _) = world_of(PAGE, bus, replay);
     let r = review(&bus).await;
     assert_eq!(r.added, 1, "{r:?}");

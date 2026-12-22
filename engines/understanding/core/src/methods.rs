@@ -3,8 +3,10 @@
 //! comparisons — found by code, each with the sentence it stands in. What code does not find may be
 //! asked of the language model, and a line it gives is kept only when its quote stands in the paper.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
+use ep_text::{head, quote, squash};
 use regex::Regex;
 
 /// What a line of the methods card says.
@@ -133,48 +135,44 @@ static PATTERNS: LazyLock<Vec<(Field, Regex)>> = LazyLock::new(|| {
     ]
 });
 
-/// Sentence boundaries around `at`: from after the last ". " before it to the next ". " after.
-fn sentence(chars: &[char], start: usize, end: usize) -> (usize, usize) {
-    let stop = |i: usize| {
-        matches!(chars.get(i), Some('.' | '?' | '!' | ';'))
-            && chars.get(i + 1).is_none_or(|c| c.is_whitespace())
-            // "e.g.", "Fig. 2", "et al.", "v. 2" are not the end of a sentence.
-            && !chars.get(i.wrapping_sub(1)).is_some_and(|c| c.is_ascii_digit() || *c == '.')
-            && !chars.get(i + 2).is_some_and(|c| c.is_ascii_digit() || c.is_lowercase())
+/// The quote of a value at bytes `start..end`: the sentences it stands in (`all`, those of the
+/// text), cut at a `;` too, so that a line of a list of methods is its own quote. Bytes.
+fn quoted(text: &str, all: &[Range<usize>], start: usize, end: usize) -> Range<usize> {
+    let mut a = all
+        .iter()
+        .find(|r| start < r.end)
+        .map_or(start, |r| r.start.min(start));
+    let mut b = all
+        .iter()
+        .rfind(|r| r.start < end)
+        .map_or(end, |r| r.end.max(end));
+    let parts = |s: &str| {
+        s.match_indices(';')
+            .filter(|(i, _)| s[i + 1..].starts_with(char::is_whitespace))
+            .map(|(i, _)| i + 1)
+            .collect::<Vec<_>>()
     };
-    // A paragraph break ends a sentence too; a single line break is only the end of a line.
-    let paragraph = |i: usize| chars[i] == '\n' && chars.get(i + 1) == Some(&'\n');
-    let mut a = start;
-    while a > 0 && !stop(a - 1) && !paragraph(a - 1) {
-        a -= 1;
+    if let Some(i) = parts(&text[a..start]).last() {
+        a = start - text[a + i..start].trim_start().len();
     }
-    while a < start && chars[a].is_whitespace() {
-        a += 1;
+    if let Some(i) = parts(&text[end..b]).first() {
+        b = end + i;
     }
-    let mut b = end;
-    while b < chars.len() && !stop(b) && !paragraph(b) {
-        b += 1;
-    }
-    let b = (b + 1).min(chars.len());
-    if b - a <= QUOTE {
-        return (a, b);
+    if text[a..b].chars().count() <= QUOTE {
+        return a..b;
     }
     // Too long: the words around the value.
     let half = QUOTE / 2;
-    let a2 = start.saturating_sub(half).max(a);
-    let b2 = (end + half).min(b);
-    (a2, b2)
-}
-
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    let from = start - ep_text::tail(&text[a..start], half).len();
+    let to = end + head(&text[end..b], half).len();
+    from..to
 }
 
 /// Every line code finds, in the order of the text, at most a few of each field and one of each
 /// value.
 #[must_use]
 pub fn find(text: &str) -> Vec<Found> {
-    let chars: Vec<char> = text.chars().collect();
+    let all = ep_text::sentences(text);
     // Byte offset → character offset.
     let at_char = |byte: usize| text[..byte].chars().count();
     let mut out: Vec<(Found, usize)> = Vec::new();
@@ -188,17 +186,15 @@ pub fn find(text: &str) -> Vec<Found> {
             {
                 continue;
             }
-            let (s, e) = (at_char(m.start()), at_char(m.end()));
-            let (a, b) = sentence(&chars, s, e);
-            let quote = squash(&chars[a..b].iter().collect::<String>());
+            let range = quoted(text, &all, m.start(), m.end());
             out.push((
                 Found {
                     field: *field,
                     value,
-                    quote,
-                    at: a,
+                    at: at_char(range.start),
+                    quote: squash(&text[range]),
                 },
-                s,
+                at_char(m.start()),
             ));
         }
     }
@@ -206,33 +202,17 @@ pub fn find(text: &str) -> Vec<Found> {
     out.into_iter().map(|(f, _)| f).collect()
 }
 
-/// Whether a quote stands in the text word for word (spaces and line breaks aside).
+/// Whether a quote of some length stands in the text word for word (`ep_text`'s rule: what a
+/// PDF does to a text, such as a word broken at a line end, does not matter).
 #[must_use]
 pub fn stands_in(text: &str, quote: &str) -> bool {
-    let q = squash(quote);
-    q.chars().count() >= 12 && squash(text).contains(&q)
+    squash(quote).chars().count() >= 12 && quote::find(text, quote).is_some()
 }
 
-/// Where a quote stands (characters of the text), spaces aside.
+/// Where a quote stands (characters of the text).
 #[must_use]
 pub fn place_of(text: &str, quote: &str) -> Option<usize> {
-    let words: Vec<&str> = quote.split_whitespace().collect();
-    let first = *words.first()?;
-    let chars: Vec<char> = text.chars().collect();
-    let mut from = 0;
-    while let Some(i) = text[char_to_byte(text, from)..].find(first) {
-        let start = from + text[char_to_byte(text, from)..][..i].chars().count();
-        let rest: String = chars[start..].iter().take(quote.len() * 2 + 32).collect();
-        if squash(&rest).starts_with(&squash(quote)) {
-            return Some(start);
-        }
-        from = start + 1;
-    }
-    None
-}
-
-fn char_to_byte(text: &str, ch: usize) -> usize {
-    text.char_indices().nth(ch).map_or(text.len(), |(b, _)| b)
+    quote::find(text, quote).map(|r| text[..r.start].chars().count())
 }
 
 #[cfg(test)]

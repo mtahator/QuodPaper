@@ -19,9 +19,7 @@ use serde_json::json;
 
 use super::draft::Draft;
 use super::prompts::prompts;
-use super::{
-    PASSAGE_CHARS, Understanding, around, failed, head, ms, numbered, squash, tables, tail,
-};
+use super::{PASSAGE_CHARS, Understanding, around, head, ms, numbered, squash, tables, tail};
 
 /// Most places that mention it.
 const MENTIONS: usize = 4;
@@ -178,8 +176,9 @@ fn ends(after: &str) -> bool {
 impl Understanding {
     /// What the request is about.
     async fn target(&self, cx: &Cx, i: &ExplainRegion) -> Result<Target, CommandError> {
-        let nothing = || failed(errors::NO_OBJECT, "nothing is here");
+        let nothing = || CommandError::failed(errors::NO_OBJECT, "nothing is here");
         let here: PageObjects = self
+            .link()
             .call(
                 cx,
                 "document.objects",
@@ -195,7 +194,7 @@ impl Understanding {
             }
             (None, Some(r)) => {
                 let input = json!({ "file": i.file, "page": i.page, "rect": r, "width_px": 64 });
-                let hit: RegionHit = self.call(cx, "document.region", input).await?;
+                let hit: RegionHit = self.link().call(cx, "document.region", input).await?;
                 (hit.object, hit.rect)
             }
             (None, None) => return Err(nothing()),
@@ -343,7 +342,10 @@ impl Understanding {
         let started = Instant::now();
         let t = self.target(cx, &i).await?;
         if must.is_some_and(|k| k != t.kind) {
-            return Err(failed(errors::NO_OBJECT, "this is something else"));
+            return Err(CommandError::failed(
+                errors::NO_OBJECT,
+                "this is something else",
+            ));
         }
         let id = i.stream.as_ref().map(|s| s.id.clone());
         let (mut known, missing) = if t.kind == ExplainedKind::Equation {
@@ -370,7 +372,7 @@ impl Understanding {
         };
         if known.data.is_empty() {
             if t.kind == ExplainedKind::Paragraph {
-                return Err(failed(errors::NO_OBJECT, "no text is here"));
+                return Err(CommandError::failed(errors::NO_OBJECT, "no text is here"));
             }
             // The paper says nothing about it: nothing is made up.
             out.timings.total_ms = ms(started);

@@ -144,5 +144,8 @@ async fn the_model_is_shown_the_methods_first() {
     card(&bus, true).await;
     let asked = replay.seen().pop().unwrap();
     let said: String = asked.messages.iter().map(|m| m.content.as_str()).collect();
-    assert!(said.contains("Methods\n\nWe ran a prospective cohort study"), "{said}");
+    assert!(
+        said.contains("Methods\n\nWe ran a prospective cohort study"),
+        "{said}"
+    );
 }

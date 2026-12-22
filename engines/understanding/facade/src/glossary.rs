@@ -22,6 +22,7 @@ impl Understanding {
     /// The file cannot be read.
     pub async fn glossary(&self, cx: &Cx, i: GlossaryRequest) -> Result<Glossary, CommandError> {
         let info: DocInfo = self
+            .link()
             .call(cx, "document.info", json!({ "file": i.file }))
             .await?;
         let mut pages = Vec::new();
@@ -53,6 +54,7 @@ impl Understanding {
             .collect();
         // The paper's symbols, when its formulas can be read.
         if let Ok(words) = self
+            .link()
             .call::<MathWords>(cx, cmd::MATH_WORDS, json!({ "file": i.file }))
             .await
         {

@@ -18,7 +18,7 @@ use ep_understanding_core::symbols::{self, Definition};
 use regex::Regex;
 use serde_json::json;
 
-use super::{Understanding, failed, head, ms, numbered, prompts, tail};
+use super::{Understanding, head, ms, numbered, prompts, tail};
 use crate::draft::Draft;
 
 /// Notes read before and after the cursor (characters).
@@ -263,6 +263,7 @@ impl Understanding {
             return kept.clone();
         }
         let Ok(info) = self
+            .link()
             .call::<DocInfo>(cx, "document.info", json!({ "file": file }))
             .await
         else {
@@ -272,6 +273,7 @@ impl Understanding {
         let mut whole = true;
         for page in 1..=info.pages.min(PAGES_READ) {
             let Ok(t) = self
+                .link()
                 .call::<PageText>(cx, "document.text", json!({ "file": file, "page": page }))
                 .await
             else {
@@ -306,6 +308,7 @@ impl Understanding {
         let mut out = Vec::new();
         for &page in pages.iter().take(2) {
             let Ok(objects) = self
+                .link()
                 .call::<PageObjects>(
                     cx,
                     "document.objects",
@@ -324,7 +327,11 @@ impl Understanding {
                     return out;
                 }
                 let input = json!({ "file": file, "object": { "page": page, "id": o.id } });
-                let Ok(eq) = self.call::<Equation>(cx, "document.equation", input).await else {
+                let Ok(eq) = self
+                    .link()
+                    .call::<Equation>(cx, "document.equation", input)
+                    .await
+                else {
                     continue;
                 };
                 let body = eq
@@ -356,7 +363,7 @@ impl Understanding {
         let before = tail(&i.before, BEFORE);
         let after = head(i.after.as_deref().unwrap_or_default(), AFTER);
         if before.chars().filter(|c| c.is_alphanumeric()).count() < 3 {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_CONTINUE,
                 "write a few words first",
             ));
