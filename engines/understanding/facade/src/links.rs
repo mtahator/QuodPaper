@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
@@ -51,24 +51,50 @@ struct Item {
     before: String,
 }
 
-/// Letters and digits only, lower case (as the Document engine compares names).
+/// Letters and digits only, lower case, without accents, to compare names.
 fn fold(s: &str) -> String {
-    s.chars()
+    ep_text::fold(s)
+        .chars()
         .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// The surname in a name as printed ("Smith, J.", "J. Smith", "Smith JA"): its first word that
+/// is more than one letter and not initials ("J.-F.").
+fn family(name: &str) -> &str {
+    name.split([',', ' '])
+        .find(|w| {
+            w.chars().count() > 1 && w.split(['.', '-']).any(|part| part.chars().count() > 1)
+        })
+        .unwrap_or("")
+}
+
+/// The byte of `text` where the folded `name` begins, within one of its words.
+fn name_at(text: &str, name: &str) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut start = 0;
+    for word in text.split_inclusive(char::is_whitespace) {
+        let (mut folded, mut from) = (String::new(), Vec::new());
+        for (i, c) in word.char_indices() {
+            let plain = fold(c.encode_utf8(&mut [0; 4]));
+            from.extend(std::iter::repeat_n(start + i, plain.len()));
+            folded.push_str(&plain);
+        }
+        if let Some(at) = folded.find(name) {
+            return from.get(at).copied();
+        }
+        start += word.len();
+    }
+    None
 }
 
 /// The first author's surname of an entry, folded.
 fn surname(r: &Reference) -> String {
-    let first = r
-        .authors
-        .first()
-        .map_or(r.text.as_str(), String::as_str)
-        .split([',', ' '])
-        .find(|w| w.chars().count() > 1)
-        .unwrap_or("");
-    fold(first)
+    fold(family(
+        r.authors.first().map_or(r.text.as_str(), String::as_str),
+    ))
 }
 
 /// Where a marker is in its page's text (bytes): of the places with its words, the one whose
@@ -208,15 +234,9 @@ fn rect_of(pt: &PageText, a: usize, b: usize) -> Option<PageRect> {
     Some(r)
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 /// A field read by the model is kept only when it is in the entry: every author's surname, the
 /// year, the title (letters and digits compared).
-fn checked_fix(r: &Reference, said: &Value, model: &str) -> Option<ReferenceFix> {
+fn checked_fix(r: &Reference, said: &Value, model: &str, now: i64) -> Option<ReferenceFix> {
     let text = fold(&r.text);
     let authors: Vec<String> = said["authors"]
         .as_array()
@@ -225,11 +245,7 @@ fn checked_fix(r: &Reference, said: &Value, model: &str) -> Option<ReferenceFix>
         .filter_map(Value::as_str)
         .map(squash)
         .filter(|a| {
-            let surname = a
-                .split([',', ' '])
-                .find(|w| w.chars().count() > 1)
-                .map(fold)
-                .unwrap_or_default();
+            let surname = fold(family(a));
             !surname.is_empty() && text.contains(&surname)
         })
         .collect();
@@ -251,7 +267,7 @@ fn checked_fix(r: &Reference, said: &Value, model: &str) -> Option<ReferenceFix>
         year,
         title,
         model: model.to_string(),
-        made_ms: now_ms(),
+        made_ms: now,
     })
 }
 
@@ -275,7 +291,6 @@ impl Understanding {
             .call(cx, "document.reference_fixes", json!({ "file": i.file }))
             .await
             .unwrap_or_default();
-        let before = fixes.len();
         for batch in broken.chunks(BATCH) {
             let mut data = String::new();
             for (n, r) in batch.iter().enumerate() {
@@ -301,6 +316,7 @@ impl Understanding {
                 .ask_json(cx, "refs.parse", PARSE_SYSTEM, data, schema, i.background)
                 .await?;
             out.model.clone_from(&model);
+            let mut read = false;
             for e in said["entries"].as_array().into_iter().flatten() {
                 let Some(r) = e["item"]
                     .as_u64()
@@ -309,21 +325,23 @@ impl Understanding {
                 else {
                     continue;
                 };
-                if let Some(f) = checked_fix(r, e, &model) {
+                if let Some(f) = checked_fix(r, e, &model, cx.clock.now_ms()) {
                     fixes.retain(|x| x.index != f.index);
                     fixes.push(f);
                     out.repaired += 1;
+                    read = true;
                 }
             }
-        }
-        if out.repaired > 0 || fixes.len() != before {
-            let _: Value = self
-                .call(
-                    cx,
-                    "document.set_reference_fixes",
-                    json!({ "file": i.file, "fixes": fixes }),
-                )
-                .await?;
+            // Kept as they are read: a later batch may fail.
+            if read {
+                let _: Value = self
+                    .call(
+                        cx,
+                        "document.set_reference_fixes",
+                        json!({ "file": i.file, "fixes": fixes }),
+                    )
+                    .await?;
+            }
         }
         Ok(())
     }
@@ -359,6 +377,27 @@ impl Understanding {
         let v =
             serde_json::from_str(&r.content).map_err(|e| failed("bad_output", e.to_string()))?;
         Ok((v, r.model))
+    }
+
+    /// Keep the corrections confirmed so far, so that a failure or a cancel later does not lose
+    /// them (the Document engine adds them to those it has, by id).
+    async fn confirmed(
+        &self,
+        cx: &Cx,
+        file: &Value,
+        overrides: &mut Vec<LinkOverride>,
+    ) -> Result<(), CommandError> {
+        if !overrides.is_empty() {
+            let _: Value = self
+                .call(
+                    cx,
+                    "document.set_link_overrides",
+                    json!({ "file": file, "overrides": overrides }),
+                )
+                .await?;
+            overrides.clear();
+        }
+        Ok(())
     }
 
     /// Review the citation links of a paper with the language model.
@@ -561,7 +600,7 @@ impl Understanding {
                     after,
                     model: model.clone(),
                     why,
-                    made_ms: now_ms(),
+                    made_ms: cx.clock.now_ms(),
                 };
                 match a["verdict"].as_str() {
                     Some("right") => out.kept += 1,
@@ -590,6 +629,7 @@ impl Understanding {
                             "required": ["choice", "why"],
                             "additionalProperties": false
                         });
+                        self.confirmed(cx, &file, &mut overrides).await?;
                         let (again, _) = self
                             .ask_json(
                                 cx,
@@ -633,6 +673,7 @@ impl Understanding {
                     }
                 }
             }
+            self.confirmed(cx, &file, &mut overrides).await?;
         }
 
         // (b) Citations the rules missed: a surname and a year in a sentence with no marker.
@@ -716,18 +757,7 @@ impl Understanding {
                 let Some(year) = r.year.as_deref() else {
                     continue;
                 };
-                let folded: String = sentence.chars().collect();
-                let Some(at) = folded.to_lowercase().find(&name).or_else(|| {
-                    // Surnames with accents or marks: compare letters only, word by word.
-                    let mut pos = 0;
-                    for w in sentence.split(' ') {
-                        if fold(w).starts_with(&name) && !name.is_empty() {
-                            return Some(pos);
-                        }
-                        pos += w.len() + 1;
-                    }
-                    None
-                }) else {
+                let Some(at) = name_at(sentence, &name) else {
                     continue;
                 };
                 let Some(y) = sentence[at..].find(year) else {
@@ -770,23 +800,15 @@ impl Understanding {
                     }),
                     model: model.clone(),
                     why: "the sentence names this entry's author and year".into(),
-                    made_ms: now_ms(),
+                    made_ms: cx.clock.now_ms(),
                 });
             }
+            self.confirmed(cx, &file, &mut overrides).await?;
         }
 
         // (c) Entries whose authors or year the rules could not read.
         self.repair(cx, &i, &refs, &mut out).await?;
 
-        if !overrides.is_empty() {
-            let _: Value = self
-                .call(
-                    cx,
-                    "document.set_link_overrides",
-                    json!({ "file": file, "overrides": overrides }),
-                )
-                .await?;
-        }
         out.total_ms = ms(t0);
         Ok(out)
     }
@@ -841,5 +863,18 @@ mod tests {
             !fits(&bastin, "(Baker, 2019)", ""),
             "the name must be the marker's"
         );
+    }
+
+    #[test]
+    fn a_surname_is_no_initial_and_accents_do_not_matter() {
+        for (author, wanted) in [
+            ("J. Smith", "smith"),
+            ("J.-F. Bastin", "bastin"),
+            ("Smith, J.", "smith"),
+            ("Müller, K.", "muller"),
+            ("He, K.", "he"),
+        ] {
+            assert_eq!(surname(&entry(0, author, "2020")), wanted, "{author}");
+        }
     }
 }
