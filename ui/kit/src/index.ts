@@ -29,6 +29,12 @@ export { bind, chord, fieldKeeps, installKeymap, isTextField, primary } from "./
 export type { KeyLike } from "./keymap";
 export { AS_TEXT, kept, oneOf } from "./kept";
 export type { Codec, Kept } from "./kept";
+export { place } from "./place";
+export type { Anchor, PlaceOptions, Placement, Side, View } from "./place";
+export { dismissable } from "./dismiss";
+export type { DismissOptions } from "./dismiss";
+export { Popover } from "./Popover";
+export type { PopoverProps } from "./Popover";
 export { TEXT_SIZES, applySettings, density, sendKey, sends, setDensity, setSendKey, setTextSize, textSize } from "./settings";
 export type { Density, SendKey, TextSize } from "./settings";
 export { PAPERS, THEMES, THEME_PAPER, applyTheme, paper, paperChoice, setPaper, setTheme, theme } from "./theme";

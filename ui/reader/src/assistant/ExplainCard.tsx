@@ -4,8 +4,8 @@
 // at pictures is here too.
 
 import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@quodpaper/bindings";
-import { Button, Card, Dialog, IconButton, showToast, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { Button, Card, Dialog, IconButton, showToast, t, dismissable, place } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount, on } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
@@ -22,20 +22,17 @@ const TOP = 56;
 const BOTTOM = 34;
 
 /** Below, above, right or left of what is explained; else in the corner. */
-function place(at: DOMRect, selection: boolean, win: { w: number; h: number }): JSX.CSSProperties {
+function beside(at: DOMRect, selection: boolean, win: { w: number; h: number }): JSX.CSSProperties {
   const w = Math.min(W, win.w - 16);
-  const h = win.h;
-  const left = Math.max(8, Math.min(win.w - w - 8, at.left + at.width / 2 - w / 2));
+  // The bar over a selection stays free: it is above the words, or below them near the top.
   const barBelow = selection && at.top - BAR < 60;
-  const top = at.bottom + 8 + (barBelow ? BAR : 0);
-  const bottom = at.top - 8 - (selection && !barBelow ? BAR : 0);
+  const anchor = { left: at.left, right: at.right, top: at.top - (selection && !barBelow ? BAR : 0), bottom: at.bottom + (barBelow ? BAR : 0) };
+  const p = place(anchor, { w, h: ROOM }, { ...win, top: TOP, bottom: BOTTOM });
   const box = (c: JSX.CSSProperties, room: number): JSX.CSSProperties => ({ ...c, width: `${w}px`, "--room": `${Math.max(120, Math.round(room))}px` });
-  if (top >= TOP && top + ROOM <= h - BOTTOM) return box({ left: `${left}px`, top: `${top}px` }, h - BOTTOM - top);
-  if (bottom <= h - BOTTOM && bottom - ROOM >= TOP) return box({ left: `${left}px`, bottom: `${h - bottom}px` }, bottom - TOP);
-  const y = Math.max(TOP, Math.min(at.top, h - BOTTOM - ROOM));
-  if (at.right + 8 + w <= win.w - 8) return box({ left: `${at.right + 8}px`, top: `${y}px` }, h - BOTTOM - y);
-  if (at.left - 8 - w >= 8 && at.left <= win.w) return box({ left: `${at.left - 8 - w}px`, top: `${y}px` }, h - BOTTOM - y);
-  return box({ right: "16px", bottom: `${BOTTOM + 8}px` }, h - BOTTOM - TOP - 8);
+  if (p.side === "over") return box({ right: "16px", bottom: `${BOTTOM + 8}px` }, win.h - BOTTOM - TOP - 8);
+  // Above, it stands on the words and grows upwards.
+  if (p.side === "above") return box({ left: `${p.left}px`, bottom: `${win.h - p.top - ROOM}px` }, p.room);
+  return box({ left: `${p.left}px`, top: `${p.top}px` }, p.room);
 }
 
 const FROM: Basis[] = ["caption", "text", "mentions", "words", "cells", "formula", "picture"];
@@ -65,31 +62,29 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
     resized();
     window.addEventListener("resize", resized);
     onCleanup(() => window.removeEventListener("resize", resized));
-    const down = (e: PointerEvent): void => {
-      const el = e.target as HTMLElement;
-      if (explainCard() && box && !box.contains(el) && !el.closest(".selection-bar, .scroller, .ep-dialog, .ep-scrim, .ep-menu")) closeExplain();
-    };
-    const key = (e: KeyboardEvent): void => {
-      // A dialog or a menu that is open closes first.
-      if (e.key === "Escape" && !e.defaultPrevented && explainCard() && !document.querySelector(".ep-scrim, .ep-menu")) {
-        e.stopPropagation();
-        closeExplain();
-      }
-    };
     // A click (not a drag or a scroll) on the page closes it.
     const click = (e: MouseEvent): void => {
       const el = e.target as HTMLElement;
       if (e.detail === 1 && explainCard() && el.closest(".scroller")) closeExplain();
     };
-    window.addEventListener("pointerdown", down, true);
     window.addEventListener("click", click, true);
-    window.addEventListener("keydown", key, true);
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("click", click, true);
-      window.removeEventListener("keydown", key, true);
-    });
+    onCleanup(() => window.removeEventListener("click", click, true));
   });
+  createEffect(
+    on(
+      () => !!explainCard(),
+      (open) =>
+        open &&
+        onCleanup(
+          dismissable({
+            close: closeExplain,
+            inside: (el) => !box || box.contains(el) || !!el.closest(".selection-bar, .scroller, .ep-dialog, .ep-scrim, .ep-menu"),
+            // A dialog or a menu that is open closes first.
+            blocked: (e) => e.type === "keydown" && (e.defaultPrevented || !!document.querySelector(".ep-scrim, .ep-menu")),
+          }),
+        ),
+    ),
+  );
   // Leaving the paper closes its card (and stops the answer).
   createEffect(() => {
     const c = explainCard();
@@ -147,7 +142,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
     <>
       <Show when={c()}>
         {(s) => (
-          <div class="peek explain" ref={box} style={place(s().at, s().kind === "selection", win())}>
+          <div class="peek explain" ref={box} style={beside(s().at, s().kind === "selection", win())}>
             <Card title={s().title} icon="sparkles" onClose={closeExplain} closeLabel={t("common.close")}>
               <Show
                 when={s().phase !== "failed"}
