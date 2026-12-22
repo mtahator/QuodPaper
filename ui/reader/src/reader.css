@@ -6568,3 +6568,19 @@ body,
 .setup-llm[data-fit="unknown"] .setup-fit {
   color: var(--fg-muted);
 }
+.local-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--fg);
+  font-size: var(--text-xs);
+}
+.local-warning svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}

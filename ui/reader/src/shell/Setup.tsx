@@ -11,6 +11,7 @@ import { addModelFolder, addServer, chooseModels, languageModels, offerServerMod
 import { download, fetchModel, models, refreshModels, setDownload } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { KINDS, routesFromRows } from "./where-models";
+import { LocalWarning } from "./LocalWarning";
 
 const DONE_KEY = "ep.setup-done";
 
@@ -330,7 +331,11 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
                 <p class="setup-lead">{t("setup.ai.lead")}</p>
                 <div class="setup-options" role="radiogroup" aria-label={t("setup.ai.title")}>
                   <Show when={found()}>
-                    <Option on={ai() === "found"} icon="cpu" title={t("setup.ai.found")} text={t("setup.ai.found_text", { name: found() ?? "" })} pick={() => setAi("found")} />
+                    <Option on={ai() === "found"} icon="cpu" title={t("setup.ai.found")} text={t("setup.ai.found_text", { name: found() ?? "" })} pick={() => setAi("found")}>
+                      <div class="setup-form">
+                        <LocalWarning />
+                      </div>
+                    </Option>
                   </Show>
                   <Option on={ai() === "service"} icon="cloud" title={t("setup.ai.service")} text={t("setup.ai.service_text")} pick={() => setAi("service")}>
                     <div class="setup-form">
@@ -367,6 +372,7 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
                   </Option>
                   <Option on={ai() === "local"} icon="file-down" title={t("setup.ai.local")} text={machine(offer())} pick={() => setAi("local")}>
                     <div class="setup-form">
+                      <LocalWarning />
                       <Show when={offer()} fallback={<p class="muted">{t("setup.ai.checking")}</p>}>
                         {(o) => (
                           <div class="setup-llms" role="radiogroup" aria-label={t("setup.ai.local")}>

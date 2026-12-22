@@ -9,6 +9,7 @@ import { addModelFolder, chooseModels, languageModels, removeModelFolder, search
 import { bus, pickFolder } from "../host";
 import { Choice } from "./Settings";
 import { WhereModelsRun } from "./WhereModelsRun";
+import { LocalWarning } from "./LocalWarning";
 
 const size = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
@@ -72,6 +73,7 @@ export function LanguageModels(): JSX.Element {
     <section class="llm">
       <h3>{t("settings.llm")}</h3>
       <p class="muted">{t("settings.llm_note")}</p>
+      <LocalWarning />
 
       <GraphicsCard all={all()} status={status()} busy={searching()} onUse={(on) => void run(async () => {
         await chooseModels({ use_gpu: on });

@@ -235,7 +235,7 @@ const OFFERS: [Offer; 7] = [
     offer(
         "qwen3-1.7b",
         "Qwen3 1.7B",
-        "Very small and quick; short answers.",
+        "Very small; simple questions only.",
         "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
         "Qwen3-1.7B-Q4_K_M.gguf",
         "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
@@ -245,7 +245,7 @@ const OFFERS: [Offer; 7] = [
     offer(
         "phi-4-mini",
         "Phi-4 mini",
-        "Small; good at reasoning and maths.",
+        "Small; short explanations.",
         "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80/Phi-4-mini-instruct-Q4_K_M.gguf",
         "Phi-4-mini-instruct-Q4_K_M.gguf",
         "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
@@ -255,7 +255,7 @@ const OFFERS: [Offer; 7] = [
     offer(
         "qwen3-4b-instruct",
         "Qwen3 4B Instruct",
-        "Small and capable; a good start.",
+        "Small; short explanations and summaries.",
         "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
         "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
         "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
@@ -286,8 +286,8 @@ const OFFERS: [Offer; 7] = [
         "gpt-oss-20b",
         "gpt-oss 20B",
         "OpenAI's open model; thinks before it answers.",
-        "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-mxfp4.gguf",
-        "gpt-oss-20b-mxfp4.gguf",
+        "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf",
+        "gpt-oss-20b-MXFP4.gguf",
         "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
         12_109_566_624,
         "Apache-2.0",
@@ -308,7 +308,7 @@ const GIB: u64 = 1 << 30;
 
 /// How a model of `size` bytes would run on a computer with `ram` and a graphics card with `gpu`
 /// bytes of memory: `gpu` (all of it on the card), `good` (on the processor, small enough to be
-/// quick), `slow`, `no` (it does not fit), or `unknown`. A model needs about its size, a fifth
+/// usable: under 1.5 GiB), `slow`, `no` (it does not fit), or `unknown`. A model needs about its size, a fifth
 /// more for the conversation, and some room for the runtime.
 fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
     let need = size + size / 5 + GIB / 2;
@@ -322,7 +322,7 @@ fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
     let room = gpu.map_or(0, |g| g / 10 * 9) + ram / 10 * 7;
     if need > room {
         "no"
-    } else if size <= 3 * GIB {
+    } else if size <= GIB / 2 * 3 {
         "good"
     } else {
         "slow"
@@ -523,6 +523,13 @@ mod tests {
     fn without_a_card_small_models_are_good_and_large_ones_slow() {
         assert_eq!(fit(GIB, Some(8 * GIB), None), "good");
         assert_eq!(fit(5 * GIB, Some(16 * GIB), None), "slow");
+        // 8 GB and no card: only the smallest is quick enough, and it is the one suggested.
+        let fits: Vec<(&str, &str)> = OFFERS
+            .iter()
+            .map(|o| (o.spec.id, fit(o.spec.size, Some(8 * GIB), None)))
+            .collect();
+        assert_eq!(best(&fits), Some("qwen3-1.7b"));
+        assert_eq!(fits[2], ("qwen3-4b-instruct", "slow"));
         assert_eq!(fit(9 * GIB, Some(8 * GIB), None), "no");
         assert_eq!(fit(11 * GIB, Some(16 * GIB), Some(4 * GIB)), "slow");
         assert_eq!(fit(GIB, None, None), "unknown");
