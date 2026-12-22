@@ -4,12 +4,14 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use ep_bus::Bus;
 use ep_document::ModelSpec;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{AppState, curl};
 
@@ -59,35 +61,23 @@ async fn fetch_file(
     if let Some(parent) = d.dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut cmd = curl::command("=https");
-    cmd.args(["--retry", "3", "--continue-at", "-", "--output"])
-        .arg(&part)
-        .arg(d.url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| curl::not_started(&e))?;
+    let bus = app.state::<AppState>().bus.clone();
+    let mut download = curl::start(bus, "=https", d.url, |cmd| {
+        cmd.args(["--retry", "3", "--continue-at", "-", "--output"])
+            .arg(&part);
+    })?;
     // Progress from the size of the partial file.
-    let status = loop {
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
+    while !download.ended()? {
         let received = std::fs::metadata(&part).map_or(0, |m| m.len());
         let _ = app.emit(
             "model-progress",
             json!({ "id": d.id, "received": before + received, "total": total }),
         );
         tokio::time::sleep(Duration::from_millis(400)).await;
-    };
-    if !status.success() {
-        let mut msg = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            let _ = e.read_to_string(&mut msg);
-        }
-        return Err(if msg.trim().is_empty() {
-            "the download failed".into()
-        } else {
-            msg.trim().to_string()
-        });
+    }
+    let out = download.finish()?;
+    if !out.status.success() {
+        return Err(curl::why(&out));
     }
     if let Some(want) = d.sha256 {
         let p = part.clone();
@@ -394,12 +384,12 @@ fn gguf_name(url: &str) -> Option<String> {
 }
 
 /// The size a link says, when it says.
-fn remote_size(url: &str) -> Option<u64> {
-    let out = curl::command("=https")
-        .arg("--head")
-        .arg(url)
-        .output()
-        .ok()?;
+fn remote_size(bus: Arc<Bus>, url: &str) -> Option<u64> {
+    let out = curl::start(bus, "=https", url, |cmd| {
+        cmd.arg("--head");
+    })
+    .and_then(curl::Started::finish)
+    .ok()?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -423,8 +413,8 @@ pub async fn fetch_llm_url(
         gguf_name(&url).ok_or("the link must be an https address of a .gguf file".to_string())?;
     let dir = state.models_dir.join("llm");
     let dest = dir.join(&name);
-    let u = url.clone();
-    let total = tauri::async_runtime::spawn_blocking(move || remote_size(&u))
+    let (u, bus) = (url.clone(), state.bus.clone());
+    let total = tauri::async_runtime::spawn_blocking(move || remote_size(bus, &u))
         .await
         .ok()
         .flatten()

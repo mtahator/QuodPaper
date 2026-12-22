@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use ep_types::Hash;
 use tauri::{Emitter, Manager, State};
 
-use crate::AppState;
+use crate::{AppState, curl};
 
 /// PDF files among command-line arguments (the first argument is the program).
 pub fn pdf_args(args: &[String]) -> Vec<String> {
@@ -94,7 +94,7 @@ pub fn downloads_dir() -> PathBuf {
 /// (http and https only, at most 200 MB, 2 minutes). Returns the downloaded file's path; the
 /// window then adds it to the library with the address kept as its source.
 #[tauri::command]
-pub async fn download_pdf(url: String) -> Result<String, String> {
+pub async fn download_pdf(state: State<'_, AppState>, url: String) -> Result<String, String> {
     let url = url.trim().to_string();
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("https://") || lower.starts_with("http://"))
@@ -109,30 +109,25 @@ pub async fn download_pdf(url: String) -> Result<String, String> {
         .map_or(0, |d| d.as_nanos());
     let file = dir.join(format!("{nanos}.pdf"));
     let target = file.clone();
+    let bus = state.bus.clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
-        crate::curl::command("=https,http")
-            .args([
+        curl::start(bus, "=https,http", &url, |cmd| {
+            cmd.args([
                 "--max-filesize",
                 "209715200",
                 "--max-time",
                 "120",
                 "--output",
             ])
-            .arg(&target)
-            .arg(&url)
-            .output()
+            .arg(&target);
+        })?
+        .finish()
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| crate::curl::not_started(&e))?;
+    .map_err(|e| e.to_string())??;
     if !out.status.success() {
         let _ = std::fs::remove_file(&file);
-        let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if msg.is_empty() {
-            "the download failed".into()
-        } else {
-            msg
-        });
+        return Err(curl::why(&out));
     }
     Ok(file.display().to_string())
 }

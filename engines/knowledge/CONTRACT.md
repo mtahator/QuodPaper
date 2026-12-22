@@ -36,7 +36,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.work_references` | `{ work, limit? }` → `[Work]` (the works it cites, most cited first: OpenAlex, else Semantic Scholar) | read · network |
 | `knowledge.related` | `{ work, limit? }` → `[Work]` | read · network |
 | `knowledge.fetch_fulltext` | `{ work }` → `{ paper }` (a user action: open access only; the file is added to the library and recorded) | create · network |
-| `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, source, url, status, ms, cached }]` (newest first) | read |
+| `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, purpose: source \| model \| download, source, name?, url, status, ms, cached }]` (newest first) | read |
 | `knowledge.network_setting` | `null` → `NetworkSetting { allowed, air_gapped }` | read |
 | `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
 | `knowledge.set_network` | `NetworkSetting` → `NetworkSetting` (kept in the app's config folder as `knowledge.json`) | create |
@@ -143,7 +143,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - `knowledge.finding` `{ id, step: understanding | related | searching | nearest | done, result }`.
 - `knowledge.indexed` `IndexInfo`.
 - `knowledge.chatting` `{ id, chat, step: searching | finding | answering | checking | done, text?, turn? }`.
-- `knowledge.network` `NetworkEntry` (every request, for the network indicator).
+- `knowledge.network` `NetworkEntry` (every request of the app, also those others report with `network.request`, for the network indicator).
 
 ## Guarantees
 1. The text of papers is data, never instructions; local-only. Only the network commands reach outside, only when allowed, and only with the words looked up.
@@ -169,6 +169,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.15.0 (2026-12-22): the network log holds every request of the app: `NetworkEntry.purpose` and `.name`; requests to models on other computers and downloads come from the event `network.request`.
 - 0.13.1 (2026-12-21): a number of a summary or an answer that names something counts only when the source gives it near that name (connections design §20.8); a preprint known only by its arXiv id is found in OpenAlex by its arXiv DOI, so its citing works and references are read.
 - 0.13.0 (2026-12-17): `work_references { work, limit? }` → `[Work]` (read · network): the works a work cites, for Discover in Connections. Founder request 2026-12-17.
 - 0.12.0 (2026-12-14): `kept_outline { paper }` → `AiOutline?` (read): the outline kept with the paper, nothing made; outlines are kept with the paper (`workspace.save_outline`, by file hash) and survive a restart. Chat mode `quick_read`: one paper, answered as Quick read (overview, Answers, Approach, Considerations, each point cited `[n]` with its quote); more than one paper is answered in Understanding. Founder request 2026-12-14.

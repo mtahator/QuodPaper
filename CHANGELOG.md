@@ -17,6 +17,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Linux: the `.deb` declares everything it needs (`libgomp1`, `libvulkan1`, `curl`).
 - Linux: adding a PDF from a web address, and downloading page models.
 - A missing `curl` is explained, with how to install it.
+- The network log now also shows requests to remote AI models and downloads, not only to
+  scholarly sources.
 
 ### Changed
 - The Linux packages no longer hold each llama.cpp library three times.
