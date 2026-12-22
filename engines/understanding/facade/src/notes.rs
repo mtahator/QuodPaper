@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{Equation, Hit, ObjectKind, PageObjects, PageText};
+use ep_document_contract::{DocInfo, Equation, Hit, ObjectKind, PageObjects, PageText};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     Continuation, ContinueNotes, DrawnFormula, Evidence, MathDrawn, MathMarkup, MathWord,
@@ -262,13 +262,21 @@ impl Understanding {
         if let Some(kept) = self.symbols.lock().get(&key) {
             return kept.clone();
         }
+        let Ok(info) = self
+            .call::<DocInfo>(cx, "document.info", json!({ "file": file }))
+            .await
+        else {
+            return vec![];
+        };
         let mut out: Vec<PaperSymbol> = Vec::new();
-        for page in 1..=PAGES_READ {
+        let mut whole = true;
+        for page in 1..=info.pages.min(PAGES_READ) {
             let Ok(t) = self
                 .call::<PageText>(cx, "document.text", json!({ "file": file, "page": page }))
                 .await
             else {
-                break;
+                whole = false;
+                continue;
             };
             for d in symbols::definitions(&t.text) {
                 let Some(latex) = paper_symbol(&d) else {
@@ -286,7 +294,8 @@ impl Understanding {
                 });
             }
         }
-        if !cx.cancel.is_cancelled() {
+        // A list without a page is given, but not kept as the paper's.
+        if whole && !cx.cancel.is_cancelled() {
             self.symbols.lock().insert(key, out.clone());
         }
         out

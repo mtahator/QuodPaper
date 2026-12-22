@@ -99,7 +99,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - `understanding.looking` `{ id, done, total, label, text }` — pictures looked at, and the text of the one being read as it grows.
 
 ## Uses (contracts only)
-- `inference.complete`, `inference.vision_read`, `document.search`, `document.text`, `document.objects`, `document.contents`, `document.region`, `document.equation`, `document.table`, `workspace.save_figures`, `workspace.get_figures`.
+- `inference.complete`, `inference.vision_read`, `document.search`, `document.text`, `document.objects`, `document.contents`, `document.region`, `document.equation`, `document.table`, `document.info`, `workspace.save_figures`, `workspace.get_figures`.
 
 ## Guarantees
 1. The paper's text is never sent as instructions (Inference guarantee 2).
