@@ -293,13 +293,23 @@ fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
     }
 }
 
-/// The one to suggest: the largest that runs well, else the smallest that runs.
-fn best<'a>(fits: &[(&'a str, &str)]) -> Option<&'a str> {
-    fits.iter()
-        .rev()
-        .find(|(_, f)| matches!(*f, "gpu" | "good"))
-        .or_else(|| fits.iter().find(|(_, f)| *f != "no"))
-        .map(|(id, _)| *id)
+/// The model measured to answer right (ADR-005), and the memory from which it is suggested although
+/// it is slow: a computer sold with 16 GB says a little less.
+const MEASURED: &str = "qwen3-4b-instruct";
+const ROOMY: u64 = 12 * GIB;
+
+/// The one to suggest: the largest that is fast, else the smallest that runs. With enough memory it
+/// is never smaller than the measured one: a quick wrong answer helps nobody.
+fn best<'a>(fits: &[(&'a str, &str)], ram: Option<u64>) -> Option<&'a str> {
+    let at = fits
+        .iter()
+        .rposition(|(_, f)| matches!(*f, "gpu" | "good"))
+        .or_else(|| fits.iter().position(|(_, f)| *f != "no"))?;
+    let measured = fits
+        .iter()
+        .position(|(id, f)| *id == MEASURED && *f != "no")
+        .filter(|_| ram.is_some_and(|r| r >= ROOMY));
+    Some(fits[measured.map_or(at, |m| m.max(at))].0)
 }
 
 /// The language models the first-run setup offers, each with how it would run here, and the
@@ -314,7 +324,7 @@ pub async fn llm_offer(state: State<'_, AppState>) -> Result<serde_json::Value, 
         .iter()
         .map(|o| (o.spec.id, fit(o.spec.size, ram, gpu)))
         .collect();
-    let best = best(&fits);
+    let best = best(&fits, ram);
     let models: Vec<serde_json::Value> = OFFERS
         .iter()
         .zip(&fits)
@@ -479,7 +489,7 @@ mod tests {
             .iter()
             .map(|o| (o.spec.id, fit(o.spec.size, Some(8 * GIB), None)))
             .collect();
-        assert_eq!(best(&fits), Some("qwen3-1.7b"));
+        assert_eq!(best(&fits, Some(8 * GIB)), Some("qwen3-1.7b"));
         assert_eq!(fits[2], ("qwen3-4b-instruct", "slow"));
         assert_eq!(fit(9 * GIB, Some(8 * GIB), None), "no");
         assert_eq!(fit(11 * GIB, Some(16 * GIB), Some(4 * GIB)), "slow");
@@ -487,12 +497,28 @@ mod tests {
     }
 
     #[test]
+    fn with_enough_memory_the_measured_model_is_suggested_although_it_is_slow() {
+        let suggested = |ram: u64, gpu| {
+            let fits: Vec<(&str, &str)> = OFFERS
+                .iter()
+                .map(|o| (o.spec.id, fit(o.spec.size, Some(ram), gpu)))
+                .collect();
+            best(&fits, Some(ram))
+        };
+        // 16 GB, less what the hardware keeps.
+        assert_eq!(suggested(15 * GIB, None), Some(MEASURED));
+        assert_eq!(suggested(15 * GIB, Some(2 * GIB)), Some(MEASURED));
+        // A larger one that is fast on the card stays the suggestion.
+        assert_eq!(suggested(15 * GIB, Some(8 * GIB)), Some("qwen3-8b"));
+    }
+
+    #[test]
     fn the_largest_model_that_runs_well_is_suggested() {
         let f = [("a", "gpu"), ("b", "gpu"), ("c", "slow"), ("d", "no")];
-        assert_eq!(best(&f), Some("b"));
+        assert_eq!(best(&f, None), Some("b"));
         let f = [("a", "slow"), ("b", "no")];
-        assert_eq!(best(&f), Some("a"));
-        assert_eq!(best(&[("a", "no")]), None);
+        assert_eq!(best(&f, None), Some("a"));
+        assert_eq!(best(&[("a", "no")], None), None);
     }
 
     #[test]

@@ -5,7 +5,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ## Unreleased
 
 ### Added
-- First-run setup: theme, AI model, page models and online sources, step by step.
+- First-run setup: theme, AI model, page models and online sources, step by step. It says what a
+  small local model can get wrong, and how fast each one would run on this computer.
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
 - MCP: an agent can search the whole library and gets the paper and page of everything it finds:
   passages, exact words, tables cell by cell, definitions.

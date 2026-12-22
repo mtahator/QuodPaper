@@ -47,7 +47,8 @@ command palette ("Run setup again"). A large dialog in the current theme: a step
      card*, *fast enough* (under 1.5 GiB, on the processor), *runs, but slowly*, or *too big*. A model needs about
      its size, a fifth more for the conversation and half a gigabyte for the runtime; it is
      fast when that fits in 90 % of the card's memory, and at all when it fits in that plus 70 %
-     of the computer's. The largest that is fast is suggested. The rating is about
+     of the computer's. The largest that is fast is suggested, but from 16 GB of memory never one smaller than
+     Qwen3 4B Instruct, the model measured to answer right (`docs/accuracy.md`). The rating is about
      speed and memory, never about the quality of the answers. *A model of your own* takes an
      https link to one `.gguf` file; it has no known checksum, so it is kept only when it begins
      as a GGUF file does. Models go into the app's models folder, which is then searched.

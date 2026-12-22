@@ -697,6 +697,8 @@ practice: engine ai file setting
 - best: models are found wherever they are in the folder, by what they are — `test:models_in_sub_folders_are_found_by_what_they_are` `test:folder_is_searched_with_its_sub_folders`
 - best: a file from outside is untrusted: broken headers are errors, never crashes — `test:broken_headers_are_errors_never_crashes`
 - best: the model measured to answer right is suggested, with a graphics card or without; a small one that answers badly is not put first — `test:the_measured_model_is_suggested_on_every_machine` `test:without_the_first_the_largest_smaller_model_is_next`
+- best: the setup suggests the measured model when memory allows, although it is slow without a card; its ratings are about speed (`hosts/reader/src-tauri/src/models.rs`, design `docs/design/first-run-setup.md`) — `test:with_enough_memory_the_measured_model_is_suggested_although_it_is_slow`
+- What a small model can get wrong is said where one is chosen, once: `ui/reader/src/shell/LocalWarning.tsx`.
 - best: the order is kept, and gone models are left out — `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
 - best: one model for all work, loaded once, ready before it is asked — `test:one_model_answers_every_task_and_stays_loaded` `test:a_model_is_made_ready_before_it_is_asked` `test:the_model_stays_ready`
 - best: memory is measured, other programs count, the next model takes over and says why — `test:a_full_memory_means_the_next_model` `test:memory_that_comes_free_late_is_waited_for` `test:what_other_programs_use_counts` `test:a_model_that_does_not_start_gives_way_to_the_next`
