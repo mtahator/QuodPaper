@@ -15,6 +15,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Fixed
+- *Translate to English* finds the language itself, for about 70 languages, instead of asking the
+  model, which could take a French sentence for English. English text is recognised at once.
 - Answers cite only passages the model was really shown; the numbers of quick reads, outlines,
   comparison tables, explanations of tables and answers from outside sources are checked by code.
 - Stopping a question also stops the work it started; closing the translation card stops the model.

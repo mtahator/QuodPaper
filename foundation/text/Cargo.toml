@@ -8,6 +8,7 @@ description = "Text helpers every engine shares: sentences, quotes, numbers, fol
 
 [dependencies]
 unicode-normalization.workspace = true
+whatlang.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
