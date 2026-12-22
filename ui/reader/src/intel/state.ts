@@ -13,10 +13,6 @@ const [preps, setPreps] = createStore<Record<string, Preparation>>({});
 export const [models, setModels] = createSignal<ModelInfo[]>([]);
 export const [download, setDownload] = createSignal<{ id: string; received: number; total: number; error?: string } | null>(null);
 
-export function preparationOf(hash: string): Preparation | undefined {
-  return preps[hash];
-}
-
 /** The stage now running for a file, for the status line. */
 export function running(hash: string): StageState | undefined {
   return preps[hash]?.stages.find((s) => s.status === "running");

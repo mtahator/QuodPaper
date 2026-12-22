@@ -1,0 +1,323 @@
+/* Viewer ------------------------------------------------------------------------------------- */
+.viewer-host {
+  position: absolute;
+  inset: 0;
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--viewer-bg);
+  outline: none;
+}
+
+.canvas-area {
+  position: relative;
+}
+
+.slot {
+  position: absolute;
+}
+
+/* The page does not clip, so an annotation card can reach past a narrow page; its layers clip. */
+.page {
+  position: relative;
+  background: var(--page-bg);
+  box-shadow: var(--page-shadow);
+}
+
+/* The slot of the page with an open annotation card sits above its neighbours. */
+.slot.raised {
+  z-index: 5;
+}
+
+.page-canvas,
+.page-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* A sharp drawing that replaces a preview fades in over it, so pages sharpen instead of popping. */
+.page-canvas.fresh {
+  animation: ep-fade var(--dur) var(--ease);
+}
+
+/* The preview is a small drawing stretched to the page. While scrolling it blurs along the
+   scroll direction in proportion to the speed (motion blur); at rest it is shown as is. */
+.page-preview {
+  filter: var(--preview-filter, none);
+}
+
+.motion-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* Where you are, while scrolling (design language §17.5): beside the scroll bar's thumb,
+   moving with it; larger while the thumb is dragged. */
+.page-indicator {
+  position: absolute;
+  z-index: 5;
+  transform: translateY(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: ep-fade var(--dur-fast) var(--ease);
+}
+
+.page-indicator.dragging {
+  padding: 6px 12px;
+  font-size: var(--text-md, var(--text-sm));
+  font-weight: 600;
+}
+
+/* Touch (design language §17.8): the browser never zooms the whole interface — a pinch zooms
+   the page (handled by the viewer); one finger still scrolls. */
+html,
+body,
+.scroller {
+  touch-action: pan-x pan-y;
+}
+
+/* Coarse pointers (touch screens): larger targets and handles. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 40px;
+  }
+
+  .resizer,
+  .pane-resizer {
+    width: 16px;
+    margin: 0 -8px;
+  }
+
+  .mention {
+    min-height: 24px;
+  }
+}
+
+/* The find bar over the page (design language §17.4): one compact row, like the page's own
+   tool bar — the field with its count inside, then the arrows, the list and close. */
+.find-bar {
+  position: absolute;
+  z-index: 6;
+  top: var(--space-2);
+  right: calc(var(--space-4) + 12px);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  animation: ep-in var(--dur-fast) var(--ease);
+}
+
+.find-bar-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.find-bar-field:focus-within {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.find-bar-input {
+  width: 200px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+}
+
+.find-bar-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.find-bar-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+.find-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The handle between two panes (design language §17.6). */
+.pane-resizer {
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;
+  z-index: 2;
+  cursor: col-resize;
+}
+
+.pane-resizer:hover,
+.pane-resizer.dragging {
+  background: var(--accent-soft, var(--bg-hover));
+}
+
+/* Nothing drawn yet (rare: the first moment after opening): a quiet shimmer, never a white hole. */
+.page:not(:has(.page-canvas, .page-preview))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, var(--bg-hover) 50%, transparent 70%) 0 0 / 300% 100%;
+  animation: ep-shimmer 1.4s linear infinite;
+}
+
+@keyframes ep-shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page:not(:has(.page-canvas, .page-preview))::before {
+    animation: none;
+  }
+}
+
+/* Sepia paper: the white of the page takes the paper colour; ink and figures keep theirs. */
+:root[data-paper="sepia"] .page-canvas,
+:root[data-paper="sepia"] .thumb img {
+  mix-blend-mode: multiply;
+}
+
+:root[data-paper="sepia"] .thumb {
+  background: var(--page-bg);
+}
+
+.text-layer,
+.link-layer,
+.selection-layer,
+.highlight-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.text-layer span {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+
+  /* The same font as viewer/textfit.ts measures. */
+  font-family: var(--font-fit);
+  font-kerning: auto;
+  letter-spacing: normal;
+  transform-origin: 0 0;
+}
+
+/* The selection is drawn from the engine's characters (.selection-row), not by the browser. */
+.text-layer span::selection {
+  background: transparent;
+  color: transparent;
+}
+
+.selection-layer {
+  pointer-events: none;
+}
+
+.selection-row {
+  position: absolute;
+  background: var(--selection);
+}
+
+/* Layers over the text must let the pointer through (review 2026-11-15: the link layer covered
+   the page, so text could not be selected or highlighted and mentions could not be hovered).
+   Only the links themselves take the pointer. */
+.link-layer {
+  pointer-events: none;
+}
+
+.link-layer .link {
+  pointer-events: auto;
+  position: absolute;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.link-layer .link:hover {
+  background: var(--accent-soft);
+  opacity: 0.6;
+}
+
+.link-layer .link.unsupported {
+  cursor: not-allowed;
+}
+
+.highlight-layer {
+  pointer-events: none;
+}
+
+.hit {
+  position: absolute;
+  background: var(--hit);
+  border-radius: 2px;
+}
+
+.hit.active {
+  background: var(--hit-active);
+  outline: 2px solid var(--hit-active-ring);
+}
+
+.flash-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--hit);
+  pointer-events: none;
+  animation: flash 1.4s var(--ease) forwards;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.link-preview {
+  position: fixed;
+  z-index: 20;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--page-bg);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}

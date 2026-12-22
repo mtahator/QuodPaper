@@ -8,11 +8,12 @@ use ep_document_contract::{
 use ep_knowledge_contract::{PassageResults, TermUsage};
 use ep_orchestration_contract::{Fact, ToolInfo};
 use ep_orchestration_core::{cells, fit, route};
+use ep_text::squash;
 use ep_types::{PageQuad, PaperId};
 use ep_understanding_contract::{TableAnswer, TableStatus};
 use serde_json::json;
 
-use crate::tool::{Ask, Finding, PaperItem, Tool, failed};
+use crate::tool::{Ask, Finding, PaperItem, Tool};
 
 /// Papers whose tables or terms are read; of a larger library those the passages point to.
 const PAPERS: usize = 3;
@@ -32,10 +33,6 @@ fn info(name: &str, summary: &str, needs_model: bool) -> ToolInfo {
         summary: summary.into(),
         needs_model,
     }
-}
-
-fn one(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The papers to look in closely: those given, or the ones whose passages fit the query best.
@@ -140,7 +137,7 @@ impl Tool for Exact {
                         title: p.title.clone(),
                         page: h.page,
                         quads: h.rects.iter().map(PageQuad::from_rect).collect(),
-                        quote: one(&format!("{}{}{}", h.before, h.matched, h.after)),
+                        quote: squash(&format!("{}{}{}", h.before, h.matched, h.after)),
                         said: None,
                     })
                 })
@@ -176,7 +173,7 @@ impl Tool for Define {
                     title: p.title.clone(),
                     page: d.page,
                     quads: d.quads,
-                    quote: one(&d.quote),
+                    quote: squash(&d.quote),
                     said: None,
                 }));
             }
@@ -201,7 +198,7 @@ impl Fitting<'_> {
     }
     /// Its caption, else its label.
     fn caption(&self) -> String {
-        match self.object.text.as_deref().map(one) {
+        match self.object.text.as_deref().map(squash) {
             Some(t) if !t.is_empty() => t,
             _ => self.label().to_string(),
         }
@@ -232,7 +229,7 @@ fn grid(t: &Table) -> Vec<Vec<String>> {
                 out.push(if c.span == 0 {
                     out.last().cloned().unwrap_or_default()
                 } else {
-                    one(&c.text)
+                    squash(&c.text)
                 });
             }
             out
@@ -289,7 +286,10 @@ async fn tables_on(
         .await?;
     if !on.detected {
         // A caption alone is not a table: its cells cannot be read.
-        return Err(failed("model_missing", "the page models are not installed"));
+        return Err(CommandError::failed(
+            "model_missing",
+            "the page models are not installed",
+        ));
     }
     Ok(on
         .objects
@@ -441,7 +441,12 @@ impl Tool for Compute {
                     .iter()
                     .map(|c| PageQuad::from_rect(&c.rect))
                     .collect();
-                let said = format!("Computed from {} ({}): {}", f.label(), a.op, one(&a.text));
+                let said = format!(
+                    "Computed from {} ({}): {}",
+                    f.label(),
+                    a.op,
+                    squash(&a.text)
+                );
                 return Ok(vec![f.fact(route::COMPUTE, quads, said)]);
             }
             Ok(vec![])

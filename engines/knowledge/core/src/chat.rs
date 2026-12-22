@@ -3,6 +3,9 @@
 
 use std::collections::BTreeSet;
 
+pub use ep_text::cites::{cites, without_cites};
+use ep_text::markdown::{line_mark, prose};
+
 use crate::check::wrong_numbers;
 use crate::split::sentences;
 use crate::tables::Fault;
@@ -66,80 +69,40 @@ pub struct Evidence {
     pub text: String,
 }
 
-/// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`.
+/// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
+/// the numbers that fitted. Only those may be cited: what was left out, the model never saw.
+///
+/// Pieces from number `wanted` on (what the model asked for, a table the question names) go
+/// before the first ones when not all fit, up to two thirds of the room.
 #[must_use]
-pub fn evidence_block(ev: &[Evidence], several_papers: bool) -> String {
-    let mut out = String::new();
-    for e in ev {
-        let line = if several_papers {
+pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (String, Vec<u32>) {
+    let line = |e: &Evidence| {
+        if several_papers {
             format!("[{}] ({}, p. {}) {}\n", e.n, e.paper_title, e.page, e.text)
         } else {
             format!("[{}] (p. {}) {}\n", e.n, e.page, e.text)
-        };
-        if out.len() + line.len() > EVIDENCE_CHARS {
-            break;
         }
-        out.push_str(&line);
-    }
-    out
-}
-
-/// The numbers an answer cites: `[3]`, `[2, 5]`, `[2-4]`, `[2–4]`, in order, each once.
-#[must_use]
-pub fn cites(answer: &str) -> Vec<u32> {
-    let mut out: Vec<u32> = vec![];
-    for inner in brackets(answer) {
-        for part in inner.split(',') {
-            let part = part.trim();
-            if let Some((a, b)) = part.split_once(['-', '–']) {
-                if let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>())
-                    && a <= b
-                    && b - a < 20
-                {
-                    for n in a..=b {
-                        if !out.contains(&n) {
-                            out.push(n);
-                        }
-                    }
-                }
-            } else if let Ok(n) = part.parse::<u32>()
-                && !out.contains(&n)
-            {
-                out.push(n);
+    };
+    let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
+    let mut used = 0;
+    let mut shown: Vec<u32> = vec![];
+    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, room: usize| {
+        for (n, l) in from {
+            if !shown.contains(n) && used + l.len() <= room {
+                used += l.len();
+                shown.push(*n);
             }
         }
-    }
-    out
-}
-
-/// What is inside `[...]` that holds only digits, commas, dashes and spaces.
-fn brackets(s: &str) -> Vec<&str> {
-    let mut out = vec![];
-    let mut rest = s;
-    while let Some(a) = rest.find('[') {
-        let after = &rest[a + 1..];
-        let Some(b) = after.find(']') else { break };
-        let inner = &after[..b];
-        if !inner.is_empty()
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | '–' | ' '))
-        {
-            out.push(inner);
-        }
-        rest = &after[b + 1..];
-    }
-    out
-}
-
-/// The answer without its cite marks.
-#[must_use]
-pub fn without_cites(answer: &str) -> String {
-    let mut s = answer.to_string();
-    for inner in brackets(answer) {
-        s = s.replace(&format!("[{inner}]"), "");
-    }
-    crate::squash(&s.replace(" .", ".").replace(" ,", ","))
+    };
+    take(
+        &mut lines.iter().filter(|(n, _)| *n >= wanted),
+        EVIDENCE_CHARS * 2 / 3,
+    );
+    take(&mut lines.iter(), EVIDENCE_CHARS);
+    let kept = lines.iter().filter(|(n, _)| shown.contains(n));
+    let text = kept.map(|(_, l)| l.as_str()).collect();
+    shown.sort_unstable();
+    (text, shown)
 }
 
 /// The answer checked against what it cites: a sentence holding a number that none of its cites
@@ -179,75 +142,6 @@ pub struct Checked {
     pub wrong: BTreeSet<u32>,
     /// Paragraphs and list items citing nothing.
     pub uncited: u32,
-}
-
-/// The mark a Markdown line starts with (indent, quote, bullet, number, task box) and the rest.
-pub(crate) fn line_mark(line: &str) -> (&str, &str) {
-    let b = line.as_bytes();
-    let mut i = 0;
-    let skip_spaces = |i: &mut usize| {
-        while *i < b.len() && b[*i] == b' ' {
-            *i += 1;
-        }
-    };
-    skip_spaces(&mut i);
-    while i < b.len() && b[i] == b'>' {
-        i += 1;
-        skip_spaces(&mut i);
-    }
-    if i + 1 < b.len() && matches!(b[i], b'-' | b'*' | b'+') && b[i + 1] == b' ' {
-        i += 2;
-    } else {
-        let d = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if d > 0
-            && d < 4
-            && i + d + 1 < b.len()
-            && matches!(b[i + d], b'.' | b')')
-            && b[i + d + 1] == b' '
-        {
-            i += d + 2;
-        }
-    }
-    let rest = &line[i..];
-    for box_ in ["[ ] ", "[x] ", "[X] "] {
-        if rest.starts_with(box_) {
-            i += 4;
-        }
-    }
-    line.split_at(i)
-}
-
-/// What a sentence says in words: formulas and inline code taken out (their digits are not
-/// claims taken from a source).
-pub(crate) fn prose(s: &str) -> String {
-    let mut out = String::new();
-    let mut skip: Option<char> = None;
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match skip {
-            Some(end) => {
-                if c == end {
-                    skip = None;
-                    if end == '$' && chars.peek() == Some(&'$') {
-                        chars.next();
-                    }
-                }
-            }
-            None if c == '`'
-                || (c == '$'
-                    && chars
-                        .peek()
-                        .is_some_and(|n| !n.is_ascii_digit() && *n != ' ')) =>
-            {
-                skip = Some(c);
-                if c == '$' && chars.peek() == Some(&'$') {
-                    chars.next();
-                }
-            }
-            None => out.push(c),
-        }
-    }
-    out
 }
 
 /// The answer checked line by line: fenced code, display formulas, headings and rules are kept
@@ -447,6 +341,29 @@ mod tests {
         );
         assert_eq!(cites("See Fig. [a] and [ ].").len(), 0);
         assert_eq!(without_cites("It rose by 5% [2]."), "It rose by 5%.");
+    }
+
+    #[test]
+    fn what_was_asked_for_is_shown_when_not_all_fits() {
+        let piece = |n: u32, len: usize| Evidence {
+            n,
+            paper_title: String::new(),
+            page: 1,
+            text: "x".repeat(len),
+        };
+        let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
+        let (text, shown) = evidence_block(&first, false, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5]);
+        assert!(text.len() <= EVIDENCE_CHARS && text.starts_with("[1] (p. 1) "));
+        // Found because the model asked: shown, in the order of the numbers.
+        let mut more = first.clone();
+        more.push(piece(9, 500));
+        let (text, shown) = evidence_block(&more, false, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5, 9]);
+        assert!(text.contains("\n[9] ("));
+        // A long one does not hide the shorter ones after it.
+        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9);
+        assert_eq!(shown, [2]);
     }
 
     #[test]

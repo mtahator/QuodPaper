@@ -117,3 +117,18 @@ fn a_method_is_taken_only_with_its_name_in_a_quote_of_the_paper() {
     );
     assert!(!p.mentions.iter().any(|m| m.key == "reduced basis method"));
 }
+
+#[test]
+fn a_name_in_the_plural_inside_a_quote_is_still_its_name() {
+    let mut p = profiled();
+    p.paragraphs[2].text =
+        "Proper orthogonal decompositions of the snapshots give a few modes of the wake.".into();
+    let quote = p.paragraphs[2].text.clone();
+    let answer = vec![said("proper orthogonal decomposition", &quote)];
+    assert_eq!(merge(&mut p, &answer), 1);
+    // Another method that ends in the same word is not named by it.
+    assert_eq!(
+        merge(&mut p, &[said("singular value decomposition", &quote)]),
+        0
+    );
+}

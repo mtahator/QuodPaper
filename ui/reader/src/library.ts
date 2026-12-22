@@ -30,17 +30,6 @@ export async function openDefaultLibrary(): Promise<void> {
   await refresh();
 }
 
-/** Reload papers (with the current filter), collections and tags. */
-/** Take a paper out of the library; returns a function that brings it back (Undo). */
-export async function removePaper(id: string): Promise<() => Promise<void>> {
-  await bus("workspace.remove_paper", { id });
-  await refresh();
-  return async () => {
-    await bus("workspace.restore_paper", { id });
-    await refresh();
-  };
-}
-
 /** Rename a paper (its title in the library and tabs; the file name stays). */
 export async function renamePaper(id: string, title: string): Promise<void> {
   const v = title.trim();
@@ -55,6 +44,7 @@ export async function setAirGap(target: { paper: string } | { collection: string
   await refresh();
 }
 
+/** Reload papers (with the current filter), collections and tags. */
 export async function refresh(): Promise<void> {
   const f = filter();
   const [p, c, t] = await Promise.all([

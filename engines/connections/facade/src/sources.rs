@@ -11,7 +11,7 @@ use ep_connections_core::names::key;
 use ep_knowledge_contract::{NetworkSetting, Work};
 use serde_json::json;
 
-use crate::{Connections, failed, store_failed};
+use crate::{Connections, store_failed};
 
 /// Sources read for one paper, by mention key.
 type Kept = BTreeMap<String, Vec<SourceRead>>;
@@ -44,7 +44,7 @@ impl Connections {
             .call(cx, "knowledge.network_setting", json!(null))
             .await?;
         if !net.allowed || net.air_gapped {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NETWORK_OFF,
                 "the network is off: sources are not read",
             ));
@@ -53,7 +53,7 @@ impl Connections {
         let p = t
             .profile_data(i.paper)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NO_PROFILE, "profile the paper first"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_PROFILE, "profile the paper first"))?;
         let (reg, profiles) = self.library_registry(cx).await?;
         let want = key(&i.mention);
         let m = profiles
@@ -70,7 +70,7 @@ impl Connections {
             })
             .cloned()
             .ok_or_else(|| {
-                failed(
+                CommandError::failed(
                     errors::NOT_FOUND,
                     format!("the paper does not name {}", i.mention),
                 )
@@ -135,7 +135,7 @@ impl Connections {
         t.put_memo(
             "sources",
             &i.paper.to_string(),
-            &serde_json::to_string(&all).map_err(|e| failed("output", e))?,
+            &serde_json::to_string(&all).map_err(|e| CommandError::failed("output", e))?,
         )
         .map_err(store_failed)?;
         Ok(out)

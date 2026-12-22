@@ -1,0 +1,333 @@
+/* Formatted text (§17.18): one look for answers and anything written in Markdown. */
+.rich-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rich-text p {
+  margin: 0;
+}
+
+.rt-h {
+  margin-top: var(--space-1);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.rt-h1 {
+  font-size: var(--text-lg);
+}
+
+.rt-h2 {
+  font-size: calc(var(--text-md) * 1.08);
+}
+
+.rt-h3,
+.rt-h4 {
+  font-size: var(--text-md);
+}
+
+.rt-ul,
+.rt-ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rt-ul > li,
+.rt-ol > li {
+  position: relative;
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.rt-ul > li::before {
+  flex: none;
+  width: 1.1em;
+  color: var(--fg-muted);
+  text-align: center;
+  content: "•";
+}
+
+/* Numbered items: the number in a small tinted badge (priorities). */
+.rt-ol {
+  counter-reset: rt-n;
+}
+
+.rt-ol > li {
+  counter-increment: rt-n;
+}
+
+.rt-ol > li::before {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  content: counter(rt-n);
+  transform: translateY(-1px);
+}
+
+.rt-ul > li.rt-task::before {
+  display: none;
+}
+
+.rt-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 4px;
+  color: var(--accent-fg);
+  transform: translateY(2px);
+}
+
+.rt-done > .rt-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.rt-done > .rt-li-body {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+
+.rt-li-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rt-quote {
+  margin: 0;
+  padding: 2px var(--space-2);
+  border-left: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+
+.rt-hr {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.rt-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Inline code: a tinted pill; a click copies it. */
+.rt-inline-code {
+  display: inline;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  cursor: copy;
+}
+
+.rt-inline-code:hover {
+  border-color: var(--accent);
+}
+
+.rt-math {
+  font-size: 1.05em;
+}
+
+.rt-display {
+  overflow-x: auto;
+  padding: var(--space-1) 0;
+  text-align: center;
+}
+
+.rt-math-raw {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.rt-math-unknown {
+  text-decoration: underline dotted var(--warning);
+}
+
+/* Code blocks: a header with the language and Copy, the code coloured like VS Code. */
+.rt-code {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+}
+
+.rt-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 2px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.rt-code-lang {
+  text-transform: lowercase;
+}
+
+.rt-pre {
+  margin: 0;
+  padding: var(--space-2);
+  overflow-x: auto;
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.rt-pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rt-pre .tok-keyword,
+.cm-code-line .tok-keyword,
+.rt-pre .tok-bool,
+.cm-code-line .tok-bool,
+.rt-pre .tok-atom,
+.cm-code-line .tok-atom,
+.rt-pre .tok-meta,
+.cm-code-line .tok-meta {
+  color: var(--code-keyword);
+}
+
+.rt-pre .tok-controlKeyword,
+.cm-code-line .tok-controlKeyword,
+.rt-pre .tok-namespace,
+.cm-code-line .tok-namespace,
+.rt-pre .tok-macroName,
+.cm-code-line .tok-macroName {
+  color: var(--code-control);
+}
+
+.rt-pre .tok-string,
+.cm-code-line .tok-string,
+.rt-pre .tok-string2,
+.cm-code-line .tok-string2,
+.rt-pre .tok-literal,
+.cm-code-line .tok-literal,
+.rt-pre .tok-url,
+.cm-code-line .tok-url {
+  color: var(--code-string);
+}
+
+.rt-pre .tok-number,
+.cm-code-line .tok-number {
+  color: var(--code-number);
+}
+
+.rt-pre .tok-comment,
+.cm-code-line .tok-comment {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.rt-pre .tok-definition,
+.cm-code-line .tok-definition,
+.rt-pre .tok-function,
+.cm-code-line .tok-function {
+  color: var(--code-function);
+}
+
+.rt-pre .tok-typeName,
+.cm-code-line .tok-typeName,
+.rt-pre .tok-className,
+.cm-code-line .tok-className {
+  color: var(--code-type);
+}
+
+.rt-pre .tok-variableName,
+.cm-code-line .tok-variableName,
+.rt-pre .tok-propertyName,
+.cm-code-line .tok-propertyName,
+.rt-pre .tok-labelName,
+.cm-code-line .tok-labelName {
+  color: var(--code-variable);
+}
+
+.rt-pre .tok-variableName.tok-definition,
+.cm-code-line .tok-variableName.tok-definition {
+  color: var(--code-function);
+}
+
+.rt-pre .tok-operator,
+.cm-code-line .tok-operator,
+.rt-pre .tok-punctuation,
+.cm-code-line .tok-punctuation {
+  color: var(--code-fg);
+}
+
+.rt-pre .tok-invalid,
+.cm-code-line .tok-invalid {
+  color: var(--danger);
+}
+
+/* Tables: header tinted, numbers right-aligned by the table, wide ones scroll. */
+.rt-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.rt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.rt-table th,
+.rt-table td {
+  padding: 4px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.rt-table th {
+  background: var(--bg-sunken);
+  font-weight: 600;
+}
+
+.rt-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* A statement with no source (§17.18). */
+.rt-uncited {
+  text-decoration: underline dotted var(--warning);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}

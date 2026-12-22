@@ -2,6 +2,8 @@
 // line, whether the cursor is inside one, the hints that fit what is typed, and how much of a
 // suggestion the next word is. No editor and no DOM here, so they are tested alone.
 
+import { formulaEnd } from "../text/formula.ts";
+
 /** A formula in a line: where it is (characters of the line) and its LaTeX. */
 export interface Formula {
   from: number;
@@ -10,15 +12,17 @@ export interface Formula {
   display: boolean;
 }
 
-/** `$$…$$` or `$…$` on one line. A single dollar opens only before a non-space and closes only
- *  after one, and not before a digit, so "$5 and $6" is no formula; `\$` is a dollar sign. */
-const FORMULA = /(?<!\\)\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$|(?<![\\$])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![\d$])/g;
-
+/** The formulas of one line (the grammar is `text/formula.ts`, the one answers use). */
 export function formulasIn(line: string): Formula[] {
   const out: Formula[] = [];
-  for (const m of line.matchAll(FORMULA)) {
-    const display = m[1] !== undefined;
-    out.push({ from: m.index, to: m.index + m[0].length, latex: (m[1] ?? m[2] ?? "").trim(), display });
+  for (let at = line.indexOf("$"); at >= 0; ) {
+    const to = formulaEnd(line, at);
+    if (to >= 0) {
+      const display = line[at + 1] === "$";
+      const mark = display ? 2 : 1;
+      out.push({ from: at, to, latex: line.slice(at + mark, to - mark).trim(), display });
+    }
+    at = line.indexOf("$", to >= 0 ? to : at + 1);
   }
   return out;
 }

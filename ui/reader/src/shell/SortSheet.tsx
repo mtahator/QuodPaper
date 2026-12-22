@@ -1,15 +1,16 @@
 // Suggested folders for the selected papers (design language §17.10): the groups are shown first;
 // names can be changed, papers put elsewhere, groups left out. Only the person's approval moves them.
 
-import { BusError, type FolderSuggestion, type Paper } from "@quodpaper/bindings";
+import { type FolderSuggestion, type Paper } from "@quodpaper/bindings";
 import { Button, Dialog, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
 import { languageModels } from "../assistant/explain";
 import { bus, cancelCall, onBusEvent } from "../host";
-import { setSettingsOpen } from "../intel/state";
 import { type FolderGroup, collections, pathOf, titleOf } from "../library";
+import { createCall, needsModel } from "./engine-call";
+import { NoModel } from "./NoModel";
 
 interface Group {
   name: string;
@@ -25,66 +26,60 @@ export function SortSheet(props: {
   onApply: (groups: FolderGroup[]) => void;
   onClose: () => void;
 }): JSX.Element {
-  let id = "";
+  const call = createCall<{ step: string; done: number; total: number }>(cancelCall);
   const [state, setState] = createSignal<"running" | "ready" | "failed">("running");
-  const [progress, setProgress] = createSignal<{ step: string; done: number; total: number } | null>(null);
   const [error, setError] = createSignal<{ kind: string; message: string } | null>(null);
   const [groups, setGroups] = createStore<Group[]>([]);
   const [unsure, setUnsure] = createSignal<string[]>([]);
   const [model, setModel] = createSignal("");
   const paper = (p: string): Paper | undefined => props.papers.find((x) => x.id === p);
-  let open = true;
-
   const suggest = async (): Promise<void> => {
-    id = crypto.randomUUID();
-    const mine = id;
     setState("running");
-    setProgress(null);
     setError(null);
-    try {
+    const r = await call.run(async (id) => {
       // What the summaries say about the papers; a paper without one is read by the engine.
       const known = await bus("knowledge.digests", { papers: props.papers.map((p) => p.id) }).catch(() => []);
       const about = (paper: string): string | null => {
         const d = known.find((x) => x.paper === paper);
         return d?.level ? [d.kind, d.summary, d.topics.join(", ")].filter(Boolean).join(". ") || null : null;
       };
-      const r: FolderSuggestion = await bus(
+      // Closed while they were read: nothing more is asked.
+      if (call.id() !== id) return null;
+      return bus(
         "understanding.suggest_folders",
         {
           papers: props.papers.map((p) => ({ id: p.id, title: titleOf(p), file: p.file, about: about(p.id) })),
           folders: collections().filter((c) => (c.parent ?? null) === props.parent).map((c) => ({ id: c.id, name: c.name })),
-          stream: { id: mine },
+          stream: { id },
         },
-        { id: mine },
+        { id },
       );
-      if (!open) return;
-      setGroups(r.folders.map((f) => ({ name: f.name, existing: f.existing ?? null, take: true, papers: f.papers })));
-      setUnsure(r.unsure);
-      setModel(r.model);
-      setState("ready");
-    } catch (e) {
-      if (!open) return;
-      const err = e instanceof BusError ? e.error : null;
-      setError({ kind: err?.code === "failed" ? err.kind : (err?.code ?? ""), message: String((e as Error).message ?? e) });
+    });
+    if (!r) return;
+    if (!r.ok) {
+      setError(r.failure);
       setState("failed");
+      return;
     }
+    const got = r.value as FolderSuggestion;
+    setGroups(got.folders.map((f) => ({ name: f.name, existing: f.existing ?? null, take: true, papers: f.papers })));
+    setUnsure(got.unsure);
+    setModel(got.model);
+    setState("ready");
   };
   onMount(async () => {
     const stop = await onBusEvent("understanding.sorting", (e) => {
       const d = e.data as { id: string; step: string; done: number; total: number };
-      if (d.id === id) setProgress(d);
+      call.stream(d.id, () => d);
     });
     onCleanup(stop);
     await suggest();
   });
   const close = (): void => {
-    open = false;
-    if (state() === "running") void cancelCall(id);
+    call.stop();
     props.onClose();
   };
-  onCleanup(() => {
-    open = false;
-  });
+  onCleanup(call.stop);
 
   /** Put a paper into another group (-1: stay where it is). */
   const put = (p: string, to: number): void => {
@@ -99,11 +94,11 @@ export function SortSheet(props: {
   const chosen = (): Group[] => groups.filter((g) => g.take && g.papers.length > 0 && g.name.trim());
   const moving = (): number => chosen().reduce((n, g) => n + g.papers.length, 0);
   const step = (): string => {
-    const p = progress();
+    const p = call.partial();
     if (!p || p.step === "thinking") return t("sort.thinking");
     return t(p.step === "reading" ? "sort.reading" : "sort.sorting", { done: Math.min(p.done + 1, p.total), total: p.total });
   };
-  const needsModel = (): boolean => ["no_model", "no_runtime"].includes(error()?.kind ?? "");
+  const modelMissing = (): boolean => needsModel(error()?.kind ?? "");
   const modelName = (): string => languageModels()?.models.find((m) => m.id === model())?.name ?? model();
 
   const Row = (r: { id: string; at: number }): JSX.Element => (
@@ -130,7 +125,6 @@ export function SortSheet(props: {
               icon="folder"
               disabled={moving() === 0}
               onClick={() => {
-                open = false;
                 props.onApply(chosen().map((g) => (g.existing ? { papers: g.papers, collection: g.existing } : { papers: g.papers, new: { name: g.name.trim(), parent: props.parent } })));
               }}
             >
@@ -147,17 +141,15 @@ export function SortSheet(props: {
           </p>
         </Show>
         <Show when={state() === "failed"}>
-          <p>{needsModel() ? t("explain.no_model") : t("sort.failed")}</p>
-          <Show when={!needsModel()}>
+          <Show when={!modelMissing()}>
+            <p>{t("sort.failed")}</p>
             <p class="muted">{error()?.kind === "bad_output" ? t("sort.failed_answer") : error()?.message}</p>
             <Button variant="primary" onClick={() => void suggest()}>
               {t("sort.again")}
             </Button>
           </Show>
-          <Show when={needsModel()}>
-            <Button icon="settings" onClick={() => (close(), setSettingsOpen(true))}>
-              {t("explain.open_settings")}
-            </Button>
+          <Show when={modelMissing()}>
+            <NoModel leave={close} />
           </Show>
         </Show>
         <Show when={state() === "ready"}>

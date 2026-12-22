@@ -8,7 +8,7 @@ use ep_bus::{CommandError, Cx};
 use ep_store::rusqlite::{self, params};
 use ep_types::{BlobRef, MediaType, PaperId};
 use ep_workspace_contract::{
-    Attach, Attachment, AttachmentKind, AttachmentsQuery, Detach, FileKind, errors, events,
+    Attach, Attachment, AttachmentKind, AttachmentsQuery, Detach, FileKind, Paper, errors, events,
 };
 use ep_workspace_core::classify;
 use serde_json::json;
@@ -82,7 +82,7 @@ fn attach_file(
     path: &Path,
     new_id: PaperId,
     now: i64,
-) -> Result<(Attachment, Option<ep_workspace_contract::Paper>), CommandError> {
+) -> Result<(Attachment, Option<Paper>, Option<Paper>), CommandError> {
     if o.paper(paper)?.is_none() {
         return Err(CommandError::failed(
             errors::NOT_FOUND,
@@ -99,13 +99,14 @@ fn attach_file(
             format!("{name}: only PDF, CSV and TSV files can be attached for now"),
         ));
     };
-    let (file, as_paper, added) = if kind == AttachmentKind::Pdf {
-        let added = store_file(o, path, new_id, now, None)?;
-        let p = added.paper.clone();
+    let (file, as_paper, added, back) = if kind == AttachmentKind::Pdf {
+        let (added, came_back) = store_file(o, path, new_id, now, None)?;
+        let p = added.paper;
         (
             p.file.clone(),
             Some(p.id),
-            (!added.already_present).then_some(p),
+            (!added.already_present).then(|| p.clone()),
+            came_back.then_some(p),
         )
     } else {
         let media = if kind == AttachmentKind::Tsv {
@@ -117,7 +118,7 @@ fn attach_file(
             .blobs
             .put_file(path, MediaType(media.into()))
             .map_err(io_err)?;
-        (blob, None, None)
+        (blob, None, None, None)
     };
     if as_paper == Some(paper) {
         return Err(CommandError::failed(
@@ -151,7 +152,7 @@ fn attach_file(
             )
         })
         .map_err(sql_err)?;
-    Ok((a, added))
+    Ok((a, added, back))
 }
 
 // Bus handlers are async even when their work is synchronous.
@@ -166,8 +167,11 @@ impl Workspace {
         let id = PaperId::from_uuid(cx.ids.next());
         let now = cx.clock.now_ms();
         let o2 = o.clone();
-        let (a, added) =
+        let (a, added, back) =
             blocking(move || attach_file(&o2, i.paper, &PathBuf::from(&i.path), id, now)).await?;
+        if let Some(p) = back {
+            self.came_back(&o, &cx, std::slice::from_ref(&p));
+        }
         if let Some(p) = added {
             o.record(
                 &cx,

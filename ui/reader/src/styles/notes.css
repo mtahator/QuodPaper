@@ -1,0 +1,296 @@
+/* Paper notes (right panel, §10.2) */
+.notes-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+}
+
+.notes-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.notes-editor {
+  flex: 1;
+  min-height: 240px;
+}
+
+.notes-editor .cm-editor {
+  height: 100%;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.notes-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.notes-editor .cm-scroller {
+  font-family: inherit;
+  line-height: var(--leading-read);
+}
+
+.notes-editor .cm-content {
+  padding: var(--space-2) 0 var(--space-6);
+  caret-color: var(--accent);
+}
+
+.notes-editor .cm-line {
+  padding: 0;
+}
+
+.notes-editor .cm-placeholder {
+  color: var(--fg-muted);
+}
+
+.notes-editor .cm-selectionBackground,
+.notes-editor .cm-focused .cm-selectionBackground {
+  background: var(--selection) !important;
+}
+
+.notes-editor .cm-cursor {
+  border-left-color: var(--accent);
+}
+
+/* Lines away from the cursor hide their Markdown marks (formatted while typing). */
+.notes-editor .cm-quote-line {
+  padding-inline-start: var(--space-2) !important;
+  border-inline-start: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+
+.notes-editor .cm-math {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--fg-muted);
+}
+
+.notes-editor .cm-math-drawn {
+  padding: 0 1px;
+  cursor: text;
+}
+
+/* Tall formulas get room above and below, so neighbouring lines never touch (notes §9). */
+.notes-editor .cm-math-drawn math:has(mfrac, msqrt, mroot, munderover, munder, mover, mtable),
+.rich-text .rt-math math:has(mfrac, msqrt, mroot, munderover, munder, mover, mtable) {
+  padding-block: 0.3em;
+}
+
+.notes-editor .cm-math-drawn math {
+  font-size: 1.05em;
+}
+
+.notes-editor .cm-math-display {
+  display: block;
+  text-align: center;
+  margin: var(--space-1) 0;
+}
+
+.notes-editor .cm-math-unknown {
+  text-decoration: underline dotted var(--fg-muted);
+  text-underline-offset: 3px;
+}
+
+.notes-editor .cm-link-words {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notes-editor .cm-bullet {
+  color: var(--fg-muted);
+}
+
+/* Lists, tasks and code in notes (notes-writing §6), as in answers (§17.18). */
+.notes-editor .cm-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+}
+
+.notes-editor .cm-task {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 6px;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 4px;
+  vertical-align: -2px;
+  cursor: pointer;
+}
+
+.notes-editor .cm-task-done {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.notes-editor .cm-task-done::after {
+  display: block;
+  color: var(--accent-fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+  content: "✓";
+}
+
+.notes-editor .cm-inline-code {
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.notes-editor .cm-code-line {
+  padding-inline: var(--space-2);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  border-inline: 1px solid var(--border);
+}
+
+.notes-editor .cm-code-first {
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.notes-editor .cm-code-last {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.notes-editor .cm-code-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--fg-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.notes-editor .cm-code-copy {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.notes-editor .cm-code-copy:hover {
+  color: var(--fg);
+}
+
+.notes-editor .cm-table-line {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  white-space: pre;
+}
+
+.notes-editor .cm-ghost {
+  color: var(--fg-muted);
+  opacity: 0.8;
+}
+
+.notes-editor .cm-ghost-mark {
+  margin-inline-end: 3px;
+  color: var(--accent);
+  font-size: 0.8em;
+}
+
+.notes-editor .cm-ghost-keys {
+  margin-inline-start: var(--space-2);
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.notes-editor .cm-tooltip.cm-tooltip-autocomplete {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--fg);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+.notes-editor .cm-tooltip-autocomplete > ul {
+  max-height: 16em;
+}
+
+.notes-editor .cm-tooltip-autocomplete > ul > li {
+  padding: 2px var(--space-2);
+  color: var(--fg);
+}
+
+.notes-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.notes-editor .cm-tooltip-autocomplete .cm-completionLabel {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.notes-editor .cm-tooltip-autocomplete completion-section {
+  display: block;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  opacity: 1;
+}
+
+.notes-editor .cm-tooltip-autocomplete .cm-hint-preview {
+  display: inline-block;
+  min-width: 2.2em;
+  margin-inline-end: var(--space-2);
+  text-align: center;
+}
+
+.notes-editor .cm-tooltip-autocomplete .cm-completionDetail {
+  margin-inline-start: var(--space-2);
+  color: var(--fg-muted);
+  font-style: normal;
+}
+
+.loc-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.loc-chip:hover {
+  background: var(--accent-soft);
+}

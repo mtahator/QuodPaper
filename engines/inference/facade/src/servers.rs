@@ -18,7 +18,7 @@ use ep_inference_remote::{
     Remote, Target, check_address, check_secure, list_models, on_this_computer,
 };
 
-use super::{Inference, failed};
+use super::Inference;
 
 /// Builds the backend of a server model (tests put a stand-in here).
 pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend> + Send + Sync>;
@@ -127,8 +127,9 @@ impl Inference {
     }
 
     pub(crate) fn add_server(&self, cx: &Cx, i: &AddServer) -> Result<Server, CommandError> {
-        let address = check_address(&i.address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
-        check_secure(&address).map_err(|e| failed(errors::BAD_ADDRESS, e))?;
+        let address =
+            check_address(&i.address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
+        check_secure(&address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
         let name = i.name.trim();
         if name.is_empty() {
             return Err(CommandError::InvalidInput {
@@ -140,13 +141,13 @@ impl Inference {
         let mut key_until_closed = false;
         if let Some(k) = key {
             let keys = self.keys.read().clone().ok_or_else(|| {
-                failed(
+                CommandError::failed(
                     errors::IO,
                     "there is no key store here; the key is not kept",
                 )
             })?;
             keys.set(&key_name(&id), k)
-                .map_err(|e| failed(errors::IO, e.to_string()))?;
+                .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
             key_until_closed = !keys.lasts(&key_name(&id));
         }
         let server = Server {
@@ -174,11 +175,11 @@ impl Inference {
             c.routes.retain(|_, r| !r.starts_with(&prefix));
         })?;
         if !found {
-            return Err(failed(errors::NO_SERVER, i.id.clone()));
+            return Err(CommandError::failed(errors::NO_SERVER, i.id.clone()));
         }
         if let Some(keys) = self.keys.read().clone() {
             keys.delete(&key_name(&i.id))
-                .map_err(|e| failed(errors::IO, e.to_string()))?;
+                .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
         }
         Ok(())
     }
@@ -190,14 +191,14 @@ impl Inference {
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| failed(errors::NO_SERVER, id.to_string()))
+            .ok_or_else(|| CommandError::failed(errors::NO_SERVER, id.to_string()))
     }
 
     pub(crate) async fn server_models(&self, i: &ServerRef) -> Result<ServerModels, CommandError> {
         let s = self.server(&i.id)?;
         let models = list_models(&self.client(), &self.target(&s))
             .await
-            .map_err(|e| failed(errors::SERVER_FAILED, e))?;
+            .map_err(|e| CommandError::failed(errors::SERVER_FAILED, e))?;
         Ok(ServerModels { models })
     }
 

@@ -124,7 +124,7 @@ fn has(low: &str, words: &[&str]) -> bool {
         )
         .chain(std::iter::once(' '))
         .collect();
-    let padded = padded.split_whitespace().collect::<Vec<_>>().join(" ");
+    let padded = ep_text::squash(&padded);
     let padded = format!(" {padded} ");
     words
         .iter()

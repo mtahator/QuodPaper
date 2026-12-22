@@ -1,0 +1,154 @@
+/* Side panels -------------------------------------------------------------------------------- */
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.outline,
+.outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline-row {
+  display: flex;
+  align-items: center;
+}
+
+.twisty {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.outline-title {
+  flex: 1;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.outline-title:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.thumbs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.thumb.active {
+  border-color: var(--accent);
+}
+
+.thumb img {
+  width: 120px;
+  height: auto;
+}
+
+.thumb-placeholder {
+  width: 120px;
+  min-height: 150px;
+}
+
+.thumb img,
+.thumb-placeholder {
+  background: var(--page-bg);
+  box-shadow: var(--page-shadow);
+}
+
+.find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.find-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.find-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.find-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.find-hit:hover {
+  background: var(--bg-hover);
+}
+
+.find-hit.active {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+
+.find-hit mark {
+  background: var(--hit);
+  color: inherit;
+}
+
+.bookmarks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bookmarks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bookmark-row {
+  display: flex;
+  align-items: center;
+}

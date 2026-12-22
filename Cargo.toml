@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "xtask",
     "foundation/types",
+    "foundation/text",
     "foundation/blob",
     "foundation/store",
     "foundation/events",
@@ -14,6 +15,7 @@ members = [
     "foundation/os",
     "foundation/os-windows",
     "foundation/os-unix",
+    "hosts/app",
     "hosts/cli",
     "hosts/mcp",
     "hosts/reader/src-tauri",
@@ -31,6 +33,7 @@ members = [
     "engines/inference/core",
     "engines/inference/adapters/llamacpp",
     "engines/inference/adapters/remote",
+    "engines/inference/client",
     "engines/inference/facade",
     "engines/knowledge/contract",
     "engines/knowledge/core",
@@ -53,6 +56,7 @@ members = [
     "engines/orchestration/contract",
     "engines/orchestration/core",
     "engines/orchestration/facade",
+    "testkit",
 ]
 
 [workspace.package]

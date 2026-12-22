@@ -130,6 +130,18 @@ impl Cx {
         self
     }
 
+    /// The context of work that goes on after its call: its own id and cancellation, the same
+    /// asker, clock and ids, and nobody listening to its progress.
+    #[must_use]
+    pub fn detached(&self) -> Self {
+        Self::new(
+            self.actor.clone(),
+            self.ids.next(),
+            Arc::clone(&self.clock),
+            Arc::clone(&self.ids),
+        )
+    }
+
     /// Send a partial result to a streaming caller (ignored when nobody listens).
     pub fn progress(&self, item: impl serde::Serialize) {
         if let (Some(tx), Ok(v)) = (&self.progress, serde_json::to_value(item)) {
@@ -147,6 +159,16 @@ impl Cx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detached_work_outlives_its_call() {
+        let a = Cx::test();
+        let b = a.detached();
+        a.cancel.cancel();
+        assert!(a.is_cancelled() && !b.is_cancelled());
+        assert_ne!(a.correlation, b.correlation);
+        assert_eq!(a.actor, b.actor);
+    }
 
     #[test]
     fn test_cx_is_deterministic() {

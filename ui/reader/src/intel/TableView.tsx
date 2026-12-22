@@ -4,7 +4,7 @@
 // cell whose text is not found on the page is marked. Asking it (P1.M5.UND.6; design language §17.13): the answer is worked out by code from the
 // cells, which are marked; a click on the answer goes to its cell.
 
-import { type BlobRef, BusError, type Cell, type DocObject, type Table, type TableAnswer } from "@quodpaper/bindings";
+import { type BlobRef, type Cell, type DocObject, type Table, type TableAnswer } from "@quodpaper/bindings";
 import { Button, Icon, IconButton, Skeleton, openMenu, showToast, t } from "@quodpaper/kit";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,6 +12,8 @@ import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanu
 
 import { canExplain } from "../assistant/explain";
 import { bus, cancelCall } from "../host";
+import { createCall, needsModel } from "../shell/engine-call";
+import { NoModel, why } from "../shell/NoModel";
 import { EXTENSION, TABLE_FORMATS, type TableFormat, exportTable } from "./table-export";
 
 /** A row with its place in the table, kept through sorting. */
@@ -59,38 +61,21 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
 
   // ---- asking ----
   const [question, setQuestion] = createSignal("");
-  const [asking, setAsking] = createSignal<string | null>(null);
+  const call = createCall(cancelCall);
   const [answer, setAnswer] = createSignal<TableAnswer | null>(null);
-  const [failed, setFailed] = createSignal("");
   const roles = createMemo(() => {
     const m = new Map<string, "answer" | "used">();
     for (const c of answer()?.cells ?? []) m.set(`${c.row}:${c.col}`, c.role);
     return m;
   });
-  const stop = (): void => {
-    const id = asking();
-    if (id) void cancelCall(id);
-    setAsking(null);
-  };
   const ask = async (): Promise<void> => {
     const q = question().trim();
-    if (!q || asking()) return;
-    const id = crypto.randomUUID();
-    setAsking(id);
+    if (!q || call.busy()) return;
     setAnswer(null);
-    setFailed("");
-    try {
-      const a = await bus("understanding.table_answer", { file: props.file, object: object(), question: q }, { id });
-      if (asking() !== id) return;
-      setAnswer(a);
-      show(a);
-    } catch (e) {
-      const err = e instanceof BusError ? e.error : null;
-      const kind = err?.code === "failed" ? err.kind : "";
-      if (asking() === id) setFailed(kind === "no_model" || kind === "no_runtime" ? t("explain.no_model") : String((e as Error).message ?? e));
-    } finally {
-      setAsking((x) => (x === id ? null : x));
-    }
+    const r = await call.run((id) => bus("understanding.table_answer", { file: props.file, object: object(), question: q }, { id }));
+    if (!r?.ok) return;
+    setAnswer(r.value);
+    show(r.value);
   };
   /** Bring the answer's cell into view. */
   const show = (a: TableAnswer): void => {
@@ -101,7 +86,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
 
   onMount(() => {
     (props.ask && input ? input : box).focus();
-    onCleanup(stop);
+    onCleanup(call.stop);
   });
 
   const as = (format: TableFormat): string => {
@@ -138,7 +123,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
   };
   return (
     <div class="ep-scrim" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div class="table-view" role="dialog" aria-label={props.object.label ?? t("intel.table")} ref={box} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), asking() ? stop() : props.onClose())}>
+      <div class="table-view" role="dialog" aria-label={props.object.label ?? t("intel.table")} ref={box} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), call.busy() ? call.stop() : props.onClose())}>
         <header class="row">
           <Icon name="table" size={16} />
           <strong>{props.object.label ?? t("intel.table")}</strong>
@@ -171,14 +156,14 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
           >
             <Icon name="sparkles" size={16} />
             <input class="ep-input" type="text" ref={input} value={question()} aria-label={t("table.ask")} placeholder={t("table.ask_placeholder")} onInput={(e) => setQuestion(e.currentTarget.value)} />
-            <Show when={asking()} fallback={<Button type="submit" disabled={!question().trim() || !t0()}>{t("table.ask")}</Button>}>
-              <Button icon="x" onClick={stop}>
+            <Show when={call.busy()} fallback={<Button type="submit" disabled={!question().trim() || !t0()}>{t("table.ask")}</Button>}>
+              <Button icon="x" onClick={call.stop}>
                 {t("explain.stop")}
               </Button>
             </Show>
           </form>
           <div class="table-said" role="status">
-            <Show when={asking()}>
+            <Show when={call.busy()}>
               <span class="spinner" aria-hidden="true" />
               <span class="muted">{t("table.looking")}</span>
             </Show>
@@ -191,8 +176,12 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
                 </Show>
               )}
             </Show>
-            <Show when={failed()}>
-              <span>{failed()}</span>
+            <Show when={call.error()}>
+              {(f) => (
+                <Show when={needsModel(f().kind)} fallback={<span>{why(f())}</span>}>
+                  <NoModel leave={props.onClose} />
+                </Show>
+              )}
             </Show>
           </div>
         </Show>

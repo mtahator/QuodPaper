@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.7.1      Stability: experimental      Tier: T1
+Version: 0.9.0      Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -14,13 +14,13 @@ Fast, deterministic, notation-aware word search with context. Full design: [`doc
 - **Input:** `SearchRequest { papers, terms: [Term { text, label? }], match: MatchOptions, context: ContextOptions, scope: Scope, limits: Limits, sort }`
   - `MatchOptions { mode: exact | word_forms (default) | fuzzy, similarity: 0.8, min_fuzzy_length: 4, notation: true, case_sensitive: false, whole_word: true, prefix: false, phrase_slop: 0, fold_accents: true }`
   - `ContextOptions { unit: words (default) | sentence | none, before: 12, after: 12, merge_within: 0, cross_pages: false }`
-  - `Scope { pages: [PageRange], include_sections, exclude_sections }`
+  - `Scope { pages: [PageRange], include_sections, exclude_sections }` — a hit's section is the nearest heading at or before it (`Hit.section`: number and title); the reference list is always a section of its own, whatever its heading says
   - `Limits { max_hits: 200, max_hits_per_term: 50, max_context_chars: 20000 }`
   - `sort: position (default) | score`
 - **Output:** `SearchResult { hits: [Hit], counts: [TermCount], truncated, elapsed_us }`
   - `Hit { term, label, paper, page, matched, before, after, kind: exact | notation | word_form | prefix | substring | fuzzy, similarity, rects: [PageRect], section, char_range, merged }`
   - `TermCount { term, total, per_page, per_kind }`
-- **Streaming** (added 2026-11-15, review R1): the command streams partial `SearchResult`s as pages are searched (pages near `near_page` first), each with `pages_searched` / `pages_total`; the final result is complete. A paper does not need to be prepared: page text is extracted on the way (once per file, shared with preparation) in the interactive lane.
+- **Streaming** (added 2026-11-15, review R1): the command streams partial `SearchResult`s as pages are searched (pages near `near_page` first), each with `pages_searched` / `pages_total`; the final result is complete. A paper does not need to be prepared: page text is extracted on the way (once per file, shared with preparation) in the interactive lane. With a section filter, a paper's partial results come only once its last page is read (the headings are not known before).
 - **Errors:** `EmptyQuery`; `TermTooLong(term)`; `InvalidOption(text)`.
 - **Permission:** read.
 - **Example:** `terms: ["C_p"]` on a paper containing `Cp`, `C_p`, `C_{p}`, `𝐶ₚ` and `C p` → five hits, kinds `exact`/`notation`, each with page, boxes and 12 words either side; "C. P. Burgess" is not a hit.
@@ -39,12 +39,21 @@ All positions are in page space (points, top-left origin, rotation applied; ADR-
 |---|---|
 | `document.info` | `{ file }` → `DocInfo { pages, sizes: [PageSize], encrypted }` (every page size before anything is drawn) |
 | `document.text` | `{ file, page }` → `PageText { page, text, boxes, words, lines, unknown }` (layout level 0; `\n` line ends, U+00AD soft hyphens; a line with right-to-left letters in reading order) |
+| `document.paper_text` | `{ file, text_only?, background? }` → `PaperText { text_version, pages: [PaperPage], headings: [PaperHeading] }`: the whole paper at once (see *The whole text* below); cancellable |
 | `document.render` | `{ file, page, width_px, colors?, background?, annotations? }` (`annotations: true` draws the annotations stored in the file, for printing an annotated copy) → `Rendered { page, image: BlobRef (PNG), width_px, height_px }` (render cache: one entry per file, page, colours and annotations, holding a few sizes. A picture is drawn at fixed widths, each about 1.41 times the one before, and a kept picture serves every request up to half its width, so the result's `width_px` is at least the width asked and at most twice it; a new, wider picture drops the kept ones between half its width and its width. At start, once a day, pictures no entry names and older than an hour are removed). `colors: { background, foreground }` (`#rrggbb`) draws the page for a dark paper: greys (paper, text, lines) are mapped from white → background to black → foreground; coloured figures keep their colours |
 | `document.thumbnails` | `{ file, pages?, width_px ≤ 512 }` → `[Rendered]`, streaming one item per page |
 | `document.outline` | `{ file }` → `[OutlineItem { title, target?, children }]` (the PDF's bookmarks; generated outlines come in M4) |
 | `document.links` | `{ file, page }` → `[Link { rect, target }]`; `target` is `page { page, top? }`, `url { url }` (http, https, mailto only) or `unsupported` (launch, script, other files: never followed) |
 
 The PDF backend is the `PdfBackend` port; the `PDFium` adapter owns one thread, answers through a channel with a 30 s timeout, and keeps four documents open (ADR-003). Its queue has two lanes (review R2): requests for what the user sees go first; preparation, previews ahead (`document.render` with `background: true`), the search index and whole-paper geometry wait in the background lane and run in small pieces. Hosts find `PDFium` with `ep_document::find_pdfium()` (`EP_PDFIUM_DIR`, next to the executable, or `.natives/pdfium/bin`).
+
+### The whole text (`document.paper_text`, experimental, T1)
+For every user of "the text of the paper", so that none rebuilds it page by page.
+- `PaperPage` = the fields of `PageText` (exactly what `document.text` gives: nothing blanked or joined), plus `source: pdf | ocr | unread` (`unread`: a scanned page not yet recognised, or a damaged one; this command does not run OCR) and `furniture: [TextRange { start, end }]`.
+- `PaperHeading { number, title, depth, page, start, end }`: the heading line in that page's text; a section runs to the next heading. The reference list is always a section.
+- **All positions are characters** (Unicode scalar values, not bytes) in that page's `text`, as in `TextSpan`; `boxes` has one entry per character.
+- `text_only: true`: `boxes` and `words` are empty.
+- `text_version` changes when the text does (a page was recognised, or the rules changed). The result is kept in the result cache per file and version; each page of the PDF is read once.
 
 ### Annotations (experimental, T1) — P1.M3, ADR-006
 The store is the truth; a PDF is an export. Annotations belong to a **paper** (`PaperId`), so they survive "Save into PDF". They are kept in the engine's own database, `document.sqlite`, in the open library folder (ADR-010 amendment 1), reached through the host's `BlobAccess::project()` port. Positions are in page space.
@@ -72,7 +81,9 @@ Event: `document.annotations_changed { paper, changes: [{ action: added | change
 Rendering: `document.render` and `document.thumbnails` leave annotations out of page images (the viewer draws them from the store).
 
 ### Document intelligence (experimental, T1) — P1.M4, ADR-007, ADR-013
-A paper is **prepared** in the background: text → OCR (scanned pages) → outline → objects → links; `document.prepared` is published then, and again after the last stage, equations as LaTeX (formula model, about 1–3 s per equation). Every result is cached by file hash and implementation version, so preparing again costs nothing. Deterministic rules (the PDF's text, printed labels) come first; models fill what text cannot give. Pages are 1-based; positions in page space.
+Corrections of links and of reference fields are a person's work: they are kept by file in `document.sqlite` (table `correction`), not in the result cache, and each change is one transaction. Outside a library or project they cannot be written (`no_project_open`, as with annotations). Values an older version left in the result cache are taken over once.
+
+A paper is **prepared** in the background: text → OCR (scanned pages) → outline → objects → links; `document.prepared` is published then, and again after the last stage, equations as LaTeX (formula model, about 1–3 s per equation). Every result is cached by file hash and implementation version, so preparing again costs nothing. Only complete results are kept (a formula with a line the model could not read is asked for again), and what was found in a scanned page is found again once it is recognised. Deterministic rules (the PDF's text, printed labels) come first; models fill what text cannot give. Pages are 1-based; positions in page space.
 
 | Command | Input → Output | Permission |
 |---|---|---|
@@ -81,7 +92,7 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.objects` | `{ file, page }` → `PageObjects` with `DocObject { id, kind, rect, label, number, text, caption_rect, score, order, parts, panels }`; kinds figure, table, equation, heading, paragraph, caption, list, statement (Theorem, Lemma, Box …), …; a figure made of several pictures keeps them in `parts` and its lettered panels in `panels` | read |
 | `document.region` | `RegionRequest { file, page, point or rect, width_px, colors?, exact }` → `RegionHit { object?, rect, image (PNG blob), text }` — a lookup on prepared objects; a dragged `rect` snaps to the object it covers best, `exact: true` crops exactly `rect` (a known object's box, e.g. the Contents pictures); `colors` as `document.render` | read |
 | `document.contents` | `{ file }` → `Contents { sections (generated outline), figures, tables, equations }` | read |
-| `document.mentions` | `{ file, page }` → `[Mention { kind, text, word, numbers, quads, targets, target? }]` ("Fig. 3(b)", "Figs. 2B, 3 and 6B", "Figures 4–7", "Table S2", "Supplementary Fig. 1", "Eq. (5)", "Section 4.2", "Appendix B.2", "Theorem 1", "Algorithm 2", "Supplementary Data 3"). Every number is a `MentionTarget { number, panel?, object?, missing?, review? }`: `object` is the figure, table … it names; `missing` says `supplementary` (outside this PDF) or `not_in_paper` (a number past the paper's last one). `target` is the first object, kept for older callers | read |
+| `document.mentions` | `{ file, page }` → `[Mention { kind, text, word, numbers, quads, targets, target? }]` ("Fig. 3(b)", "Figs. 2B, 3 and 6B", "Figures 4–7", "Table S2", "Supplementary Fig. 1", "Eq. (5)", "Section 4.2", "Appendix B.2", "Theorem 1", "Algorithm 2", "Supplementary Data 3", "Table IV", and "Fig. 4-2" where the paper's captions number so; running heads and feet mention nothing). Every number is a `MentionTarget { number, panel?, object?, missing?, review? }`: `object` is the figure, table … it names; `missing` says `supplementary` (outside this PDF) or `not_in_paper` (a number past the paper's last one). `target` is the first object, kept for older callers | read |
 | `document.citation_markers` | `{ file, page }` → `[CitationMarker { text, quads, entries, style, confidence, review? }]`: `bracket` "[3–5, 9]", "Refs. 3–5"; `superscript` raised small numbers; `author_year` "(Smith et al., 2020a, b; EC, 2021)"; `narrative` "Smith et al. (2020)"; `link` the PDF's own link into the reference list where the text gave no marker. `confidence` is below 1 when two entries share the name and year; `review` is a correction made with the language model | read |
 | `document.references` | `{ file }` → `[Reference { index, label, text, authors, year, year_suffix?, aliases, title, doi?, arxiv?, url?, page, rect }]`; the list stops at end matter (acknowledgements, author contributions, data availability …); `aliases` are other names an entry is cited by (an organisation's short name: "EC", "JRC") | read |
 | `document.furniture` | `{ file }` → `Furniture { lines: [FurnitureLine { rect, start, end, text }], images }`: running heads and feet, page numbers, side strips and print notes, left out of headings, references, objects and passages | read |
@@ -95,7 +106,7 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.ocr` | `{ file }` → `Ocred { file, pages, words }`: a **new** PDF = the original bytes + an incremental update with an invisible text layer on every scanned page (ADR-013); the original is never changed | create |
 | `document.models` | `{}` → `[ModelInfo { id, purpose, size, present, licence, bundled, group }]`; a model can have several files (`group`; the file whose id equals the group stands for the model) | read |
 
-Errors: `not_found`, `unreadable`, `bad_page`, `model_missing` (a model the command needs is not installed), `no_object` (nothing at that place, or no scanned page with text), `write_failed`.
+Errors: `no_project_open` (writing corrections), `not_found`, `unreadable`, `bad_page`, `model_missing` (a model the command needs is not installed), `no_object` (nothing at that place, or no scanned page with text), `write_failed`.
 Events: `document.preparing { file, stage }` while a stage runs; `document.prepared { file }` when preparation ends.
 
 **Not only papers.** The rules also serve manuals, reports, brochures, slides and posters (`fixtures/documents`): a contents page is never taken as the headings; when a document has no numbered or named sections, short lines clearly larger than body text are its headings (on slides, each slide's title); no reference list or citation markers are invented where there are none.
@@ -162,6 +173,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.9.0 (2026-12-22): `document.paper_text`; `document.search` knows the sections (its section filters did nothing before); corrections of links and reference fields moved from the result cache to `document.sqlite` (database version 3), writing them needs an open library or project; a scanned page is reported as scanned on every reading; objects and LaTeX are not served from before OCR or from a partly read formula; mentions of Roman and hyphenated numbers, none from running heads; the equations stage is `failed` when a formula could not be read.
 - 0.8.0 (2026-12-21): `PdfMetadata.arxiv`; `document.metadata` fills a missing title, DOI and arXiv id from page one (connections design §20.6, founder request 2026-12-21).
 - 0.7.1 (2026-12-17): `document.text` gives a line with right-to-left letters (Persian) in reading order, read from where its letters stand, with the pieces of a line broken around a raised citation joined again; a search hit is one box per line in either direction (ADR-003; spike S2, finding 3).
 - 0.7.0 (2026-12-14): the annotation history is a tree — `annotations_history`, `annotations_goto`, `annotations_mark`; an edit after Undo keeps the undone steps as a branch (founder request 2026-12-14).

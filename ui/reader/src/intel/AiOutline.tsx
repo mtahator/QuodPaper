@@ -9,6 +9,7 @@ import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 import { bus } from "../host";
 import { goToPlace } from "../shell/frame";
 import { topOf } from "./reading";
+import { PlaceChip } from "../shell/PlaceChip";
 
 /** One point: its words, the quote under it, and its page. */
 function Point(props: { paper: Paper; point: QuotedPoint; onGo?: () => void }): JSX.Element {
@@ -20,7 +21,7 @@ function Point(props: { paper: Paper; point: QuotedPoint; onGo?: () => void }): 
     <li class="quoted-point">
       <button type="button" class="quoted-go" onClick={go} title={props.point.quote}>
         <span>{props.point.text}</span>
-        <span class="loc-chip">{t("explain.page_chip", { n: props.point.page })}</span>
+        <PlaceChip page={props.point.page} />
       </button>
       <Show when={props.point.details}>
         <p class="small">{props.point.details}</p>

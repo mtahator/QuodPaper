@@ -380,8 +380,8 @@ impl Registry {
         let known = self.known();
         let seen = p.paper.to_string();
         for para in &p.paragraphs {
-            for (s, e) in profile::sentences(&para.text) {
-                let sentence = &para.text[s..e];
+            for at in ep_text::sentences(&para.text) {
+                let sentence = &para.text[at];
                 let lower = sentence.to_lowercase();
                 let Some((at, len, relation)) = PHRASES
                     .iter()

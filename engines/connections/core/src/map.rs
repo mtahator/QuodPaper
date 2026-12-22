@@ -15,6 +15,7 @@ use ep_connections_contract::{Edge, PaperId};
 
 use crate::fuse;
 use crate::names::{self, is_stop};
+use crate::profile::comparable;
 use crate::registry::Registry;
 
 /// At most this many method and equation marks.
@@ -268,7 +269,7 @@ fn distances(
                 _ => None,
             };
             let meaning = match (&vecs[i], &vecs[j]) {
-                (Some(a), Some(b)) if profiles[i].embedder == profiles[j].embedder => {
+                (Some(a), Some(b)) if comparable(&profiles[i], &profiles[j]) => {
                     // Vectors of one model are seldom far apart: spread them over 0–1.
                     Some(((1.0 - cosine(a, b)) * 4.0).clamp(0.0, 1.0))
                 }
@@ -768,22 +769,13 @@ fn squashed(name: &str) -> String {
     names::key(name).replace(' ', "")
 }
 
-/// A text as its words in the singular, a space on each side, to find names in.
-fn spaced(text: &str) -> String {
-    let w: Vec<String> = names::words(text)
-        .iter()
-        .map(|x| names::singular(x))
-        .collect();
-    format!(" {} ", w.join(" "))
-}
-
-/// Whether a text (as [`spaced`]) names a method: one of its names or abbreviations is there.
+/// Whether a text (as [`names::spaced`]) names a method: one of its names or abbreviations is there.
 fn names_method(text: &str, node: &crate::registry::Node) -> bool {
     std::iter::once(&node.name)
         .chain(node.names.iter().map(|n| &n.name))
         .chain(node.shorts.iter())
         .any(|n| {
-            let k = spaced(n);
+            let k = names::spaced(n);
             k.trim().chars().count() >= 2 && text.contains(&k)
         })
 }
@@ -877,7 +869,7 @@ fn field_methods(
         .iter()
         .map(|&i| {
             let p = &profiles[i];
-            spaced(&format!(
+            names::spaced(&format!(
                 "{} . {}",
                 p.title.as_deref().unwrap_or(""),
                 opening_text(p)

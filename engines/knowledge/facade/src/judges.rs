@@ -4,12 +4,12 @@
 //! and are measured by `tests/judges.rs` with `EP_QUALITY_DIR`.
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message};
+use ep_inference_client::Ask;
 use ep_knowledge_contract::{JudgeRequest, Verdict, errors};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Knowledge, failed};
+use crate::Knowledge;
 
 /// A judge as kept in its asset.
 #[derive(Debug, Clone, Deserialize)]
@@ -47,11 +47,11 @@ pub const ASSETS: [(&str, &str); 3] = [
 /// # Errors
 /// No such judge, or its asset does not read.
 pub fn judge(name: &str) -> Result<Judge, CommandError> {
-    let (_, raw) = ASSETS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .ok_or_else(|| failed(errors::UNKNOWN_JUDGE, format!("no judge named {name}")))?;
-    toml::from_str(raw).map_err(|e| failed(errors::UNKNOWN_JUDGE, format!("{name}: {e}")))
+    let (_, raw) = ASSETS.iter().find(|(n, _)| *n == name).ok_or_else(|| {
+        CommandError::failed(errors::UNKNOWN_JUDGE, format!("no judge named {name}"))
+    })?;
+    toml::from_str(raw)
+        .map_err(|e| CommandError::failed(errors::UNKNOWN_JUDGE, format!("{name}: {e}")))
 }
 
 fn schema() -> Value {
@@ -74,22 +74,11 @@ impl Knowledge {
             j.question, j.text_is, j.about_is
         );
         let user = format!("{}: {}", capital(&j.about_is), i.about.trim());
-        let mut req = LlmRequest::new(
-            format!("judge.{}", i.judge),
-            vec![Message::system(system), Message::user(user)],
-        );
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(format!("{}: {}", capital(&j.text_is), i.text.trim()));
-        req.schema = Some(schema());
-        req.limits.max_tokens = 16;
-        req.limits.temperature = 0.0;
-        let out: LlmResponse = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await?;
+        let ask = Ask::new(format!("judge.{}", i.judge), system, user)
+            .data(format!("{}: {}", capital(&j.text_is), i.text.trim()))
+            .schema(schema())
+            .tokens(16);
+        let out = self.model.text(cx, ask).await?;
         let grade = serde_json::from_str::<Value>(&out.content)
             .ok()
             .and_then(|v| v["grade"].as_u64())

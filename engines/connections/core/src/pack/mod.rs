@@ -9,6 +9,7 @@ mod tests;
 
 use ep_connections_contract::Relation;
 use ep_connections_contract::pack::{PackSection, SectionRole};
+use ep_text::sentences;
 
 pub use markup::title;
 
@@ -181,28 +182,6 @@ pub fn relation_in(sentence: &str, links: &[(String, usize)]) -> Option<(Relatio
         .map(|(to, _)| (relation, to.clone()))
 }
 
-/// Sentences of a paragraph with where each starts (byte offset).
-fn sentences(text: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let b = text.as_bytes();
-    for (i, c) in text.char_indices() {
-        let end = matches!(c, '.' | '?' | '!')
-            && b.get(i + 1) == Some(&b' ')
-            && b.get(i + 2).is_some_and(u8::is_ascii_uppercase)
-            // "e.g. Foo", "Fig. 2": not a sentence end.
-            && !text[start..i].rsplit(' ').next().is_some_and(|w| w.len() <= 3 && w.contains('.'));
-        if end {
-            out.push((start, &text[start..=i]));
-            start = i + 2;
-        }
-    }
-    if start < text.len() {
-        out.push((start, &text[start..]));
-    }
-    out
-}
-
 /// What a line is.
 enum Line<'a> {
     Heading(usize, &'a str),
@@ -347,8 +326,9 @@ fn paragraph(
             });
         }
     }
-    for (start, sentence) in sentences(&text) {
-        let end = start + sentence.len();
+    for at in sentences(&text) {
+        let (start, end) = (at.start, at.end);
+        let sentence = &text[at];
         let inside: Vec<(String, usize)> = found
             .iter()
             .filter(|l| l.at.start >= start && l.at.start < end)
@@ -379,7 +359,9 @@ fn paragraph(
         }
     }
     if section == 0 && out.first_sentence.is_none() {
-        out.first_sentence = sentences(&text).first().map(|(_, s)| (*s).to_owned());
+        out.first_sentence = sentences(&text)
+            .first()
+            .map(|at| text[at.clone()].to_owned());
     }
     if text.chars().count() >= min_chars {
         out.paragraphs.push(CutParagraph {

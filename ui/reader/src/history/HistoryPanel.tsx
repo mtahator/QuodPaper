@@ -7,8 +7,8 @@
 //   answer its chat, an explanation or summary its page. An entry can be corrected; nothing is
 //   deleted here.
 
-import type { AnnotationHistory, AnnotationKind, HistoryStep, Paper, Provenance, ProvenanceKind } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type IconName, type MessageKey, Segmented, Skeleton, showToast, t } from "@quodpaper/kit";
+import type { AnnotationHistory, HistoryStep, Paper, Provenance, ProvenanceKind } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type MessageKey, Segmented, Skeleton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { find, goToStep, savedAt } from "../annotations/state";
@@ -16,22 +16,9 @@ import { openChat } from "../assistant/chat";
 import { bus } from "../host";
 import { goToPlace, openAssistant } from "../shell/frame";
 import { type Row, branchesAt, rowsOf } from "./tree";
+import { KIND_ICON } from "../annotations/Editor";
 
 const when = (ms: number): string => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-const KIND_ICON: Record<AnnotationKind, IconName> = {
-  highlight: "highlighter",
-  underline: "underline",
-  strike_out: "strikethrough",
-  squiggly: "spline",
-  note: "sticky-note",
-  free_text: "type",
-  ink: "pen-line",
-  rectangle: "square",
-  ellipse: "circle",
-  line: "minus",
-  arrow: "move-up-right",
-};
 
 /** *Highlight added*, *Note removed*, *3 changes*. */
 function titleOf(s: HistoryStep): string {
@@ -208,8 +195,9 @@ const whole = (e: Provenance): Entry => ({
 /** What AI said; annotation changes are the Edits. */
 const AI_KINDS: ProvenanceKind[] = ["question", "answer", "explanation", "summary"];
 
-/** The kept chat a question or answer belongs to: the one with that question (or answer). */
+/** The kept chat a question or answer belongs to. Entries of earlier versions do not name theirs: there it is the one with that question (or answer). */
 async function chatOf(paper: string, e: Entry): Promise<string | null> {
+  if (e.chat) return e.chat;
   const chats = await bus("knowledge.chats", { scope: { papers: [paper] } }).catch(() => []);
   const same = (a: string, b: string): boolean => a.trim().slice(0, 200) === b.trim().slice(0, 200);
   for (const info of chats) {
@@ -247,8 +235,7 @@ function AiLog(props: { paper: Paper; onGoTo: (page: number, y: number | null) =
   const open = async (e: Entry): Promise<void> => {
     if (e.kind === "question" || e.kind === "answer") {
       const id = await chatOf(props.paper.id, e);
-      if (id) {
-        await openChat(id);
+      if (id && (await openChat(id))) {
         openAssistant();
         return;
       }

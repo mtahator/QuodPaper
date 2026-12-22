@@ -11,29 +11,19 @@ name = "ep-mcp"
 path = "src/main.rs"
 
 [dependencies]
+ep-app = { path = "../app" }
 ep-bus = { path = "../../foundation/bus" }
 ep-config = { path = "../../foundation/config" }
 ep-os = { path = "../../foundation/os" }
 ep-policy = { path = "../../foundation/policy" }
 ep-types = { path = "../../foundation/types" }
-ep-workspace = { path = "../../engines/workspace/facade" }
-ep-document = { path = "../../engines/document/facade" }
-ep-inference = { path = "../../engines/inference/facade" }
-ep-knowledge = { path = "../../engines/knowledge/facade" }
-ep-understanding = { path = "../../engines/understanding/facade" }
-ep-orchestration = { path = "../../engines/orchestration/facade" }
 anyhow.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-std"] }
 
-[target.'cfg(windows)'.dependencies]
-ep-os-windows = { path = "../../foundation/os-windows" }
-
 [dev-dependencies]
+ep-workspace = { path = "../../engines/workspace/facade" }
 tempfile.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-ep-os-unix = { path = "../../foundation/os-unix" }
 
 [lints]
 workspace = true

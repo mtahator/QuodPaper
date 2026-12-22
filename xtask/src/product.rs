@@ -37,11 +37,6 @@ const PLACES: &[(&str, &str, &str)] = &[
         "\"title\":",
         "\"title\": \"{name}\",",
     ),
-    (
-        "ui/kit/src/i18n.ts",
-        "\"app.title\":",
-        "\"app.title\": \"{name}\",",
-    ),
     ("ui/reader/index.html", "<title>", "<title>{name}</title>"),
 ];
 

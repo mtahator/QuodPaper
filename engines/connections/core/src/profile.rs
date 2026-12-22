@@ -8,6 +8,7 @@ use ep_connections_contract::profile::{
     EquationFrom, Mention, PROFILE_VERSION, PaperText, ParagraphRole, Profile, ProfileEquation,
     SourceKey, TextParagraph,
 };
+use ep_text::{ids, sentences};
 
 use crate::names::{self, is_stop, key};
 use crate::signature::{self, Family};
@@ -588,63 +589,6 @@ pub fn shown_name(name: &str) -> String {
     out
 }
 
-/// The sentences of a text, as byte ranges, word for word. A full stop after a common
-/// abbreviation ("e.g.", "et al.", "Eq.", "Fig.") or an initial does not end a sentence.
-#[must_use]
-pub fn sentences(text: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let b = text.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if (c == b'.' || c == b'?' || c == b'!')
-            && b.get(i + 1) == Some(&b' ')
-            && b.get(i + 2)
-                .is_some_and(|n| n.is_ascii_uppercase() || *n == b'(' || *n == b'[')
-        {
-            let before = &text[start..i];
-            let last = before
-                .rsplit(|ch: char| ch.is_whitespace())
-                .next()
-                .unwrap_or("");
-            let abbrev = matches!(
-                last.to_ascii_lowercase().as_str(),
-                "e.g"
-                    | "i.e"
-                    | "al"
-                    | "eq"
-                    | "eqs"
-                    | "fig"
-                    | "figs"
-                    | "ref"
-                    | "refs"
-                    | "sec"
-                    | "vs"
-                    | "cf"
-                    | "no"
-                    | "approx"
-                    | "resp"
-                    | "etc"
-                    | "dr"
-                    | "prof"
-            ) || (last.len() == 1 && last.chars().all(|ch| ch.is_ascii_uppercase()));
-            if !abbrev {
-                out.push((start, i + 1));
-                start = i + 2;
-            }
-        }
-        i += 1;
-    }
-    if start < text.len() {
-        let rest = text[start..].trim_end();
-        if !rest.is_empty() {
-            out.push((start, start + rest.len()));
-        }
-    }
-    out
-}
-
 /// A token of a sentence: its text as written, its byte range, and its lower-case form.
 #[derive(Debug, Clone)]
 struct Token<'a> {
@@ -889,8 +833,8 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
         if p.role == ParagraphRole::Other && p.section.to_lowercase().contains("reference") {
             continue;
         }
-        for (s, e) in sentences(&p.text) {
-            let sentence = &p.text[s..e];
+        for at in sentences(&p.text) {
+            let sentence = &p.text[at];
             // A reference entry inside a paragraph names journals, not methods.
             if bibliography_like(sentence) {
                 continue;
@@ -927,7 +871,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                 if let Some(sh) = &f.short {
                     shorts.entry(sh.clone()).or_insert_with(|| f.key.clone());
                 }
-                let page = page_of(p, s, e);
+                let page = page_of(p);
                 let was_header = header_quote.contains(&f.key);
                 let better = |m: &Mention| {
                     (was_header && !header) || (header == was_header && rank(p.role) > rank(m.role))
@@ -968,6 +912,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                             quote: sentence.to_owned(),
                             cites: cites.clone(),
                             count: 1,
+                            own: false,
                         },
                     );
                 }
@@ -1026,7 +971,7 @@ fn rank(r: ParagraphRole) -> u8 {
 }
 
 /// The page of a sentence: the paragraph's first page (its pages span when it crosses one).
-fn page_of(p: &TextParagraph, _s: usize, _e: usize) -> u32 {
+fn page_of(p: &TextParagraph) -> u32 {
     p.pages[0]
 }
 
@@ -1152,8 +1097,8 @@ pub fn equations(text: &PaperText, lines: &[(u32, String)]) -> Vec<ProfileEquati
     // introduction, short, and not the title block.
     let mut named: BTreeMap<String, (i32, ProfileEquation)> = BTreeMap::new();
     for p in &text.paragraphs {
-        for (s, e) in sentences(&p.text) {
-            let sentence = &p.text[s..e];
+        for at in sentences(&p.text) {
+            let sentence = &p.text[at];
             if is_front_matter(sentence) {
                 continue;
             }
@@ -1224,15 +1169,36 @@ pub fn terms(text: &PaperText) -> Vec<(String, u32)> {
     v
 }
 
-/// A DOI as a key: lower case, without a resolver prefix.
+/// A DOI as a key (`doi:…`, in the one spelling of [`ids::doi`]); `None` when it is no DOI.
 #[must_use]
-pub fn doi_key(doi: &str) -> String {
-    let d = doi.trim().to_lowercase();
-    let d = d
-        .trim_start_matches("https://doi.org/")
-        .trim_start_matches("http://dx.doi.org/")
-        .trim_start_matches("doi:");
-    format!("doi:{}", d.trim_end_matches('.'))
+pub fn doi_key(doi: &str) -> Option<String> {
+    ids::doi(doi).map(|d| format!("doi:{d}"))
+}
+
+/// An arXiv id as a key (`arxiv:…`, without its version); `None` when it is no arXiv id.
+#[must_use]
+pub fn arxiv_key(id: &str) -> Option<String> {
+    ids::arxiv(id).map(|a| format!("arxiv:{a}"))
+}
+
+/// Are two embedding models the same, whatever their path or extension? Vectors of one model
+/// only compare with each other.
+#[must_use]
+pub fn same_embedder(a: &str, b: &str) -> bool {
+    let stem = |s: &str| {
+        let s = s.rsplit(['/', '\\']).next().unwrap_or(s).to_lowercase();
+        s.strip_suffix(".gguf").map(str::to_owned).unwrap_or(s)
+    };
+    stem(a) == stem(b)
+}
+
+/// Were the vectors of two profiles made by one model?
+pub(crate) fn comparable(a: &Profile, b: &Profile) -> bool {
+    match (&a.embedder, &b.embedder) {
+        (Some(x), Some(y)) => same_embedder(x, y),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// A title as a key: its words, stop words out.
@@ -1252,16 +1218,15 @@ pub fn sources(text: &PaperText) -> Vec<SourceKey> {
         .references
         .iter()
         .filter_map(|r| {
-            let key = if let Some(d) = r.doi.as_deref().filter(|d| !d.is_empty()) {
-                doi_key(d)
-            } else if let Some(a) = r.arxiv.as_deref().filter(|a| !a.is_empty()) {
-                format!(
-                    "arxiv:{}",
-                    a.trim().to_lowercase().split('v').next().unwrap_or("")
-                )
+            let id = r
+                .doi
+                .as_deref()
+                .and_then(doi_key)
+                .or_else(|| r.arxiv.as_deref().and_then(arxiv_key));
+            let key = if let Some(k) = id {
+                k
             } else {
-                let t = r.title.as_deref()?;
-                let k = title_key(t);
+                let k = title_key(r.title.as_deref()?);
                 if k.split(' ').count() < 3 {
                     return None;
                 }
@@ -1326,9 +1291,7 @@ pub fn profile(
     };
     let text = &own_text;
     let mut own_keys = Vec::new();
-    if let Some(d) = text.doi.as_deref().filter(|d| !d.is_empty()) {
-        own_keys.push(doi_key(d));
-    }
+    own_keys.extend(text.doi.as_deref().and_then(doi_key));
     if let Some(t) = text.title.as_deref() {
         let k = title_key(t);
         if k.split(' ').count() >= 3 {
@@ -1356,6 +1319,26 @@ pub fn profile(
             .collect(),
         formulas: text.formulas.clone(),
         made_ms,
+    }
+}
+
+/// Read the kept profile again with every name now known: its mentions, equations and keys (so
+/// that profiles kept from before give the keys of today). The methods a model read as the
+/// paper's own stay so.
+pub fn relearn(p: &mut Profile, known: &KnownNames) {
+    let text = p.text();
+    let own: Vec<Mention> = p.mentions.iter().filter(|m| m.own).cloned().collect();
+    p.mentions = mentions(&text, known);
+    for m in own {
+        crate::own::take(&mut p.mentions, m);
+    }
+    p.equations = equations(&text, &p.lines);
+    p.sources = sources(&text);
+    // The paper's DOI is not in the kept text: the kept key is put in today's spelling.
+    for k in &mut p.own_keys {
+        if let Some(d) = k.strip_prefix("doi:").and_then(doi_key) {
+            *k = d;
+        }
     }
 }
 
