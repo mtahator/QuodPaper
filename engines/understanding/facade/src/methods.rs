@@ -6,12 +6,15 @@ use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::DocInfo;
+use ep_inference_client::{Ask, Said};
 use ep_understanding_contract::{MethodField, MethodLine, MethodsCard, MethodsRequest};
 use ep_understanding_core::methods::{self, Field, Found};
 use serde_json::{Value, json};
 
 use super::equations::Pages;
-use super::{Understanding, ms};
+use super::prompts::PROMPTS;
+use super::{Understanding, head, ms};
+use ep_text::squash;
 
 /// Most pages read.
 const PAGES: u32 = 60;
@@ -19,8 +22,6 @@ const PAGES: u32 = 60;
 const SHOWN: usize = 14_000;
 /// Most lines the model may give.
 const ASKED: usize = 12;
-
-const SYSTEM: &str = "You read the methods of a research paper. For each field you are asked about, give what the paper itself says, with a quote copied word for word from the paper text (one sentence or a part of one) that contains the value. Leave a field out when the paper does not say it. Never guess, never combine sentences, never write anything that is not in the text.";
 
 fn contract_field(f: Field) -> MethodField {
     match f {
@@ -51,13 +52,10 @@ fn about(f: Field) -> &'static str {
     }
 }
 
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Where the methods begin, to show the model that part first.
+/// Where the methods begin (byte), to show the model that part first.
 fn methods_start(text: &str) -> usize {
-    let lower = text.to_lowercase();
+    // ASCII only, so that the places in the copy are the places in the text.
+    let lower = text.to_ascii_lowercase();
     [
         "materials and methods",
         "\nmethods",
@@ -97,6 +95,7 @@ impl Understanding {
     pub async fn methods(&self, cx: &Cx, i: MethodsRequest) -> Result<MethodsCard, CommandError> {
         let started = Instant::now();
         let info: DocInfo = self
+            .link()
             .call(cx, "document.info", json!({ "file": i.file }))
             .await?;
         let mut pages = Vec::new();
@@ -153,8 +152,7 @@ impl Understanding {
         text: &str,
         empty: &[Field],
     ) -> Result<(Vec<Found>, String), CommandError> {
-        let start = methods_start(text);
-        let shown: String = text.chars().skip(start).take(SHOWN).collect();
+        let shown = head(&text[methods_start(text)..], SHOWN).to_string();
         let names: Vec<&str> = empty.iter().map(|f| f.name()).collect();
         let question = format!(
             "Fields: {}. Answer only from the paper text in the data.",
@@ -179,9 +177,10 @@ impl Understanding {
             "required": ["lines"],
             "additionalProperties": false
         });
-        let (v, model): (Value, String) = self
-            .ask(cx, "methods.card", SYSTEM, question, shown, schema, 900)
-            .await?;
+        let ask = Ask::prompt("methods.card", PROMPTS.get("methods.card")?, question)
+            .data(shown)
+            .schema(schema);
+        let Said { value: v, model } = self.model.json::<Value>(cx, ask).await?;
         let lines = v["lines"]
             .as_array()
             .map(Vec::as_slice)

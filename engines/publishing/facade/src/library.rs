@@ -10,10 +10,10 @@ use ep_publishing_core::library::{self, Mark};
 use ep_workspace_contract::{Paper, PaperNotes, commands as ws};
 use serde_json::json;
 
-use crate::{Publishing, failed};
+use crate::Publishing;
 
 fn io(e: &std::io::Error) -> CommandError {
-    failed(errors::IO, e.to_string())
+    CommandError::failed(errors::IO, e.to_string())
 }
 
 /// Write a file of the folder; `rel` uses `/`.
@@ -42,11 +42,9 @@ impl Publishing {
         cx: &Cx,
         i: LibraryExport,
     ) -> Result<LibraryExported, CommandError> {
-        let path_of = self
-            .files
-            .read()
-            .clone()
-            .ok_or_else(|| failed(errors::IO, "the stored files cannot be reached"))?;
+        let path_of = self.files.read().clone().ok_or_else(|| {
+            CommandError::failed(errors::IO, "the stored files cannot be reached")
+        })?;
         let papers: Vec<Paper> = match i.papers {
             Some(ids) => {
                 let mut v = Vec::with_capacity(ids.len());
@@ -55,10 +53,10 @@ impl Publishing {
                 }
                 v
             }
-            None => self.call(cx, ws::LIST_PAPERS, json!({})).await?,
+            None => self.link.call(cx, ws::LIST_PAPERS, json!({})).await?,
         };
         if papers.is_empty() {
-            return Err(failed(errors::EMPTY, "no papers to export"));
+            return Err(CommandError::failed(errors::EMPTY, "no papers to export"));
         }
         let sources = papers
             .iter()
@@ -107,14 +105,14 @@ impl Publishing {
         files: &mut Vec<String>,
     ) -> Result<(bool, bool), CommandError> {
         let set: AnnotationSet = self
+            .link
             .call(
                 cx,
                 doc::ANNOTATIONS,
-                serde_json::to_value(PaperFile {
+                PaperFile {
                     paper: p.id,
                     file: p.file.clone(),
-                })
-                .unwrap_or_default(),
+                },
             )
             .await?;
         // Annotations not yet in the PDF are saved into it first, as "Save into PDF" does: the
@@ -122,17 +120,18 @@ impl Publishing {
         let marked = set.unsaved || set.annotations.iter().any(|a| !a.pristine);
         let file = if marked {
             let a: Annotated = self
+                .link
                 .call(
                     cx,
                     doc::ANNOTATE,
-                    serde_json::to_value(PaperFile {
+                    PaperFile {
                         paper: p.id,
                         file: p.file.clone(),
-                    })
-                    .unwrap_or_default(),
+                    },
                 )
                 .await?;
             let saved: Paper = self
+                .link
                 .call(
                     cx,
                     ws::SET_PAPER_FILE,
@@ -144,7 +143,7 @@ impl Publishing {
             p.file.clone()
         };
         let from = path_of(&file.hash).ok_or_else(|| {
-            failed(
+            CommandError::failed(
                 errors::NOT_FOUND,
                 format!("the file of {} is missing", p.id),
             )
@@ -163,6 +162,7 @@ impl Publishing {
             )?;
         }
         let n: PaperNotes = self
+            .link
             .call(cx, ws::GET_NOTES, json!({ "paper": p.id }))
             .await?;
         if !n.text.trim().is_empty() {

@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.7.0      Stability: experimental      Tier: T1
+Version: 0.9.1      Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -73,7 +73,7 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 `understanding.methods`: `MethodsRequest { file, ask_model? }` → `MethodsCard { lines: [MethodLine { field, value, quote, page, y, by_model }], asked, model?, total_ms }` (plan 2026-12-12 C8)
 - `field`: `sample_size`, `design`, `data`, `software`, `reference_genome`, `hardware`, `statistical_model`, `correction` (multiple comparisons: FDR, FWE, Bonferroni …).
 - **Code first:** patterns over the paper's text ("N = …", "312 patients", "randomized controlled trial", "R 4.2.1", "STAR 2.7.10a", "GRCh38", "NVIDIA A100", "linear mixed-effects model", "Benjamini–Hochberg" …), at most four lines of a field, each value once. Each line has the **sentence it stands in**, word for word, and where it is (`page`, `y`).
-- **The model only for the rest** (`ask_model: true`; task `methods.card`, enforced schema): it is asked about the fields code left empty, from the paper's text, and must give a quote; a line is kept only when its quote stands in the paper word for word (spaces aside) and holds its value — else it is dropped. `by_model` marks those lines; `asked` says the model was asked.
+- **The model only for the rest** (`ask_model: true`; task `methods.card`, enforced schema): it is asked about the fields code left empty, from the paper's text, and must give a quote; a line is kept only when its quote stands in the paper word for word (spaces, line ends, hyphenation, ligatures and capitals aside: the rule of `ep-text`) and holds its value — else it is dropped. `by_model` marks those lines; `asked` says the model was asked.
 - A field with nothing found is left out. At most 60 pages are read.
 
 `understanding.glossary`: `GlossaryRequest { file }` → `Glossary { entries: [GlossaryEntry { term, meaning, kind, page, y, latex? }] }` (P1.M7.UND.2, plan C12)
@@ -88,7 +88,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 1. **Draft:** the model explains the selection in 2–3 sentences from the nearby text only, starting with the selection itself (prefill), at most 150 tokens. It streams as `understanding.explaining { id, phase: "draft", text }`.
    **An abbreviation** begins with what the paper itself says it stands for ("precessing vortex core (PVC)", "PVC (precessing vortex core)"; the letters must fit the words; the last definition at or before the page counts), found by code before the draft. A correction that does not say those words is not used (`unchecked`).
 2. **Passages (deterministic, during the draft):** `document.search` finds where the selection appears in the paper (exact words, with the 40 words around each hit, which is where an abbreviation's long form stands); definitions first ("… (PINN)", "PINN = …"), then other pages; at most 6 passages of 400 characters are the evidence.
-3. **Check:** the model is given the draft and the passages and answers "OK" or a corrected explanation. "OK" first → `checked`; a corrected text of ≥ 8 words → `corrected`, which replaces the draft and is sent as `phase: "check"`; anything else, or no passages → `unchecked` (the draft is kept).
+3. **Check:** the model is given the draft and the passages and answers "OK" or a corrected explanation. "OK" first, with no reservation after it → `checked` ("OK, but …" → `unchecked`); a corrected text of ≥ 8 words → `corrected`, which replaces the draft and is sent as `phase: "check"`; anything else, or no passages → `unchecked` (the draft is kept).
 4. The passages are sent in the request's `data` section, never as instructions; the nearby text is data too. The selection (at most 300 characters) is quoted inside the question, because the question is about it.
 
 ## Events (hub)
@@ -99,7 +99,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - `understanding.looking` `{ id, done, total, label, text }` — pictures looked at, and the text of the one being read as it grows.
 
 ## Uses (contracts only)
-- `inference.complete`, `inference.vision_read`, `document.search`, `document.text`, `document.objects`, `document.contents`, `document.region`, `document.equation`, `document.table`, `workspace.save_figures`, `workspace.get_figures`.
+- `inference.complete`, `inference.vision_read`, `document.search`, `document.text`, `document.objects`, `document.contents`, `document.region`, `document.equation`, `document.table`, `document.info`, `workspace.save_figures`, `workspace.get_figures`.
 
 ## Guarantees
 1. The paper's text is never sent as instructions (Inference guarantee 2).
@@ -124,6 +124,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.9.1 (2026-12-22): "OK, but …" is not `checked`; numbers, sentences and quotes are compared by the rules of `ep-text`; `review_links` keeps each batch as it is confirmed; `math_words` reads the pages `document.info` counts and keeps only a whole list.
 - 0.9.0 (2026-12-13): `translate` — a selection into English with the model; numbers lost in the translation are named (P1.M7.UI.2, plan C12).
 - 0.8.0 (2026-12-13): `glossary` — abbreviations, defined terms and symbols, each where the paper defines it (P1.M7.UND.2, plan 2026-12-12 C12).
 - 0.7.0 (2026-12-13): `methods` — the methods and statistics card, code first, every line with its located quote (plan 2026-12-12 C8).

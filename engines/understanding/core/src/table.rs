@@ -1,6 +1,7 @@
 //! An answer from a table (P1.M5.UND.6): which cells and which operation come from a plan, the
 //! cells are picked, the number computed and the sentence written here.
 
+use ep_text::squash;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -255,10 +256,6 @@ pub struct Answer {
     pub value: Option<f64>,
     /// Its unit.
     pub unit: Option<String>,
-}
-
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Which of the names the question says, as whole words; a name inside a longer one that is said

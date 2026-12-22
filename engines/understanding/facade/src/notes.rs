@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{Equation, Hit, ObjectKind, PageObjects, PageText};
+use ep_document_contract::{DocInfo, Equation, Hit, ObjectKind, PageObjects, PageText};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     Continuation, ContinueNotes, DrawnFormula, Evidence, MathDrawn, MathMarkup, MathWord,
@@ -18,7 +18,7 @@ use ep_understanding_core::symbols::{self, Definition};
 use regex::Regex;
 use serde_json::json;
 
-use super::{Understanding, failed, head, ms, numbered, prompts, tail};
+use super::{Understanding, head, ms, numbered, prompts, tail};
 use crate::draft::Draft;
 
 /// Notes read before and after the cursor (characters).
@@ -262,13 +262,23 @@ impl Understanding {
         if let Some(kept) = self.symbols.lock().get(&key) {
             return kept.clone();
         }
+        let Ok(info) = self
+            .link()
+            .call::<DocInfo>(cx, "document.info", json!({ "file": file }))
+            .await
+        else {
+            return vec![];
+        };
         let mut out: Vec<PaperSymbol> = Vec::new();
-        for page in 1..=PAGES_READ {
+        let mut whole = true;
+        for page in 1..=info.pages.min(PAGES_READ) {
             let Ok(t) = self
+                .link()
                 .call::<PageText>(cx, "document.text", json!({ "file": file, "page": page }))
                 .await
             else {
-                break;
+                whole = false;
+                continue;
             };
             for d in symbols::definitions(&t.text) {
                 let Some(latex) = paper_symbol(&d) else {
@@ -286,7 +296,8 @@ impl Understanding {
                 });
             }
         }
-        if !cx.cancel.is_cancelled() {
+        // A list without a page is given, but not kept as the paper's.
+        if whole && !cx.cancel.is_cancelled() {
             self.symbols.lock().insert(key, out.clone());
         }
         out
@@ -297,6 +308,7 @@ impl Understanding {
         let mut out = Vec::new();
         for &page in pages.iter().take(2) {
             let Ok(objects) = self
+                .link()
                 .call::<PageObjects>(
                     cx,
                     "document.objects",
@@ -315,7 +327,11 @@ impl Understanding {
                     return out;
                 }
                 let input = json!({ "file": file, "object": { "page": page, "id": o.id } });
-                let Ok(eq) = self.call::<Equation>(cx, "document.equation", input).await else {
+                let Ok(eq) = self
+                    .link()
+                    .call::<Equation>(cx, "document.equation", input)
+                    .await
+                else {
                     continue;
                 };
                 let body = eq
@@ -347,7 +363,7 @@ impl Understanding {
         let before = tail(&i.before, BEFORE);
         let after = head(i.after.as_deref().unwrap_or_default(), AFTER);
         if before.chars().filter(|c| c.is_alphanumeric()).count() < 3 {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_CONTINUE,
                 "write a few words first",
             ));

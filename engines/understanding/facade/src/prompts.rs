@@ -1,7 +1,9 @@
-//! What the model is told: `assets/explain.toml`.
+//! What the model is told: `assets/explain.toml` for explanations, `assets/prompts.toml` for the
+//! questions that are answered in JSON.
 
 use std::sync::LazyLock;
 
+use ep_inference_client::PromptAsset;
 use ep_understanding_contract::{Depth, ExplainedKind};
 use serde::Deserialize;
 
@@ -120,9 +122,33 @@ pub(crate) fn prompts() -> &'static Prompts {
     &P
 }
 
+/// The prompts of the tasks that answer in JSON, by task.
+pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// Every prompt named in the code of this engine is in the asset, and no other.
+    #[test]
+    fn every_question_has_its_prompt() {
+        let code = [
+            include_str!("links.rs"),
+            include_str!("sorting.rs"),
+            include_str!("tables.rs"),
+            include_str!("methods.rs"),
+            include_str!("translate.rs"),
+        ]
+        .concat();
+        let names: Vec<&str> = PROMPTS.all().unwrap().names().collect();
+        assert_eq!(names.len(), 9);
+        for name in names {
+            assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
+            let p = PROMPTS.get(name).unwrap();
+            assert!(p.version >= 1 && p.system.len() > 80, "{name}");
+        }
+    }
 
     #[test]
     fn the_asset_is_read_and_the_usual_depth_adds_nothing() {

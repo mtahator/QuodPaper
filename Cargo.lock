@@ -1837,6 +1837,7 @@ name = "ep-publishing-core"
 version = "0.1.0"
 dependencies = [
  "ep-publishing-contract",
+ "ep-text",
  "regex",
  "serde_json",
  "unicode-normalization",
@@ -1944,9 +1945,11 @@ dependencies = [
  "ep-document",
  "ep-document-contract",
  "ep-inference",
+ "ep-inference-client",
  "ep-inference-contract",
  "ep-os",
  "ep-testkit",
+ "ep-text",
  "ep-types",
  "ep-understanding-contract",
  "ep-understanding-core",
@@ -1974,6 +1977,7 @@ dependencies = [
 name = "ep-understanding-core"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "regex",
  "unicode-normalization",
 ]

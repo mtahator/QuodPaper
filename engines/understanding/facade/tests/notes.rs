@@ -199,3 +199,51 @@ async fn nothing_to_continue_without_words() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A page that could not be read is skipped, and the list without it is not kept as the whole.
+#[tokio::test]
+async fn a_page_that_fails_does_not_cut_the_symbols_short_for_good() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let bus = bus_with(Replay::new());
+    let spec = |name| ep_bus::Spec {
+        name,
+        summary: "",
+        stability: ep_bus::Stability::Experimental,
+        permission: ep_bus::Permission::read(),
+    };
+    bus.register(spec("document.info"), |_cx, _i: Value| async {
+        Ok::<_, CommandError>(json!({ "pages": 3, "sizes": [], "encrypted": false }))
+    })
+    .unwrap();
+    let broken = Arc::new(AtomicBool::new(true));
+    let now = broken.clone();
+    bus.register(spec("document.text"), move |_cx, i: Value| {
+        let broken = now.load(Ordering::SeqCst);
+        async move {
+            let text = match i["page"].as_u64() {
+                Some(1) => "where ρ is the density.",
+                Some(2) if broken => return Err(CommandError::failed("io", "not now")),
+                Some(2) => "where μ is the viscosity.",
+                Some(3) => "where λ is the wavelength.",
+                _ => return Err(CommandError::failed("io", "no such page")),
+            };
+            Ok(json!({ "page": i["page"], "text": text, "boxes": [], "words": [], "lines": [], "unknown": 0 }))
+        }
+    })
+    .unwrap();
+    let file = BlobRef {
+        hash: Hash::of(b"symbols"),
+        size: 7,
+        media_type: MediaType::pdf(),
+    };
+    let symbols = async || {
+        let v = call(&bus, "understanding.math_words", json!({ "file": file }))
+            .await
+            .unwrap();
+        let w: MathWords = serde_json::from_value(v).unwrap();
+        w.paper.into_iter().map(|s| s.latex).collect::<Vec<_>>()
+    };
+    assert_eq!(symbols().await, ["\\rho", "\\lambda"]);
+    broken.store(false, Ordering::SeqCst);
+    assert_eq!(symbols().await, ["\\rho", "\\mu", "\\lambda"]);
+}

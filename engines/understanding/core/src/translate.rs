@@ -1,41 +1,28 @@
 //! Translating a selection into English (P1.M7.UI.2): what code can check in a translation. The
 //! numbers of the passage must all come back in it.
 
-/// The numbers written in a text (digits with their decimal point or comma), in order.
+/// The numbers a text names, in order, in `ep_text`'s one spelling.
+///
+/// That rule leaves out digits written against a letter, as parts of a name ("CO2"). Persian,
+/// Chinese and other scripts write numbers against their words, so those are set apart first.
 #[must_use]
 pub fn numbers_in(text: &str) -> Vec<String> {
-    let mut out = vec![];
-    let mut cur = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        let digit = c.is_ascii_digit()
-            || ('\u{06f0}'..='\u{06f9}').contains(&c)
-            || ('\u{0660}'..='\u{0669}').contains(&c);
-        let joins = (c == '.' || c == ',' || c == '\u{066b}')
-            && !cur.is_empty()
-            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-        if digit {
-            cur.push(western(c));
-        } else if joins {
-            cur.push('.');
-        } else if !cur.is_empty() {
-            out.push(std::mem::take(&mut cur));
+    let mut apart = String::with_capacity(text.len());
+    let mut before = ' ';
+    for c in text.chars() {
+        if c.is_numeric() && before.is_alphabetic() && joins_numbers(before) {
+            apart.push(' ');
         }
+        apart.push(c);
+        before = c;
     }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
+    ep_text::numbers::numbers(&apart)
 }
 
-/// Persian and Arabic digits as 0–9.
-fn western(c: char) -> char {
-    let base = match c {
-        '\u{06f0}'..='\u{06f9}' => 0x06f0,
-        '\u{0660}'..='\u{0669}' => 0x0660,
-        _ => return c,
-    };
-    char::from_digit(u32::from(c) - base, 10).unwrap_or(c)
+/// A letter of a script in which a number may be written against a word: Hebrew, Arabic, the
+/// Indic and South-East Asian scripts, Chinese, Japanese, Korean.
+fn joins_numbers(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{1cff}' | '\u{2e80}'..='\u{d7ff}' | '\u{f900}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
 }
 
 /// Numbers of the passage that its translation lost.
@@ -64,6 +51,8 @@ mod tests {
             vec!["3.5", "2019", "120"]
         );
         assert_eq!(numbers_in("دمای ۲۵ درجه"), vec!["25"]);
+        assert_eq!(numbers_in("提高了35%，دمای۲۵"), vec!["35", "25"]);
+        assert_eq!(numbers_in("CO2 fell by 1,200 t"), vec!["1200"]);
         assert_eq!(
             numbers_lost("en 2019, 3,5 %", "in 2019, 3.5%"),
             Vec::<String>::new()

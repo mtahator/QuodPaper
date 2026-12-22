@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Understanding engine core: table answers, symbols, units, number checks (pure)"
 
 [dependencies]
+ep-text = { path = "../../../foundation/text" }
 regex.workspace = true
 unicode-normalization.workspace = true
 
