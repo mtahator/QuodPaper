@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_store::rusqlite::{self, OptionalExtension, params};
+use ep_text::squash;
 use ep_types::PaperId;
 use ep_workspace_contract::{
     MAX_NOTES_CHARS, NotesVersion, PaperInput, PaperNotes, RestoreNotes, SaveNotes, errors, events,
@@ -36,7 +37,7 @@ fn cut(s: &str, n: usize) -> String {
 fn preview(text: &str) -> String {
     let mut lines: Vec<String> = vec![];
     for l in text.lines() {
-        let l = l.split_whitespace().collect::<Vec<_>>().join(" ");
+        let l = squash(l);
         if l.is_empty() && lines.last().is_none_or(String::is_empty) {
             continue;
         }

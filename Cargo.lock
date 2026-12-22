@@ -1331,6 +1331,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ep-bus",
+ "ep-config",
+ "ep-connections",
+ "ep-document",
+ "ep-inference",
+ "ep-knowledge",
+ "ep-knowledge-adapter-scholar",
+ "ep-os",
+ "ep-os-unix",
+ "ep-os-windows",
+ "ep-publishing",
+ "ep-realization",
+ "ep-types",
+ "ep-understanding",
+ "ep-workspace",
+ "futures",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ep-blob"
 version = "0.1.0"
 dependencies = [
@@ -1985,6 +2012,7 @@ dependencies = [
  "ep-events",
  "ep-os",
  "ep-store",
+ "ep-text",
  "ep-types",
  "ep-workspace-contract",
  "ep-workspace-core",
@@ -2011,6 +2039,7 @@ dependencies = [
 name = "ep-workspace-core"
 version = "0.1.0"
 dependencies = [
+ "ep-text",
  "ep-workspace-contract",
  "serde",
  "toml 0.8.2",
