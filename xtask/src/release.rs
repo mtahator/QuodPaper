@@ -25,7 +25,13 @@ fn step(name: &str, program: &'static str, args: &str) -> Step {
     }
 }
 
-const APP: &str = "target/release/quodpaper-reader.exe";
+/// The built app, as this computer names a program.
+fn app() -> String {
+    format!(
+        "target/release/quodpaper-reader{}",
+        std::env::consts::EXE_SUFFIX
+    )
+}
 
 /// Every step of a release, in order.
 pub fn steps(root: &Path) -> Vec<Step> {
@@ -58,7 +64,7 @@ pub fn steps(root: &Path) -> Vec<Step> {
             program: "node",
             args: vec![
                 format!("e2e/{s}.mjs"),
-                APP.into(),
+                app(),
                 "target/release-check".into(),
                 "target/release-check/out".into(),
             ],
@@ -177,6 +183,19 @@ mod tests {
         assert!(!ok);
         assert_eq!(ran, ["a", "b"], "no installer after a failure");
         assert!(report.contains("| b | **failed** |"));
+    }
+
+    #[test]
+    fn a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let steps = steps(&root);
+        assert!(!steps.iter().any(|s| s.name == "e2e connections-fixtures"));
+        let reader = steps.iter().find(|s| s.name == "e2e reader").unwrap();
+        let app = format!(
+            "target/release/quodpaper-reader{}",
+            std::env::consts::EXE_SUFFIX
+        );
+        assert_eq!(reader.args[1], app);
     }
 
     #[test]
