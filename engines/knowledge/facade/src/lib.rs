@@ -12,6 +12,7 @@ mod provenance;
 mod reading;
 mod references;
 mod sensitivity;
+mod tables;
 mod terms;
 
 use std::collections::{HashMap, HashSet};
@@ -128,8 +129,20 @@ impl Knowledge {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
+        self.call_within(cx, command, input, None).await
+    }
+
+    /// The same, given up after `ms`.
+    pub(crate) async fn call_within<T: DeserializeOwned>(
+        &self,
+        cx: &Cx,
+        command: &str,
+        input: Value,
+        ms: Option<u64>,
+    ) -> Result<T, CommandError> {
         let bus = self.bus()?;
-        let env = Envelope::new(command, input);
+        let mut env = Envelope::new(command, input);
+        env.deadline_ms = ms;
         let id = env.id;
         let v = tokio::select! {
             r = bus.call(env) => r?,

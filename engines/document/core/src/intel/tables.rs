@@ -392,7 +392,8 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             .enumerate()
             .take_while(|(i, r)| !numeric(r) && (*i == 0 || !data(r)))
             .count();
-        u32::try_from(rows.min(3)).unwrap_or(0)
+        let rows = rows.min(3);
+        u32::try_from(rows + usize::from(counts_columns(&grid, rows))).unwrap_or(0)
     } else {
         u32::from(!grid.is_empty())
     };
@@ -427,6 +428,27 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         notes,
         regression,
     }
+}
+
+/// Whether row `at` numbers the columns ("Layer 1 2 3", "Nn 2 5 10"): a name, then whole numbers
+/// that only rise, with values of another kind below and nothing above that names the columns.
+fn counts_columns(grid: &[Vec<Cell>], at: usize) -> bool {
+    let counts = |row: &[Cell]| {
+        let n: Vec<u32> = row[1..]
+            .iter()
+            .filter_map(|c| c.text.trim().parse().ok())
+            .collect();
+        n.len() >= 3 && n.len() + 1 == row.len() && n.windows(2).all(|w| w[0] < w[1])
+    };
+    let titled = |row: &Vec<Cell>| row.iter().filter(|c| !c.text.is_empty()).count() <= 1;
+    let (Some(row), Some(next)) = (grid.get(at), grid.get(at + 1)) else {
+        return false;
+    };
+    row.first()
+        .is_some_and(|c| c.text.chars().any(char::is_alphabetic))
+        && counts(row)
+        && !counts(next)
+        && grid[..at].iter().all(titled)
 }
 
 /// A header cell whose words lie over several columns' entries covers them (`span`) when their
@@ -667,6 +689,50 @@ mod tests {
         );
         let t = table(&words, &object(1));
         assert_eq!(t.header_rows, 1, "{}", t.csv);
+    }
+
+    #[test]
+    fn a_row_that_numbers_the_columns_is_the_heading() {
+        let lines = |head: &'static str, first: &'static str| {
+            page(
+                1,
+                &[
+                    (head, 100.0, 100.0, 10.0),
+                    (first, 100.0, 114.0, 10.0),
+                    ("L2        31.54%    21.98%    12.21%", 100.0, 128.0, 10.0),
+                    ("Time      1528.5    4885.1    8192.6", 100.0, 142.0, 10.0),
+                ],
+            )
+        };
+        let of = |head, first| table(&lines(head, first), &object(1)).header_rows;
+        let t = table(
+            &page(
+                1,
+                &[
+                    ("Layer     1         2         3", 100.0, 100.0, 10.0),
+                    ("L2        31.54%    21.98%    12.21%", 100.0, 114.0, 10.0),
+                    ("Time      1528.5    4885.1    8192.6", 100.0, 128.0, 10.0),
+                ],
+            ),
+            &object(1),
+        );
+        assert_eq!(t.header_rows, 1, "{}", t.csv);
+        // Columns that have names already: a row of rising numbers is data.
+        assert_eq!(
+            of(
+                "Model     MLP       PhysNet   LSTM",
+                "Epochs    10        20        30"
+            ),
+            1
+        );
+        // Numbers that do not only rise are data.
+        assert_eq!(
+            of(
+                "Epochs    10        30        20",
+                "Batch     8         4         2"
+            ),
+            0
+        );
     }
 
     #[test]
