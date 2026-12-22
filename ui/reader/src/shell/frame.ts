@@ -2,34 +2,26 @@
 // and the bridge that lets panels move the focused viewer. Per-viewer conveniences are kept in
 // browser storage; the app works the same without it.
 
+import { type Kept, kept } from "@quodpaper/kit/kept";
 import { createSignal } from "solid-js";
 
 export type LeftTab = "outline" | "thumbnails" | "find" | "bookmarks" | "annotations" | "references" | "connected" | "history";
 export type RightTab = "notes" | "assistant";
 
-function read<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : (JSON.parse(v) as T);
-  } catch {
-    return fallback;
-  }
-}
+/** Anything this app wrote itself under the key is taken as it is. */
+const asWritten = <T>(key: string, fallback: T): Kept<T> => kept(key, fallback, () => true);
+const LEFT = asWritten<LeftTab | null>("ep.left", "outline");
+const RIGHT = asWritten<RightTab | null>("ep.right", null);
+const LEFT_WIDTH = asWritten("ep.left-width", 280);
+const RIGHT_WIDTH = asWritten("ep.right-width", 380);
+const MARGINS = asWritten<Record<string, boolean>>("ep.margin", {});
 
-function keep(key: string, v: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    // A convenience only.
-  }
-}
-
-const [leftPanel, setLeft] = createSignal<LeftTab | null>(read<LeftTab | null>("ep.left", "outline"));
-const [rightPanel, setRight] = createSignal<RightTab | null>(read<RightTab | null>("ep.right", null));
-const [leftWidth, setLeftW] = createSignal<number>(read("ep.left-width", 280));
-const [rightWidth, setRightW] = createSignal<number>(read("ep.right-width", 380));
+const [leftPanel, setLeft] = createSignal<LeftTab | null>(LEFT.read());
+const [rightPanel, setRight] = createSignal<RightTab | null>(RIGHT.read());
+const [leftWidth, setLeftW] = createSignal<number>(LEFT_WIDTH.read());
+const [rightWidth, setRightW] = createSignal<number>(RIGHT_WIDTH.read());
 const [focusMode, setFocusMode] = createSignal(false);
-const [margins, setMargins] = createSignal<Record<string, boolean>>(read("ep.margin", {}));
+const [margins, setMargins] = createSignal<Record<string, boolean>>(MARGINS.read());
 
 /** The paper keeps at least this much room (design language §2); the tool rail stands beside it. */
 const PAPER = 320;
@@ -52,24 +44,24 @@ export { focusMode, leftPanel, leftWidth, rightPanel, rightWidth, setFocusMode }
 
 export function setLeftPanel(tab: LeftTab | null): void {
   setLeft(tab);
-  keep("ep.left", tab);
+  LEFT.write(tab);
   makeRoom("left");
 }
 
 export function setRightPanel(tab: RightTab | null): void {
   setRight(tab);
-  keep("ep.right", tab);
+  RIGHT.write(tab);
   makeRoom("right");
 }
 
 export function setLeftWidth(w: number): void {
   setLeftW(w);
-  keep("ep.left-width", w);
+  LEFT_WIDTH.write(w);
 }
 
 export function setRightWidth(w: number): void {
   setRightW(w);
-  keep("ep.right-width", w);
+  RIGHT_WIDTH.write(w);
 }
 
 /** Margin view of sticky notes, remembered per paper (off by default). */
@@ -80,7 +72,7 @@ export function marginView(paper: string): boolean {
 export function toggleMarginView(paper: string): void {
   const next = { ...margins(), [paper]: !marginView(paper) };
   setMargins(next);
-  keep("ep.margin", next);
+  MARGINS.write(next);
 }
 
 /** Go to a place in a paper's open view, flashing the passage (set by the shell). */

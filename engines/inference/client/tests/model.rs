@@ -125,8 +125,8 @@ async fn an_answer_is_corrected_once_and_the_better_one_stands() {
                     Correction {
                         task: "t.correct",
                         words: "Wrong:",
+                        first: first.into(),
                     },
-                    first.into(),
                     |a| (!a.is_empty()).then(|| a.to_owned()),
                     |a| vec!["bad"; a.matches("bad").count()],
                     |f| format!("{f} is wrong"),

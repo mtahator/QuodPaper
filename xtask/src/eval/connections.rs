@@ -1,24 +1,30 @@
-//! `cargo xtask connections-score [--methods <json>] [--pairs <json>]` (connections-2026-12-16.md
-//! §12, plan-2026-12-12-m6-m8.md §8b E0).
+//! The set `connections` (connections-2026-12-16.md §12, plan-2026-12-12-m6-m8.md §8b E0).
 //!
 //! Compares what the Connections engine found with the golden sets in
 //! `fixtures/golden/connections/`:
 //! - `methods.toml`: relations between method names across fields. The engine's relations are
 //!   read from `target/connections-methods.json`
 //!   (`{ "relations": [{ "a", "b", "relation", "quotes": [{ "text", "found" }] }] }`).
-//!   Printed: precision and recall of the relations, and whether every quote shown was found.
+//!   Measured: precision and recall of the relations, and the share of quotes shown that were
+//!   found.
 //! - `pairs.toml`: expected edges between fixture papers, and pairs that must not connect. The
 //!   engine's edges are read from `target/connections-pairs.json`
-//!   (`{ "edges": [{ "a", "b", "type", "confidence" }] }`). Printed: precision@5 per paper, the
-//!   edge type accuracy and the pairs that connect but must not.
+//!   (`{ "papers": [file], "edges": [{ "a", "b", "type", "confidence" }] }`). Measured:
+//!   precision@5 per paper, the edge type accuracy and the pairs that connect but must not.
 //!
-//! A missing file counts as an engine that found nothing, so the scorer runs before the engine
-//! exists (every golden item a miss). The result goes to `target/connections-score.json`.
+//! `node e2e/connections-fixtures.mjs` writes both. A missing file means not measured.
+//! `cargo xtask connections-score [--methods <json>] [--pairs <json>]` is `eval connections` that
+//! allows that.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
+use serde_json::json;
+
+use super::golden;
+use super::score::{Score, percent, share};
+use super::{Measured, Options, Outcome, Set};
 
 /// How `a` stands to `b` in a method pair.
 pub const RELATIONS: [&str; 4] = [
@@ -116,6 +122,9 @@ pub struct Edge {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct FoundPairs {
+    /// The papers the engine had; absent in results that do not say.
+    #[serde(default)]
+    pub papers: Option<Vec<String>>,
     #[serde(default)]
     pub edges: Vec<Edge>,
 }
@@ -212,12 +221,6 @@ pub struct PairScore {
     /// Pairs that must not connect but do.
     pub wrongly_connected: Vec<String>,
     pub pending: usize,
-}
-
-/// `n / d` (counts here are far below 2^52, so the conversion is exact).
-#[allow(clippy::cast_precision_loss)]
-fn share(n: usize, d: usize) -> f64 {
-    n as f64 / d as f64
 }
 
 fn unordered(a: &str, b: &str) -> (String, String) {
@@ -349,11 +352,9 @@ struct FixturePaper {
 }
 
 pub fn load_golden(root: &Path) -> anyhow::Result<(Methods, Pairs, BTreeSet<String>)> {
-    let dir = root.join("fixtures/golden/connections");
-    let methods: Methods = toml::from_str(&std::fs::read_to_string(dir.join("methods.toml"))?)?;
-    let pairs: Pairs = toml::from_str(&std::fs::read_to_string(dir.join("pairs.toml"))?)?;
-    let list: FixtureList =
-        toml::from_str(&std::fs::read_to_string(root.join("fixtures/papers.toml"))?)?;
+    let methods: Methods = golden::read(root, "fixtures/golden/connections/methods.toml")?;
+    let pairs: Pairs = golden::read(root, "fixtures/golden/connections/pairs.toml")?;
+    let list: FixtureList = golden::read(root, "fixtures/papers.toml")?;
     Ok((
         methods,
         pairs,
@@ -361,88 +362,147 @@ pub fn load_golden(root: &Path) -> anyhow::Result<(Methods, Pairs, BTreeSet<Stri
     ))
 }
 
-/// A file of the engine's results, or nothing found when there is none yet.
-fn read_found<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> anyhow::Result<(T, bool)> {
-    if !path.exists() {
-        return Ok((T::default(), false));
+/// The figures of both halves, printed.
+fn figures(m: &MethodScore, p: &PairScore, forbidden: usize) -> BTreeMap<String, f64> {
+    let relations = Score {
+        hits: m.hits,
+        found: m.found,
+        expected: m.labelled,
+    };
+    let quotes = Score {
+        hits: m.quotes_found,
+        found: m.quotes,
+        expected: m.quotes,
+    };
+    let mean = (!p.precision_at_5.is_empty())
+        .then(|| p.precision_at_5.values().sum::<f64>() / share(p.precision_at_5.len(), 1));
+    let typed = (p.pairs > 0).then(|| share(p.typed_right, p.pairs));
+    println!(
+        "methods: {} labelled, {} found, {} right   P {}  R {}   quotes found {}/{}",
+        m.labelled,
+        m.found,
+        m.hits,
+        percent(relations.precision()),
+        percent(relations.recall()),
+        m.quotes_found,
+        m.quotes
+    );
+    println!(
+        "pairs:   {} scored ({} pending a download)   type right {}/{} ({})   mean P@5 {}",
+        p.pairs,
+        p.pending,
+        p.typed_right,
+        p.pairs,
+        percent(typed),
+        percent(mean)
+    );
+    for (paper, v) in &p.precision_at_5 {
+        println!("  P@5 {}  {paper}", percent(Some(*v)));
     }
-    Ok((serde_json::from_str(&std::fs::read_to_string(path)?)?, true))
+    for w in &p.wrongly_connected {
+        println!("  connected but must not: {w}");
+    }
+    let kept_apart =
+        (forbidden > 0).then(|| share(forbidden - p.wrongly_connected.len(), forbidden));
+    [
+        ("methods.precision", relations.precision()),
+        ("methods.recall", relations.recall()),
+        ("methods.f1", relations.f1()),
+        ("quotes.found", quotes.precision()),
+        ("pairs.type_right", typed),
+        ("pairs.precision_at_5", mean),
+        ("pairs.kept_apart", kept_apart),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some((k.to_string(), v?)))
+    .collect()
 }
 
-fn pct(n: usize, d: usize) -> f64 {
-    if d == 0 { 0.0 } else { 100.0 * share(n, d) }
+/// The set.
+pub struct Connections;
+
+impl Set for Connections {
+    fn name(&self) -> &'static str {
+        "connections"
+    }
+
+    fn measure(&self, root: &Path, options: &Options) -> anyhow::Result<Outcome> {
+        let (methods, pairs, fixtures) = load_golden(root)?;
+        let wrong = check_golden(&methods, &pairs, &fixtures);
+        anyhow::ensure!(wrong.is_empty(), "golden sets: {}", wrong.join("; "));
+        let file = |given: &Option<std::path::PathBuf>, default: &str| {
+            given.clone().unwrap_or_else(|| root.join(default))
+        };
+        let methods_file = file(&options.methods, "target/connections-methods.json");
+        let pairs_file = file(&options.pairs, "target/connections-pairs.json");
+        for f in [&methods_file, &pairs_file] {
+            if !f.exists() {
+                return Ok(Outcome::NotMeasured(format!(
+                    "no engine results: {} (node e2e/connections-fixtures.mjs)",
+                    f.display()
+                )));
+            }
+        }
+        let found_methods: FoundMethods =
+            serde_json::from_str(&std::fs::read_to_string(methods_file)?)?;
+        let found_pairs: FoundPairs = serde_json::from_str(&std::fs::read_to_string(pairs_file)?)?;
+        let m = score_methods(&methods, &found_methods);
+        let p = score_pairs(&pairs, &found_pairs);
+        let forbidden = pairs
+            .pair
+            .iter()
+            .filter(|x| x.pending.is_none() && x.expect == "none")
+            .count();
+        let metrics = figures(&m, &p, forbidden);
+        let absent: BTreeSet<&str> =
+            found_pairs
+                .papers
+                .as_ref()
+                .map_or_else(BTreeSet::new, |had| {
+                    pairs
+                        .pair
+                        .iter()
+                        .filter(|x| x.pending.is_none())
+                        .flat_map(|x| [x.a.as_str(), x.b.as_str()])
+                        .filter(|f| !had.iter().any(|h| h == f))
+                        .collect()
+                });
+        let partial = (!absent.is_empty()).then(|| {
+            format!(
+                "the engine did not have {}",
+                absent.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        });
+        let detail = json!({
+            "methods": { "labelled": m.labelled, "found": m.found, "hits": m.hits, "quotes": m.quotes, "quotes_found": m.quotes_found },
+            "pairs": { "scored": p.pairs, "pending": p.pending, "typed_right": p.typed_right, "precision_at_5": p.precision_at_5, "wrongly_connected": p.wrongly_connected },
+        });
+        Ok(Outcome::Measured(Measured {
+            metrics,
+            partial,
+            detail,
+            ..Measured::default()
+        }))
+    }
 }
 
+/// The `connections-score` command: `eval connections`, missing results allowed.
 pub fn run(root: &Path, args: &[String]) -> anyhow::Result<()> {
-    let mut methods_file = root.join("target/connections-methods.json");
-    let mut pairs_file = root.join("target/connections-pairs.json");
+    let mut options = Options {
+        allow_missing: true,
+        ..Options::default()
+    };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match (a.as_str(), it.next()) {
-            ("--methods", Some(f)) => methods_file = f.into(),
-            ("--pairs", Some(f)) => pairs_file = f.into(),
+            ("--methods", Some(f)) => options.methods = Some(f.into()),
+            ("--pairs", Some(f)) => options.pairs = Some(f.into()),
             _ => anyhow::bail!(
                 "usage: cargo xtask connections-score [--methods <json>] [--pairs <json>]"
             ),
         }
     }
-    let (methods, pairs, fixtures) = load_golden(root)?;
-    let wrong = check_golden(&methods, &pairs, &fixtures);
-    anyhow::ensure!(wrong.is_empty(), "golden sets: {}", wrong.join("; "));
-    let (found_methods, had_methods) = read_found::<FoundMethods>(&methods_file)?;
-    let (found_pairs, had_pairs) = read_found::<FoundPairs>(&pairs_file)?;
-    if !had_methods || !had_pairs {
-        println!(
-            "note: no engine results yet ({}); every golden item counts as a miss",
-            if had_methods {
-                pairs_file.display()
-            } else {
-                methods_file.display()
-            }
-        );
-    }
-    let m = score_methods(&methods, &found_methods);
-    let p = score_pairs(&pairs, &found_pairs);
-    println!(
-        "methods: {} labelled, {} found, {} right   P {:>5.1}%  R {:>5.1}%   quotes found {}/{}",
-        m.labelled,
-        m.found,
-        m.hits,
-        pct(m.hits, m.found),
-        pct(m.hits, m.labelled),
-        m.quotes_found,
-        m.quotes
-    );
-    let mean = if p.precision_at_5.is_empty() {
-        0.0
-    } else {
-        p.precision_at_5.values().sum::<f64>() / share(p.precision_at_5.len(), 1)
-    };
-    println!(
-        "pairs:   {} scored ({} pending a download)   type right {}/{} ({:.1}%)   mean P@5 {:.1}%",
-        p.pairs,
-        p.pending,
-        p.typed_right,
-        p.pairs,
-        pct(p.typed_right, p.pairs),
-        100.0 * mean
-    );
-    for (paper, v) in &p.precision_at_5 {
-        println!("  P@5 {:>5.1}%  {paper}", 100.0 * v);
-    }
-    for w in &p.wrongly_connected {
-        println!("  connected but must not: {w}");
-    }
-    let out = serde_json::json!({
-        "methods": { "labelled": m.labelled, "found": m.found, "hits": m.hits, "quotes": m.quotes, "quotes_found": m.quotes_found },
-        "pairs": { "scored": p.pairs, "pending": p.pending, "typed_right": p.typed_right, "precision_at_5": p.precision_at_5, "mean_precision_at_5": mean, "wrongly_connected": p.wrongly_connected },
-    });
-    std::fs::create_dir_all(root.join("target"))?;
-    std::fs::write(
-        root.join("target/connections-score.json"),
-        serde_json::to_string_pretty(&out)?,
-    )?;
-    Ok(())
+    super::run_sets(root, &[&Connections], &options)
 }
 
 #[cfg(test)]
@@ -560,6 +620,7 @@ mod tests {
             confidence,
         };
         let found = FoundPairs {
+            papers: None,
             edges: vec![
                 edge("b", "a", "related", 0.2),
                 edge("a", "b", "same_problem", 0.9),

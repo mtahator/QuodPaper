@@ -2,36 +2,52 @@
 // it lost named so it is read with care.
 
 import type { Translation } from "@quodpaper/bindings";
-import { BusError } from "@quodpaper/bindings";
-import { IconButton, Skeleton, t } from "@quodpaper/kit";
+import { IconButton, Skeleton, t, Popover } from "@quodpaper/kit";
 import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { bus } from "../host";
+import { bus, cancelCall } from "../host";
+import { createCall, needsModel } from "../shell/engine-call";
+import { NoModel } from "../shell/NoModel";
 
 const W = 420;
 
 export function TranslateCard(props: { paper: string; text: string; at: DOMRect; onClose: () => void }): JSX.Element {
   const [done, setDone] = createSignal<Translation | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
+  const call = createCall(cancelCall);
   onMount(() => {
-    void bus("understanding.translate", { text: props.text, paper: props.paper })
-      .then(setDone)
-      .catch((e) => setError(e instanceof BusError ? e.message : String(e)));
-    const esc = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") props.onClose();
-    };
-    window.addEventListener("keydown", esc);
-    onCleanup(() => window.removeEventListener("keydown", esc));
+    void call
+      .run((id) => bus("understanding.translate", { text: props.text, paper: props.paper }, { id }))
+      .then((r) => r?.ok && setDone(r.value));
+    // Closed before the answer: the model stops working on it.
+    onCleanup(call.stop);
   });
-  const left = Math.max(8, Math.min(window.innerWidth - W - 8, props.at.left + props.at.width / 2 - W / 2));
-  const top = Math.min(window.innerHeight - 160, props.at.bottom + 8);
+  let box: HTMLDivElement | undefined;
   return (
-    <div class="translate-card ep-card" role="dialog" aria-label={t("translate.title")} style={{ left: `${left}px`, top: `${top}px`, width: `${W}px` }}>
+    <Popover
+      class="translate-card ep-card"
+      role="dialog"
+      aria-label={t("translate.title")}
+      anchor={props.at}
+      size={{ w: W, h: 160 }}
+      sized
+      where={{ prefer: ["below", "above"] }}
+      dismiss={{ close: props.onClose, inside: (el) => !!box?.contains(el) }}
+      ref={(el) => (box = el)}
+    >
       <div class="translate-head">
         <strong>{t("translate.title")}</strong>
         <IconButton icon="x" size="sm" label={t("common.close")} onClick={props.onClose} />
       </div>
-      <Show when={!error()} fallback={<p class="muted">{error()}</p>}>
+      <Show
+        when={!call.error()}
+        fallback={
+          <div class="muted">
+            <Show when={needsModel(call.error()?.kind ?? "")} fallback={<p>{call.error()?.message}</p>}>
+              <NoModel leave={props.onClose} />
+            </Show>
+          </div>
+        }
+      >
         <Show when={done()} fallback={<Skeleton lines={3} />}>
           {(d) => (
             <>
@@ -48,6 +64,6 @@ export function TranslateCard(props: { paper: string; text: string; at: DOMRect;
           )}
         </Show>
       </Show>
-    </div>
+    </Popover>
   );
 }

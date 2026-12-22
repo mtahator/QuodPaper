@@ -10,6 +10,7 @@ import { canExplain, languageModels, refreshLanguageModels } from "../assistant/
 import { bus, onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { titleOf } from "../library";
+import { PlaceChip } from "./PlaceChip";
 
 export function SummarySheet(props: { paper: Paper; onClose: () => void; onError: (e: unknown) => void; onOpenAt: (page: number, y: number) => void; onAsk: (question: string) => void }): JSX.Element {
   const [digest, setDigest] = createSignal<Digest | null>(null);
@@ -78,9 +79,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                   </dt>
                   <dd>
                     {e.meaning}
-                    <button type="button" class="loc-chip" onClick={() => at(e.page, e.y)}>
-                      {t("explain.page_chip", { n: e.page })}
-                    </button>
+                    <PlaceChip page={e.page} onClick={() => at(e.page, e.y)} />
                   </dd>
                 </>
               )}
@@ -111,9 +110,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                           <Show when={l.by_model}>
                             <span class="muted small"> · {t("methods.by_model")}</span>
                           </Show>
-                          <button type="button" class="loc-chip" onClick={() => at(l.page, l.y)}>
-                            {t("explain.page_chip", { n: l.page })}
-                          </button>
+                          <PlaceChip page={l.page} onClick={() => at(l.page, l.y)} />
                           <q class="methods-quote">{l.quote}</q>
                         </dd>
                       </>
@@ -215,9 +212,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                     <section class="summary-section" classList={{ inner: s.level > 1 }}>
                       <div class="summary-head">
                         <strong>{s.title}</strong>
-                        <button type="button" class="loc-chip" onClick={() => at(s.pages[0])}>
-                          {pages(s)}
-                        </button>
+                        <PlaceChip page={s.pages[0]} label={pages(s)} onClick={() => at(s.pages[0])} />
                         <Show when={s.role && s.role !== "other"}>
                           <span class="muted small">{t(`summary.role.${s.role}` as MessageKey)}</span>
                         </Show>

@@ -8,65 +8,40 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
+use crate::checks::{self, Step, command};
 use crate::practices;
 
-/// A step: its name and what is run.
-pub struct Step {
-    pub name: String,
-    pub program: &'static str,
-    pub args: Vec<String>,
+/// The built app, as this computer names a program.
+fn app() -> String {
+    format!(
+        "target/release/quodpaper-reader{}",
+        std::env::consts::EXE_SUFFIX
+    )
 }
 
-fn step(name: &str, program: &'static str, args: &str) -> Step {
-    Step {
-        name: name.into(),
-        program,
-        args: args.split_whitespace().map(str::to_string).collect(),
-    }
-}
-
-const APP: &str = "target/release/quodpaper-reader.exe";
-
-/// Every step of a release, in order.
+/// Every step of a release, in order: the checks (checks.rs), the app, the suites, the installer.
 pub fn steps(root: &Path) -> Vec<Step> {
-    let pnpm = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
-    let mut v = vec![
-        step("format", "cargo", "fmt --all --check"),
-        step("architecture", "cargo", "xtask arch-check"),
-        step("practices", "cargo", "xtask practices"),
-        step("schemas", "cargo", "xtask schema-check"),
-        step("licences", "cargo", "deny check"),
-        step("unused dependencies", "cargo", "machete"),
-        step(
-            "lint",
-            "cargo",
-            "clippy -q --workspace --all-targets -- -D warnings",
-        ),
-        step("tests", "cargo", "test -q --workspace"),
-        step("ui types", pnpm, "typecheck"),
-        step("ui style", pnpm, "lint"),
-        step("ui tests", pnpm, "test"),
-        step(
-            "app",
-            pnpm,
-            "--filter @quodpaper/reader-host tauri build --no-bundle",
-        ),
-    ];
+    let mut v = checks::steps(false);
+    v.push(Step::new(
+        "app",
+        "pnpm",
+        "--filter @quodpaper/reader-host tauri build --no-bundle",
+    ));
     for s in practices::suites(root) {
         v.push(Step {
             name: format!("e2e {s}"),
             program: "node",
             args: vec![
                 format!("e2e/{s}.mjs"),
-                APP.into(),
+                app(),
                 "target/release-check".into(),
                 "target/release-check/out".into(),
             ],
         });
     }
-    v.push(step(
+    v.push(Step::new(
         "installer",
-        pnpm,
+        "pnpm",
         "--filter @quodpaper/reader-host tauri build",
     ));
     v
@@ -87,24 +62,6 @@ pub fn run_steps(steps: &[Step], mut run: impl FnMut(&Step) -> bool) -> (String,
         }
     }
     (report, true)
-}
-
-/// The command of a step, without the variables cargo sets for this tool itself: a tool that finds
-/// them thinks it was started by `cargo run` and reads its arguments differently.
-fn command(s: &Step) -> Command {
-    let mut c = Command::new(s.program);
-    c.args(&s.args);
-    for (k, _) in std::env::vars_os() {
-        let own = k.to_str().is_some_and(|k| {
-            k.starts_with("CARGO_PKG_")
-                || k.starts_with("CARGO_MANIFEST_")
-                || k == "CARGO_CRATE_NAME"
-        });
-        if own {
-            c.env_remove(k);
-        }
-    }
-    c
 }
 
 fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
@@ -154,20 +111,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn steps_do_not_see_the_variables_of_this_tool() {
-        // Cargo sets them for a test as well.
-        assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
-        let c = command(&step("a", "cargo", "machete"));
-        let removed = |name: &str| c.get_envs().any(|(k, v)| k == name && v.is_none());
-        assert!(removed("CARGO_PKG_NAME") && removed("CARGO_MANIFEST_DIR"));
-    }
-
-    #[test]
     fn a_release_stops_at_the_first_failure() {
         let steps = [
-            step("a", "x", ""),
-            step("b", "x", ""),
-            step("installer", "x", ""),
+            Step::new("a", "x", ""),
+            Step::new("b", "x", ""),
+            Step::new("installer", "x", ""),
         ];
         let mut ran = vec![];
         let (report, ok) = run_steps(&steps, |s| {
@@ -180,14 +128,27 @@ mod tests {
     }
 
     #[test]
+    fn a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let steps = steps(&root);
+        assert!(!steps.iter().any(|s| s.name == "e2e connections-fixtures"));
+        let reader = steps.iter().find(|s| s.name == "e2e reader").unwrap();
+        let app = format!(
+            "target/release/quodpaper-reader{}",
+            std::env::consts::EXE_SUFFIX
+        );
+        assert_eq!(reader.args[1], app);
+    }
+
+    #[test]
     fn every_suite_is_part_of_a_release() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let names: Vec<String> = steps(&root).into_iter().map(|s| s.name).collect();
         for s in practices::suites(&root) {
             assert!(names.contains(&format!("e2e {s}")), "{s}");
         }
-        for must in ["practices", "lint", "tests", "architecture", "licences"] {
-            assert!(names.iter().any(|n| n == must), "{must}");
+        for check in checks::steps(false) {
+            assert!(names.contains(&check.name), "{}", check.name);
         }
         assert_eq!(names.last().map(String::as_str), Some("installer"));
     }

@@ -1,0 +1,540 @@
+/* Chatting with papers (right panel, §17.14) */
+.chat-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-head {
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.chat-scope-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-menu,
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
+}
+
+.chat-menu > button {
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-menu > button:hover,
+.chat-row:hover {
+  background: var(--bg-hover);
+}
+
+.chat-list {
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.chat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius);
+}
+
+.chat-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-turns {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.chat-question {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+}
+
+.chat-answer .loc-chip,
+.chat-answer .web-chip {
+  margin-inline: 1px;
+}
+
+/* Web cites (§17.18): their own colour, a globe, never the accent of paper cites. */
+.web-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 0 7px 0 5px;
+  border: 1px solid color-mix(in srgb, var(--web) 35%, transparent);
+  border-radius: 999px;
+  background: var(--web-soft);
+  color: var(--web);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.web-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-chip:hover {
+  border-color: var(--web);
+}
+
+.chat-sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.chat-sources-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-sources-label {
+  margin-inline-end: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.chat-sources-group.web .chat-sources-label {
+  color: var(--web);
+}
+
+.chat-outside-n {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.chat-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.chat-actions {
+  gap: 2px;
+}
+
+/* An answer from outside sources (§17.14): labelled, its sources listed by number. */
+.chat-answer[data-status="outside"] {
+  border-left: 2px solid var(--border);
+  padding-left: var(--space-2);
+}
+
+.chat-outside-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.chat-outside-sources {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+/* The composer (§17.18): one large card, the text on top, a row of round tools under it. */
+.chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  container-type: inline-size;
+}
+
+.chat-ask {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+:root[data-theme="dark"] .chat-ask,
+:root[data-theme="night"] .chat-ask {
+  background: var(--bg-panel);
+}
+
+.chat-ask:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent), var(--shadow-card);
+}
+
+.chat-input {
+  width: 100%;
+  min-height: calc(1.5em + 2px);
+  max-height: calc(1.5em * 8);
+  padding: 2px var(--space-1);
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+
+.chat-input:focus,
+.chat-input:focus-visible {
+  outline: none;
+}
+
+.chat-input::placeholder {
+  color: var(--fg-muted);
+}
+
+.chat-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-tools > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-tool,
+.chat-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.chat-tool:hover,
+.chat-tool[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+/* The pill of toggles: one tinted track, the active toggle a raised chip. */
+.chat-toggles {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.chat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.chat-toggle:hover {
+  color: var(--fg);
+}
+
+.chat-toggle.web[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--web) 40%, transparent);
+  background: var(--web-soft);
+  color: var(--web);
+  box-shadow: var(--shadow-raise);
+}
+
+/* Facts | Understanding (design §17.19): a segmented choice, apart from the Web toggle. */
+.chat-mode {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.chat-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chat-mode-option:hover {
+  color: var(--fg);
+}
+
+.chat-mode-option[aria-checked="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-raise);
+}
+
+/* Narrow panel: the icons alone (their tips say the rest). */
+@container (max-width: 440px) {
+  .chat-mode-option > span {
+    display: none;
+  }
+}
+
+/* Where the model runs (design §17.19): green on the graphics card, amber on the processor,
+   blinking while it loads, hollow when it is not running. */
+.run-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 50%;
+}
+
+.run-dot[data-run="gpu"] {
+  border-color: var(--success);
+  background: var(--success);
+}
+
+.run-dot[data-run="cpu"],
+.run-dot[data-run="part"] {
+  border-color: var(--warning);
+  background: var(--warning);
+}
+
+.run-dot[data-run="part"] {
+  background: linear-gradient(90deg, var(--success) 50%, var(--warning) 50%);
+}
+
+.run-dot[data-run="failed"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.run-dot[data-run="loading"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  animation: run-blink 1s ease-in-out infinite;
+}
+
+@keyframes run-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-dot[data-run="loading"] {
+    animation: none;
+    background: none;
+  }
+}
+
+.chat-models {
+  align-self: flex-end;
+  max-width: 100%;
+}
+
+.chat-models > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chat-models > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-models-run {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.chat-toggles {
+  flex: none;
+}
+
+/* A narrow composer: Web is its globe alone (its tip says the rest). */
+@container (max-width: 440px) {
+  .chat-toggle.web > span {
+    display: none;
+  }
+
+  .chat-toggle.web {
+    padding: 0 6px;
+  }
+}
+
+.chat-mode-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.chat-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 45%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chat-model > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-model:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+/* Send: a disc in the text colour, the arrow in the background's (light disc in dark themes). */
+.chat-send {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.chat-send:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.chat-send:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.chat-send.stop svg {
+  fill: currentColor;
+}
+
+.chat-ask .chat-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  white-space: nowrap;
+}
+
+.chat-menu > button[aria-checked="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chat-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+@container (max-width: 320px) {
+  .chat-hint,
+  .chat-model {
+    display: none;
+  }
+}

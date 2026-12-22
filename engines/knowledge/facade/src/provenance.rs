@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Cx, Envelope, RandomIds, Recv, SystemClock};
-use ep_knowledge_contract::{ChatTurn, PaperId, TurnStatus};
+use ep_knowledge_contract::{ChatMode, ChatTurn, Cite, PaperId, TurnStatus};
 use ep_types::Actor;
 use ep_workspace_contract::{
     EditProvenance, ForgetProvenance, GetProvenance, Paper, Provenance, ProvenanceKind, SourceRef,
@@ -13,14 +13,51 @@ use ep_workspace_contract::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::Knowledge;
+use super::{Knowledge, PROMPTS};
 
-/// The prompts of a chat answer, by task and version.
-const CHAT_ASSETS: &[&str] = &["chat.step@1", "chat.answer@1", "chat.correct@1"];
-/// The prompt of an answer from outside sources.
-const OUTSIDE_ASSETS: &[&str] = &["chat.answer@1", "chat.outside@1"];
 /// The prompts of an explanation.
 const EXPLAIN_ASSETS: &[&str] = &["explain.draft@1", "explain.check@1"];
+
+/// The prompts an answer of this kind is made with, by name and version.
+fn asked(turn: &ChatTurn) -> Vec<String> {
+    let names: &[&str] = match turn.mode {
+        ChatMode::QuickRead => &["quick_read"],
+        ChatMode::Understanding => &["chat.step", "chat.understand", "chat.correct"],
+        ChatMode::Facts => &["chat.step", "chat.answer", "chat.correct"],
+    };
+    let mut names = names.to_vec();
+    if !turn.web.is_empty() {
+        names.push("chat.web_note");
+    } else if turn.status == TurnStatus::Outside {
+        names.push("chat.outside");
+    }
+    names.into_iter().map(|n| PROMPTS.used(n)).collect()
+}
+
+/// What an answer stands on: passages it cites, web texts it cites, and the works an answer from
+/// outside the papers was made from.
+fn sources(turn: &ChatTurn) -> Vec<SourceRef> {
+    let page = |c: &Cite| SourceRef {
+        paper: Some(c.paper),
+        page: c.page,
+        quote: c.quote.clone(),
+    };
+    let title = |t: &String| SourceRef {
+        paper: None,
+        page: 0,
+        quote: t.clone(),
+    };
+    let works = turn
+        .outside
+        .iter()
+        .filter(|_| turn.status == TurnStatus::Outside);
+    turn.cites
+        .iter()
+        .map(page)
+        .chain(turn.web.iter().map(|w| title(&w.title)))
+        .chain(works.map(|o| title(&o.title)))
+        .collect()
+}
 
 fn entry_id(cx: &Cx) -> String {
     format!(
@@ -85,27 +122,6 @@ impl Knowledge {
         if turn.answer.is_empty() {
             return;
         }
-        let outside = turn.status == TurnStatus::Outside;
-        let sources = if outside {
-            turn.outside
-                .iter()
-                .map(|o| SourceRef {
-                    paper: None,
-                    page: 0,
-                    quote: o.title.clone(),
-                })
-                .collect()
-        } else {
-            turn.cites
-                .iter()
-                .map(|c| SourceRef {
-                    paper: Some(c.paper),
-                    page: c.page,
-                    quote: c.quote.clone(),
-                })
-                .collect()
-        };
-        let assets = if outside { OUTSIDE_ASSETS } else { CHAT_ASSETS };
         self.remember(
             cx,
             Provenance {
@@ -115,8 +131,8 @@ impl Knowledge {
                 at_ms: at + turn.total_ms.max(1),
                 text: turn.answer.clone(),
                 model: turn.model.clone(),
-                assets: assets.iter().map(|a| (*a).to_string()).collect(),
-                sources,
+                assets: asked(turn),
+                sources: sources(turn),
                 edited: None,
             },
         )
@@ -307,4 +323,45 @@ mod ep_understanding_events {
 }
 mod ep_annotation_events {
     pub const CHANGED: &str = "document.annotations_changed";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ep_knowledge_contract::{OutsideSource, WebSource};
+
+    #[test]
+    fn an_answer_is_kept_with_what_it_was_made_from() {
+        let web = WebSource {
+            n: 1,
+            title: "Heat".into(),
+            url: None,
+            source: "Wikipedia".into(),
+            quote: "Heat is".into(),
+        };
+        // The papers had nothing; the web did.
+        let mut t = ChatTurn {
+            status: TurnStatus::Outside,
+            web: vec![web],
+            mode: ChatMode::Facts,
+            ..ChatTurn::default()
+        };
+        assert_eq!(sources(&t)[0].quote, "Heat");
+        assert!(asked(&t).contains(&"chat.web_note@1".to_string()));
+        assert!(!asked(&t).contains(&"chat.outside@1".to_string()));
+        // From abstracts.
+        t.web.clear();
+        t.outside = vec![OutsideSource {
+            title: "A work".into(),
+            url: None,
+            source: "open_alex".into(),
+        }];
+        assert_eq!(sources(&t)[0].quote, "A work");
+        assert!(asked(&t).contains(&"chat.outside@1".to_string()));
+        // Works that were found but not answered from are no source.
+        t.status = TurnStatus::CannotAnswer;
+        assert_eq!(sources(&t).len(), 0);
+        t.mode = ChatMode::QuickRead;
+        assert_eq!(asked(&t), ["quick_read@1"]);
+    }
 }

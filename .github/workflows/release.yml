@@ -15,6 +15,12 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # A tag may point at a commit CI never saw: nothing is published before every check passed.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   windows:
     name: windows installer
     runs-on: windows-2022
@@ -88,7 +94,7 @@ jobs:
 
   publish:
     name: publish pre-release
-    needs: [windows, linux]
+    needs: [checks, windows, linux]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

@@ -3,7 +3,7 @@
 
 import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, Segmented, showToast, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
@@ -69,17 +69,15 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
   );
 }
 
+const OUTLINE_AI = kept<"0" | "1">("ep.outline-ai", "0", oneOf(["0", "1"]), AS_TEXT);
+
 /** The section outline, or the AI outline (P1.M7.UI.3). */
 function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   // Which one was chosen last is kept, so the AI outline is there when the panel opens again.
-  const [ai, setAiSignal] = createSignal(globalThis.localStorage?.getItem("ep.outline-ai") === "1");
+  const [ai, setAiSignal] = createSignal(OUTLINE_AI.read() === "1");
   const setAi = (on: boolean): void => {
     setAiSignal(on);
-    try {
-      globalThis.localStorage?.setItem("ep.outline-ai", on ? "1" : "0");
-    } catch {
-      // A convenience.
-    }
+    OUTLINE_AI.write(on ? "1" : "0");
   };
   return (
     <>

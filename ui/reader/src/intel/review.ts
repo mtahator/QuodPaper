@@ -3,31 +3,21 @@
 // there. It runs in the background lane and gives way to a person; what it changes is kept by the
 // Document engine as link overrides, shown with a sparkles mark, Why and Undo.
 
-import type { BlobRef, LinkOverride } from "@quodpaper/bindings";
+import type { BlobRef } from "@quodpaper/bindings";
+import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { canExplain } from "../assistant/explain";
 import { bus, onBusEvent } from "../host";
 import { forgetLinks } from "./state";
 
-const KEY = "ep.check-links";
-const read = (): boolean => {
-  try {
-    return globalThis.localStorage?.getItem(KEY) !== "off";
-  } catch {
-    return true;
-  }
-};
-const [on, setOnSignal] = createSignal(read());
+const KEPT = kept<"on" | "off">("ep.check-links", "on", oneOf(["on", "off"]), AS_TEXT);
+const [on, setOnSignal] = createSignal(KEPT.read() !== "off");
 export { on as checkLinksOn };
 
 export function setCheckLinksOn(v: boolean): void {
   setOnSignal(v);
-  try {
-    globalThis.localStorage?.setItem(KEY, v ? "on" : "off");
-  } catch {
-    // For this session.
-  }
+  KEPT.write(v ? "on" : "off");
 }
 
 /** Files reviewed in this session (the engine keeps the results; asking again is not needed). */
@@ -45,11 +35,6 @@ export async function reviewLinks(file: BlobRef, again = false): Promise<void> {
 export async function undoOverride(file: BlobRef, id: string): Promise<void> {
   await bus("document.clear_link_override", { file, id });
   forgetLinks(file.hash);
-}
-
-/** The corrections of a file, for the card's "Why". */
-export function overridesOf(file: BlobRef): Promise<LinkOverride[]> {
-  return bus("document.link_overrides", { file }).catch(() => [] as LinkOverride[]);
 }
 
 void onBusEvent("document.prepared", (e) => {
