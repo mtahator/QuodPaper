@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.9.0      Stability: experimental      Tier: T1
+Version: 0.10.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -99,6 +99,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - `model.fallback` `{ wanted, used, reason: not_enough_memory | start_failed | too_slow }` — another model than the first choice is used.
 - `route.decided` `{ task, backend, model, reason }`.
 - `inference.vision` `{ id, done, total, text }` — a picture was read.
+- `network.request` `{ purpose: model | download, name, url, status, ms }` — a request left this computer, or tried to (`status` 0: no answer). `name` is the host; `url` has no query, user or password. Requests to a server on this computer are not reported. The host reports its downloads with `ep_inference::report_request`; Knowledge keeps the log.
 - `inference.models_changed` `{}` — folders, choices or models changed.
 
 ## Ports
@@ -130,6 +131,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
 - 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.
