@@ -15,6 +15,7 @@ use ep_knowledge_contract::{
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
 };
+use ep_knowledge_core::tables::{CellTable, faults as table_faults};
 use ep_knowledge_core::{content, head};
 use ep_types::PageQuad;
 use ep_workspace_contract::KeptChat;
@@ -22,6 +23,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::digest::Item;
+use super::tables;
 use super::{Knowledge, failed};
 
 /// Tool steps before the model must answer.
@@ -143,11 +145,13 @@ fn web_block(web: &[WebText]) -> String {
 
 /// A piece of evidence with what is needed to cite it.
 #[derive(Debug, Clone)]
-struct Found {
-    ev: Evidence,
-    paper: PaperId,
-    passage: Option<String>,
-    quads: Vec<PageQuad>,
+pub(super) struct Found {
+    pub(super) ev: Evidence,
+    pub(super) paper: PaperId,
+    pub(super) passage: Option<String>,
+    pub(super) quads: Vec<PageQuad>,
+    /// The tables it lies on, read cell by cell.
+    pub(super) tables: Vec<Arc<CellTable>>,
 }
 
 fn step_schema() -> Value {
@@ -383,6 +387,7 @@ impl Knowledge {
                     paper,
                     passage: None,
                     quads: h.rects.iter().map(PageQuad::from_rect).collect(),
+                    tables: vec![],
                 })
             })
             .collect())
@@ -442,6 +447,7 @@ impl Knowledge {
                     paper,
                     passage: None,
                     quads: vec![],
+                    tables: vec![],
                 });
             };
             if !d.summary.trim().is_empty() {
@@ -540,6 +546,7 @@ impl Knowledge {
                     paper,
                     passage: Some(p.id.clone()),
                     quads: p.quads.clone(),
+                    tables: vec![],
                 });
             }
         }
@@ -596,6 +603,7 @@ impl Knowledge {
                     paper: h.passage.paper,
                     passage: Some(h.passage.id.clone()),
                     quads: h.passage.quads.clone(),
+                    tables: vec![],
                 }
             })
             .collect())
@@ -918,7 +926,10 @@ impl Knowledge {
                 break;
             }
         }
-        // 3. The answer, streamed.
+        // 3. The tables the passages lie on, and those the question names, cell by cell.
+        self.with_tables(cx, &question, &items, &mut found).await;
+        let has_tables = found.iter().any(|f| !f.tables.is_empty());
+        // 4. The answer, streamed.
         self.say_chat(
             cx,
             sid,
@@ -938,11 +949,11 @@ impl Knowledge {
         } else {
             ANSWER_SYSTEM
         };
-        let system = if web.is_empty() {
-            base.to_string()
-        } else {
-            format!("{base}{WEB_NOTE}")
-        };
+        let system = format!(
+            "{base}{}{}",
+            if has_tables { tables::NOTE } else { "" },
+            if web.is_empty() { "" } else { WEB_NOTE }
+        );
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
@@ -950,7 +961,7 @@ impl Knowledge {
         req.sensitivity = self.marks.of(cx);
         req.data = Some(format!(
             "{}{}",
-            evidence_block(&evs(&found), several),
+            evidence_block(&tables::shown(&found), several),
             web_block(&web)
         ));
         req.limits.max_tokens = 600;
@@ -985,9 +996,9 @@ impl Knowledge {
             Err(e) => return Err(e),
         };
         turn.model = Some(out.model);
-        // 4. Checked by code.
+        // 5. Checked by code.
         self.say_chat(cx, sid, &chat.id, ChatStep::Checking, None, None);
-        let answer = without_closing_refusal(out.content.trim());
+        let mut answer = without_closing_refusal(out.content.trim());
         if refuses(&answer) {
             turn.answer = NOT_SAID.into();
             turn.status = TurnStatus::CannotAnswer;
@@ -998,11 +1009,65 @@ impl Knowledge {
         }
         let by_n = |n: u32| found.iter().find(|f| f.ev.n == n);
         let web_n = |n: u32| web.iter().find(|w| w.n == n);
-        let checked = check_answer(&answer, &|n| {
-            by_n(n)
-                .map(|f| f.ev.text.clone())
+        let seen = tables::shown(&found);
+        let text_of = |n: u32| {
+            seen.iter()
+                .find(|e| e.n == n)
+                .map(|e| e.text.clone())
                 .or_else(|| web_n(n).map(|w| w.text.clone()))
-        });
+        };
+        let source = |ns: &[u32]| {
+            let from: Vec<&Found> = found
+                .iter()
+                .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
+                .collect();
+            let texts: Vec<&str> = from.iter().map(|f| f.ev.text.as_str()).collect();
+            let tables = from.iter().flat_map(|f| f.tables.iter().map(Arc::as_ref));
+            (texts.join("\n"), tables.collect())
+        };
+        let mut faults = table_faults(&answer, &source);
+        // What the cells contradict goes back to the model once, with what they say.
+        if !faults.is_empty() {
+            req.task = "chat.correct".into();
+            req.stream = None;
+            req.messages.push(Message {
+                role: Who::Assistant,
+                content: answer.clone(),
+            });
+            let list: Vec<String> = faults
+                .iter()
+                .map(|f| format!("- \"{}\" - {}", f.sentence.trim(), f.why))
+                .collect();
+            req.messages.push(Message::user(format!(
+                "{}\n{}",
+                tables::CORRECT,
+                list.join("\n")
+            )));
+            let again: Result<LlmResponse, _> = self
+                .call(
+                    cx,
+                    "inference.complete",
+                    serde_json::to_value(&req).unwrap_or_default(),
+                )
+                .await;
+            match again {
+                Ok(a) => {
+                    let a = without_closing_refusal(a.content.trim());
+                    let left = table_faults(&a, &source);
+                    if !a.is_empty() && !refuses(&a) && left.len() < faults.len() {
+                        (answer, faults) = (a, left);
+                    }
+                }
+                Err(CommandError::Cancelled) => {
+                    turn.answer = answer;
+                    turn.status = TurnStatus::Stopped;
+                    let _ = self.finish(cx, sid, chat, turn, papers).await;
+                    return Err(CommandError::Cancelled);
+                }
+                Err(e) => tracing::info!(%e, "the answer was not corrected"),
+            }
+        }
+        let checked = check_answer(&answer, &text_of, &faults);
         let named = cites(&answer);
         turn.cites = named
             .iter()

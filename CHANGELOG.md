@@ -12,6 +12,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Fixed
+- Answers about a table: every number is checked against its own row and column, and so are "not
+  given" and "for all models". Needs the page models.
 - Windows: OCR, page understanding and local AI failed on a computer without the Visual C++
   runtime; the app now brings it.
 - Linux: the `.deb` declares everything it needs (`libgomp1`, `libvulkan1`, `curl`).

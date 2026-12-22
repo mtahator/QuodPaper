@@ -10,6 +10,7 @@ pub mod passage;
 pub mod plan;
 pub mod rank;
 pub mod split;
+pub mod tables;
 
 /// Collapse runs of white space.
 #[must_use]

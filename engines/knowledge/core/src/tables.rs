@@ -1,0 +1,905 @@
+//! What an answer says about a table, against the table's cells
+//! (docs/design/table-numbers-2026-12-22.md). Code decides, and only what the cells contradict is
+//! refuted.
+
+use std::collections::{BTreeSet, HashSet};
+use std::fmt::Write;
+
+use crate::check::numbers;
+use crate::split::sentences;
+use crate::{is_stop, squash, words};
+
+/// A table with its rows and columns named.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CellTable {
+    /// "Table 2".
+    pub label: String,
+    /// The caption.
+    pub caption: String,
+    /// Name of every column; empty when it has none. The first column holds the rows' names.
+    pub columns: Vec<String>,
+    /// Name of every row; empty when it has none.
+    pub rows: Vec<String>,
+    /// Cells by rows, the headings left out.
+    pub cells: Vec<Vec<String>>,
+    /// Words for a name, from the caption: "room temperature (Tr)".
+    aliases: Vec<(String, String)>,
+}
+
+/// The text and the tables behind the cites of a sentence (none: all of them).
+pub type Source<'s, 'a> = &'s dyn Fn(&[u32]) -> (String, Vec<&'a CellTable>);
+
+/// A statement the cells contradict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fault {
+    /// Line of the (trimmed) answer, from 0.
+    pub line: usize,
+    /// The sentence, or the whole line of a Markdown table.
+    pub sentence: String,
+    /// What the cells say.
+    pub why: String,
+}
+
+/// Rows or columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Axis {
+    Row,
+    Column,
+}
+
+/// A name of the table in a text: characters `start..end`.
+#[derive(Debug, Clone, Copy)]
+struct Mention {
+    axis: Axis,
+    id: usize,
+    start: usize,
+    end: usize,
+}
+
+/// A number in a text.
+#[derive(Debug, Clone)]
+struct Num {
+    /// In the one spelling of [`numbers`].
+    said: String,
+    value: f64,
+    start: usize,
+    end: usize,
+}
+
+const NOT_GIVEN: [&str; 16] = [
+    "not provided",
+    "not given",
+    "not reported",
+    "not listed",
+    "not shown",
+    "not stated",
+    "not specified",
+    "not available",
+    "not included",
+    "not mentioned",
+    "no value",
+    "no number",
+    "does not give",
+    "does not report",
+    "does not provide",
+    "isn't given",
+];
+/// What a cell of a table is called in general.
+const MEASURE: &str = " value values number numbers result results score scores mean average error errors absolute mae rmse mse figure data metric performance measurement estimate exact table corresponding ";
+/// Things "all" can speak of without leaving some out ("all physics-informed models" does).
+const EVERY: &str = " models model methods method networks network approaches approach architectures architecture cases case settings setting datasets dataset metrics metric variants variant systems system conditions condition configurations configuration of three four five six ";
+const BELOW: [&str; 8] = [
+    "below",
+    "under",
+    "less than",
+    "lower than",
+    "smaller than",
+    "at most",
+    "within",
+    "not exceed",
+];
+const ABOVE: [&str; 6] = [
+    "above",
+    "over",
+    "more than",
+    "greater than",
+    "higher than",
+    "at least",
+];
+
+impl CellTable {
+    /// A table from its cells, the first `header_rows` of them headings. None when nothing can be
+    /// compared: no names, or no numbers.
+    #[must_use]
+    pub fn new(
+        label: &str,
+        caption: &str,
+        grid: &[Vec<String>],
+        header_rows: usize,
+    ) -> Option<Self> {
+        let filled = |r: &[String]| r.iter().filter(|c| !c.trim().is_empty()).count();
+        let numeric = |r: &[String]| {
+            r.iter()
+                .skip(1)
+                .any(|c| c.chars().any(|x| x.is_ascii_digit()))
+        };
+        // More rows than said can be headings (a caption read as a row, two headings): those
+        // without numbers that name no row, or as long as the columns have no names.
+        let mut from = header_rows.min(grid.len());
+        let mut headed = grid[..from].iter().any(|r| filled(r) > 1);
+        while let Some(r) = grid.get(from) {
+            let names_a_row = r.first().is_some_and(|c| !c.trim().is_empty());
+            if numeric(r) || (headed && names_a_row) {
+                break;
+            }
+            headed |= filled(r) > 1;
+            from += 1;
+        }
+        if !grid[from..].iter().any(|r| numeric(r)) {
+            return None;
+        }
+        let width = grid.iter().map(Vec::len).max()?;
+        let mut columns = vec![String::new(); width];
+        for r in &grid[..from] {
+            let filled: HashSet<&str> = r
+                .iter()
+                .map(|c| c.trim())
+                .filter(|c| !c.is_empty())
+                .collect();
+            // One cell alone is the caption or a heading over everything.
+            if filled.len() < 2 {
+                continue;
+            }
+            for (name, cell) in columns.iter_mut().zip(r) {
+                let cell = squash(cell);
+                if !cell.is_empty() && *name != cell {
+                    *name = squash(&format!("{name} {cell}"));
+                }
+            }
+        }
+        let cells: Vec<Vec<String>> = grid[from..]
+            .iter()
+            .map(|r| r.iter().map(|c| squash(c)).collect())
+            .collect();
+        let rows: Vec<String> = cells
+            .iter()
+            .map(|r| r.first().cloned().unwrap_or_default())
+            .collect();
+        if columns.iter().skip(1).all(String::is_empty) && rows.iter().all(String::is_empty) {
+            return None;
+        }
+        let aliases = aliases(caption);
+        Some(Self {
+            label: squash(label),
+            caption: squash(caption),
+            columns,
+            rows,
+            cells,
+            aliases,
+        })
+    }
+
+    /// The table for the model: a line per row, the column's name at every value.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        let mut out = format!("{}, cell by cell:", self.label);
+        for (name, r) in self.rows.iter().zip(&self.cells) {
+            let cells: Vec<String> = r
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(_, c)| !c.is_empty())
+                .map(|(j, c)| squash(&format!("{} = {c}", self.columns[j])))
+                .collect();
+            let meant = self
+                .aliases
+                .iter()
+                .find(|(_, n)| same(n, name))
+                .map_or(String::new(), |(a, _)| format!(" ({a})"));
+            if !cells.is_empty() {
+                let _ = write!(out, " {name}{meant}: {}.", cells.join("; "));
+            } else if !name.is_empty() {
+                // A row that heads those under it.
+                let _ = write!(out, " [{name}{meant}]");
+            }
+        }
+        out
+    }
+
+    fn name(&self, axis: Axis, id: usize) -> &str {
+        match axis {
+            Axis::Row => &self.rows[id],
+            Axis::Column => &self.columns[id],
+        }
+    }
+
+    /// The names of the table in a text, the longest first: "red box" is not also "box".
+    fn mentions(&self, text: &str) -> Vec<Mention> {
+        let t = lower(text);
+        let mut names: Vec<(Vec<char>, Axis, usize)> = vec![];
+        let mut add = |name: &str, axis: Axis, id: usize| {
+            let short = name.split(['(', '[']).next().unwrap_or(name);
+            for n in [name, short] {
+                let n = lower(n.trim());
+                if n.iter().filter(|c| c.is_alphabetic()).count() >= 2
+                    && !is_stop(&n.iter().collect::<String>())
+                    && !names.iter().any(|x| x.0 == n)
+                {
+                    names.push((n, axis, id));
+                }
+            }
+        };
+        let axes = [(Axis::Column, &self.columns, 1), (Axis::Row, &self.rows, 0)];
+        for (axis, list, skip) in axes {
+            for (id, name) in list.iter().enumerate().skip(skip) {
+                add(name, axis, id);
+                for (alias, of) in &self.aliases {
+                    if same(of, name) {
+                        add(alias, axis, id);
+                    }
+                }
+            }
+        }
+        names.sort_by_key(|n| std::cmp::Reverse(n.0.len()));
+        let mut out: Vec<Mention> = vec![];
+        for (n, axis, id) in &names {
+            for start in 0..(t.len() + 1).saturating_sub(n.len()) {
+                let mut end = start + n.len();
+                if t[start..end] != n[..] || (start > 0 && t[start - 1].is_alphanumeric()) {
+                    continue;
+                }
+                // "MLPs" is "MLP".
+                if t.get(end) == Some(&'s') {
+                    end += 1;
+                }
+                if t.get(end).is_some_and(|c| c.is_alphanumeric())
+                    || out.iter().any(|m| start < m.end && m.start < end)
+                {
+                    continue;
+                }
+                out.push(Mention {
+                    axis: *axis,
+                    id: *id,
+                    start,
+                    end,
+                });
+            }
+        }
+        out.sort_by_key(|m| m.start);
+        out
+    }
+
+    /// The cells holding a number.
+    fn holding(&self, n: &str) -> Vec<(usize, usize)> {
+        let mut out = vec![];
+        for (i, r) in self.cells.iter().enumerate() {
+            for (j, c) in r.iter().enumerate().skip(1) {
+                if numbers(c).contains(n) {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a row or column is the one named (two rows can have the same name).
+    fn is(&self, axis: Axis, at: usize, id: usize) -> bool {
+        at == id || same(self.name(axis, at), self.name(axis, id))
+    }
+
+    /// The cells of the rows and columns named; an axis without a name is taken whole.
+    fn meant(&self, rows: &BTreeSet<usize>, columns: &BTreeSet<usize>) -> Vec<(usize, usize)> {
+        let ok = |axis, at, ids: &BTreeSet<usize>| {
+            ids.is_empty() || ids.iter().any(|id| self.is(axis, at, *id))
+        };
+        let mut out = vec![];
+        for (i, r) in self.cells.iter().enumerate() {
+            for j in 1..r.len() {
+                if ok(Axis::Row, i, rows) && ok(Axis::Column, j, columns) {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+
+    /// Cells as a correction: `PhysNet, Tr = 0.226 °C`.
+    fn say(&self, cells: &[(usize, usize)]) -> String {
+        let said: Vec<String> = cells
+            .iter()
+            .filter(|(i, j)| !self.cells[*i][*j].is_empty())
+            .take(6)
+            .map(|(i, j)| {
+                format!(
+                    "{}, {} = {}",
+                    self.columns[*j], self.rows[*i], self.cells[*i][*j]
+                )
+            })
+            .collect();
+        format!("{} says: {}", self.label, said.join("; "))
+    }
+}
+
+/// `words (SYMBOL)` in a caption: the words mean the symbol.
+fn aliases(caption: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut rest = caption;
+    while let Some(a) = rest.find('(') {
+        let before = &rest[..a];
+        let after = &rest[a + 1..];
+        let Some(b) = after.find(')') else { break };
+        let symbol = squash(&after[..b]);
+        if (1..=12).contains(&symbol.chars().count()) && !symbol.contains(' ') {
+            let mut w: Vec<&str> = before
+                .split_whitespace()
+                .rev()
+                .take_while(|w| !is_stop(&w.to_lowercase()) && !w.ends_with([',', ':', ';', '.']))
+                .take(3)
+                .collect();
+            w.reverse();
+            if !w.is_empty() {
+                out.push((w.join(" "), symbol));
+            }
+        }
+        rest = &after[b + 1..];
+    }
+    out
+}
+
+/// Lower case, one character for one.
+fn lower(s: &str) -> Vec<char> {
+    s.chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect()
+}
+
+/// The same name, whatever its case, spaces and marks: `T_r`, "Tr".
+fn same(a: &str, b: &str) -> bool {
+    let f = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let (a, b) = (f(a), f(b));
+    !a.is_empty() && a == b
+}
+
+/// The numbers of a text in order, with their place.
+fn nums(text: &[char]) -> Vec<Num> {
+    let (mut out, mut i) = (vec![], 0);
+    while i < text.len() {
+        if !text[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < text.len()
+            && (text[i].is_ascii_digit()
+                || (matches!(text[i], '.' | ',')
+                    && text.get(i + 1).is_some_and(char::is_ascii_digit)))
+        {
+            i += 1;
+        }
+        if start > 0 && text[start - 1].is_alphabetic() {
+            continue;
+        }
+        let raw: String = text[start..i].iter().collect();
+        let (Some(said), Ok(value)) = (
+            numbers(&raw).into_iter().next(),
+            raw.replace(',', "").parse::<f64>(),
+        ) else {
+            continue;
+        };
+        let minus = start > 0
+            && matches!(text[start - 1], '-' | '−')
+            && (start < 2 || !text[start - 2].is_alphanumeric());
+        out.push(Num {
+            said,
+            value: if minus { -value } else { value },
+            start,
+            end: i,
+        });
+    }
+    out
+}
+
+/// Whether a text between a name and a number ends what is said of the name: a comma, semicolon
+/// or full stop with words after it.
+fn parted(between: &[char]) -> bool {
+    between.iter().enumerate().any(|(i, c)| {
+        matches!(c, ',' | ';' | '.')
+            && between[i + 1..]
+                .iter()
+                .find(|x| !x.is_whitespace())
+                .is_some_and(|x| x.is_alphabetic())
+    })
+}
+
+/// Whether a text between a number and a name ties them: "°C for", "% with the".
+fn tied(between: &[char]) -> bool {
+    let s: String = between.iter().collect();
+    between.len() <= 24
+        && !s.contains([',', ';', '(', ')'])
+        && s.split_whitespace()
+            .any(|w| matches!(w, "for" | "by" | "with" | "of" | "in" | "on" | "from"))
+}
+
+/// The mention a number is written with.
+fn bound<'a>(t: &[char], n: &Num, all: &'a [Mention]) -> Option<&'a Mention> {
+    let next = all.iter().find(|m| m.start >= n.end);
+    if let Some(m) = next
+        && tied(&t[n.end..m.start])
+    {
+        return Some(m);
+    }
+    let prev = all.iter().rev().find(|m| m.end <= n.start)?;
+    (!parted(&t[prev.end..n.start])).then_some(prev)
+}
+
+/// Whether the number stands in brackets.
+fn bracketed(t: &[char], at: usize) -> bool {
+    t[..at]
+        .iter()
+        .rev()
+        .find(|c| matches!(c, '(' | ')'))
+        .is_some_and(|c| *c == '(')
+}
+
+/// The rows (or columns) a statement names, itself or in the lines above it.
+fn ids(own: &[Mention], above: &[Mention], axis: Axis) -> BTreeSet<usize> {
+    let of = |ms: &[Mention]| -> BTreeSet<usize> {
+        ms.iter().filter(|m| m.axis == axis).map(|m| m.id).collect()
+    };
+    let own = of(own);
+    if own.is_empty() { of(above) } else { own }
+}
+
+enum Verdict {
+    /// The table says it.
+    Stands,
+    /// The table contradicts it: what it says.
+    Refuted(String),
+    /// Nothing to compare.
+    Open,
+}
+
+/// One number of a sentence against one table.
+fn number(t: &[char], n: &Num, own: &[Mention], above: &[Mention], table: &CellTable) -> Verdict {
+    let small = !n.said.contains('.') && n.said.len() < 3;
+    let percent = t[n.end..].iter().find(|c| !c.is_whitespace()) == Some(&'%');
+    let held = table.holding(&n.said);
+    if held.is_empty() || (small && !percent) {
+        return Verdict::Open;
+    }
+    let text: String = t.iter().collect();
+    // "A, B and C reach 1, 2 and 3, respectively": the order is not followed.
+    if text.contains("respectively") && !bracketed(t, n.start) {
+        return Verdict::Open;
+    }
+    let Some(m) = bound(t, n, own) else {
+        return Verdict::Open;
+    };
+    let other = match m.axis {
+        Axis::Row => Axis::Column,
+        Axis::Column => Axis::Row,
+    };
+    let at = |cell: &(usize, usize), axis| match axis {
+        Axis::Row => cell.0,
+        Axis::Column => cell.1,
+    };
+    // The other axis counts when it is named before the number, or in the lines above.
+    let before: Vec<Mention> = own
+        .iter()
+        .filter(|x| x.end <= n.start || std::ptr::eq(*x, m))
+        .copied()
+        .collect();
+    let others = ids(&before, above, other);
+    let named = ids(own, above, other);
+    let stands = held.iter().any(|c| {
+        table.is(m.axis, at(c, m.axis), m.id)
+            && (others.is_empty() || named.iter().any(|id| table.is(other, at(c, other), *id)))
+    });
+    if stands {
+        return Verdict::Stands;
+    }
+    let this = BTreeSet::from([m.id]);
+    let cells = match m.axis {
+        Axis::Row => table.meant(&this, &others),
+        Axis::Column => table.meant(&others, &this),
+    };
+    // An empty cell contradicts nothing.
+    if cells
+        .iter()
+        .all(|(i, j)| numbers(&table.cells[*i][*j]).is_empty())
+    {
+        return Verdict::Open;
+    }
+    Verdict::Refuted(table.say(&cells))
+}
+
+/// "Not given", when the cell is there.
+fn missing(text: &str, own: &[Mention], above: &[Mention], table: &CellTable) -> Option<String> {
+    let low = text.to_lowercase();
+    let at = NOT_GIVEN.iter().filter_map(|p| low.find(p)).min()?;
+    let (rows, columns) = (ids(own, above, Axis::Row), ids(own, above, Axis::Column));
+    if rows.len() != 1 || columns.len() != 1 {
+        return None;
+    }
+    // What is said to be missing is the table's measure, not something else about the same row.
+    let known: HashSet<String> = words(&format!(
+        "{} {} {}",
+        table.caption,
+        table.rows.join(" "),
+        table.columns.join(" ")
+    ))
+    .collect();
+    if words(&low[..at])
+        .any(|w| !is_stop(&w) && !known.contains(&w) && !MEASURE.contains(&format!(" {w} ")))
+    {
+        return None;
+    }
+    let cells = table.meant(&rows, &columns);
+    cells
+        .iter()
+        .any(|(i, j)| !numbers(&table.cells[*i][*j]).is_empty())
+        .then(|| table.say(&cells))
+}
+
+/// "Below 0.5 for all models", when one is not.
+fn every(text: &str, own: &[Mention], above: &[Mention], table: &CellTable) -> Option<String> {
+    let low = text.to_lowercase();
+    let all: Vec<&str> = low
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let speaks_of_all = all.windows(2).enumerate().any(|(i, w)| {
+        matches!(w[0], "all" | "every" | "each")
+            && EVERY.contains(&format!(" {} ", w[1]))
+            && (i == 0 || !matches!(all[i - 1], "not" | "nearly" | "almost"))
+    });
+    let (rows, columns) = (ids(own, above, Axis::Row), ids(own, above, Axis::Column));
+    if !speaks_of_all || (rows.is_empty() && columns.is_empty()) {
+        return None;
+    }
+    let t = lower(text);
+    for n in nums(&t) {
+        let before: String = t[n.start.saturating_sub(18)..n.start].iter().collect();
+        let before = before.trim_end();
+        let below = BELOW.iter().any(|w| before.ends_with(w));
+        let above_it = ABOVE.iter().any(|w| before.ends_with(w));
+        if below == above_it {
+            continue;
+        }
+        let percent = t[n.end..].iter().find(|c| !c.is_whitespace()) == Some(&'%');
+        let in_percent = |i: usize, j: usize| {
+            [
+                &table.cells[i][j],
+                &table.columns[j],
+                &table.rows[i],
+                &table.caption,
+            ]
+            .iter()
+            .any(|s| s.contains('%'))
+        };
+        let broken: Vec<(usize, usize)> = table
+            .meant(&rows, &columns)
+            .into_iter()
+            .filter(|(i, j)| percent == in_percent(*i, *j))
+            .filter(|(i, j)| {
+                nums(&lower(&table.cells[*i][*j])).first().is_some_and(|v| {
+                    if below {
+                        v.value > n.value
+                    } else {
+                        v.value < n.value
+                    }
+                })
+            })
+            .collect();
+        if !broken.is_empty() {
+            return Some(table.say(&broken));
+        }
+    }
+    None
+}
+
+/// Whether the text of a passage gives this number to this name in a sentence of its own, not in
+/// the row of a table (three numbers or more).
+fn in_prose(source: &str, name: &str, n: &str) -> bool {
+    let name = name.to_lowercase();
+    sentences(source).iter().any(|s| {
+        let have = numbers(s);
+        have.len() < 3 && have.contains(n) && s.to_lowercase().contains(&name)
+    })
+}
+
+/// One sentence against the tables: what they say, when they contradict it.
+fn refute(sentence: &str, above: &str, tables: &[&CellTable], source: &str) -> Option<String> {
+    let t = lower(sentence);
+    let seen: Vec<(Vec<Mention>, Vec<Mention>)> = tables
+        .iter()
+        .map(|x| (x.mentions(sentence), x.mentions(above)))
+        .collect();
+    for n in nums(&t) {
+        let mut why = None;
+        let mut stands = false;
+        for (table, (own, over)) in tables.iter().zip(&seen) {
+            match number(&t, &n, own, over, table) {
+                Verdict::Stands => stands = true,
+                Verdict::Refuted(w) => {
+                    let name = bound(&t, &n, own).map_or("", |m| table.name(m.axis, m.id));
+                    stands |= in_prose(source, name, &n.said);
+                    why = why.or(Some(w));
+                }
+                Verdict::Open => {}
+            }
+        }
+        if !stands && why.is_some() {
+            return why;
+        }
+    }
+    tables.iter().zip(&seen).find_map(|(table, (own, over))| {
+        missing(sentence, own, over, table).or_else(|| every(sentence, own, over, table))
+    })
+}
+
+/// A row of a Markdown table in the answer: every number in the cell its headings name.
+fn refute_row(head: &[String], row: &[String], tables: &[&CellTable]) -> Option<String> {
+    let first = row.first()?;
+    for (h, cell) in head.iter().zip(row).skip(1) {
+        let mut why = None;
+        let mut stands = false;
+        for table in tables {
+            let (over, side) = (table.mentions(h), table.mentions(first));
+            let all: Vec<Mention> = over.into_iter().chain(side).collect();
+            let (rows, columns) = (ids(&all, &[], Axis::Row), ids(&all, &[], Axis::Column));
+            if rows.len() != 1 || columns.len() != 1 {
+                continue;
+            }
+            let cells = table.meant(&rows, &columns);
+            let have: HashSet<String> = cells
+                .iter()
+                .flat_map(|(i, j)| numbers(&table.cells[*i][*j]))
+                .collect();
+            let said = numbers(cell);
+            if have.is_empty() || said.is_empty() {
+                continue;
+            }
+            if said.is_subset(&have) {
+                stands = true;
+            } else if said.iter().any(|n| !table.holding(n).is_empty()) {
+                why = why.or(Some(table.say(&cells)));
+            }
+        }
+        if !stands && why.is_some() {
+            return why;
+        }
+    }
+    None
+}
+
+fn row_of(line: &str) -> Vec<String> {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|c| squash(&crate::chat::without_cites(c)))
+        .collect()
+}
+
+/// The statements of an answer that the tables contradict.
+#[must_use]
+pub fn faults(answer: &str, source: Source<'_, '_>) -> Vec<Fault> {
+    let mut out = vec![];
+    // The lines a list item stands under, by their indent, and the line that leads the list.
+    let mut under: Vec<(usize, String)> = vec![];
+    let mut lead = String::new();
+    let mut heading: Option<Vec<String>> = None;
+    let mut fence = false;
+    for (line, raw) in answer.trim().lines().enumerate() {
+        let t = raw.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        if fence || t.is_empty() {
+            continue;
+        }
+        if t.starts_with('|') {
+            let row = row_of(t);
+            if t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+                continue;
+            }
+            let Some(head) = &heading else {
+                heading = Some(row);
+                continue;
+            };
+            let (_, tables) = source(&crate::chat::cites(t));
+            if let Some(why) = refute_row(head, &row, &tables) {
+                out.push(Fault {
+                    line,
+                    sentence: raw.to_string(),
+                    why,
+                });
+            }
+            continue;
+        }
+        heading = None;
+        let (mark, body) = crate::chat::line_mark(raw);
+        let indent = raw.len() - t.len();
+        let item = !mark.trim().is_empty();
+        under.retain(|(i, _)| *i < indent);
+        if !item {
+            under.clear();
+            lead.clear();
+        }
+        let above = std::iter::once(lead.as_str())
+            .chain(under.iter().map(|(_, s)| s.as_str()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for s in sentences(body) {
+            let (text, tables) = source(&crate::chat::cites(&s));
+            let said = crate::chat::prose(&crate::chat::without_cites(&s));
+            if let Some(why) = refute(&said, &above, &tables, &text) {
+                out.push(Fault {
+                    line,
+                    sentence: s,
+                    why,
+                });
+            }
+        }
+        let own = crate::chat::without_cites(body);
+        if item {
+            under.push((indent, own));
+        } else if own.trim_end().ends_with(':') || t.starts_with('#') {
+            lead = own;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Table 2 of arXiv 2111.12066, as the Document engine reads it.
+    fn table() -> CellTable {
+        let row = |r: [&str; 4]| r.map(str::to_string).to_vec();
+        CellTable::new(
+            "Table 2",
+            "Table 2: Comparison of MAEs for room temperature (Tr) and hidden state (Tm) for proposed architectures",
+            &[
+                row(["state (Tm) for proposed architectures", "", "", ""]),
+                row(["", "MLP", "PhysReg MLP", "PhysNet"]),
+                row(["Tr", "0.209◦C", "0.197◦C", "0.226◦C"]),
+                row(["Tm", "1.413◦C", "0.385◦C", "0.436◦C"]),
+            ],
+            1,
+        )
+        .unwrap_or_default()
+    }
+
+    fn refuted(answer: &str) -> Vec<String> {
+        let t = table();
+        faults(answer, &|_| (String::new(), vec![&t]))
+            .into_iter()
+            .map(|f| f.why)
+            .collect()
+    }
+
+    #[test]
+    fn a_table_is_shown_with_the_column_at_every_value() {
+        let s = table().shown();
+        assert!(
+            s.contains("Tr (room temperature): MLP = 0.209◦C; PhysReg MLP = 0.197◦C"),
+            "{s}"
+        );
+        assert!(s.contains("Tm (hidden state): MLP = 1.413◦C"), "{s}");
+    }
+
+    #[test]
+    fn a_number_of_another_column_is_refuted() {
+        // The answer shown in the README of 0.1.0-alpha.
+        let why = refuted(
+            "- PhysReg MLP has a lower MAE for room temperature (0.197°C) and hidden state (0.385°C) compared to plain MLP (0.226°C and 1.413°C), respectively [1].",
+        );
+        assert_eq!(why.len(), 1, "{why:?}");
+        assert!(why[0].contains("MLP, Tr = 0.209◦C"), "{why:?}");
+        for wrong in [
+            "MLP: 0.226 °C.",
+            "The error is 0.226 °C for MLP and 0.436 °C for PhysNet.",
+            "For the hidden state:\n- MLP: 0.209 °C [1]\n- PhysNet: 0.436 °C [1]",
+            "| Model | Room temperature | Hidden state |\n|---|---|---|\n| MLP | 0.226 | 1.413 |",
+        ] {
+            assert_eq!(refuted(wrong).len(), 1, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn what_the_cells_say_stands() {
+        for right in [
+            "- PhysReg MLP has a lower MAE for room temperature (0.197°C) and hidden state (0.385°C) compared to plain MLP (0.209°C and 1.413°C), respectively [1].",
+            "- PhysNet has a higher MAE for room temperature (0.226°C) and hidden state (0.436°C) than PhysReg MLP [1].",
+            "0.209 °C for MLP, 0.197 °C for PhysReg MLP and 0.226 °C for PhysNet.",
+            "MLP, PhysReg MLP and PhysNet reach 0.209, 0.197 and 0.226 °C, respectively.",
+            "- For room temperature (Tr):\n  - MLP: 0.209°C\n  - PhysNet: 0.226°C\n- For hidden state (Tm):\n  - MLP: 1.413°C\n  - PhysNet: 0.436°C",
+            "| Model | Tr | Tm |\n|---|---|---|\n| MLP | 0.209 | 1.413 |\n| PhysNet | 0.226 | 0.436 |",
+            "Our network reaches 0.226 °C, better than MLP on the hidden state.",
+            "The MLP has 8 layers and was trained on 5,760 samples.",
+        ] {
+            assert_eq!(refuted(right), Vec::<String>::new(), "{right}");
+        }
+    }
+
+    #[test]
+    fn a_value_in_the_table_is_not_missing() {
+        let said = "- For hidden state (Tm):\n  - MLP: The mean error is not provided, as conventional MLPs cannot estimate this state [1]";
+        let why = refuted(said);
+        assert_eq!(why.len(), 1, "{why:?}");
+        assert!(why[0].contains("MLP, Tm = 1.413◦C"), "{why:?}");
+        // Something else about the same row and column may well be missing.
+        for other in [
+            "The training time of MLP for the hidden state is not reported.",
+            "The error of MLP on real data is not given.",
+        ] {
+            assert_eq!(refuted(other), Vec::<String>::new(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_bound_for_all_must_hold_for_all() {
+        let all = "The error for room temperature and hidden state is consistently below 0.5°C for all models [1].";
+        let why = refuted(all);
+        assert_eq!(why.len(), 1, "{why:?}");
+        assert!(why[0].contains("1.413"), "{why:?}");
+        for right in [
+            "The room temperature error is below 0.25°C for all models.",
+            "The hidden state error is below 0.5°C for all physics-informed models.",
+            "The hidden state error is not below 0.5°C for PhysNet alone.",
+        ] {
+            assert!(refuted(right).is_empty(), "{right}");
+        }
+    }
+
+    #[test]
+    fn a_number_the_text_gives_to_the_name_is_not_refuted() {
+        let t = table();
+        let text = "On real data the MLP reaches 0.226 on average.".to_string();
+        let f = faults("On real data MLP reaches 0.226 [1].", &|_| {
+            (text.clone(), vec![&t])
+        });
+        assert!(f.is_empty(), "{f:?}");
+    }
+
+    #[test]
+    fn rows_of_words_are_no_headings_and_group_rows_head_the_rows_under_them() {
+        let row = |r: [&str; 2]| r.map(str::to_string).to_vec();
+        let t = CellTable::new(
+            "Table A.4",
+            "",
+            &[
+                row(["Parameter", "Value"]),
+                row(["Optimizer", "Adam"]),
+                row(["Batch Size", "2048"]),
+                row(["Encoder Module", ""]),
+                row(["Hidden Layers", "2"]),
+            ],
+            1,
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            t.shown(),
+            "Table A.4, cell by cell: Optimizer: Value = Adam. Batch Size: Value = 2048. [Encoder Module] Hidden Layers: Value = 2."
+        );
+    }
+
+    #[test]
+    fn a_table_without_names_or_numbers_is_not_compared() {
+        let g = |r: &[&[&str]]| -> Vec<Vec<String>> {
+            r.iter()
+                .map(|r| r.iter().map(ToString::to_string).collect())
+                .collect()
+        };
+        assert!(CellTable::new("", "", &g(&[&["a", "b"], &["c", "d"]]), 1).is_none());
+        assert!(CellTable::new("", "", &g(&[&["", "1.5"], &["", "2.5"]]), 0).is_none());
+    }
+}

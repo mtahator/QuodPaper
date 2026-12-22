@@ -12,6 +12,7 @@ mod provenance;
 mod reading;
 mod references;
 mod sensitivity;
+mod tables;
 mod terms;
 
 use std::collections::{HashMap, HashSet};
