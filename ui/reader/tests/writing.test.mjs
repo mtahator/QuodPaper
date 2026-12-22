@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { toBlocks } from "../src/text/blocks.ts";
 import { formulasIn, hintsFor, insideMath, joined, nextWord, snippetOf } from "../src/notes/writing.ts";
 
 test("formulas are found on a line, and prices are not formulas", () => {
@@ -77,4 +78,24 @@ test("a streamed suggestion is joined with one space when needed", () => {
   assert.equal(joined("The core ", "  grows."), "grows.");
   assert.equal(joined("The core", ", which grows."), ", which grows.");
   assert.equal(joined("", "It grows."), "It grows.");
+});
+
+/** The inline formulas an answer shows for a line. */
+const inAnswer = (line) => (toBlocks(line)[0]?.children ?? []).filter((x) => x.t === "math").map((x) => x.latex);
+
+test("the notebook and the answers read the same formulas", () => {
+  const cases = [
+    ["$2\\pi r$ is the length", ["2\\pi r"]],
+    ["$2x$ and $10^3$", ["2x", "10^3"]],
+    ["$x$2 is no formula", []],
+    ["it costs $5 and $6", []],
+    ["from $5-$10 a day", []],
+    ["$1.2 billion (in 2015 US$) in all", []],
+    ["a \\$ sign, $a \\$ b$", ["a \\$ b"]],
+    ["$$x $$ is not closed", []],
+  ];
+  for (const [line, latex] of cases) {
+    assert.deepEqual(formulasIn(line).map((f) => f.latex), latex, `notebook: ${line}`);
+    assert.deepEqual(inAnswer(line), latex, `answer: ${line}`);
+  }
 });
