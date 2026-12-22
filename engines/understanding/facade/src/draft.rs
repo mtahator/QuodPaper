@@ -25,13 +25,28 @@ pub(crate) struct Draft<'a> {
     pub(crate) latex: bool,
 }
 
-/// Whether the check said the draft is right ("OK" first, as the prompt asks).
-fn says_ok(s: &str) -> bool {
+/// What follows the "OK" the check begins with, as the prompt asks; none when it does not.
+fn after_ok(s: &str) -> Option<&str> {
     let t = s.trim_start().trim_start_matches(['"', '\'', '*']);
-    t.len() >= 2
-        && t.is_char_boundary(2)
-        && t[..2].eq_ignore_ascii_case("ok")
-        && !t[2..].starts_with(|c: char| c.is_alphanumeric())
+    let rest = t.get(2..)?;
+    (t[..2].eq_ignore_ascii_case("ok") && !rest.starts_with(|c: char| c.is_alphanumeric()))
+        .then_some(rest)
+}
+
+/// Whether the check said the draft is right: "OK", with no reservation after it.
+fn says_ok(s: &str) -> bool {
+    after_ok(s).is_some_and(|rest| {
+        let word: String = rest
+            .chars()
+            .skip_while(|c| !c.is_alphabetic())
+            .take_while(|c| c.is_alphabetic())
+            .flat_map(char::to_lowercase)
+            .collect();
+        ![
+            "but", "however", "although", "though", "except", "with", "partly",
+        ]
+        .contains(&word.as_str())
+    })
 }
 
 /// The corrected explanation in what the check said; none when it talks about the draft instead.
@@ -144,6 +159,9 @@ impl Understanding {
         let said = said.trim();
         Ok(if says_ok(said) {
             (ExplainStatus::Checked, None)
+        } else if after_ok(said).is_some() {
+            // "OK, but …": neither agreement nor an explanation.
+            (ExplainStatus::Unchecked, None)
         } else {
             match correction(said) {
                 Some(text) => (ExplainStatus::Corrected, Some(numbers::whole(text))),
@@ -181,5 +199,6 @@ mod tests {
         assert!(!says_ok("Okay, but PINN means"));
         assert!(!says_ok("PINN stands for … OK."));
         assert!(!says_ok("…"));
+        assert!(!says_ok("OK, but the passages say otherwise."));
     }
 }
