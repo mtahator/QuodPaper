@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { launch as launchApp, sleep } from "./lib.mjs";
+import { launch as launchApp, settled, sleep } from "./lib.mjs";
 
 const [exe, scratch, out] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..");
@@ -155,7 +155,8 @@ try {
   // 5b. Typing in the card: Space, Home and End stay with the comment (the page used to take them
   // and scroll; the field itself may scroll a few pixels to show its caret), and Esc closes the card
   // with the comment kept.
-  const top0 = await s.js(`(() => { const t = document.querySelector(".annot-card:not(.pending) textarea.body"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return document.querySelector(".pane.focused .scroller").scrollTop; })()`);
+  await s.js(`(() => { const t = document.querySelector(".annot-card:not(.pending) textarea.body"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); })()`);
+  const top0 = await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`); // the row clicked above may still be scrolling
   await press(s, " ", "Space", 32, " ");
   await s.send("Input.insertText", { text: "really?" });
   await press(s, "Home", "Home", 36);

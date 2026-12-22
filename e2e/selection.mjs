@@ -5,7 +5,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { launch as launchApp, sleep } from "./lib.mjs";
+import { launch as launchApp, settled, sleep } from "./lib.mjs";
 
 const [exe, scratch, out] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..");
@@ -142,6 +142,8 @@ for (const [name, path] of Object.entries(papers)) {
     const width = findWidth(await s.call("document.info", { file }));
     const text = await s.call("document.text", { file, page: 1 });
     const chars = Array.from(text.text);
+    // Its scroll bar makes the page a little smaller just after it opens: measure it at rest.
+    await settled(s, `document.querySelector('.pane.focused .page[data-page="1"]').getBoundingClientRect().width`);
     const at = await s.js(`(() => { const p = document.querySelector('.pane.focused .page[data-page="1"]').getBoundingClientRect(); return { l: p.left, t: p.top, k: p.width / ${width} }; })()`);
     // The line "شبکه‌های عصبی مصنوعی (Artificial Neural Networks - ANN) …", its first three words.
     const ann = chars.join("").indexOf("(Artificial");

@@ -110,37 +110,21 @@ pub async fn download_pdf(url: String) -> Result<String, String> {
     let file = dir.join(format!("{nanos}.pdf"));
     let target = file.clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = std::process::Command::new("curl.exe");
-        cmd.args([
-            "--location",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--proto",
-            "=https,http",
-            "--max-redirs",
-            "10",
-            "--max-filesize",
-            "209715200",
-            "--max-time",
-            "120",
-            "--user-agent",
-            "QuodPaper",
-            "--output",
-        ])
-        .arg(&target)
-        .arg(&url)
-        .stdin(std::process::Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
-        cmd.output()
+        crate::curl::command("=https,http")
+            .args([
+                "--max-filesize",
+                "209715200",
+                "--max-time",
+                "120",
+                "--output",
+            ])
+            .arg(&target)
+            .arg(&url)
+            .output()
     })
     .await
     .map_err(|e| e.to_string())?
-    .map_err(|e| format!("the download tool could not start: {e}"))?;
+    .map_err(|e| crate::curl::not_started(&e))?;
     if !out.status.success() {
         let _ = std::fs::remove_file(&file);
         let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();

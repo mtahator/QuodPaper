@@ -146,6 +146,7 @@ try {
     const papers = await call("workspace.list_papers", {});
     const out = {};
     for (const p of papers) out[p.original_name] = (await call("workspace.get_reading_state", { paper: p.id })).location?.page ?? null;
+    out.tabs = document.querySelectorAll(".tab").length;
     out.page_box = document.querySelector(".page-box")?.value ?? null;
     out.focused_tab = document.querySelector(".pane.focused .tab.active")?.textContent ?? null;
     return out;
@@ -164,7 +165,7 @@ s = await launch([]);
 try {
   const restored = await s.until(`document.querySelectorAll(".tab").length || null`, 20000);
   const page = await s.until(`(() => { const v = document.querySelector(".page-box")?.value; return v && v !== "1" ? v : null })()`, 10000);
-  check("session_and_place_restored", restored === 2 && page === "5", { tabs: restored, page });
+  check("session_and_place_restored", restored === report.before_restart?.tabs && page === "5", { tabs: restored, page });
   await s.shot("m2-restored.png");
 } catch (e) {
   report.restart_error = String(e);

@@ -11,7 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::AppState;
+use crate::{AppState, curl};
 
 /// Where models live.
 pub fn models_dir(dirs: &dyn ep_os::AppDirs) -> PathBuf {
@@ -37,30 +37,6 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
     Ok(out)
 }
 
-/// curl, which ships with Windows 10 and later and with every Linux desktop, with no window.
-fn curl() -> std::process::Command {
-    let mut cmd = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
-    cmd.args([
-        "--location",
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--proto",
-        "=https",
-        "--max-redirs",
-        "10",
-        "--user-agent",
-        "QuodPaper",
-    ])
-    .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    cmd
-}
-
 /// What one download is.
 struct Download<'a> {
     /// Named in progress events.
@@ -83,15 +59,13 @@ async fn fetch_file(
     if let Some(parent) = d.dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut cmd = curl();
+    let mut cmd = curl::command("=https");
     cmd.args(["--retry", "3", "--continue-at", "-", "--output"])
         .arg(&part)
         .arg(d.url)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("the download tool could not start: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| curl::not_started(&e))?;
     // Progress from the size of the partial file.
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -421,7 +395,11 @@ fn gguf_name(url: &str) -> Option<String> {
 
 /// The size a link says, when it says.
 fn remote_size(url: &str) -> Option<u64> {
-    let out = curl().args(["--head"]).arg(url).output().ok()?;
+    let out = curl::command("=https")
+        .arg("--head")
+        .arg(url)
+        .output()
+        .ok()?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -475,23 +453,6 @@ pub async fn fetch_llm_url(
         json!({ "id": "custom", "received": size, "total": size, "done": true }),
     );
     Ok(dir.to_string_lossy().into_owned())
-}
-
-/// Name of the flag the installer leaves next to the app when the user chose, while installing,
-/// to get the layout model (the download itself runs in the app, verified like any other).
-const INSTALL_CHOICE: &str = "get-layout-model";
-
-/// Whether the user asked for the layout model while installing; asked once (the flag is removed).
-#[tauri::command]
-pub fn take_install_choice() -> bool {
-    let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
-    else {
-        return false;
-    };
-    let flag = dir.join(INSTALL_CHOICE);
-    flag.exists() && std::fs::remove_file(&flag).is_ok()
 }
 
 /// Folders added before the engine kept them itself (2026-11-24); handed over once.

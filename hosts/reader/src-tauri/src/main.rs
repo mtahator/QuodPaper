@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod blob;
+mod curl;
 mod models;
 mod self_test;
 mod shell;
@@ -215,7 +216,8 @@ fn main() -> anyhow::Result<()> {
     inference.use_machine(Arc::new(ep_os_windows::WinMachine));
     #[cfg(unix)]
     inference.use_machine(Arc::new(ep_os_unix::UnixMachine));
-    // Servers' keys live in Windows Credential Manager; tests keep them in memory instead.
+    // Servers' keys live in Windows Credential Manager or the Linux desktop's keyring; tests keep
+    // them in memory instead.
     if std::env::var("EP_KEYSTORE").as_deref() == Ok("memory") {
         inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
     } else {
@@ -223,6 +225,8 @@ fn main() -> anyhow::Result<()> {
         inference.use_keys(Arc::new(ep_os_windows::CredentialStore::new(
             ep_config::STORAGE,
         )));
+        #[cfg(unix)]
+        inference.use_keys(Arc::new(ep_os_unix::SecretStore::new(ep_config::STORAGE)));
     }
     let shown = document.clone();
     inference.use_pictures(Arc::new(move |h| shown.render_path(h)));
@@ -319,7 +323,6 @@ fn main() -> anyhow::Result<()> {
             shell::download_pdf,
             models::fetch_model,
             models::remove_model,
-            models::take_install_choice,
             models::llm_offer,
             models::fetch_llm,
             models::fetch_llm_url,

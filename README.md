@@ -126,7 +126,9 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 ## For tools and agents: CLI and MCP server
 
 - **`ep`**, a command-line tool to import, search and query your papers from scripts.
-- **An MCP server**, so AI agents and assistants can read your library, with citations.
+- **An MCP server** (`ep-mcp`), so AI agents and assistants can read your library, with citations.
+
+They are not part of the installer. From the release after 0.1.0-alpha, get `QuodPaper-tools_…` beside the installers; until then, build them with `cargo xtask tools`.
 
 ## Download and install
 
@@ -134,7 +136,7 @@ Download the latest version from [Releases](https://github.com/mtahator/QuodPape
 
 - **Windows 10 or 11:** run `QuodPaper_…_x64-setup.exe`. The installer is not code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**.
 - **Debian or Ubuntu:** `sudo apt install ./QuodPaper_…_amd64.deb`
-- **Any Linux:** make `QuodPaper_…_amd64.AppImage` executable and run it.
+- **Any Linux:** make `QuodPaper_…_amd64.AppImage` executable and run it. Downloads inside the app need `curl`.
 
 **Requirements:** a 64-bit system with 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: with 4 GB of VRAM, local models answer in seconds.
 
@@ -152,11 +154,14 @@ Contributions are welcome. Outside pull requests need a signed contributor licen
 <summary><b>Build from source</b></summary>
 
 ```powershell
-cargo xtask fetch-natives                       # PDFium, ONNX Runtime, llama.cpp (SHA-256 pinned)
+cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime    # native libraries (SHA-256 pinned)
+cargo xtask fetch-models                        # the OCR models that ship with the app
 pnpm install
 pnpm --filter @quodpaper/reader-host dev        # run with the UI dev server
-pnpm --filter @quodpaper/reader-host bundle     # NSIS installer in target/release/bundle/nsis/
+pnpm --filter @quodpaper/reader-host bundle     # installer (Windows) or .deb and AppImage (Linux) in target/release/bundle/
 ```
+
+What you need first (Rust, Node, pnpm, the MSVC Build Tools or the Linux packages) is in [CONTRIBUTING.md](CONTRIBUTING.md#what-you-need-to-build).
 
 </details>
 

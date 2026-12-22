@@ -129,6 +129,7 @@ impl Inference {
         }
         let id = cx.ids.next().simple().to_string()[..12].to_string();
         let key = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let mut key_until_closed = false;
         if let Some(k) = key {
             let keys = self.keys.read().clone().ok_or_else(|| {
                 failed(
@@ -138,6 +139,7 @@ impl Inference {
             })?;
             keys.set(&key_name(&id), k)
                 .map_err(|e| failed(errors::IO, e.to_string()))?;
+            key_until_closed = !keys.lasts(&key_name(&id));
         }
         let server = Server {
             id,
@@ -147,6 +149,7 @@ impl Inference {
             address,
             models: vec![],
             has_key: key.is_some(),
+            key_until_closed,
         };
         let s = server.clone();
         self.change(|c| c.servers.push(s))?;

@@ -20,7 +20,7 @@ use std::process::Command;
 use anyhow::Context;
 use serde::Deserialize;
 
-use crate::download;
+use crate::{download, vc_runtime};
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -61,8 +61,12 @@ fn os_name(os: &str, arch: &str) -> String {
     format!("{os}-{arch}")
 }
 
-/// Fetch every pinned native library, or only those whose name is in `only` (when not empty).
+/// Fetch every pinned native library, or only those whose name is in `only` (when not empty). On
+/// Windows also the Visual C++ runtime, from the Visual Studio on this computer.
 pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
+    if cfg!(windows) && (only.is_empty() || only.iter().any(|o| o == vc_runtime::NAME)) {
+        vc_runtime::fetch(root)?;
+    }
     let manifest: Manifest = toml::from_str(
         &fs::read_to_string(root.join("natives.toml")).context("reading natives.toml")?,
     )
@@ -75,7 +79,7 @@ pub fn fetch(root: &Path, only: &[String]) -> anyhow::Result<()> {
         .filter(|n| only.is_empty() || only.iter().any(|o| o == &n.name))
         .collect();
     if pinned.is_empty() {
-        println!("fetch-natives: nothing pinned yet");
+        println!("fetch-natives: nothing to download");
         return Ok(());
     }
     let downloads = root.join(".natives").join("downloads");
