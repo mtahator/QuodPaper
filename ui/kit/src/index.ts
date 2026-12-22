@@ -29,6 +29,7 @@ export { bind, chord, fieldKeeps, installKeymap, isTextField, primary } from "./
 export type { KeyLike } from "./keymap";
 export { AS_TEXT, kept, oneOf } from "./kept";
 export type { Codec, Kept } from "./kept";
+export { followPointer } from "./drag";
 export { place } from "./place";
 export type { Anchor, PlaceOptions, Placement, Side, View } from "./place";
 export { dismissable } from "./dismiss";

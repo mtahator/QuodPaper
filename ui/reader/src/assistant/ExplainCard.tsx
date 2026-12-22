@@ -11,6 +11,8 @@ import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
 import { needsModel } from "../shell/engine-call";
 import { NoModel } from "../shell/NoModel";
+import { chipsByPage } from "../shell/chips";
+import { PlaceChip } from "../shell/PlaceChip";
 
 const W = 420;
 /** Height kept free for the card when choosing a side. */
@@ -116,12 +118,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
         return "";
     }
   };
-  /** One chip per page, in page order. */
-  const chips = (): Evidence[] => {
-    const seen = new Map<number, Evidence>();
-    for (const e of answer()?.evidence ?? []) if (!seen.has(e.page)) seen.set(e.page, e);
-    return [...seen.values()].sort((a, b) => a.page - b.page);
-  };
+  const chips = (): Evidence[] => chipsByPage(answer()?.evidence ?? []);
   const modelMissing = (): boolean => needsModel(c()?.error?.kind ?? "");
   /** The paper says nothing about it. */
   const nothing = (): string => {
@@ -174,9 +171,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                             <td>
                               <Show when={y.page}>
                                 {(p) => (
-                                  <button type="button" class="loc-chip" data-tip={y.quote ?? undefined} onClick={() => props.goTo(p(), y.y ?? 0)}>
-                                    {t("explain.page_chip", { n: p() })}
-                                  </button>
+                                  <PlaceChip page={p()} tip={y.quote ?? undefined} onClick={() => props.goTo(p(), y.y ?? 0)} />
                                 )}
                               </Show>
                             </td>
@@ -225,9 +220,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                   <div class="explain-evidence">
                     <For each={chips()}>
                       {(e) => (
-                        <button type="button" class="loc-chip" data-tip={e.quote} onClick={() => props.goTo(e.page, e.y)}>
-                          {t("explain.page_chip", { n: e.page })}
-                        </button>
+                        <PlaceChip page={e.page} tip={e.quote} onClick={() => props.goTo(e.page, e.y)} />
                       )}
                     </For>
                   </div>

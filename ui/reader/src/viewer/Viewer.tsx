@@ -4,7 +4,7 @@
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t, primary, Popover } from "@quodpaper/kit";
+import { type MenuItem, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
@@ -748,11 +748,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (e.pointerType === "mouse" && e.offsetX >= scroller.clientWidth) {
       measureThumb();
       setThumbDrag(true);
-      const up = (): void => {
-        setThumbDrag(false);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointerup", up);
+      followPointer({ end: () => setThumbDrag(false) });
       return;
     }
     if (e.pointerType !== "touch") return;

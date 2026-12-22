@@ -15,6 +15,7 @@ import { exportTable } from "../intel/table-export";
 import { titleOf } from "../library";
 import { createCall } from "./engine-call";
 import { NoModel } from "./NoModel";
+import { PlaceChip } from "./PlaceChip";
 
 const KINDS: MatrixKind[] = ["datasets", "metrics", "baselines", "hyperparameters", "population", "intervention", "comparison", "outcome"];
 
@@ -164,9 +165,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
                                   <span>{x().value}</span>
                                   <Show when={x().page}>
                                     {(pg) => (
-                                      <button type="button" class="loc-chip" onClick={() => (props.onClose(), props.onOpenAt(p, pg(), 0))}>
-                                        {t("explain.page_chip", { n: pg() })}
-                                      </button>
+                                      <PlaceChip page={pg()} onClick={() => (props.onClose(), props.onOpenAt(p, pg(), 0))} />
                                     )}
                                   </Show>
                                   <q class="methods-quote">{x().quote}</q>
