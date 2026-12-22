@@ -14,6 +14,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ### Fixed
 - Answers about a table: every number is checked against its own row and column, and so are "not
   given" and "for all models". Needs the page models.
+- Tables whose columns are numbered ("Layer 1 2 3") are read with that row as the heading.
 - Windows: OCR, page understanding and local AI failed on a computer without the Visual C++
   runtime; the app now brings it.
 - Linux: the `.deb` declares everything it needs (`libgomp1`, `libvulkan1`, `curl`).

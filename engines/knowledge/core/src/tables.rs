@@ -151,7 +151,12 @@ impl CellTable {
                 continue;
             }
             for (name, cell) in columns.iter_mut().zip(r) {
-                let cell = squash(cell);
+                let mut cell = squash(cell);
+                // "Layer | 1 | 2": a number takes the name of its row.
+                let row = squash(&r[0]);
+                if !row.is_empty() && cell.parse::<u32>().is_ok() {
+                    cell = format!("{row} {cell}");
+                }
                 if !cell.is_empty() && *name != cell {
                     *name = squash(&format!("{name} {cell}"));
                 }
@@ -219,9 +224,19 @@ impl CellTable {
         let mut names: Vec<(Vec<char>, Axis, usize)> = vec![];
         let mut add = |name: &str, axis: Axis, id: usize| {
             let short = name.split(['(', '[']).next().unwrap_or(name);
-            for n in [name, short] {
+            // "Layer 5" is also "5 layers".
+            let turned = name
+                .rsplit_once(' ')
+                .filter(|(_, n)| n.parse::<u32>().is_ok())
+                .map(|(w, n)| format!("{n} {w}"));
+            for n in [Some(name), Some(short), turned.as_deref()]
+                .into_iter()
+                .flatten()
+            {
                 let n = lower(n.trim());
-                if n.iter().filter(|c| c.is_alphabetic()).count() >= 2
+                // Two letters, or a letter with a number: "L2".
+                let letters = n.iter().filter(|c| c.is_alphabetic()).count();
+                if (letters >= 2 || (letters == 1 && n.iter().any(char::is_ascii_digit)))
                     && !is_stop(&n.iter().collect::<String>())
                     && !names.iter().any(|x| x.0 == n)
                 {
@@ -812,6 +827,35 @@ mod tests {
         ] {
             assert_eq!(refuted(wrong).len(), 1, "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_column_known_by_its_number_is_named() {
+        // Table 1 of arXiv 2211.08985: "0.58%" was looked for in the row "Layer".
+        let row = |r: [&str; 4]| r.map(str::to_string).to_vec();
+        let t = CellTable::new(
+            "Table 1",
+            "Table 1. The relative error L2 with different layers",
+            &[
+                row(["Layer", "1", "5", "6"]),
+                row(["L2", "31.54%", "0.58%", "6.62%"]),
+                row(["Time", "1528.5s", "14911.3s", "18498.5s"]),
+            ],
+            1,
+        )
+        .unwrap_or_default();
+        let why = |a: &str| faults(a, &|_| (String::new(), vec![&t])).len();
+        for right in [
+            "- The relative error L2 with 5 layers is 0.58% [1].",
+            "- With 6 layers, L2 is 6.62% [1].",
+            "- Training takes 1528.5s with 1 layer [1].",
+        ] {
+            assert_eq!(why(right), 0, "{right}");
+        }
+        assert_eq!(
+            why("- The relative error L2 with 5 layers is 6.62% [1]."),
+            1
+        );
     }
 
     #[test]
