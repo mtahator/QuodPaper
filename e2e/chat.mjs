@@ -74,6 +74,8 @@ await suite("chat", async (t) => {
 
   // ---- no model ---------------------------------------------------------------------------------
   delete process.env.EP_LLM_DIR;
+  const pageModels = process.env.EP_MODELS_DIR;
+  delete process.env.EP_MODELS_DIR;
   {
     const s = await open("chat-none", [other, paper]);
     try {
@@ -161,11 +163,24 @@ await suite("chat", async (t) => {
       await s.shot("chat-mode.png");
       await click(s, '.chat-mode-option:nth-child(1)');
       const facts = await s.until(`localStorage.getItem("ep.chat-mode") === "facts" ? true : null`, 3000);
+      // Without the page models no table can be read: said under a question on a table, not under one
+      // that only says "at the same time".
+      const unread = `[...document.querySelectorAll(".chat-turn .chat-answer")].at(-1)?.textContent.includes("The tables could not be read")`;
+      await ask(s, "Can the controller heat several buildings at the same time?");
+      const everyday = await lastTurn(s, 15000);
+      const quiet = await s.js(unread);
+      await ask(s, "What is the error in Table 2?");
+      const onTable = await lastTurn(s, 15000);
+      const said = await s.js(unread);
+      await s.shot("chat-tables-unread.png");
+      check("unread_tables_are_said_only_for_a_question_on_them", !!everyday && quiet === false && !!onTable && said === true, { everyday, onTable });
       check("answer_mode_switch_apart_from_web_and_kept", startMode?.join() === "true,false,false" && !!understood && webStill === "false" && facts === true, { startMode, understood, webStill });
     } finally {
       await s.close();
     }
   }
+
+  if (pageModels) process.env.EP_MODELS_DIR = pageModels;
 
   // ---- with a model -----------------------------------------------------------------------------
   if (llm) {

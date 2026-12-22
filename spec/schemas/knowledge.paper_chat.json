@@ -105,6 +105,10 @@
           "tool": {
             "description": "The tool.",
             "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -364,6 +368,10 @@
           "tool": {
             "description": "The tool.",
             "type": "string"
+          },
+          "unsure": {
+            "description": "The question only perhaps needed it (\"at the same time\"): that it could not look is no\nsign that the answer misses something.",
+            "type": "boolean"
           }
         },
         "required": [

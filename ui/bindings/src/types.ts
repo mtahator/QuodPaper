@@ -2331,6 +2331,11 @@ export type Looked = {
   reason?: string | null;
   /** The tool. */
   tool: string;
+  /**
+   * The question only perhaps needed it ("at the same time"): that it could not look is no
+   * sign that the answer misses something.
+   */
+  unsure?: boolean;
 };
 
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */

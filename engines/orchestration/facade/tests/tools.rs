@@ -300,6 +300,30 @@ async fn an_answer_says_what_was_looked_at() {
     assert!(all.to_string().contains("tool.choose@1"), "{all}");
 }
 
+/// "At the same time" is no question on a number: the chat need not say that no table was read.
+#[tokio::test]
+async fn a_table_perhaps_needed_is_kept_as_unsure() {
+    let mut blind = faked();
+    blind[1].1 = |i| on_page(i, false);
+    let model = Replay::new()
+        .on("tool.choose", r#"{"tool":"none","query":""}"#)
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", "The report does not say.");
+    let Some((l, _)) = library(&[REPORT], replay(model), &blind).await else {
+        return;
+    };
+    for (question, unsure) in [
+        ("Do the visitors come at the same time?", true),
+        ("What does Table 2 say?", false),
+    ] {
+        let i = json!({ "question": question, "scope": { "papers": [l.ids[0]] } });
+        let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
+        let table = &t.looked[0];
+        assert!(table.tool == "table" && table.reason.is_some(), "{t:?}");
+        assert_eq!(table.unsure, unsure, "{question}");
+    }
+}
+
 /// It keeps the chat in the library, so it is no plain read (an agent is not offered it).
 #[tokio::test]
 async fn asking_a_chat_is_not_a_read() {

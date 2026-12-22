@@ -69,6 +69,10 @@ pub struct Looked {
     /// The prompt (`name@version`) by which a model chose the tool; none when rules did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked: Option<String>,
+    /// The question only perhaps needed it ("at the same time"): that it could not look is no
+    /// sign that the answer misses something.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 /// Something found in a paper, given to a chat as evidence (`orchestration.chat`).

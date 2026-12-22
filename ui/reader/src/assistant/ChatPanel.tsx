@@ -228,7 +228,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
       }
     };
     /** Why the tables could not be read, when the answer may be missing something for it. */
-    const blind = (): string | undefined => (p.turn.status === "supported" ? undefined : (p.turn.looked ?? []).find((l) => l.tool === "table" && l.reason)?.reason ?? undefined);
+    const blind = (): string | undefined => (p.turn.status === "supported" ? undefined : (p.turn.looked ?? []).find((l) => l.tool === "table" && l.reason && !l.unsure)?.reason ?? undefined);
     return (
       <div class="chat-answer ai-text" data-status={p.turn.status}>
         <Show when={p.turn.mode === "quick_read" && p.turn.status !== "outside"}>
