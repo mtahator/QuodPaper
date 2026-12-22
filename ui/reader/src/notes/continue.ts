@@ -3,12 +3,13 @@
 // and the paper. Nothing is written until Tab keeps it (with a chip to the passage it rests on);
 // Esc, typing or moving away drops it and stops the answer.
 
-import { Annotation, type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
+import { Annotation, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap } from "@codemirror/view";
-import { type BlobRef, BusError, type Evidence } from "@quodpaper/bindings";
+import { type BlobRef, type Evidence } from "@quodpaper/bindings";
 import { showToast, t } from "@quodpaper/kit";
 
 import { bus, cancelCall, onBusEvent } from "../host";
+import { failureOf, needsModel } from "../shell/engine-call";
 import { chip } from "./state";
 import { joined, nextWord } from "./writing";
 
@@ -79,9 +80,8 @@ void onBusEvent("understanding.explaining", (e) => {
 });
 
 function problem(e: unknown): string {
-  const err = e instanceof BusError ? e.error : null;
-  const kind = err?.code === "failed" ? err.kind : (err?.code ?? "");
-  if (kind === "no_model" || kind === "no_runtime") return t("explain.no_model");
+  const { kind } = failureOf(e);
+  if (needsModel(kind)) return t("explain.no_model");
   if (kind === "nothing_to_continue") return t("notes.nothing_to_continue");
   if (kind === "cancelled") return "";
   return t("notes.continue_failed");
@@ -177,6 +177,3 @@ export function continuing(file: () => BlobRef | undefined): Extension {
     ),
   ];
 }
-
-/** Whether a suggestion is shown (for tests and the button). */
-export const suggesting = (state: EditorState): boolean => !!state.field(ghost, false);

@@ -4,7 +4,9 @@ import { Dynamic } from "solid-js/web";
 import { For, type JSX, Show, createSignal, onCleanup, onMount, splitProps } from "solid-js";
 
 import { type Countdown, countdown } from "./countdown";
+import { dismissable } from "./dismiss";
 import { ICONS, type IconName } from "./icons";
+import { type Anchor, place } from "./place";
 
 // ---------------------------------------------------------------------------------- Icon -----
 
@@ -253,6 +255,23 @@ export function StatusItem(props: { icon?: IconName; tone?: "muted" | "accent" |
 
 // ------------------------------------------------------------------------------ Dialog ------
 
+/** Tab goes round inside a dialog: after its last control its first, and back. */
+function keepTab(e: KeyboardEvent, box: HTMLElement): void {
+  // A field that uses Tab itself has already taken it.
+  if (e.defaultPrevented) return;
+  const all = [...box.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']")].filter(
+    (el) => !el.matches(":disabled") && el.getClientRects().length > 0,
+  );
+  const first = all[0];
+  const last = all.at(-1);
+  if (!first || !last) return;
+  const at = document.activeElement;
+  if (e.shiftKey ? at === first || !box.contains(at) : at === last) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
+}
+
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
 /** A dialog. `size="lg"` is for settings and lists, `"wide"` for a picture that needs the window;
  *  content never sets its own width (§5.4, §9.9). */
@@ -277,6 +296,7 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
             e.stopPropagation();
             props.onCancel();
           }
+          if (e.key === "Tab") keepTab(e, box);
         }}
       >
         <h2>{props.title}</h2>
@@ -294,12 +314,12 @@ export type MenuItem =
   | { separator: true }
   | { heading: string };
 
-const [menu, setMenu] = createSignal<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null);
+const [menu, setMenu] = createSignal<{ items: MenuItem[]; at: Anchor; gap: number; label: string } | null>(null);
 
 /** Open a menu at a point or under an element. */
 export function openMenu(label: string, items: MenuItem[], at: { x: number; y: number } | DOMRect): void {
-  const p = "width" in at ? { x: at.left, y: at.bottom + 4 } : at;
-  setMenu({ items, x: p.x, y: p.y, label });
+  const under = "width" in at;
+  setMenu({ items, at: under ? at : { left: at.x, top: at.y, right: at.x, bottom: at.y }, gap: under ? 4 : 0, label });
 }
 
 export function closeMenu(): void {
@@ -309,42 +329,30 @@ export function closeMenu(): void {
 /** Renders the open menu (one per window; mount once in the app). */
 export function MenuHost(): JSX.Element {
   let box: HTMLDivElement | undefined;
-  const onDown = (e: PointerEvent): void => {
-    if (menu() && box && !box.contains(e.target as Node)) closeMenu();
-  };
-  const onKey = (e: KeyboardEvent): void => {
-    if (!menu() || !box) return;
+  const arrows = (e: KeyboardEvent): void => {
+    if (!menu() || !box || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     const items = [...box.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeMenu();
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      items[(i + 1) % items.length]?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(i - 1 + items.length) % items.length]?.focus();
-    }
+    e.preventDefault();
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
   };
   onMount(() => {
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-    });
+    window.addEventListener("keydown", arrows, true);
+    onCleanup(() => window.removeEventListener("keydown", arrows, true));
   });
   return (
-    <Show when={menu()}>
+    <Show when={menu()} keyed>
       {(m) => {
-        const left = Math.min(m().x, window.innerWidth - 260);
-        const top = Math.min(m().y, window.innerHeight - 40 - m().items.length * 30);
-        onMount(() => box?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
+        // Width and row height of `.ep-menu`, to know which way it opens.
+        const size = { w: 256, h: 36 + m.items.length * 30 };
+        const p = place(m.at, size, { w: window.innerWidth, h: window.innerHeight, top: 4, bottom: 4 }, { prefer: ["below", "above"], align: "start", gap: m.gap, margin: 4 });
+        onMount(() => {
+          onCleanup(dismissable({ close: closeMenu, inside: (el) => !!box?.contains(el), escape: "take" }));
+          box?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+        });
         return (
-          <div class="ep-menu" role="menu" aria-label={m().label} ref={box} style={{ left: `${Math.max(4, left)}px`, top: `${Math.max(4, top)}px` }}>
-            <For each={m().items}>
+          <div class="ep-menu" role="menu" aria-label={m.label} ref={box} style={{ left: `${p.left}px`, top: `${p.top}px` }}>
+            <For each={m.items}>
               {(it) => {
                 if ("separator" in it) return <div class="ep-menu-sep" role="separator" />;
                 if ("heading" in it) return <div class="ep-menu-heading">{it.heading}</div>;

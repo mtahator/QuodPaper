@@ -4,36 +4,19 @@
 
 import { type BlockContext, GFM, type InlineContext, type Line, type MarkdownConfig, parser } from "@lezer/markdown";
 
+import { formulaEnd } from "./formula.ts";
+
 const DOLLAR = 36;
-const BACKSLASH = 92;
-const SPACE = 32;
 
-function isDigit(c: number): boolean {
-  return c >= 48 && c <= 57;
-}
-
-/** `$…$` and `$$…$$` within a line; `$5 and $6` (prices) are not formulas. */
+/** `$…$` and `$$…$$` within a line (the grammar is `formula.ts`). */
 function inlineMath(cx: InlineContext, next: number, pos: number): number {
-  if (next !== DOLLAR || cx.char(pos - 1) === BACKSLASH) return -1;
-  const display = cx.char(pos + 1) === DOLLAR;
-  const open = display ? 2 : 1;
-  const first = cx.char(pos + open);
-  if (first === -1 || first === SPACE || first === DOLLAR || (!display && isDigit(first))) return -1;
-  for (let i = pos + open; i < cx.end; i++) {
-    const c = cx.char(i);
-    if (c === BACKSLASH) {
-      i++;
-      continue;
-    }
-    if (c !== DOLLAR) continue;
-    if (display) {
-      if (cx.char(i + 1) !== DOLLAR) continue;
-      return cx.addElement(cx.elt("InlineMath", pos, i + 2, [cx.elt("MathMark", pos, pos + 2), cx.elt("MathMark", i, i + 2)]));
-    }
-    if (cx.char(i - 1) === SPACE) return -1;
-    return cx.addElement(cx.elt("InlineMath", pos, i + 1, [cx.elt("MathMark", pos, pos + 1), cx.elt("MathMark", i, i + 1)]));
-  }
-  return -1;
+  if (next !== DOLLAR) return -1;
+  const from = Math.max(cx.offset, pos - 1);
+  const end = formulaEnd(cx.slice(from, cx.end), pos - from);
+  if (end < 0) return -1;
+  const to = from + end;
+  const mark = cx.char(pos + 1) === DOLLAR ? 2 : 1;
+  return cx.addElement(cx.elt("InlineMath", pos, to, [cx.elt("MathMark", pos, pos + mark), cx.elt("MathMark", to - mark, to)]));
 }
 
 /** `$$` opening a line, closed by a line holding `$$`: one formula over several lines. */

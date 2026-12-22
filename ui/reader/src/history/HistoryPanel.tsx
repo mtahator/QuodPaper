@@ -7,8 +7,8 @@
 //   answer its chat, an explanation or summary its page. An entry can be corrected; nothing is
 //   deleted here.
 
-import type { AnnotationHistory, AnnotationKind, HistoryStep, Paper, Provenance, ProvenanceKind } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type IconName, type MessageKey, Segmented, Skeleton, showToast, t } from "@quodpaper/kit";
+import type { AnnotationHistory, HistoryStep, Paper, Provenance, ProvenanceKind } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type MessageKey, Segmented, Skeleton, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { find, goToStep, savedAt } from "../annotations/state";
@@ -16,22 +16,9 @@ import { openChat } from "../assistant/chat";
 import { bus } from "../host";
 import { goToPlace, openAssistant } from "../shell/frame";
 import { type Row, branchesAt, rowsOf } from "./tree";
+import { KIND_ICON } from "../annotations/Editor";
 
 const when = (ms: number): string => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-const KIND_ICON: Record<AnnotationKind, IconName> = {
-  highlight: "highlighter",
-  underline: "underline",
-  strike_out: "strikethrough",
-  squiggly: "spline",
-  note: "sticky-note",
-  free_text: "type",
-  ink: "pen-line",
-  rectangle: "square",
-  ellipse: "circle",
-  line: "minus",
-  arrow: "move-up-right",
-};
 
 /** *Highlight added*, *Note removed*, *3 changes*. */
 function titleOf(s: HistoryStep): string {

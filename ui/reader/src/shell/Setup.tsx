@@ -3,7 +3,7 @@
 // commands as Settings; downloads go on in the background after the setup closes.
 
 import type { LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, t, theme } from "@quodpaper/kit";
+import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, t, theme, kept } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
@@ -12,23 +12,16 @@ import { download, fetchModel, models, refreshModels, setDownload } from "../int
 import { network, setNetwork } from "../references/state";
 import { KINDS, routesFromRows } from "./where-models";
 
-const DONE_KEY = "ep.setup-done";
+const DONE = kept("ep.setup-done", false, (v) => typeof v === "boolean");
 
 /** Whether the setup ran (or was skipped) on this computer. */
 export function setupDone(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(DONE_KEY) === "true";
-  } catch {
-    return true;
-  }
+  // Where nothing can be kept, the setup is not forced on every start.
+  return DONE.read(true);
 }
 
 function markDone(): void {
-  try {
-    globalThis.localStorage?.setItem(DONE_KEY, "true");
-  } catch {
-    // The setup is shown again next time; nothing else depends on it.
-  }
+  DONE.write(true);
 }
 
 const STEPS = ["welcome", "look", "ai", "pages", "online", "ready"] as const;

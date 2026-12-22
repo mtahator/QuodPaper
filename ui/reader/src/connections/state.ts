@@ -4,7 +4,8 @@
 import type { Edge, EdgeKind, Graph, MethodCard, MethodNode, MethodSource, MethodUse, NearPage, PackInfo, Paper, PaperProfileInfo, Status } from "@quodpaper/bindings";
 import { type MessageKey, t } from "@quodpaper/kit";
 
-import { bus } from "../host";
+import { bus, onBusEvent } from "../host";
+import { keptById } from "./titles";
 
 export type { Edge, Graph, MethodCard, MethodNode, MethodSource, MethodUse, NearPage, PackInfo };
 
@@ -18,7 +19,6 @@ export const card = (paper: string): Promise<MethodCard> => bus("connections.car
 export const nearPages = (paper: string): Promise<NearPage[]> => bus("connections.pack_near", { paper, limit: 5 });
 export const trace = (paper: string, mention: string): Promise<MethodSource[]> => bus("connections.trace", { paper, mention });
 export const profileLibrary = (force = false): Promise<PaperProfileInfo[]> => bus("connections.profile_library", { force });
-export const profilePaper = (paper: string): Promise<PaperProfileInfo> => bus("connections.profile_paper", { paper, force: false });
 export const packs = (): Promise<PackInfo[]> => bus("connections.packs", null);
 export const installPack = (folder: string): Promise<PackInfo> => bus("connections.pack_install", { folder });
 export const removePack = (id: string): Promise<null> => bus("connections.pack_remove", { id });
@@ -31,18 +31,15 @@ export function kindLabel(k: EdgeKind): string {
   return t(`connections.kind.${k}` as MessageKey);
 }
 
-const titles = new Map<string, Promise<string>>();
+const titles = keptById(
+  (id) => bus("workspace.get_paper", { id }).then((x: Paper) => x.title ?? x.original_name),
+  (id) => id.slice(0, 8),
+);
+// A rename or a looked-up title: asked again when next shown.
+void onBusEvent("workspace.paper_changed", (e) => titles.forget((e.data as Paper).id)).catch(() => {});
+
 /** A paper's title, or its file name. */
-export function titleOf(id: string): Promise<string> {
-  let p = titles.get(id);
-  if (!p) {
-    p = bus("workspace.get_paper", { id })
-      .then((x: Paper) => x.title ?? x.original_name)
-      .catch(() => id.slice(0, 8));
-    titles.set(id, p);
-  }
-  return p;
-}
+export const titleOf = (id: string): Promise<string> => titles.get(id);
 
 /** Confidence as the panel shows it: a word, never a bare number. */
 export function strength(c: number): string {
