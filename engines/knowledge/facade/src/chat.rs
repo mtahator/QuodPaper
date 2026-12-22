@@ -10,7 +10,7 @@ use ep_document_contract::SearchResult as DocResult;
 use ep_inference_client::{Ask, Correction};
 use ep_inference_contract::{Message, Role as Who};
 use ep_knowledge_contract::{
-    Chat, ChatFact, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite,
+    Chat, ChatFact, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite, Looked,
     OutsideSource, PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName,
     ScholarSearch, Scope, SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
 };
@@ -639,6 +639,7 @@ impl Knowledge {
         };
         let sid = i.stream.as_ref().map(|s| s.id.clone());
         let mode = i.mode;
+        let looked = looked(&i);
         let kept = AtomicBool::new(false);
         let papers = chat.scope.papers.clone();
         let r = self
@@ -649,6 +650,7 @@ impl Knowledge {
             let turn = ChatTurn {
                 question,
                 status: TurnStatus::Stopped,
+                looked,
                 mode,
                 asked_ms: asked,
                 ..ChatTurn::default()
@@ -816,6 +818,7 @@ impl Knowledge {
             asked_ms: asked,
             mode: i.mode,
             steps: turn_steps,
+            looked: looked(&i),
             plan: Some(SearchPlan {
                 whole: plan.whole,
                 about_paper: plan.about_paper,
@@ -1347,6 +1350,11 @@ impl Knowledge {
         );
         Ok(turn)
     }
+}
+
+/// The uses of tools told with a question.
+fn looked(i: &ChatRequest) -> Vec<Looked> {
+    i.looked.iter().take(GIVEN).cloned().collect()
 }
 
 /// The facts given with a question, as evidence.

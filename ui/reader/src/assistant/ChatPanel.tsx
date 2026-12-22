@@ -227,6 +227,8 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           return null;
       }
     };
+    /** Why the tables could not be read, when the answer may be missing something for it. */
+    const blind = (): string | undefined => (p.turn.status === "supported" ? undefined : (p.turn.looked ?? []).find((l) => l.tool === "table" && l.reason)?.reason ?? undefined);
     return (
       <div class="chat-answer ai-text" data-status={p.turn.status}>
         <Show when={p.turn.mode === "quick_read" && p.turn.status !== "outside"}>
@@ -276,6 +278,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         <Show when={p.turn.status !== "cannot_answer" && p.turn.status !== "outside" && p.turn.answer}>
           <RichText text={p.turn.answer} cite={citeChips} markUncited={p.turn.status !== "unsupported"} />
         </Show>
+        <Show when={blind()}>{(why) => <p class="chat-status muted">{t("chat.tables_unread", { reason: why() })}</p>}</Show>
         <Show when={status()}>
           <p class="chat-status muted" role="status">
             {status()}

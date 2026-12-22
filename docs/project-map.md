@@ -788,6 +788,8 @@ practice: engine command ai longwork test
 - best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
 - best: rules choose the tools; the model only when they found nothing, from a closed list — `test:the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_list`
 - best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts` `test:quick_read_gathers_nothing`
+- best: a model is asked for another tool only when a question surely needs one; everyday words cost nothing — `test:an_unsure_question_costs_no_model` `test:every_question_on_numbers_looks_at_the_tables`
+- best: an answer keeps what the tools did, also that one could not look — `test:an_answer_says_what_was_looked_at`
 - The Reader asks through `orchestration.chat` (`ui/reader/src/assistant/chat.ts`).
 - best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
 - What is kept offline is not searched by an agent's tools and does not hide the rest: `Gap::narrow` names the open papers (`hosts/mcp/src/offline.rs`), same test.

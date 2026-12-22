@@ -39,6 +39,7 @@ pub fn asked_for(question: &str) -> Option<Kind> {
         | "plots" | "diagram" | "curve" | "image" | "picture" | "نمودار" | "شکل" => {
             Some(Kind::Figure)
         }
+        // own copy: the kind of thing asked for, not which table.
         "table" | "tables" | "جدول" => Some(Kind::Table),
         "equation" | "equations" | "formula" | "formulas" | "معادله" => Some(Kind::Equation),
         _ => None,

@@ -5,10 +5,11 @@
 use std::sync::Arc;
 
 use ep_bus::Cx;
-use ep_document_contract::{Contents, DocObject, ObjectKind, PageObjects, RowKind, Table};
+use ep_document_contract::{Contents, DocObject, ObjectKind, PageObjects, Table};
 use ep_knowledge_core::chat::Evidence;
+use ep_knowledge_core::head;
 use ep_knowledge_core::tables::CellTable;
-use ep_knowledge_core::{head, squash};
+use ep_text::tables::named;
 use ep_types::{BlobRef, PageQuad, PageRect, PaperId};
 use serde_json::json;
 
@@ -28,26 +29,6 @@ const READ_MS: i64 = 8_000;
 const LIST_MS: i64 = 4_000;
 /// A table longer than this is not shown to the model, only used for the check.
 const SHOWN: usize = 1500;
-
-/// The numbers of the tables a question names: "Table 2", "tables 1".
-fn named(question: &str) -> Vec<String> {
-    let words: Vec<&str> = question.split_whitespace().collect();
-    words
-        .windows(2)
-        .filter(|w| {
-            matches!(
-                w[0].trim_start_matches(['(', '"']).to_lowercase().as_str(),
-                "table" | "tables" | "tab."
-            )
-        })
-        .map(|w| {
-            w[1].trim_matches(|c: char| !c.is_alphanumeric())
-                .to_string()
-        })
-        .filter(|n| n.chars().any(|c| c.is_ascii_digit()) || n.chars().all(|c| "IVX".contains(c)))
-        .filter(|n| !n.is_empty())
-        .collect()
-}
 
 /// Time left until then (ms).
 fn left_of(cx: &Cx, until: i64) -> u64 {
@@ -71,31 +52,12 @@ fn lies_on(quads: &[PageQuad], t: &DocObject) -> bool {
         .any(|q| on(&t.rect, q) || t.caption_rect.as_ref().is_some_and(|c| on(c, q)))
 }
 
-/// The cells with their names; a merged heading names every column it covers, and standard errors
-/// under a value are no values.
+/// The cells with their names.
 fn cells(t: &Table, o: &DocObject) -> Option<CellTable> {
-    let grid: Vec<Vec<String>> = t
-        .rows
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| t.kinds.get(*i) != Some(&RowKind::Error))
-        .map(|(_, r)| {
-            let mut out: Vec<String> = Vec::with_capacity(r.len());
-            for c in r {
-                let merged = c.span == 0;
-                out.push(if merged {
-                    out.last().cloned().unwrap_or_default()
-                } else {
-                    squash(&c.text)
-                });
-            }
-            out
-        })
-        .collect();
     CellTable::new(
         o.label.as_deref().unwrap_or("Table"),
         o.text.as_deref().unwrap_or_default(),
-        &grid,
+        &t.entries(),
         t.header_rows as usize,
     )
 }
@@ -281,17 +243,5 @@ impl Knowledge {
             });
         }
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_question_names_its_tables() {
-        assert_eq!(named("What does Table 2 say about MLP?"), ["2"]);
-        assert_eq!(named("Compare tables 1, and (Table IV)."), ["1", "IV"]);
-        assert_eq!(named("Is there a table of results?"), Vec::<String>::new());
     }
 }

@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
-use ep_inference_client::{Marked, Model, Sensitivity};
+use ep_inference_client::{Marked, Model};
 use ep_text::{head, squash, tail};
 use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
@@ -131,22 +131,7 @@ impl Understanding {
 
     /// Mark this call with the papers whose text it sends to a model (Knowledge decides).
     async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> Marked {
-        let s = self
-            .link()
-            .call::<Value>(
-                cx,
-                "knowledge.sensitivity",
-                json!({ "papers": papers, "files": files }),
-            )
-            .await
-            .ok()
-            .and_then(|v| v.get("local_only").and_then(Value::as_bool));
-        let s = if s == Some(false) {
-            Sensitivity::Any
-        } else {
-            Sensitivity::LocalOnly
-        };
-        self.model.mark(cx, s)
+        self.model.mark_papers(cx, &papers, &files, None).await
     }
 
     fn publish(&self, cx: &Cx, id: &str, phase: &str, text: &str) {

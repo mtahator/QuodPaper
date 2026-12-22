@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ep_bus::{Bus, CommandError, Cx, Envelope, Link, Permission, RegisterError, Spec, Stability};
-use ep_inference_client::{self as model, Model, PromptAsset, Sensitivity};
-use ep_knowledge_contract::{Chat, ChatFact, ChatMode, ChatRequest, ChatTurn, Scope};
+use ep_inference_client::{self as model, Model, PromptAsset};
+use ep_knowledge_contract::{Chat, ChatFact, ChatMode, ChatRequest, ChatTurn, Looked, Scope};
 pub use ep_orchestration_contract as contract;
 use ep_orchestration_contract::{
     ChosenBy, Fact, GatherRequest, Gathered, ToolCall, ToolInfo, ToolResult, ToolStatus, UseTool,
@@ -120,10 +120,14 @@ impl Orchestration {
         )?;
         let me = Arc::clone(self);
         bus.register(
-            spec(
-                cmd::CHAT,
-                "Ask papers: tools find the facts, then the chat answers from them",
-            ),
+            Spec {
+                // The chat is kept in the library.
+                permission: Permission::create(),
+                ..spec(
+                    cmd::CHAT,
+                    "Ask papers: tools find the facts, then the chat answers from them",
+                )
+            },
             move |cx: Cx, i: ChatRequest| {
                 let me = Arc::clone(&me);
                 // In a task of its own: the bus drops the handler of a cancelled call, and a question
@@ -209,7 +213,7 @@ impl Orchestration {
             Ok(f) if f.is_empty() => (ToolStatus::Nothing, f, None),
             Ok(f) => (ToolStatus::Found, f, None),
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-            Err(e) => (ToolStatus::Unavailable, vec![], Some(e.to_string())),
+            Err(e) => (ToolStatus::Unavailable, vec![], Some(why(e))),
         };
         facts.truncate(limit);
         Ok(ToolResult {
@@ -263,11 +267,12 @@ impl Orchestration {
         }
         let until = cx.clock.now_ms() + GATHER_MS;
         let mut out = Gathered::default();
-        let mut first: Vec<(String, String)> = route(question)
+        let rules = route(question);
+        let known = rules.iter().any(|c| c.sure);
+        let mut first: Vec<(String, String)> = rules
             .into_iter()
             .map(|c| (c.tool.to_string(), c.query))
             .collect();
-        let known = !first.is_empty();
         if passages && !known {
             first.push((route::SEARCH.into(), question.into()));
         }
@@ -275,7 +280,7 @@ impl Orchestration {
             self.step(cx, &mut out, &tool, &query, ChosenBy::Rules, papers, until)
                 .await?;
         }
-        // A question no rule knows is one for the passages, not for a choice that costs seconds.
+        // A question no rule is sure of is one for the passages, not for a choice that costs seconds.
         if known && out.facts.is_empty() {
             for _ in 0..STEPS {
                 if cx.clock.now_ms() >= until {
@@ -342,16 +347,6 @@ impl Orchestration {
             return Ok(None);
         };
         let ids: Vec<PaperId> = papers.iter().map(|p| p.id).collect();
-        let kept: Result<Value, _> = self
-            .link()
-            .call_within(
-                cx,
-                "knowledge.sensitivity",
-                json!({ "papers": ids, "files": [] }),
-                Some(ms),
-            )
-            .await;
-        let open = kept.is_ok_and(|v| v["local_only"] == json!(false));
         let list: Vec<String> = left
             .iter()
             .map(|t| format!("- {}: {}", t.name, t.summary))
@@ -374,14 +369,7 @@ impl Orchestration {
                 "required": ["tool", "query"],
                 "additionalProperties": false
             }));
-        let _mark = self.model.mark(
-            cx,
-            if open {
-                Sensitivity::Any
-            } else {
-                Sensitivity::LocalOnly
-            },
-        );
+        let _mark = self.model.mark_papers(cx, &ids, &[], Some(ms)).await;
         // Given up when the time is over: dropping the question cancels it.
         let asked = self.model.json::<Value>(cx, ask);
         let v = match tokio::time::timeout(Duration::from_millis(ms), asked).await {
@@ -406,8 +394,9 @@ impl Orchestration {
     /// The errors of `knowledge.paper_chat`.
     pub async fn chat(&self, cx: &Cx, mut i: ChatRequest) -> Result<ChatTurn, CommandError> {
         // Also when stopped here it goes on: Knowledge keeps the question.
-        if let Ok(facts) = self.facts_for(cx, &i).await {
+        if let Ok((facts, looked)) = self.facts_for(cx, &i).await {
             i.facts = facts;
+            i.looked = looked;
         }
         let input = serde_json::to_value(&i).map_err(|e| CommandError::failed("bad_output", e))?;
         let bus = self.link().bus()?;
@@ -427,10 +416,15 @@ impl Orchestration {
         serde_json::from_value(v).map_err(|e| CommandError::failed("bad_output", e))
     }
 
-    async fn facts_for(&self, cx: &Cx, i: &ChatRequest) -> Result<Vec<ChatFact>, CommandError> {
+    /// The facts for a question of a chat, and what the tools did for them.
+    async fn facts_for(
+        &self,
+        cx: &Cx,
+        i: &ChatRequest,
+    ) -> Result<(Vec<ChatFact>, Vec<Looked>), CommandError> {
         // Quick read goes through the whole paper itself and takes no facts.
         if i.mode == ChatMode::QuickRead || route(&i.question).is_empty() {
-            return Ok(vec![]);
+            return Ok((vec![], vec![]));
         }
         let scope: Scope = match &i.chat {
             Some(id) => {
@@ -447,7 +441,7 @@ impl Orchestration {
             .await?;
         let got = self.collect(cx, &i.question, &papers, false).await?;
         let mut tables = 0;
-        Ok(got
+        let facts = got
             .facts
             .into_iter()
             .filter(|f| {
@@ -455,7 +449,8 @@ impl Orchestration {
                 f.tool != route::TABLE || tables <= TABLES
             })
             .map(for_chat)
-            .collect())
+            .collect();
+        Ok((facts, got.trace.into_iter().map(looked).collect()))
     }
 }
 
@@ -469,6 +464,26 @@ fn for_chat(f: Fact) -> ChatFact {
         quads: f.quads,
         quote: f.quote,
         said,
+    }
+}
+
+/// Why a tool could not look, in words for a person.
+fn why(e: CommandError) -> String {
+    match e {
+        CommandError::Failed { message, .. } => message,
+        CommandError::DeadlineExceeded { .. } => "it took too long".into(),
+        e => e.to_string(),
+    }
+}
+
+/// A use of a tool as the chat keeps it.
+fn looked(c: ToolCall) -> Looked {
+    Looked {
+        tool: c.tool,
+        query: c.query,
+        facts: c.facts,
+        reason: c.reason,
+        asked: (c.chosen_by == ChosenBy::Model).then(|| PROMPTS.used("tool.choose")),
     }
 }
 

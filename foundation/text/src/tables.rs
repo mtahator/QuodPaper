@@ -108,6 +108,62 @@ const ABOVE: [&str; 6] = [
     "at least",
 ];
 
+/// The numbers of the tables a question names: "Table 2", "(Tab. B.5)", "tables IV", "Table 1's".
+#[must_use]
+pub fn named(question: &str) -> Vec<String> {
+    let all: Vec<&str> = question.split_whitespace().collect();
+    all.windows(2)
+        .filter(|w| {
+            let first = w[0].trim_matches(|c: char| !c.is_alphanumeric());
+            matches!(first.to_lowercase().as_str(), "table" | "tables" | "tab")
+        })
+        .map(|w| w[1].split(['\'', '’']).next().unwrap_or(w[1]))
+        .map(|n| n.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|n| {
+            let roman = !n.is_empty() && n.chars().all(|c| "IVX".contains(c));
+            roman || n.chars().any(|c| c.is_ascii_digit())
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// The name of a column from the headings above it, each given with the first cell of its row and
+/// said once. A number takes the name of its row: "Layer | 1 | 2" names the column "Layer 1".
+pub fn heading<'a>(above: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut parts: Vec<String> = vec![];
+    for (row, cell) in above {
+        let (row, mut cell) = (squash(row), squash(cell));
+        if !row.is_empty() && cell != row && cell.parse::<u32>().is_ok() {
+            cell = format!("{row} {cell}");
+        }
+        if !cell.is_empty() && !parts.contains(&cell) {
+            parts.push(cell);
+        }
+    }
+    parts.join(" ")
+}
+
+/// A row for a reader without the page: "Tr: MLP = 0.209; LSTM = 0.226.", "[Tr]" for a row that
+/// heads those under it, none for an empty one. `cells` without the first, which is the name.
+#[must_use]
+pub fn row_said(name: &str, columns: &[String], cells: &[String]) -> Option<String> {
+    let cells: Vec<String> = columns
+        .iter()
+        .zip(cells)
+        .filter(|(_, c)| !c.trim().is_empty())
+        .map(|(n, c)| match n.as_str() {
+            "" => squash(c),
+            n => squash(&format!("{n} = {c}")),
+        })
+        .collect();
+    match (name, cells.is_empty()) {
+        ("", true) => None,
+        (n, true) => Some(format!("[{n}]")),
+        ("", false) => Some(format!("{}.", cells.join("; "))),
+        (n, false) => Some(format!("{n}: {}.", cells.join("; "))),
+    }
+}
+
 impl CellTable {
     /// A table from its cells, the first `header_rows` of them headings. None when nothing can be
     /// compared: no names, or no numbers.
@@ -140,29 +196,20 @@ impl CellTable {
             return None;
         }
         let width = grid.iter().map(Vec::len).max()?;
-        let mut columns = vec![String::new(); width];
-        for r in &grid[..from] {
-            let filled: HashSet<&str> = r
-                .iter()
-                .map(|c| c.trim())
-                .filter(|c| !c.is_empty())
-                .collect();
-            // One cell alone is the caption or a heading over everything.
-            if filled.len() < 2 {
-                continue;
-            }
-            for (name, cell) in columns.iter_mut().zip(r) {
-                let mut cell = squash(cell);
-                // "Layer | 1 | 2": a number takes the name of its row.
-                let row = squash(&r[0]);
-                if !row.is_empty() && cell.parse::<u32>().is_ok() {
-                    cell = format!("{row} {cell}");
-                }
-                if !cell.is_empty() && *name != cell {
-                    *name = squash(&format!("{name} {cell}"));
-                }
-            }
-        }
+        // One cell alone is the caption or a heading over everything.
+        let several = |r: &&Vec<String>| {
+            let filled = r.iter().map(|c| c.trim()).filter(|c| !c.is_empty());
+            filled.collect::<HashSet<_>>().len() > 1
+        };
+        let heads: Vec<&Vec<String>> = grid[..from].iter().filter(several).collect();
+        let columns: Vec<String> = (0..width)
+            .map(|j| {
+                let above = heads
+                    .iter()
+                    .filter_map(|r| r.get(j).map(|c| (&*r[0], &**c)));
+                heading(above)
+            })
+            .collect();
         let cells: Vec<Vec<String>> = grid[from..]
             .iter()
             .map(|r| r.iter().map(|c| squash(c)).collect())
@@ -190,23 +237,18 @@ impl CellTable {
     pub fn shown(&self) -> String {
         let mut out = format!("{}, cell by cell:", self.label);
         for (name, r) in self.rows.iter().zip(&self.cells) {
-            let cells: Vec<String> = r
-                .iter()
-                .enumerate()
-                .skip(1)
-                .filter(|(_, c)| !c.is_empty())
-                .map(|(j, c)| squash(&format!("{} = {c}", self.columns[j])))
-                .collect();
             let meant = self
                 .aliases
                 .iter()
                 .find(|(_, n)| same(n, name))
                 .map_or(String::new(), |(a, _)| format!(" ({a})"));
-            if !cells.is_empty() {
-                let _ = write!(out, " {name}{meant}: {}.", cells.join("; "));
-            } else if !name.is_empty() {
-                // A row that heads those under it.
-                let _ = write!(out, " [{name}{meant}]");
+            let name = format!("{name}{meant}");
+            if let Some(row) = row_said(
+                &name,
+                self.columns.get(1..).unwrap_or_default(),
+                r.get(1..).unwrap_or_default(),
+            ) {
+                let _ = write!(out, " {row}");
             }
         }
         out
@@ -801,6 +843,21 @@ fn sentences(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_table_is_known_however_it_is_written() {
+        assert_eq!(named("What do Table 1's numbers say?"), ["1"]);
+        assert_eq!(named("Compare (Table B.5) with tables II."), ["B.5", "II"]);
+        assert_eq!(named("Compare tables 1, and (Tab. IV)."), ["1", "IV"]);
+        assert_eq!(named("Is there a table of results?"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_column_is_named_by_the_headings_above_it() {
+        assert_eq!(heading([("", "Error"), ("", "MLP")]), "Error MLP");
+        assert_eq!(heading([("Layer", "5")]), "Layer 5");
+        assert_eq!(heading([("", "Error"), ("", "Error")]), "Error");
+    }
 
     #[test]
     fn refuted_statements_are_taken_out_and_the_rest_stays() {

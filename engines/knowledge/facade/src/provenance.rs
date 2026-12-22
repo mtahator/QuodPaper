@@ -28,7 +28,13 @@ fn asked(turn: &ChatTurn) -> Vec<String> {
     } else if turn.status == TurnStatus::Outside {
         names.push("chat.outside");
     }
-    names.into_iter().map(|n| PROMPTS.used(n)).collect()
+    let mut out: Vec<String> = names.into_iter().map(|n| PROMPTS.used(n)).collect();
+    for by in turn.looked.iter().filter_map(|l| l.asked.as_ref()) {
+        if !out.contains(by) {
+            out.push(by.clone());
+        }
+    }
+    out
 }
 
 /// What an answer stands on: passages it cites, web texts it cites, and the works an answer from

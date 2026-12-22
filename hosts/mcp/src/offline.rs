@@ -59,6 +59,7 @@ impl Named {
 /// Ask the Knowledge engine whether this must stay here; no answer means it must.
 async fn stays(bus: &Bus, papers: Option<Vec<PaperId>>, files: Vec<Hash>) -> bool {
     let files: Vec<String> = files.iter().map(Hash::to_hex).collect();
+    // own copy: it asks no model, and may ask of the whole library (no `papers`).
     bus.call(Envelope::new(
         "knowledge.sensitivity",
         json!({ "papers": papers, "files": files }),

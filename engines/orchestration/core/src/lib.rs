@@ -9,7 +9,8 @@ pub mod cells;
 pub mod fit;
 pub mod route;
 
-/// Words that say nothing about what is asked.
+/// Words that say nothing about what is asked. Not those of `ep_text::words`: here "equation" tells
+/// ("the Burgers equation"), and "model" does not.
 const STOP: &str = " a an the of in on at by for from to with and or as is are was were be been do does did how what which who when where why much many than then that this these those it its their there have has had can could would should give gives given say says said tell show shows shown between among into per each any all paper table tables figure value values number numbers reach reaches use uses used using model models method methods compare compared ";
 
 /// Lower-case words and numbers of a text, their plural ending taken off.

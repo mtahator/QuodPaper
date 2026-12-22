@@ -22,8 +22,6 @@ const NUMBERS: &[&str] = &[
     "how low",
     "how fast",
     "how big",
-    "how do",
-    "how does",
     "error",
     "accuracy",
     "accuracies",
@@ -32,26 +30,22 @@ const NUMBERS: &[&str] = &[
     "rmse",
     "mse",
     "average",
-    "mean",
+    "the mean",
     "percent",
     "percentage",
-    "rate",
-    "cost",
-    "time",
-    "size",
     "ratio",
     "difference",
     "compare",
     "comparison",
     "hyperparameter",
     "optimizer",
-    "layers",
     "neurons",
     "epochs",
     "correlation",
-    "parameters",
     "table",
 ];
+/// Words that may ask for a number ("the training time") or not ("at the same time").
+const PERHAPS: &[&str] = &["cost", "layers", "parameters", "rate", "size", "time"];
 /// Words that ask for something no single cell says.
 const COMPUTED: &[&str] = &[
     "difference",
@@ -114,6 +108,9 @@ pub struct Choice {
     pub tool: &'static str,
     /// The question, or the term or words in it.
     pub query: String,
+    /// The question surely needs it: when nothing is found, it is worth asking the model for
+    /// another tool.
+    pub sure: bool,
 }
 
 fn has(low: &str, words: &[&str]) -> bool {
@@ -169,27 +166,6 @@ pub fn term(question: &str) -> Option<String> {
     (n > 0 && n <= TERM).then(|| bare.to_string())
 }
 
-/// Words in quotation marks.
-#[must_use]
-pub fn quoted(question: &str) -> Vec<String> {
-    let mut out = vec![];
-    let mut open: Option<String> = None;
-    for c in question.chars() {
-        match (c, &mut open) {
-            ('"' | '“' | '”', Some(s)) => {
-                if s.trim().chars().count() > 1 {
-                    out.push(s.trim().to_string());
-                }
-                open = None;
-            }
-            ('"' | '“', None) => open = Some(String::new()),
-            (c, Some(s)) => s.push(c),
-            _ => {}
-        }
-    }
-    out
-}
-
 /// The tools a question needs, in the order they are used.
 #[must_use]
 pub fn route(question: &str) -> Vec<Choice> {
@@ -197,17 +173,23 @@ pub fn route(question: &str) -> Vec<Choice> {
     let ask = |tool, query: &str| Choice {
         tool,
         query: query.to_string(),
+        sure: true,
     };
     let mut out = vec![];
     if let Some(t) = term(question) {
         out.push(ask(DEFINE, &t));
     }
-    for q in quoted(question).iter().take(2) {
+    for q in ep_text::words::quoted(question).iter().take(2) {
         out.push(ask(EXACT, q));
     }
     let computed = has(&low, COMPUTED);
     if computed || has(&low, NUMBERS) {
         out.push(ask(TABLE, question));
+    } else if has(&low, PERHAPS) {
+        out.push(Choice {
+            sure: false,
+            ..ask(TABLE, question)
+        });
     }
     if computed {
         out.push(ask(COMPUTE, question));
@@ -237,6 +219,20 @@ mod tests {
     }
 
     #[test]
+    fn everyday_words_are_no_sure_sign_of_a_number() {
+        assert_eq!(tools("How does the method work?"), Vec::<&str>::new());
+        assert_eq!(
+            tools("What does the author mean by robustness?"),
+            Vec::<&str>::new()
+        );
+        // Perhaps: the tables are looked at, but nothing more is spent on it.
+        let c = route("What batch size and learning rate were used for PhysNet?");
+        assert_eq!((c[0].tool, c[0].sure), (TABLE, false));
+        let c = route("What is the MAE of PhysNet for the hidden state?");
+        assert_eq!((c[0].tool, c[0].sure), (TABLE, true));
+    }
+
+    #[test]
     fn a_question_on_a_meaning_asks_for_the_definition() {
         assert_eq!(term("What does PINN stand for?").as_deref(), Some("PINN"));
         assert_eq!(
@@ -253,7 +249,6 @@ mod tests {
         let c = route("Where do they write \"hidden state\"?");
         assert_eq!(c[0].tool, EXACT);
         assert_eq!(c[0].query, "hidden state");
-        assert_eq!(quoted("an open \" mark"), Vec::<String>::new());
     }
 
     #[test]

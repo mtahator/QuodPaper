@@ -53,9 +53,58 @@ pub fn content(s: &str) -> impl Iterator<Item = String> + '_ {
     words(s).filter(|w| !is_stop(w)).map(|w| stem(&w))
 }
 
+/// What stands in quotation marks. An apostrophe within a word ("Table 1's") is none.
+#[must_use]
+pub fn quoted(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut open: Option<(char, String)> = None;
+    let mut before = ' ';
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let after = chars.peek().copied().unwrap_or(' ');
+        match &mut open {
+            Some((end, said)) => {
+                if c == *end && !after.is_alphanumeric() {
+                    let said = said.trim();
+                    if said.chars().count() > 1 {
+                        out.push(said.to_owned());
+                    }
+                    open = None;
+                } else {
+                    said.push(c);
+                }
+            }
+            None if !before.is_alphanumeric() => {
+                let end = match c {
+                    '"' | '\'' | '`' => c,
+                    '“' => '”',
+                    '‘' => '’',
+                    _ => '\0',
+                };
+                if end != '\0' {
+                    open = Some((end, String::new()));
+                }
+            }
+            None => {}
+        }
+        before = c;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_in_quotation_marks_are_found() {
+        assert_eq!(
+            quoted("Is \"hidden state\" the same as “state” or 'x_t'?"),
+            ["hidden state", "state", "x_t"]
+        );
+        assert_eq!(quoted("Table 1's and the model's errors"), [""; 0]);
+        assert_eq!(quoted("an open \" mark"), [""; 0]);
+    }
 
     #[test]
     fn word_forms_meet() {
