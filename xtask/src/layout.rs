@@ -23,6 +23,8 @@ pub enum Place {
 pub enum Role {
     Contract,
     Core,
+    /// How other engines use this one (`engines/inference/client`): over its contract and the bus.
+    Client,
     Adapter,
     Facade,
     Cli,
@@ -41,6 +43,7 @@ pub fn place_of(manifest_dir: &Path, root: &Path) -> Place {
             let role = match rest.first().map(String::as_str) {
                 Some("contract") => Role::Contract,
                 Some("core") => Role::Core,
+                Some("client") => Role::Client,
                 Some("adapters") => Role::Adapter,
                 Some("cli") => Role::Cli,
                 _ => Role::Facade,

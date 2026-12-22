@@ -1,0 +1,22 @@
+[package]
+name = "ep-inference-client"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "How an engine asks a language model: one way to mark, ask, stream and read an answer (see ../CONTRACT.md)"
+
+[dependencies]
+ep-inference-contract = { path = "../contract" }
+ep-bus = { path = "../../../foundation/bus" }
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+schemars.workspace = true
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }
+
+[lints]
+workspace = true

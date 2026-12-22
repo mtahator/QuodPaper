@@ -32,6 +32,7 @@ members = [
     "engines/inference/core",
     "engines/inference/adapters/llamacpp",
     "engines/inference/adapters/remote",
+    "engines/inference/client",
     "engines/inference/facade",
     "engines/knowledge/contract",
     "engines/knowledge/core",

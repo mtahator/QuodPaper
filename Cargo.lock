@@ -1600,6 +1600,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-inference-client"
+version = "0.1.0"
+dependencies = [
+ "ep-bus",
+ "ep-inference-contract",
+ "parking_lot 0.13.0",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "ep-inference-contract"
 version = "0.1.0"
 dependencies = [
