@@ -119,7 +119,7 @@ fn engines(
                 let inner = inner.clone();
                 async move {
                     match own {
-                        Some(f) => Ok(f(i)),
+                        Some(f) => Ok(tokio::task::spawn_blocking(move || f(i)).await.unwrap()),
                         None => inner.call(Envelope::new(name, i)).await,
                     }
                 }

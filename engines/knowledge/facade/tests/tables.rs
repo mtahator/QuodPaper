@@ -173,3 +173,38 @@ async fn the_answers_of_the_first_readme_are_corrected_on_the_paper_itself() {
     let stubborn = lib(&[PAPER], model(false)).await.unwrap();
     check(&right, &stubborn, COMPARE).await;
 }
+
+/// The list of all tables can take long (every page is looked at): the answer does not wait for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_does_not_wait_for_the_list_of_all_tables() {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    static ANSWERED: AtomicBool = AtomicBool::new(false);
+    static ASKED: AtomicU32 = AtomicU32::new(0);
+    fn slow(i: Value) -> Value {
+        // The first time it is asked for the headings, when the paper is cut into passages.
+        let first = ASKED.fetch_add(1, Ordering::Relaxed) == 0;
+        for _ in 0..600 {
+            if first || ANSWERED.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        faked()[0].1(i)
+    }
+    let mut instead = faked();
+    instead[0].1 = slow;
+    let plain = Inference::with_backend(Arc::new(
+        Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on("chat.answer", "The report gives its results [1]."),
+    ));
+    let Some(l) = lib_with(&[REPORT], plain, &instead).await else {
+        return;
+    };
+    let started = std::time::Instant::now();
+    let t = ask(&l, "What does Table 2 of the report say?").await;
+    ANSWERED.store(true, Ordering::Relaxed);
+    assert!(ASKED.load(Ordering::Relaxed) > 1, "it was asked for");
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert_eq!(t.answer, "The report gives its results [1].", "{t:?}");
+}

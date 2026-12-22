@@ -24,6 +24,8 @@ const PAGES: usize = 4;
 const PAPERS: usize = 3;
 /// Time for all of it (ms): a page seen for the first time is looked at by the layout model.
 const READ_MS: i64 = 8_000;
+/// Of that, for the list of all tables: on a paper not prepared yet it looks at every page.
+const LIST_MS: i64 = 4_000;
 /// A table longer than this is not shown to the model, only used for the check.
 const SHOWN: usize = 1500;
 
@@ -50,6 +52,11 @@ fn named(question: &str) -> Vec<String> {
         .filter(|n| n.chars().any(|c| c.is_ascii_digit()) || n.chars().all(|c| "IVX".contains(c)))
         .filter(|n| !n.is_empty())
         .collect()
+}
+
+/// Time left until then (ms).
+fn left_of(cx: &Cx, until: i64) -> u64 {
+    u64::try_from(until - cx.clock.now_ms()).unwrap_or(0)
 }
 
 /// Whether text can be of a table: several numbers, or it names one.
@@ -143,8 +150,10 @@ impl Knowledge {
                 let Ok(paper) = item.id.parse::<PaperId>() else {
                     continue;
                 };
+                let input = json!({ "file": item.file });
+                let ms = left_of(cx, until - (READ_MS - LIST_MS));
                 let Ok(all) = self
-                    .call::<Contents>(cx, "document.contents", json!({ "file": item.file }))
+                    .call_within::<Contents>(cx, "document.contents", input, Some(ms))
                     .await
                 else {
                     continue;
@@ -158,7 +167,7 @@ impl Knowledge {
                     // The list of contents names it; its cells come from the object on its page.
                     let page = o.rect.page;
                     let Some(o) = self
-                        .tables_on(cx, &item.file, page)
+                        .tables_on(cx, &item.file, page, until)
                         .await
                         .into_iter()
                         .find(|x| x.number == o.number)
@@ -168,7 +177,7 @@ impl Knowledge {
                     let several = items.len() > 1;
                     let title = if several { head(&item.title, 50) } else { "" };
                     left -= usize::from(
-                        self.add_table(cx, &item.file, paper, title, &o, true, found)
+                        self.add_table(cx, &item.file, paper, title, &o, true, until, found)
                             .await,
                     );
                     read.push((paper, o.id.clone()));
@@ -188,21 +197,25 @@ impl Knowledge {
             if left == 0 || cx.clock.now_ms() > until {
                 return;
             }
-            for o in self.tables_on(cx, &file, page).await {
+            for o in self.tables_on(cx, &file, page, until).await {
                 if left == 0 || read.contains(&(paper, o.id.clone())) {
                     continue;
                 }
-                left -= usize::from(self.add_table(cx, &file, paper, "", &o, false, found).await);
+                left -= usize::from(
+                    self.add_table(cx, &file, paper, "", &o, false, until, found)
+                        .await,
+                );
                 read.push((paper, o.id.clone()));
             }
         }
     }
 
-    async fn tables_on(&self, cx: &Cx, file: &BlobRef, page: u32) -> Vec<DocObject> {
-        self.call::<PageObjects>(
+    async fn tables_on(&self, cx: &Cx, file: &BlobRef, page: u32, until: i64) -> Vec<DocObject> {
+        self.call_within::<PageObjects>(
             cx,
             "document.objects",
             json!({ "file": file, "page": page }),
+            Some(left_of(cx, until)),
         )
         .await
         .map(|p| p.objects)
@@ -223,6 +236,7 @@ impl Knowledge {
         title: &str,
         o: &DocObject,
         always: bool,
+        until: i64,
         found: &mut Vec<Found>,
     ) -> bool {
         let on: Vec<usize> = (0..found.len())
@@ -232,7 +246,11 @@ impl Knowledge {
             return false;
         }
         let input = json!({ "file": file, "object": { "page": o.rect.page, "id": o.id } });
-        let Ok(t) = self.call::<Table>(cx, "document.table", input).await else {
+        let ms = left_of(cx, until);
+        let Ok(t) = self
+            .call_within::<Table>(cx, "document.table", input, Some(ms))
+            .await
+        else {
             return false;
         };
         let Some(t) = cells(&t, o).map(Arc::new) else {
