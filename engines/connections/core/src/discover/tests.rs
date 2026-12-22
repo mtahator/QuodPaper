@@ -655,3 +655,12 @@ fn one_method_under_two_names_links_two_works() {
         "{about:?}"
     );
 }
+
+#[test]
+fn old_arxiv_ids_are_different_works_and_one_doi_is_one() {
+    let arxiv = |a| work_key(None, Some(a), None, "t");
+    assert_ne!(arxiv("solv-int/9701001"), arxiv("solv-int/9701002"));
+    assert_eq!(arxiv("2111.12066v2"), arxiv("arXiv:2111.12066"));
+    let doi = |d| work_key(Some(d), None, None, "t");
+    assert_eq!(doi("https://doi.org/10.1000/A"), doi("10.1000/a"));
+}

@@ -18,6 +18,16 @@ pub fn key(name: &str) -> String {
     words.join(" ")
 }
 
+/// A text as its words, every one in the singular, a space on each side: a name's own `spaced`
+/// form stands in it exactly where the name stands, plural or not.
+#[must_use]
+pub fn spaced(text: &str) -> String {
+    let w: Vec<String> = words(text).iter().map(|x| singular(x)).collect();
+    format!(" {} ", w.join(" "))
+}
+
+// own copy: not `ep_text::fold`. Keys are also node ids kept on disk, and the words of a PDF
+// need their own repairs (loose accents, lost ligatures, "A*").
 /// The words of a text, lower case, accents out; dashes, hyphens, slashes and punctuation split
 /// words; a possessive `'s` is dropped.
 #[must_use]

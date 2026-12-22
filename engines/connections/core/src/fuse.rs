@@ -10,13 +10,14 @@ use ep_connections_contract::{
 };
 
 use crate::names;
+use crate::profile::comparable;
 use crate::registry::Registry;
 use crate::signature::{self, How};
 
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 5;
+pub const FUSE_VERSION: u32 = 6;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -323,9 +324,9 @@ fn equation_as_written(e: &ProfileEquation) -> String {
     } else {
         e.latex.clone()
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = ep_text::squash(&text);
     if text.chars().count() > 90 {
-        format!("{}…", text.chars().take(89).collect::<String>())
+        format!("{}…", ep_text::head(&text, 89))
     } else {
         text
     }
@@ -546,7 +547,7 @@ pub fn mostly_numbers(text: &str) -> bool {
 /// The meaning channel: the highest cosine between the telling paragraphs, and the two.
 #[must_use]
 pub fn meaning(a: &Profile, b: &Profile) -> Option<(f64, usize, usize)> {
-    if a.vectors.is_empty() || b.vectors.is_empty() || a.embedder != b.embedder {
+    if a.vectors.is_empty() || b.vectors.is_empty() || !comparable(a, b) {
         return None;
     }
     let mut best: Option<(f64, usize, usize)> = None;

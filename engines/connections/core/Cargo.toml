@@ -8,6 +8,7 @@ description = "Connections engine core: graph queries, ports and their fakes (pu
 
 [dependencies]
 ep-connections-contract = { path = "../contract" }
+ep-text = { path = "../../../foundation/text" }
 parking_lot.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

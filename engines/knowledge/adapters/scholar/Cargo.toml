@@ -8,6 +8,7 @@ description = "Knowledge engine ScholarSource adapters: OpenAlex, Semantic Schol
 
 [dependencies]
 ep-knowledge-contract = { path = "../../contract" }
+ep-text = { path = "../../../../foundation/text" }
 blake3.workspace = true
 fastrand = "2.5.0"
 futures.workspace = true
