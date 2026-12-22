@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.10.1     Stability: experimental      Tier: T1
+Version: 0.10.2     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -109,7 +109,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 ## Sidecar rules (ADR-005, guideline "the sidecar is hostile-until-proven")
 1. `llama-server` is started from the pinned build in `.natives/llama-cpp-*` (or next to the app), **bound to 127.0.0.1 on a free port**, with a per-launch random API key.
 2. Ready when `/health` answers; at most 60 s; one background warm-up request after the first load of a model (Vulkan's one-time pause).
-3. It is a child of the app and stopped with it (Job Object on Windows); if it stops answering, the next call restarts it once, then fails with `runtime_failed`.
+3. It is a child of the app and stopped with it (Job Object on Windows); if it stops answering, the next call restarts it once, then fails with `runtime_failed`. One that was stopped on purpose (another model took its place, or it was unloaded) stays stopped: a late question, such as the warm-up, fails and does not start it.
 4. Its output is parsed defensively: unknown fields ignored, broken lines skipped, a size limit per answer.
 5. One model at a time (4 GB GPUs). Loading another model replaces the running one.
 6. Started with an 8-bit cache (half the memory; without it when a model cannot), at most 512 MB for texts read before, on the real graphics card when there are two.
@@ -133,6 +133,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 ## Changelog
 - 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
 - 0.10.1 (2026-12-22): the suggestion is the same with and without a graphics card (before: LFM2.5-1.2B without one), and smaller models follow by size alone.
+- 0.10.2 (2026-12-22): a model that was stopped on purpose is not started again by a late question.
 - 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.
