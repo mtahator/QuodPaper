@@ -6,7 +6,8 @@
 //! (`cargo xtask arch-check` keeps it so).
 //!
 //! The pattern for a new use of a model: show evidence (`ep_text::evidence`), ask with a
-//! [`Prompt`] from an asset and a schema, keep only what the evidence bears out.
+//! [`Prompt`] from an asset and a schema, keep only what the evidence bears out;
+//! where code can say what is wrong, let the model correct it once ([`Model::corrected`]).
 #![deny(missing_docs)]
 
 mod marks;
@@ -14,7 +15,9 @@ mod prompt;
 
 use ep_bus::{CommandError, Cx, Link, Recv, Task};
 pub use ep_inference_contract::Sensitivity;
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Stream, commands, errors, events};
+use ep_inference_contract::{
+    LlmRequest, LlmResponse, Message, Role, Stream, commands, errors, events,
+};
 pub use marks::Marked;
 use marks::Marks;
 pub use prompt::{Prompt, PromptError, Prompts};
@@ -64,6 +67,12 @@ impl Ask {
         self
     }
 
+    /// How freely the model words it (0, the default: always the most likely words).
+    pub fn temperature(mut self, t: f32) -> Self {
+        self.0.limits.temperature = t;
+        self
+    }
+
     /// Nobody is waiting: what a person asked goes first.
     pub fn background(mut self, yes: bool) -> Self {
         self.0.background = yes;
@@ -96,6 +105,15 @@ pub struct Said<T> {
     pub value: T,
     /// The model that said it.
     pub model: String,
+}
+
+/// How a model is asked to correct itself.
+#[derive(Debug, Clone, Copy)]
+pub struct Correction<'a> {
+    /// The job, for routing.
+    pub task: &'a str,
+    /// What it is told before the list of what is wrong.
+    pub words: &'a str,
 }
 
 /// The language models, as an engine sees them. Clones share the bus and the marks.
@@ -159,6 +177,55 @@ impl Model {
             value,
             model: said.model,
         })
+    }
+
+    /// Have an answer corrected once. `faults` are what code found wrong in `first`, the answer to
+    /// `ask`; when there are any, they go back to the model with what `say` says of them. The new
+    /// answer is taken when `read` accepts it and fewer faults are left in it. Returns the answer
+    /// that stands with the faults still in it, for the caller to take out.
+    ///
+    /// # Errors
+    /// Only [`CommandError::Cancelled`]: a correction that fails leaves the first answer.
+    pub async fn corrected<F>(
+        &self,
+        cx: &Cx,
+        ask: Ask,
+        how: Correction<'_>,
+        first: String,
+        read: impl Fn(&str) -> Option<String>,
+        faults: impl Fn(&str) -> Vec<F>,
+        say: impl Fn(&F) -> String,
+    ) -> Result<(String, Vec<F>), CommandError> {
+        let wrong = faults(&first);
+        if wrong.is_empty() {
+            return Ok((first, wrong));
+        }
+        let mut req = ask.0;
+        req.task = how.task.to_owned();
+        req.stream = None;
+        req.messages.push(Message {
+            role: Role::Assistant,
+            content: first.clone(),
+        });
+        let mut words = how.words.to_owned();
+        for f in &wrong {
+            words.push_str("\n- ");
+            words.push_str(&say(f));
+        }
+        req.messages.push(Message::user(words));
+        match self.text(cx, Ask(req)).await {
+            Ok(again) => {
+                if let Some(again) = read(&again.content) {
+                    let left = faults(&again);
+                    if left.len() < wrong.len() {
+                        return Ok((again, left));
+                    }
+                }
+            }
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(e) => tracing::info!(%e, task = how.task, "the answer was not corrected"),
+        }
+        Ok((first, wrong))
     }
 
     /// Call `on` with each piece of the answer streamed as `id`, until the task is dropped.

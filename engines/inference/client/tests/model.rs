@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Cx, Permission, Spec, Stability};
-use ep_inference_client::{Ask, Model, Sensitivity, unreadable};
+use ep_inference_client::{Ask, Correction, Model, Sensitivity, unreadable};
 use ep_inference_contract::{LlmRequest, LlmResponse, Usage};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -110,4 +110,48 @@ async fn only_the_tokens_of_its_own_answer_are_forwarded() {
     assert_eq!(rx.recv().await.as_deref(), Some("one "));
     assert_eq!(rx.recv().await.as_deref(), Some("two"));
     assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn an_answer_is_corrected_once_and_the_better_one_stands() {
+    let (_bus, model, asked) = answering("good bad");
+    let correct = |first: &'static str| {
+        let model = model.clone();
+        async move {
+            model
+                .corrected(
+                    &Cx::test(),
+                    Ask::new("t", "s", "q").stream(Some("x".into())),
+                    Correction {
+                        task: "t.correct",
+                        words: "Wrong:",
+                    },
+                    first.into(),
+                    |a| (!a.is_empty()).then(|| a.to_owned()),
+                    |a| vec!["bad"; a.matches("bad").count()],
+                    |f| format!("{f} is wrong"),
+                )
+                .await
+                .unwrap()
+        }
+    };
+    // Nothing wrong: not asked.
+    assert_eq!(correct("good").await, ("good".into(), vec![]));
+    assert!(asked.lock().is_empty());
+    // Fewer faults: the new answer, with what is still wrong in it.
+    assert_eq!(correct("bad bad").await, ("good bad".into(), vec!["bad"]));
+    // As many: the first one stays.
+    assert_eq!(correct("bad").await, ("bad".into(), vec!["bad"]));
+    let asked = asked.lock();
+    assert_eq!(asked.len(), 2, "once each");
+    let last = &asked[0];
+    assert_eq!(
+        (last.task.as_str(), last.stream.is_none()),
+        ("t.correct", true)
+    );
+    assert_eq!(last.messages.len(), 4);
+    assert_eq!(
+        last.messages[3].content,
+        "Wrong:\n- bad is wrong\n- bad is wrong"
+    );
 }

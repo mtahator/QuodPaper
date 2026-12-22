@@ -2,6 +2,18 @@
 //! what it was shown.
 
 use std::collections::HashSet;
+use std::ops::Range;
+
+/// A number in a text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Number {
+    /// In one spelling (see [`numbers`]).
+    pub spelled: String,
+    /// What it is worth; `None` for a name with two points ("2.7.10").
+    pub value: Option<f64>,
+    /// Where it stands (bytes), its power of ten included, its sign not.
+    pub at: Range<usize>,
+}
 
 /// The numbers of a text, in order, in one spelling: `1,234.50` → `1234.5`, `0,25` → `0.25`,
 /// `6.99 × 10⁻³` and `6.99E-03` → `6.99e-3`, `۲۵` → `25`, `53%` → `53`.
@@ -10,6 +22,14 @@ use std::collections::HashSet;
 /// number: whether a dash is a minus cannot be told from the text of a PDF.
 #[must_use]
 pub fn numbers(text: &str) -> Vec<String> {
+    scan(text).into_iter().map(|n| n.spelled).collect()
+}
+
+/// The numbers of a text with their values and places.
+#[must_use]
+pub fn scan(text: &str) -> Vec<Number> {
+    let at: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    let byte = |i: usize| at.get(i).copied().unwrap_or(text.len());
     let c: Vec<char> = text.chars().map(western).collect();
     let digit = |i: usize| c.get(i).is_some_and(char::is_ascii_digit);
     let (mut out, mut i) = (vec![], 0);
@@ -26,17 +46,28 @@ pub fn numbers(text: &str) -> Vec<String> {
             continue;
         }
         let body: String = c[start..i].iter().collect();
-        let mut parts = spelled(&body);
+        let mut from = start;
+        let first = out.len();
+        for (part, len) in spelled(&body) {
+            out.push(Number {
+                value: part.parse().ok(),
+                spelled: part,
+                at: byte(from)..byte(from + len),
+            });
+            from += len + 1;
+        }
         if let Some((power, end)) = exponent(&c, i) {
             i = end;
-            if power != 0
-                && let Some(last) = parts.last_mut()
+            if out.len() > first
+                && let Some(last) = out.last_mut()
             {
-                last.push('e');
-                last.push_str(&power.to_string());
+                last.at.end = byte(end);
+                if power != 0 {
+                    last.spelled = format!("{}e{power}", last.spelled);
+                    last.value = last.spelled.parse().ok();
+                }
             }
         }
-        out.append(&mut parts);
     }
     out
 }
@@ -63,8 +94,8 @@ fn western(c: char) -> char {
     char::from_digit(u32::from(c) - base, 10).unwrap_or(c)
 }
 
-/// Digits with points and commas as numbers in one spelling.
-fn spelled(s: &str) -> Vec<String> {
+/// Digits with points and commas as numbers in one spelling, each with its length as written.
+fn spelled(s: &str) -> Vec<(String, usize)> {
     let commas = s.matches(',').count();
     // Commas before groups of three digits group them ("1,234.5").
     let whole = s.split('.').next().unwrap_or(s);
@@ -75,14 +106,14 @@ fn spelled(s: &str) -> Vec<String> {
             .enumerate()
             .all(|(k, p)| if k == 0 { p.len() <= 3 } else { p.len() == 3 });
     if commas == 0 || grouped {
-        return vec![one(&s.replace(',', ""))];
+        return vec![(one(&s.replace(',', "")), s.len())];
     }
     if commas == 1 && !s.contains('.') {
         // One comma otherwise is a decimal comma.
-        return vec![one(&s.replace(',', "."))];
+        return vec![(one(&s.replace(',', ".")), s.len())];
     }
     // A list without spaces ("[3,4,12]").
-    s.split(',').map(one).collect()
+    s.split(',').map(|p| (one(p), p.len())).collect()
 }
 
 /// Without the zeros that say nothing. A name with two points ("2.7.10") stays as written.
@@ -210,6 +241,17 @@ mod tests {
             missing("the error is 6.99", "an error of 6.99e-3"),
             ["6.99"]
         );
+    }
+
+    #[test]
+    fn a_number_has_its_value_and_its_place() {
+        let t = "é 1,234.5 of [3,14,15] at ۳٫۵ × 10^{-2}!";
+        let n = scan(t);
+        let places: Vec<&str> = n.iter().map(|n| &t[n.at.clone()]).collect();
+        assert_eq!(places, ["1,234.5", "3", "14", "15", "۳٫۵ × 10^{-2}"]);
+        let values: Vec<f64> = n.iter().filter_map(|n| n.value).collect();
+        assert_eq!(values, [1234.5, 3.0, 14.0, 15.0, 0.035]);
+        assert_eq!(scan("2.7.10")[0].value, None);
     }
 
     #[test]

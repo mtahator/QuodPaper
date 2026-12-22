@@ -66,22 +66,40 @@ pub struct Evidence {
     pub text: String,
 }
 
-/// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`.
+/// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
+/// the numbers that fitted. Only those may be cited: what was left out, the model never saw.
+///
+/// Pieces from number `wanted` on (what the model asked for, a table the question names) go
+/// before the first ones when not all fit, up to two thirds of the room.
 #[must_use]
-pub fn evidence_block(ev: &[Evidence], several_papers: bool) -> String {
-    let mut out = String::new();
-    for e in ev {
-        let line = if several_papers {
+pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (String, Vec<u32>) {
+    let line = |e: &Evidence| {
+        if several_papers {
             format!("[{}] ({}, p. {}) {}\n", e.n, e.paper_title, e.page, e.text)
         } else {
             format!("[{}] (p. {}) {}\n", e.n, e.page, e.text)
-        };
-        if out.len() + line.len() > EVIDENCE_CHARS {
-            break;
         }
-        out.push_str(&line);
-    }
-    out
+    };
+    let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
+    let mut used = 0;
+    let mut shown: Vec<u32> = vec![];
+    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, room: usize| {
+        for (n, l) in from {
+            if !shown.contains(n) && used + l.len() <= room {
+                used += l.len();
+                shown.push(*n);
+            }
+        }
+    };
+    take(
+        &mut lines.iter().filter(|(n, _)| *n >= wanted),
+        EVIDENCE_CHARS * 2 / 3,
+    );
+    take(&mut lines.iter(), EVIDENCE_CHARS);
+    let kept = lines.iter().filter(|(n, _)| shown.contains(n));
+    let text = kept.map(|(_, l)| l.as_str()).collect();
+    shown.sort_unstable();
+    (text, shown)
 }
 
 /// The numbers an answer cites: `[3]`, `[2, 5]`, `[2-4]`, `[2–4]`, in order, each once.
@@ -447,6 +465,29 @@ mod tests {
         );
         assert_eq!(cites("See Fig. [a] and [ ].").len(), 0);
         assert_eq!(without_cites("It rose by 5% [2]."), "It rose by 5%.");
+    }
+
+    #[test]
+    fn what_was_asked_for_is_shown_when_not_all_fits() {
+        let piece = |n: u32, len: usize| Evidence {
+            n,
+            paper_title: String::new(),
+            page: 1,
+            text: "x".repeat(len),
+        };
+        let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
+        let (text, shown) = evidence_block(&first, false, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5]);
+        assert!(text.len() <= EVIDENCE_CHARS && text.starts_with("[1] (p. 1) "));
+        // Found because the model asked: shown, in the order of the numbers.
+        let mut more = first.clone();
+        more.push(piece(9, 500));
+        let (text, shown) = evidence_block(&more, false, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5, 9]);
+        assert!(text.contains("\n[9] ("));
+        // A long one does not hide the shorter ones after it.
+        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9);
+        assert_eq!(shown, [2]);
     }
 
     #[test]

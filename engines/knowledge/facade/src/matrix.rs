@@ -119,7 +119,7 @@ impl Knowledge {
                 Message::user(format!("Question: {asked}")),
             ],
         );
-        req.sensitivity = self.marks.of(cx);
+        req.sensitivity = self.model.sensitivity(cx);
         req.data = Some(data);
         req.schema = Some(schema);
         req.limits.max_tokens = 400;

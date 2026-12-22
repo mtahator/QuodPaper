@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
-use ep_bus::{CommandError, Cx, Envelope};
+use ep_bus::{CommandError, Cx, Envelope, Task};
 use ep_document_contract::SearchResult as DocResult;
-use ep_inference_contract::{LlmRequest, LlmResponse, Message, Role as Who, Stream as LlmStream};
+use ep_inference_client::{Ask, Correction};
+use ep_inference_contract::{Message, Role as Who};
 use ep_knowledge_contract::{
     Chat, ChatInfo, ChatMode, ChatRequest, ChatStep, ChatTurn, Chatting, Cite, OutsideSource,
     PaperId, Passage, PassageSearch, QuickReadRequest, Role, ScholarName, ScholarSearch, Scope,
@@ -820,6 +821,8 @@ impl Knowledge {
         // The sections a question names were read: they hold the answer, so the model answers
         // without looking further (each look reads every passage again).
         let rounds = if read_sections { 0 } else { TOOLS };
+        // What is found from here on was asked for: it is shown before the first passages.
+        let wanted = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
         for _ in 0..rounds {
             // Nothing in the papers, only web texts: straight to the answer.
             if found.is_empty() || cx.clock.now_ms() - started > LOOK_MS {
@@ -828,19 +831,12 @@ impl Knowledge {
             let mut msgs = vec![Message::system(STEP_SYSTEM)];
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
-            let mut req = LlmRequest::new("chat.step", msgs);
-            req.sensitivity = self.marks.of(cx);
-            req.data = Some(evidence_block(&evs(&found), several));
-            req.schema = Some(step_schema());
-            req.limits.max_tokens = 200;
-            req.limits.temperature = 0.0;
-            let reply: Result<LlmResponse, _> = self
-                .call(
-                    cx,
-                    "inference.complete",
-                    serde_json::to_value(&req).unwrap_or_default(),
-                )
-                .await;
+            let (data, _) = evidence_block(&evs(&found), several, wanted);
+            let ask = Ask::messages("chat.step", msgs)
+                .data(data)
+                .schema(step_schema())
+                .tokens(200);
+            let reply = self.model.text(cx, ask).await;
             let out = match reply {
                 Ok(s) => s,
                 // Stopped while looking: kept as stopped, with nothing said.
@@ -957,25 +953,13 @@ impl Knowledge {
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
-        let mut req = LlmRequest::new("chat.answer", msgs);
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(format!(
-            "{}{}",
-            evidence_block(&tables::shown(&found), several),
-            web_block(&web)
-        ));
-        req.limits.max_tokens = 600;
-        req.limits.temperature = 0.1;
-        req.stream = sid.map(|s| LlmStream {
-            id: format!("{s}:answer"),
-        });
-        let reply: Result<LlmResponse, _> = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await;
+        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted);
+        let ask = Ask::messages("chat.answer", msgs)
+            .data(format!("{data}{}", web_block(&web)))
+            .tokens(600)
+            .temperature(0.1)
+            .stream(sid.map(|s| format!("{s}:answer")));
+        let reply = self.model.text(cx, ask.clone()).await;
         let out = match reply {
             Ok(s) => s,
             Err(CommandError::Cancelled) => {
@@ -998,7 +982,7 @@ impl Knowledge {
         turn.model = Some(out.model);
         // 5. Checked by code.
         self.say_chat(cx, sid, &chat.id, ChatStep::Checking, None, None);
-        let mut answer = without_closing_refusal(out.content.trim());
+        let answer = without_closing_refusal(out.content.trim());
         if refuses(&answer) {
             turn.answer = NOT_SAID.into();
             turn.status = TurnStatus::CannotAnswer;
@@ -1007,17 +991,21 @@ impl Knowledge {
             }
             return self.finish(cx, sid, chat, turn, papers).await;
         }
-        let by_n = |n: u32| found.iter().find(|f| f.ev.n == n);
+        // Only what the model was shown can be cited and counts as a source.
+        let shown: Vec<&Found> = found.iter().filter(|f| seen.contains(&f.ev.n)).collect();
+        let by_n = |n: u32| shown.iter().find(|f| f.ev.n == n).copied();
         let web_n = |n: u32| web.iter().find(|w| w.n == n);
-        let seen = tables::shown(&found);
+        let texts = tables::shown(&found);
         let text_of = |n: u32| {
-            seen.iter()
+            texts
+                .iter()
+                .filter(|e| seen.contains(&e.n))
                 .find(|e| e.n == n)
                 .map(|e| e.text.clone())
                 .or_else(|| web_n(n).map(|w| w.text.clone()))
         };
         let source = |ns: &[u32]| {
-            let from: Vec<&Found> = found
+            let from: Vec<&&Found> = shown
                 .iter()
                 .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
                 .collect();
@@ -1025,48 +1013,34 @@ impl Knowledge {
             let tables = from.iter().flat_map(|f| f.tables.iter().map(Arc::as_ref));
             (texts.join("\n"), tables.collect())
         };
-        let mut faults = table_faults(&answer, &source);
         // What the cells contradict goes back to the model once, with what they say.
-        if !faults.is_empty() {
-            req.task = "chat.correct".into();
-            req.stream = None;
-            req.messages.push(Message {
-                role: Who::Assistant,
-                content: answer.clone(),
-            });
-            let list: Vec<String> = faults
-                .iter()
-                .map(|f| format!("- \"{}\" - {}", f.sentence.trim(), f.why))
-                .collect();
-            req.messages.push(Message::user(format!(
-                "{}\n{}",
-                tables::CORRECT,
-                list.join("\n")
-            )));
-            let again: Result<LlmResponse, _> = self
-                .call(
-                    cx,
-                    "inference.complete",
-                    serde_json::to_value(&req).unwrap_or_default(),
-                )
-                .await;
-            match again {
-                Ok(a) => {
-                    let a = without_closing_refusal(a.content.trim());
-                    let left = table_faults(&a, &source);
-                    if !a.is_empty() && !refuses(&a) && left.len() < faults.len() {
-                        (answer, faults) = (a, left);
-                    }
-                }
-                Err(CommandError::Cancelled) => {
-                    turn.answer = answer;
-                    turn.status = TurnStatus::Stopped;
-                    let _ = self.finish(cx, sid, chat, turn, papers).await;
-                    return Err(CommandError::Cancelled);
-                }
-                Err(e) => tracing::info!(%e, "the answer was not corrected"),
+        let corrected = self
+            .model
+            .corrected(
+                cx,
+                ask,
+                Correction {
+                    task: "chat.correct",
+                    words: tables::CORRECT,
+                },
+                answer.clone(),
+                |a| {
+                    let a = without_closing_refusal(a.trim());
+                    (!a.is_empty() && !refuses(&a)).then_some(a)
+                },
+                |a| table_faults(a, &source),
+                |f| format!("\"{}\" - {}", f.sentence.trim(), f.why),
+            )
+            .await;
+        let (answer, faults) = match corrected {
+            Ok(r) => r,
+            Err(e) => {
+                turn.answer = answer;
+                turn.status = TurnStatus::Stopped;
+                let _ = self.finish(cx, sid, chat, turn, papers).await;
+                return Err(e);
             }
-        }
+        };
         let checked = check_answer(&answer, &text_of, &faults);
         let named = cites(&answer);
         turn.cites = named
@@ -1154,26 +1128,16 @@ impl Knowledge {
             return;
         }
         let data = abstracts(&read);
-        let mut req = LlmRequest::new(
+        let ask = Ask::new(
             "chat.outside",
-            vec![
-                Message::system(OUTSIDE_SYSTEM),
-                Message::user(format!("Question: {}", turn.question)),
-            ],
-        );
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(data);
-        req.limits.max_tokens = 220;
-        req.limits.temperature = 0.1;
+            OUTSIDE_SYSTEM,
+            format!("Question: {}", turn.question),
+        )
+        .data(data)
+        .tokens(220)
+        .temperature(0.1);
         self.say_chat(cx, sid, chat, ChatStep::Answering, None, None);
-        let Ok(out) = self
-            .call::<LlmResponse>(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await
-        else {
+        let Ok(out) = self.model.text(cx, ask).await else {
             return;
         };
         let answer = out.content.trim().to_string();
@@ -1258,37 +1222,29 @@ impl Knowledge {
         sid: Option<&str>,
         chat: &str,
         text: &Arc<Mutex<String>>,
-    ) -> Option<super::Forward> {
+    ) -> Option<Task> {
         let sid = sid?.to_string();
-        let mut sub = self.bus().ok()?.events().subscribe("inference.token");
-        let bus = self.bus.read().clone();
-        let clock = cx.clock.clone();
+        let (link, cx) = (self.model.link().clone(), cx.clone());
         let (text, chat) = (text.clone(), chat.to_string());
-        let llm = format!("{sid}:answer");
-        Some(super::Forward(tokio::spawn(async move {
-            while let ep_bus::Recv::Event(e) = sub.recv().await {
-                if e.data["id"] != llm.as_str() {
-                    continue;
-                }
+        let id = format!("{sid}:answer");
+        self.model
+            .tokens(id, move |more| {
                 let now = {
                     let mut t = text.lock();
-                    t.push_str(e.data["text"].as_str().unwrap_or_default());
+                    t.push_str(more);
                     t.clone()
                 };
-                if let Some(bus) = bus.upgrade() {
-                    let c = Chatting {
-                        id: sid.clone(),
-                        chat: chat.clone(),
-                        step: ChatStep::Answering,
-                        text: Some(now),
-                        detail: None,
-                        turn: None,
-                    };
-                    bus.events()
-                        .publish(events::CHATTING, json!(c), clock.now_ms());
-                }
-            }
-        })))
+                let c = Chatting {
+                    id: sid.clone(),
+                    chat: chat.clone(),
+                    step: ChatStep::Answering,
+                    text: Some(now),
+                    detail: None,
+                    turn: None,
+                };
+                link.publish(&cx, events::CHATTING, json!(c));
+            })
+            .ok()
     }
 
     /// Keep the turn in its chat and say it is done.

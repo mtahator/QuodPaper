@@ -70,44 +70,13 @@ impl Piece {
     }
 }
 
-/// Sentences of a text. Not cut after "Fig.", "e.g.", initials or inside numbers.
+/// Sentences of a text ([`ep_text::sentences`]), white space made one.
 #[must_use]
 pub fn sentences(text: &str) -> Vec<String> {
-    const NOT_END: [&str; 16] = [
-        "fig", "figs", "eq", "eqs", "ref", "refs", "sec", "e.g", "i.e", "et al", "al", "vs", "cf",
-        "no", "dr", "approx",
-    ];
-    let t = squash(text);
-    let chars: Vec<char> = t.chars().collect();
-    let (mut out, mut start) = (vec![], 0);
-    for i in 0..chars.len() {
-        if !matches!(chars[i], '.' | '!' | '?') {
-            continue;
-        }
-        let next_ok = chars.get(i + 1).is_none_or(|c| c.is_whitespace())
-            && chars.get(i + 2).is_none_or(|c| {
-                c.is_uppercase() || c.is_ascii_digit() || *c == '(' || !c.is_ascii()
-            });
-        let before: String = chars[start..i].iter().collect();
-        let last = before
-            .rsplit([' ', '('])
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
-        let short = last.chars().count() == 1 && last.chars().all(char::is_alphabetic);
-        if next_ok && !short && !NOT_END.contains(&last.as_str()) {
-            let s: String = chars[start..=i].iter().collect();
-            if !s.trim().is_empty() {
-                out.push(s.trim().to_string());
-            }
-            start = i + 1;
-        }
-    }
-    let rest: String = chars[start..].iter().collect();
-    if !rest.trim().is_empty() {
-        out.push(rest.trim().to_string());
-    }
-    out
+    ep_text::sentences(text)
+        .into_iter()
+        .map(|r| squash(&text[r]))
+        .collect()
 }
 
 /// What a heading says its section does.

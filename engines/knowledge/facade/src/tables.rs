@@ -153,6 +153,8 @@ impl Knowledge {
                 let input = json!({ "file": item.file });
                 let ms = left_of(cx, until - (READ_MS - LIST_MS));
                 let Ok(all) = self
+                    .model
+                    .link()
                     .call_within::<Contents>(cx, "document.contents", input, Some(ms))
                     .await
                 else {
@@ -211,18 +213,20 @@ impl Knowledge {
     }
 
     async fn tables_on(&self, cx: &Cx, file: &BlobRef, page: u32, until: i64) -> Vec<DocObject> {
-        self.call_within::<PageObjects>(
-            cx,
-            "document.objects",
-            json!({ "file": file, "page": page }),
-            Some(left_of(cx, until)),
-        )
-        .await
-        .map(|p| p.objects)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|o| o.kind == ObjectKind::Table)
-        .collect()
+        self.model
+            .link()
+            .call_within::<PageObjects>(
+                cx,
+                "document.objects",
+                json!({ "file": file, "page": page }),
+                Some(left_of(cx, until)),
+            )
+            .await
+            .map(|p| p.objects)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|o| o.kind == ObjectKind::Table)
+            .collect()
     }
 
     /// Give a table to the passages that lie on it; with `always`, as evidence of its own when
@@ -248,6 +252,8 @@ impl Knowledge {
         let input = json!({ "file": file, "object": { "page": o.rect.page, "id": o.id } });
         let ms = left_of(cx, until);
         let Ok(t) = self
+            .model
+            .link()
             .call_within::<Table>(cx, "document.table", input, Some(ms))
             .await
         else {

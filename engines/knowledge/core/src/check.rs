@@ -7,42 +7,10 @@ use crate::{content, head, is_stop, squash, stem, words};
 /// Share of a summary's content words that must stand in its source.
 pub const GROUNDED: f32 = 0.6;
 
-/// Numbers of a text in one spelling: `1,234.50` → `1234.5`, `53%` → `53`.
+/// Numbers of a text, each once, in one spelling ([`ep_text::numbers`]).
 #[must_use]
-#[allow(clippy::many_single_char_names)] // a small scanner
 pub fn numbers(s: &str) -> HashSet<String> {
-    let c: Vec<char> = s.chars().collect();
-    let (mut out, mut i) = (HashSet::new(), 0);
-    while i < c.len() {
-        if !c[i].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < c.len()
-            && (c[i].is_ascii_digit()
-                || (matches!(c[i], '.' | ',') && c.get(i + 1).is_some_and(char::is_ascii_digit)))
-        {
-            i += 1;
-        }
-        // A digit inside a word (CO2, E5, H2O) is part of the word, not a number.
-        if start > 0 && c[start - 1].is_alphabetic() {
-            continue;
-        }
-        let t: String = c[start..i].iter().filter(|x| **x != ',').collect();
-        let t = if t.contains('.') {
-            t.trim_end_matches('0').trim_end_matches('.').to_string()
-        } else {
-            t
-        };
-        let z = t.trim_start_matches('0');
-        out.insert(if z.is_empty() || z.starts_with('.') {
-            format!("0{z}")
-        } else {
-            z.to_string()
-        });
-    }
-    out
+    ep_text::numbers::numbers(s).into_iter().collect()
 }
 
 /// The names a text is about: words written with a capital inside a sentence (not its first
@@ -259,7 +227,7 @@ mod tests {
                 "The relative error for the Schrödinger equation is 6.99e-3.",
                 source
             ),
-            ["6.99"]
+            ["6.99e-3"]
         );
         let none: [&str; 0] = [];
         assert_eq!(

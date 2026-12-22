@@ -380,43 +380,25 @@ fn same(a: &str, b: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-/// The numbers of a text in order, with their place.
+/// The numbers of a text in order, with their place in characters and their sign.
 fn nums(text: &[char]) -> Vec<Num> {
-    let (mut out, mut i) = (vec![], 0);
-    while i < text.len() {
-        if !text[i].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < text.len()
-            && (text[i].is_ascii_digit()
-                || (matches!(text[i], '.' | ',')
-                    && text.get(i + 1).is_some_and(char::is_ascii_digit)))
-        {
-            i += 1;
-        }
-        if start > 0 && text[start - 1].is_alphabetic() {
-            continue;
-        }
-        let raw: String = text[start..i].iter().collect();
-        let (Some(said), Ok(value)) = (
-            numbers(&raw).into_iter().next(),
-            raw.replace(',', "").parse::<f64>(),
-        ) else {
-            continue;
-        };
-        let minus = start > 0
-            && matches!(text[start - 1], '-' | '−')
-            && (start < 2 || !text[start - 2].is_alphanumeric());
-        out.push(Num {
-            said,
-            value: if minus { -value } else { value },
-            start,
-            end: i,
-        });
-    }
-    out
+    let s: String = text.iter().collect();
+    let at = |byte: usize| s[..byte].chars().count();
+    ep_text::numbers::scan(&s)
+        .into_iter()
+        .filter_map(|n| {
+            let (start, value) = (at(n.at.start), n.value?);
+            let minus = start > 0
+                && matches!(text[start - 1], '-' | '−')
+                && (start < 2 || !text[start - 2].is_alphanumeric());
+            Some(Num {
+                said: n.spelled,
+                value: if minus { -value } else { value },
+                start,
+                end: at(n.at.end),
+            })
+        })
+        .collect()
 }
 
 /// Whether a text between a name and a number ends what is said of the name: a comma, semicolon

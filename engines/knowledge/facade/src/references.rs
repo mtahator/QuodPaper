@@ -204,7 +204,7 @@ impl Knowledge {
         cx: &Cx,
         papers: Option<Vec<PaperId>>,
         files: Vec<String>,
-    ) -> crate::sensitivity::Marked {
+    ) -> ep_inference_client::Marked {
         let local_only = self
             .sensitivity_answer(cx, SensitivityRequest { papers, files })
             .await
@@ -214,7 +214,7 @@ impl Knowledge {
         } else {
             Sensitivity::Any
         };
-        self.marks.set(cx, s)
+        self.model.mark(cx, s)
     }
 
     /// The text of these papers must stay here: the app is air-gapped, or one of them is kept
@@ -244,7 +244,7 @@ impl Knowledge {
 
     /// This call may send text off this computer (web, scholarly sources).
     pub(crate) fn may_go_out(&self, cx: &Cx) -> bool {
-        self.network_setting().allowed && self.marks.of(cx) == Sensitivity::Any
+        self.network_setting().allowed && self.model.sensitivity(cx) == Sensitivity::Any
     }
 
     pub(crate) fn set_network(&self, s: NetworkSetting) -> Result<NetworkSetting, CommandError> {
@@ -292,7 +292,7 @@ impl Knowledge {
             .fetch
             .clone()
             .ok_or_else(|| failed(errors::NETWORK_OFF, "no network here"))?;
-        let bus = self.bus.read().clone();
+        let link = self.model.link().clone();
         let me = self.me.read().clone();
         let on: OnEntry = Arc::new(move |e: &NetworkEntry| {
             if let Some(k) = me.upgrade() {
@@ -302,7 +302,7 @@ impl Knowledge {
                     n.log.pop_front();
                 }
             }
-            if let Some(b) = bus.upgrade() {
+            if let Ok(b) = link.bus() {
                 b.events().publish(events::NETWORK, json!(e), e.at_ms);
             }
         });
@@ -399,7 +399,7 @@ impl Knowledge {
             return Ok(offline);
         }
         let _mark = self.mark(cx, Some(vec![i.paper]), vec![]).await;
-        if self.marks.of(cx) != Sensitivity::Any {
+        if self.model.sensitivity(cx) != Sensitivity::Any {
             return Err(failed(
                 errors::NETWORK_OFF,
                 "this paper is kept offline: its references are not looked up",

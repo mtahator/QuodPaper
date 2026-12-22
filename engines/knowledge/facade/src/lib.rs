@@ -11,7 +11,6 @@ mod passages;
 mod provenance;
 mod reading;
 mod references;
-mod sensitivity;
 mod tables;
 mod terms;
 
@@ -19,7 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
+use ep_inference_client::Model;
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
@@ -40,21 +40,11 @@ use digest::{GAVE_WAY, Item};
 /// How often the battery is looked at again.
 const BATTERY_LOOK: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// A task that ends with its owner.
-pub(crate) struct Forward(tokio::task::JoinHandle<()>);
-
-impl Drop for Forward {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 /// The engine.
 #[derive(Default)]
 pub struct Knowledge {
-    bus: RwLock<Weak<Bus>>,
-    /// Where each call's text may go.
-    marks: sensitivity::Marks,
+    /// The bus, and the language models on it.
+    model: Model,
     status: Mutex<DigestStatus>,
     stop: Mutex<Option<CancellationToken>>,
     /// Papers whose digest is made anew when their turn comes.
@@ -116,10 +106,7 @@ impl Knowledge {
     }
 
     pub(crate) fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
+        self.model.link().bus()
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
@@ -129,29 +116,7 @@ impl Knowledge {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
-        self.call_within(cx, command, input, None).await
-    }
-
-    /// The same, given up after `ms`.
-    pub(crate) async fn call_within<T: DeserializeOwned>(
-        &self,
-        cx: &Cx,
-        command: &str,
-        input: Value,
-        ms: Option<u64>,
-    ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let mut env = Envelope::new(command, input);
-        env.deadline_ms = ms;
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
+        self.model.link().call(cx, command, input).await
     }
 
     /// Papers of the library.
@@ -537,7 +502,7 @@ impl Knowledge {
     /// Duplicate names.
     #[allow(clippy::too_many_lines)] // one entry per command
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         *self.me.write() = Arc::downgrade(self);
         macro_rules! reg {
             ($name:expr, $summary:expr, $perm:expr, |$me:ident, $cx:ident, $i:ident: $t:ty| $body:expr) => {{
