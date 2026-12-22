@@ -300,7 +300,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             </Show>
             <Show when={p.turn.status === "unsupported" && !p.turn.model}>
               {" "}
-              <button type="button" class="link" onClick={() => setSettingsOpen(true)}>
+              <button type="button" class="link-button" onClick={() => setSettingsOpen(true)}>
                 {t("explain.open_settings")}
               </button>
             </Show>
@@ -561,7 +561,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </Button>
             }
           >
-            <input class="field" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
+            <input class="ep-input" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
           </Dialog>
         )}
       </Show>
