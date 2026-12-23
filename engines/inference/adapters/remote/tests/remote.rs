@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use ep_inference_contract::{LlmRequest, Message, ServerKind};
 use ep_inference_core::{InferenceBackend, prepare};
 use ep_inference_remote::http::{Client, Sent};
-use ep_inference_remote::{Remote, Target, list_models};
+use ep_inference_remote::{Remote, Target, anthropic_body, list_models, openai_body};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -84,6 +84,20 @@ fn answer(head: &str) -> (u16, &'static str, String) {
     (404, "application/json", "{}".into())
 }
 
+/// What a server that fails while it answers has said by then.
+fn breaks(asked: &str, time: usize) -> Option<String> {
+    let failed = r#"{"error":{"message":"upstream stream failed"}}"#;
+    if asked.contains("model-fails-late") {
+        let piece = r#"{"choices":[{"delta":{"content":"Hel"}}]}"#;
+        return Some(sse(&[piece, failed]));
+    }
+    let once = asked.contains("model-fails-once") && time == 1;
+    if once || asked.contains("model-fails-always") {
+        return Some(sse(&[failed]));
+    }
+    (asked.contains("model-hangs-up") && time == 1).then(String::new)
+}
+
 /// A stand-in server on this computer; returns its address and what it was sent.
 async fn server() -> (String, Arc<Mutex<Vec<String>>>) {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -139,6 +153,8 @@ async fn server() -> (String, Arc<Mutex<Vec<String>>>) {
                         "application/json",
                         r#"{"error":{"message":"busy"}}"#.into(),
                     )
+                } else if let Some(broken) = breaks(&whole, before) {
+                    (200, "text/event-stream", broken)
                 } else {
                     answer(&whole)
                 };
@@ -237,6 +253,19 @@ async fn the_check_of_a_model_that_takes_all_leaves_nothing_out_and_a_wrong_key_
     assert_eq!(r.check().await.unwrap_err(), "HTTP 401: invalid key");
 }
 
+#[test]
+fn a_structured_answer_has_room_on_a_server() {
+    let mut req = LlmRequest::new("chat.step", vec![Message::user("Hi")]);
+    req.limits.max_tokens = 200;
+    let sent = |req: &LlmRequest| {
+        let p = prepare(req);
+        [openai_body("m", &p).0, anthropic_body("m", &p)].map(|b| b["max_tokens"].as_u64())
+    };
+    assert_eq!(sent(&req), [Some(200); 2]);
+    req.schema = Some(serde_json::json!({ "type": "object" }));
+    assert_eq!(sent(&req), [Some(2000); 2]);
+}
+
 #[tokio::test]
 async fn a_busy_server_is_asked_again() {
     let (address, seen) = server().await;
@@ -245,6 +274,34 @@ async fn a_busy_server_is_asked_again() {
     let p = prepare(&LlmRequest::new("chat.answer", vec![Message::user("Hi")]));
     let c = r.complete(&p, &|_| {}, &|| false).await.unwrap();
     assert_eq!((c.text.as_str(), seen.lock().unwrap().len()), ("Hello", 2));
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_off_before_its_first_word_is_asked_for_once_more() {
+    let p = prepare(&LlmRequest::new("chat.answer", vec![Message::user("Hi")]));
+    let ask = async |model: &str| {
+        let (address, seen) = server().await;
+        let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+        r.model = model.into();
+        let shown = Mutex::new(String::new());
+        let said = r
+            .complete(&p, &|t| shown.lock().unwrap().push_str(t), &|| false)
+            .await
+            .map(|c| c.text)
+            .map_err(|e| e.to_string());
+        let times = seen.lock().unwrap().len();
+        (said, shown.into_inner().unwrap(), times)
+    };
+    for model in ["model-fails-once", "model-hangs-up"] {
+        let whole = (Ok("Hello".to_string()), "Hello".to_string(), 2);
+        assert_eq!(ask(model).await, whole, "{model}");
+    }
+    let (said, _, times) = ask("model-fails-always").await;
+    assert!(said.unwrap_err().contains("upstream stream failed") && times == 2);
+    // Its beginning was shown already: a second answer would not go on from there.
+    let (said, shown, times) = ask("model-fails-late").await;
+    assert!(said.is_err());
+    assert_eq!((shown.as_str(), times), ("Hel", 1));
 }
 
 #[tokio::test]
