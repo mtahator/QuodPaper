@@ -1,0 +1,125 @@
+# Passages that keep their meaning whole
+
+Status: **draft for review, 2026-12-23**. Nothing is built.
+
+A paper is cut into passages of about 700 characters. Search finds passages, the model reads them, and
+an answer cites them. A passage that stops in the middle of a sentence, an equation or a table loses
+its meaning in all three.
+
+## 1. The rule
+
+- A passage ends where a thought ends: best after a paragraph, else after a sentence. Never inside a
+  sentence, an equation or a table row.
+- What explains stays with what is explained: an equation with the sentence before it and the "where …"
+  after it, a table with its caption and header, a heading with its text.
+- Size is a wish, wholeness is the rule: 400 to 1 000 characters, aiming at 700.
+- The text stays the paper's own, word for word, so that a cite can still be shown on its page.
+
+## 2. Today
+
+`engines/knowledge/core/src/split.rs` (sections) and `passage.rs` (passages). Whole sentences are gathered
+until 700 characters are reached; the last one is repeated in the next passage. "Fig. 3" and "et al." end
+no sentence. 13 sample papers, 947 passages, counted by a script, so about:
+
+| What | Found | Why |
+|---|---|---|
+| Passages that stop in the middle of something | 26 | sentences are found page by page, so one that runs over a page end is cut there; tables and code have no full stops |
+| … of these beside a formula | 8 | an equation is plain text to the splitter |
+| Tables cut in two | 7 | the second half has no header |
+| Passages over 1 500 characters | 11 | a table without full stops is one long "sentence" |
+| Next passage starts with the last sentence again | 569 of 684 | works; a sentence of 350 characters or more is not repeated |
+
+Two more, not counted: paragraphs are not looked at at all, and a page number can stand in the middle of a
+sentence ("… for each level of sensor noise 22 Figure 8"). Running heads and feet are already taken out, but
+some are missed. The contract of Knowledge says that a sentence is never cut; at the end of a page that is
+not true today.
+
+The search model reads at most 512 tokens. `fix/long-passages` keeps one long passage from costing a paper
+all its vectors, but the end of that passage is still not seen by the search by meaning.
+
+## 3. One home
+
+No new engine and no new model.
+
+- **Document** already knows where paragraphs, equations, captions, lists and tables are
+  (`document.objects`), the rows of a table (`document.table`) and running heads and feet
+  (`document.furniture`). Knowledge only has to ask.
+- **Knowledge** cuts: `core/src/split.rs` and `passage.rs` stay the only place, pure and without a model.
+- Without the layout model, or before a paper is prepared, text rules do what they can (section 4, "By
+  text alone"). Search never waits for the preparation.
+
+## 4. How a paper is cut
+
+1. **Join the pages.** Heads and feet are taken out first, as now, and the page numbers that are missed today. When a page ends without the end
+   of a sentence, the text goes on with the first body text of the next page. A figure or table that
+   stands between the two is set aside and becomes a passage of its own.
+2. **Make blocks.** Each block is a paragraph, an equation, a table, a caption, a list or code.
+3. **Bind.** An equation is bound to the sentence that leads to it and to the one that explains it ("where",
+   "with", "here", "in which"). A caption is bound to its table or figure.
+4. **Gather.** Blocks are added until about 700 characters. A paragraph that would go over 1 000 is cut
+   between two sentences, never inside a bound group.
+5. **Tables** are cut between rows. Each part starts with the caption and the header row.
+6. **Too long for the search model** (512 tokens): a passage is cut in two at the best place inside it. If
+   one sentence alone is too long, it is cut at a semicolon, then a comma, then a space.
+7. **Repeat** the last sentence in the next passage only when a paragraph was cut. Between two whole
+   paragraphs nothing is lost, and repeating costs room in the evidence.
+
+| | With objects | By text alone |
+|---|---|---|
+| Paragraph | from Document | an empty line, or a short last line followed by an indented one |
+| Equation | from Document | a line mostly of signs, or one that ends in "(7)" |
+| Table | from Document, with rows | lines mostly of numbers, one after the other |
+
+## 5. What it touches
+
+- **The index is made again once.** `CHUNKER` goes from 4 to 5 and old passages are replaced as today. It
+  goes into the release notes, together with the one that is already due.
+- **After preparation.** A paper indexed before its objects were known is cut again when
+  `document.prepared` comes, once, in the background.
+- **Repeated headers and captions** do not stand at that place in the paper. They are kept apart from the
+  passage's own text, so that places on the page and quotes stay exact.
+- **Numbers.** The check of an answer reads the cited passage. A table part with its header makes it surer,
+  but the check must be measured again.
+- **Digest.** It is cut by the same `split.rs`. Sentences joined over pages change its sections a little, so
+  the summaries are compared too; the rest of the work is in `passage.rs` alone.
+- **Saved chats.** A cite keeps its page, its lines and its words, so it still opens at the right place. It
+  also keeps the number of its passage, which can mean another passage after a new cutting: whatever uses
+  that number is checked in step 1.
+- **Not touched:** how the search ranks, and what is stored of a paper besides the index.
+
+## 6. How we know it is better
+
+Same papers and questions before and after, with Qwen3-4B and `e5-small-v2` together:
+
+| Measure | Now | Wanted |
+|---|---|---|
+| Passages that stop in the middle of something | 26 of 947 | under 5 |
+| Tables cut without a header | 7 | 0 |
+| Passages longer than the search model reads | 11 over 1 500 characters | 0 |
+| Number questions right / refused | 24 of 24 / 4 of 4 | the same |
+| Ordinary questions: words / page / refused | 53 / 52 of 55, 9 of 9 | not fewer |
+| Time to index a paper | to be measured first | at most a tenth more |
+
+The first three become a test over the sample papers, so that they cannot grow again unseen. If the
+answers get worse, the step that did it is taken back.
+
+## 7. Steps
+
+Each is useful alone, and is measured before the next.
+
+1. The count of bad cuts as a test. Join the pages; heads, feet and page numbers out of sentences.
+2. Paragraph ends, and equations bound to their sentences.
+3. Tables by rows, with caption and header.
+4. Long passages cut in two in place of cut off.
+5. The whole measured with the real model; the index version and the release notes.
+
+The version of the index goes up once, at the end, so that a person's papers are indexed again only once.
+
+## 8. To decide
+
+1. **Size.** 400 to 1 000 characters, aiming at 700 (as now)? Larger passages keep more together, but fewer
+   of them fit in what a small model can read. *Proposed: yes.*
+2. **Cut again after preparation**, or wait for the preparation before a paper can be searched?
+   *Proposed: cut again; nobody waits.*
+3. **`fix/long-passages` first?** It is ready and helps at once, and stays as the safety net under step 4.
+   *Proposed: yes, as its own pull request, after a review.*
