@@ -10,7 +10,7 @@ use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_inference::{Inference, Replay};
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
-use ep_understanding::contract::{Glossary, GlossaryKind};
+use ep_understanding::contract::{Glossary, GlossaryFrom, GlossaryKind};
 use serde_json::{Value, json};
 
 const PAGES: [&str; 2] = [
@@ -54,7 +54,18 @@ fn on(bus: &Arc<Bus>, name: &'static str, f: impl Fn(Value) -> Value + Send + Sy
 }
 
 async fn glossary(pages: [&'static str; 2]) -> Glossary {
+    glossary_with(pages, None).await
+}
+
+/// The same, with what Knowledge knows of its abbreviations.
+async fn glossary_with(pages: [&'static str; 2], known: Option<Value>) -> Glossary {
     let bus = Arc::new(Bus::default());
+    if let Some(known) = known {
+        on(&bus, "knowledge.meanings", move |i| {
+            assert_eq!(i["indexed_only"], json!(true));
+            known.clone()
+        });
+    }
     on(&bus, "document.paper_text", move |_| {
         let page = |n| {
             let mut p = text(pages, n);
@@ -129,4 +140,36 @@ async fn the_glossary_is_the_paper_s_own_words_where_it_defines_them() {
         ]
     );
     assert!(g.entries.iter().all(|e| e.y >= 100.0));
+}
+
+#[tokio::test]
+async fn the_glossary_says_where_a_meaning_is_from_and_a_person_s_counts_first() {
+    let pages = [
+        "The precessing vortex core (PVC) shapes the flame. We solve it with LES on a mesh.",
+        "Results\n\nThe PVC is strong and MPC is not used.",
+    ];
+    let known = json!([
+        { "short": "LES", "long": "large eddy simulation", "from": "cues", "page": 1 },
+        { "short": "MPC", "long": "model predictive control", "from": "person", "page": 2 },
+        { "short": "PVC", "long": "polyvinyl chloride", "from": "cues", "page": 1 },
+    ]);
+    let g = glossary_with(pages, Some(known)).await;
+    let got: Vec<(&str, &str, GlossaryFrom, u32)> = g
+        .entries
+        .iter()
+        .map(|e| (e.term.as_str(), e.meaning.as_str(), e.from, e.page))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("LES", "large eddy simulation", GlossaryFrom::Cues, 1),
+            ("MPC", "model predictive control", GlossaryFrom::Person, 2),
+            ("PVC", "precessing vortex core", GlossaryFrom::Paper, 1),
+        ]
+    );
+    // What a person said takes the place of the paper's own words.
+    let known = json!([{ "short": "PVC", "long": "vortex core", "from": "person" }]);
+    let g = glossary_with(pages, Some(known)).await;
+    let pvc: Vec<&str> = g.entries.iter().map(|e| e.meaning.as_str()).collect();
+    assert_eq!(pvc, ["vortex core"]);
 }

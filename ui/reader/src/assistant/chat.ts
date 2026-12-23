@@ -2,22 +2,20 @@
 // made, and Stop. State lives outside the view so closing the panel does not lose an answer.
 
 import type { Chat, ChatInfo, ChatTurn, PaperScope } from "@quodpaper/bindings";
-import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { AS_TEXT, kept, oneOf, t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { createCall, failureOf } from "../shell/engine-call";
-
-/** Where an answer is (event `knowledge.chatting`). */
-export type ChatStep = "planning" | "reading" | "searching" | "finding" | "web" | "answering" | "checking" | "done";
+import { addStep, type ChatStep } from "./steps";
 
 /** The answer being made. */
 export interface Asking {
   id: string;
   question: string;
   step: ChatStep;
-  /** What is being done: "Looking in Method", "Searching "carbon stock"". */
-  detail?: string;
+  /** What has been done, in words, and last what is being done: "Reading Table 1 (page 14)". */
+  steps: readonly string[];
   text: string;
   /** The chat it goes into (from the first event, for a new chat). */
   chat?: string;
@@ -71,6 +69,12 @@ const KEEP_MS = 3000;
 /** Counts the times another chat was opened, or a new one started. */
 let view = 0;
 
+/** The words for a step nobody described. */
+function plain(step: ChatStep): string {
+  if (step === "finding") return t("chat.step.finding_any");
+  return t(`chat.step.${step === "done" ? "checking" : step}`);
+}
+
 function listen(): void {
   if (listening) return;
   listening = true;
@@ -79,7 +83,15 @@ function listen(): void {
     if (d.step === "done") keptIn.get(d.id)?.(d.chat);
     call.stream(d.id, (before) => {
       const a = before as Asking;
-      return { ...a, chat: d.chat, step: d.step, detail: d.detail ?? undefined, text: d.text ?? a.text };
+      return { ...a, chat: d.chat, step: d.step, steps: addStep(a.steps, a.step, d, plain), text: d.text ?? a.text };
+    });
+  });
+  // The tools look before the chat is asked.
+  void onBusEvent("orchestration.looking", (e) => {
+    const d = e.data as { id: string; detail: string };
+    call.stream(d.id, (before) => {
+      const a = before as Asking;
+      return { ...a, steps: addStep(a.steps, a.step, { step: a.step, detail: d.detail }, plain) };
     });
   });
 }
@@ -124,7 +136,7 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
   const c = chat();
   const here = view;
   const outcome = await call.run(async (id) => {
-    call.stream(id, () => ({ id, question: q, step: "planning", text: "" }));
+    call.stream(id, () => ({ id, question: q, step: "planning", steps: [plain("planning")], text: "" }));
     const kept = new Promise<string | null>((done) => keptIn.set(id, done));
     try {
       const turn = await bus(

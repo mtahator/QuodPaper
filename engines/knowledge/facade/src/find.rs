@@ -12,9 +12,11 @@ use ep_knowledge_contract::{
     events,
 };
 use ep_knowledge_core::{head, rank, squash};
+use ep_text::abbreviations::key;
 use serde_json::{Value, json};
 
 use super::digest::Item;
+use super::meanings::{Group, differ};
 use super::{Knowledge, ask};
 
 const RELATED: usize = 6;
@@ -206,13 +208,18 @@ impl Knowledge {
             .collect();
         let all: Vec<Digest> = known.iter().map(|(_, d)| d.clone()).collect();
         r.looking_for = rank::asked_for(&question).unwrap_or_default();
-        let written = rank::written_out(&rank::terms(&question, &[], 14), &all);
+        // What the abbreviations of the question stand for, each meaning with its papers.
+        let st = self.store(cx).await?;
+        let own: HashSet<String> = items.iter().map(|p| p.id.clone()).collect();
+        let groups = self.groups(cx, &st, &question, Some(&own)).await?;
+        let out = |names: &[String]| written_out(names, &groups, &all);
+        let written = out(&rank::terms(&question, &[], 14));
         r.terms = rank::terms(&question, &written, 14);
         // Until a model says it better, every word is a thing; an abbreviation is its written-out form.
         let mut things: Vec<Vec<String>> = rank::terms(&question, &[], 14)
             .into_iter()
             .map(|t| {
-                let long = rank::written_out(std::slice::from_ref(&t), &all);
+                let long = out(std::slice::from_ref(&t));
                 std::iter::once(t).chain(long).collect()
             })
             .collect();
@@ -225,6 +232,7 @@ impl Knowledge {
                     paper: known[*n].0.id.clone(),
                     why: None,
                     score: *score,
+                    meaning: meant(&groups, &known[*n].0.id),
                 })
                 .collect();
             let near: Vec<&Item> = order
@@ -287,7 +295,7 @@ impl Knowledge {
         if !said.is_empty() {
             said = rank::apart(said);
             for names in &mut said {
-                names.extend(rank::written_out(names, &all));
+                names.extend(out(names));
             }
             let own = rank::terms(&question, &written, 14);
             let mut names = said.concat();
@@ -383,6 +391,7 @@ impl Knowledge {
                 paper: known[*n].0.id.clone(),
                 why: why.clone(),
                 score: order.iter().find(|(m, _)| m == n).map_or(0.0, |(_, s)| *s),
+                meaning: meant(&groups, &known[*n].0.id),
             })
             .collect();
         self.finding(cx, &i, "related", &r);
@@ -558,6 +567,36 @@ impl Knowledge {
         self.finding(cx, &i, "done", &r);
         Ok(r)
     }
+}
+
+/// The written-out forms of the abbreviations among `names`: every meaning the papers give them,
+/// else the words the digests write so often.
+fn written_out(names: &[String], groups: &[Group], digests: &[Digest]) -> Vec<String> {
+    let mut out = vec![];
+    for name in names {
+        let known: Vec<String> = groups
+            .iter()
+            .filter(|g| {
+                let short = g.said.split(':').next().unwrap_or_default();
+                key(short) == key(name)
+            })
+            .map(|g| g.long.clone())
+            .collect();
+        if known.is_empty() {
+            out.extend(rank::written_out(std::slice::from_ref(name), digests));
+        } else {
+            out.extend(known);
+        }
+    }
+    out
+}
+
+/// What an abbreviation of the question stands for in a paper, when the papers differ in it.
+fn meant(groups: &[Group], paper: &str) -> Option<String> {
+    groups
+        .iter()
+        .find(|g| differ(groups) && g.papers.contains(paper))
+        .map(|g| g.said.clone())
 }
 
 /// Score the places, best first; a caption and the text of the same spot are one place.

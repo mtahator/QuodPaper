@@ -677,6 +677,18 @@ impl Workspace {
             get_outlines
         );
         reg!(
+            cmd::SAVE_MEANINGS,
+            "Keep the meanings a person gave to a paper's abbreviations with it",
+            Permission::create(),
+            save_meanings
+        );
+        reg!(
+            cmd::GET_MEANINGS,
+            "The meanings persons gave to the abbreviations of papers",
+            Permission::read(),
+            get_meanings
+        );
+        reg!(
             cmd::SAVE_REFERENCES,
             "Keep what is known of a paper's reference list with it",
             Permission::create(),

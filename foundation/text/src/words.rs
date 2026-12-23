@@ -14,7 +14,7 @@ pub fn is_stop(w: &str) -> bool {
 pub fn stem(w: &str) -> String {
     let w = w.to_lowercase();
     // Carbon dioxide and its equivalent are named for each other.
-    if matches!(w.as_str(), "co2e" | "co2eq" | "co₂" | "co₂e") {
+    if matches!(w.as_str(), "co2e" | "co2eq") {
         return "co2".into();
     }
     if !w.is_ascii() || w.len() < 5 {
@@ -48,9 +48,11 @@ pub fn words(s: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_lowercase)
 }
 
-/// Words that carry meaning, reduced for comparing.
-pub fn content(s: &str) -> impl Iterator<Item = String> + '_ {
-    words(s).filter(|w| !is_stop(w)).map(|w| stem(&w))
+/// Words that carry meaning, reduced for comparing. A formula and its name are one word
+/// ([`crate::formulas`]): "CO₂", "CO 2" and "carbon dioxide".
+pub fn content(s: &str) -> impl Iterator<Item = String> {
+    let words: Vec<String> = words(&crate::formulas::named(s)).collect();
+    words.into_iter().filter(|w| !is_stop(w)).map(|w| stem(&w))
 }
 
 /// What stands in quotation marks. An apostrophe within a word ("Table 1's") is none.
@@ -117,6 +119,15 @@ mod tests {
         ] {
             assert_eq!(stem(a), stem(b), "{a} {b}");
         }
+        let all = |s: &str| content(s).collect::<Vec<_>>();
+        assert_eq!(
+            all("CO₂ emissions"),
+            all("emission of carbon dioxide")
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(all("the CO 2e emission"), all("CO2 emissions"));
         assert_ne!(stem("gas"), stem("ga"));
         assert!(is_stop("the") && !is_stop("npv"));
     }

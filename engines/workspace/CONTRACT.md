@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.15.0      Stability: experimental      Tier: T1
+Version: 0.16.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -33,6 +33,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `workspace.save_figures` | `{ paper, data }` → `null`: what was seen in the paper's figures, kept as `figures/<paper id>.json` (as `save_digest`; made and read by the Understanding engine) | create |
 | `workspace.get_figures` | `{ papers? }` → `[PaperDigest { paper, data }]` | read |
 | `workspace.save_outline` / `get_outlines` | as `save_digest` / `get_digests`, kept as `outlines/<paper id>.json` (the AI outline and the file hash it was made from; written by the Knowledge engine) | create / read |
+| `workspace.save_meanings` / `get_meanings` | as `save_digest` / `get_digests`, kept as `meanings/<paper id>.json` (what a person said the paper's abbreviations stand for; written by the Knowledge engine) | create / read |
 | `workspace.save_references` / `get_references` | as `save_digest` / `get_digests`, kept as `references/<paper id>.json` (what is known of the paper's reference list; written by the Knowledge engine) | create / read |
 | `workspace.save_chat` | `{ id, papers, data }` → `null`: a chat with papers, kept as `chats/<id>.json` (`id`: letters, digits and `-`; at most 4 MB; `papers` its scope; stays when a paper is purged) | create |
 | `workspace.get_chats` | `{ ids?, paper? }` → `[KeptChat { id, papers, data }]` (all, those named, or those about a paper) | read |
@@ -124,6 +125,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.16.0 (2026-12-23): `save_meanings` / `get_meanings` — what a person said a paper's abbreviations stand for, kept with it in `meanings/`.
 - 0.15.0 (2026-12-22): `Provenance.chat`, the chat a question or an answer belongs to; adding the file of a removed paper (`add_file`, `attach`, `zotero_import`, `add_to_project`) brings it back; deleting removed papers no longer fails when one has attachments, and waits while another program has the library open; restoring one or several papers both records and publishes `workspace.paper_added`; `ProjectInfo.papers` and `list_tags` leave removed papers out; `air_gap` also knows the earlier versions of a paper's file.
 - 0.14.0 (2026-12-14): `save_outline` / `get_outlines` — the AI outline kept with its paper in `outlines/`.
 - 0.13.0 (2026-12-13): `add_to_project` — copy papers with their details and tags into another project folder, which is not opened (P1.M7.BRG.1, plan C12).

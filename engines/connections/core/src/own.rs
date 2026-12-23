@@ -76,7 +76,12 @@ fn holds_name(quote: &str, name: &str) -> bool {
 pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
     let mut taken = 0;
     for s in answer.iter().take(MOST) {
-        let key = names::key(&s.name);
+        // An abbreviation is the method it stands for in this paper; one with several meanings
+        // that the paper does not tell names none.
+        let Some(name) = meant(p, s.name.trim()) else {
+            continue;
+        };
+        let key = names::key(&name);
         if !names::holds(&s.name)
             || !holds_name(&s.quote, &s.name)
             || names::content(&key).is_empty()
@@ -90,7 +95,7 @@ pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
         take(
             &mut p.mentions,
             Mention {
-                name: s.name.trim().to_owned(),
+                name,
                 key,
                 short: None,
                 page,
@@ -105,6 +110,20 @@ pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
         taken += 1;
     }
     taken
+}
+
+/// The name of a method said by its abbreviation alone, as this paper means it.
+fn meant(p: &Profile, name: &str) -> Option<String> {
+    use ep_text::abbreviations::{definable, key};
+    let Some(short) = definable(name) else {
+        return Some(name.to_owned());
+    };
+    let long = p.meanings.iter().find(|(s, _)| key(s) == key(&short));
+    match long {
+        Some((_, long)) => Some(long.clone()),
+        None if ep_text::meanings::senses(&short).nth(1).is_some() => None,
+        None => Some(name.to_owned()),
+    }
 }
 
 /// Put a method the model decided is the paper's own among the mentions. Where the paper names
