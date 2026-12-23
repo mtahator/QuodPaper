@@ -10,19 +10,21 @@ pub use ep_types::{BlobRef, PaperId};
 
 mod chat;
 mod matrix;
+mod meanings;
 mod passages;
 mod reading;
 mod scholar;
 mod terms;
 pub use chat::*;
 pub use matrix::*;
+pub use meanings::*;
 pub use passages::*;
 pub use reading::*;
 pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.17.0";
+pub const VERSION: &str = "0.19.1";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -73,6 +75,10 @@ pub mod commands {
     pub const REMOVE_CHAT: &str = "knowledge.remove_chat";
     /// Where a term is defined and used.
     pub const TERM_USAGE: &str = "knowledge.term_usage";
+    /// What the abbreviations of a paper stand for in it.
+    pub const MEANINGS: &str = "knowledge.meanings";
+    /// Say what an abbreviation stands for in a paper.
+    pub const SET_MEANING: &str = "knowledge.set_meaning";
     /// A narrow yes/no question.
     pub const JUDGE: &str = "knowledge.judge";
     /// The reference list of a paper, with what is known of each entry.
@@ -455,6 +461,10 @@ pub struct Related {
     pub why: Option<String>,
     /// Score by words.
     pub score: f32,
+    /// What an abbreviation of the question stands for in it ("CFD: contract for difference"),
+    /// when it has another meaning in another paper found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<String>,
 }
 
 /// A place where it may be.

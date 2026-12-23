@@ -2,7 +2,7 @@
 
 use ep_connections_contract::pack::PackPage;
 use ep_connections_contract::profile::{
-    PaperText, ParagraphRole, Profile, TextParagraph, TextReference,
+    Mention, PaperText, ParagraphRole, Profile, TextParagraph, TextReference,
 };
 use ep_connections_contract::{EdgeKind, Relation};
 
@@ -38,6 +38,7 @@ fn prof(n: u128, paras: &[(ParagraphRole, &str)], refs: &[&str], reg: &Registry)
                 ..TextReference::default()
             })
             .collect(),
+        meanings: vec![],
     };
     profile::profile(&t, &[], &reg.known(), 0)
 }
@@ -585,4 +586,32 @@ fn one_embedding_model_is_one_whatever_its_path() {
     assert!(meaning(&a, &b).is_some());
     b.embedder = Some("another".into());
     assert!(meaning(&a, &b).is_none());
+}
+
+#[test]
+fn an_abbreviation_is_not_a_word_of_another_language() {
+    let les = |text: &str| {
+        let p = prof(1, &[(ParagraphRole::Abstract, text)], &[], &Registry::new());
+        let m = Mention {
+            name: "large eddy simulation".into(),
+            key: "large eddy simulation".into(),
+            short: Some("LES".into()),
+            page: 9,
+            paragraph: 9,
+            role: ParagraphRole::Discussion,
+            quote: String::new(),
+            cites: vec![],
+            count: 1,
+            own: false,
+        };
+        own(&p, &m) == Own::Said
+    };
+    // A French abstract is full of "les"; it says nothing of large eddy simulation.
+    assert!(!les(
+        "Nous étudions les ondes et les chocs dans les étoiles."
+    ));
+    assert!(les("We run a wall-modelled LES of the flow."));
+    assert!(les("We compare two LESs of the flow."));
+    assert!(les("This is a large-eddy simulation of the flow."));
+    assert!(!les("We read the FILES of the flow."));
 }

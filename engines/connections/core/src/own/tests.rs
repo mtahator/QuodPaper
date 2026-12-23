@@ -40,6 +40,7 @@ fn profiled() -> Profile {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     };
     profile::profile(&t, &[], &KnownNames::default(), 0)
 }

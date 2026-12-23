@@ -32,9 +32,11 @@ pub fn scan(text: &str) -> Vec<Number> {
     let byte = |i: usize| at.get(i).copied().unwrap_or(text.len());
     let c: Vec<char> = text.chars().map(western).collect();
     let digit = |i: usize| c.get(i).is_some_and(char::is_ascii_digit);
+    // "CO 2" and "CO_{2}" name a gas, not a two.
+    let formulas = crate::formulas::find(text);
     let (mut out, mut i) = (vec![], 0);
     while i < c.len() {
-        if !digit(i) {
+        if !digit(i) || formulas.iter().any(|(f, _)| f.contains(&at[i])) {
             i += 1;
             continue;
         }
@@ -270,6 +272,8 @@ mod tests {
     #[test]
     fn digits_of_names_are_no_numbers() {
         assert_eq!(numbers("CO2, L2, x_1 and H2O").len(), 0);
+        assert_eq!(numbers("CO 2, CO_{2} and H₂O at 3 GtCO 2"), ["3"]);
+        assert_eq!(numbers("CASE NO 2 emits NO 2"), ["2"]);
         assert_eq!(missing("It fell to 31 K.", "31K"), Vec::<String>::new());
         assert_eq!(missing("It fell by 47 %.", "31 K"), ["47"]);
     }

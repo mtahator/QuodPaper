@@ -250,10 +250,31 @@ async fn answers_with_the_real_model() {
     let (mut right, mut wrong, mut n, mut refused, mut not, mut ms) = (0, 0, 0, 0, 0, 0);
     for c in &all {
         let t0 = Instant::now();
-        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] } });
+        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "stream": { "id": "s" } });
+        let mut said = l.bus.events().subscribe("");
+        let steps = tokio::spawn(async move {
+            let mut out = vec![];
+            loop {
+                match said.recv().await {
+                    ep_bus::Recv::Event(e) => {
+                        if let Some(d) = e.data["detail"].as_str() {
+                            out.push(format!("{:>6} ms  {d}", t0.elapsed().as_millis()));
+                        }
+                        if e.kind == "knowledge.chatting" && e.data["step"] == "done" {
+                            return out;
+                        }
+                    }
+                    ep_bus::Recv::Missed(_) => {}
+                    ep_bus::Recv::Closed => return out,
+                }
+            }
+        });
         let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
         let took = t0.elapsed().as_millis();
         ms += took;
+        for s in steps.await.unwrap() {
+            println!("     {s}");
+        }
         let declined = t.status == TurnStatus::CannotAnswer;
         let ok = if c.answerable {
             n += 1;
@@ -323,10 +344,15 @@ async fn gathering_the_facts() {
 
 /// The golden questions of the chat, not on numbers: where the tools add something, the answer with
 /// it beside the answer without. Where they add nothing both ask the same.
+/// `EP_ONLY="inverse problem|Markov"` keeps the questions that hold one of these, with their
+/// answers in full; `EP_TIMES=5` asks each so often.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn ordinary_questions_are_answered_as_well() {
-    let all = cases_of("questions.toml");
+    let only = std::env::var("EP_ONLY").unwrap_or_default();
+    let mut all = cases_of("questions.toml");
+    all.retain(|c| only.split('|').any(|o| c.q.contains(o)));
+    let times = std::env::var("EP_TIMES").map_or(1, |t| t.parse().unwrap());
     let Some(model) = common::real_model() else {
         return;
     };
@@ -337,7 +363,7 @@ async fn ordinary_questions_are_answered_as_well() {
     // [without, with]: the page is cited, the words are there, or it is refused as it should.
     let (mut pages, mut words, mut refused, mut ms) = ([0; 2], [0; 2], [0; 2], [0; 2]);
     let (mut answerable, mut not) = (0, 0);
-    for c in &all {
+    for c in all.iter().flat_map(|c| std::iter::repeat_n(c, times)) {
         let paper = id(&l, &files, c);
         let i = json!({ "question": c.q, "papers": [paper] });
         let g: Gathered = serde_json::from_value(l.ok("orchestration.gather", i).await).unwrap();
@@ -378,6 +404,17 @@ async fn ordinary_questions_are_answered_as_well() {
             } else {
                 refused[k] += usize::from(no);
                 line += if no { "no " } else { "?? " };
+            }
+            if !only.is_empty() {
+                let steps: Vec<_> = t.steps.iter().map(|s| (&s.input, s.hits)).collect();
+                println!(
+                    "  {command} {:?} {steps:?}\n    {}",
+                    t.status,
+                    t.answer.replace('\n', " / ")
+                );
+                for x in &t.cites {
+                    println!("    [{}] p{} {}", x.n, x.page, x.quote.replace('\n', " "));
+                }
             }
         }
         let tools: Vec<_> = g.facts.iter().map(|f| f.page).collect();

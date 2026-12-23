@@ -9,8 +9,8 @@ use ep_connections_contract::profile::{
 use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
 use ep_document_contract::{CitationMarker, Contents, Equation};
 use ep_inference_contract::{Embedded, Embedder};
-use ep_knowledge_contract::Passage;
-use ep_knowledge_contract::ReferenceEntry;
+use ep_knowledge_contract::{Meaning, Passage, ReferenceEntry};
+use ep_text::meanings::long_key;
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
@@ -231,6 +231,7 @@ impl Connections {
                 }
             })
             .collect();
+        let meanings = self.meanings(cx, paper).await.unwrap_or_default();
         let file = json!(item.file);
         let pages = item.pages.unwrap_or(0);
         let mut markers = Vec::new();
@@ -313,9 +314,47 @@ impl Connections {
                 formulas,
                 markers,
                 references,
+                meanings,
             },
             lines,
         ))
+    }
+
+    /// What the abbreviations of a paper stand for in it: those with one meaning. None when
+    /// Knowledge could not tell.
+    pub(crate) async fn meanings(&self, cx: &Cx, paper: PaperId) -> Option<Vec<(String, String)>> {
+        let all: Vec<Meaning> = self
+            .call(
+                cx,
+                "knowledge.meanings",
+                json!({ "paper": paper, "indexed_only": true }),
+            )
+            .await
+            .ok()?;
+        let one = |m: &&Meaning| {
+            let long = long_key(&m.long);
+            all.iter()
+                .all(|o| o.short != m.short || long_key(&o.long) == long)
+        };
+        let mut of: Vec<(String, String)> = all
+            .iter()
+            .filter(one)
+            .map(|m| (m.short.clone(), m.long.clone()))
+            .collect();
+        of.dedup_by(|a, b| a.0 == b.0);
+        Some(of)
+    }
+
+    /// Whether a paper's abbreviations stand for the methods they stood for when it was profiled.
+    async fn same_methods(&self, cx: &Cx, p: &Profile) -> Result<bool, CommandError> {
+        let Some(now) = self.meanings(cx, p.paper).await else {
+            return Ok(true);
+        };
+        if now == p.meanings {
+            return Ok(true);
+        }
+        let known = self.registry(cx).await?.known();
+        Ok(profile::method_meanings(&now, &known) == profile::method_meanings(&p.meanings, &known))
     }
 
     /// Profile one paper when its kept profile is missing, of another version or embedder.
@@ -337,6 +376,7 @@ impl Connections {
                 (_, None) => true,
                 (None, Some(_)) => false,
             }
+            && self.same_methods(cx, &p).await?
         {
             return Ok(p.info());
         }

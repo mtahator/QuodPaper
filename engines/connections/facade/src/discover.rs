@@ -225,7 +225,7 @@ impl Connections {
         q: &DiscoverLinksQuery,
     ) -> Result<LinkTopics, CommandError> {
         let (_, d) = self.kept(cx, q.paper, q.levels, q.per_work).await?;
-        let works: Vec<Walked> = d
+        let mut works: Vec<Walked> = d
             .works
             .iter()
             .map(|w| {
@@ -237,6 +237,13 @@ impl Connections {
                 )
             })
             .collect();
+        // A paper of the library tells its abbreviations better than its abstract does.
+        for (n, (w, walked)) in d.works.iter().zip(&mut works).enumerate() {
+            let mine = if n == 0 { Some(d.paper) } else { w.in_library };
+            if let Some(paper) = mine {
+                walked.meanings = self.meanings(cx, paper).await.unwrap_or_default();
+            }
+        }
         let mut seen: BTreeSet<(usize, usize)> = BTreeSet::new();
         let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
         for l in &d.links {

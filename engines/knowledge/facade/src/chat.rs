@@ -17,7 +17,7 @@ use ep_knowledge_contract::{
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
 };
-use ep_knowledge_core::tables::{CellTable, faults as table_faults};
+use ep_knowledge_core::tables::faults as table_faults;
 use ep_knowledge_core::{content, head};
 use ep_types::PageQuad;
 use ep_workspace_contract::KeptChat;
@@ -144,7 +144,12 @@ pub(super) struct Found {
     pub(super) passage: Option<String>,
     pub(super) quads: Vec<PageQuad>,
     /// The tables it lies on, read cell by cell.
-    pub(super) tables: Vec<Arc<CellTable>>,
+    pub(super) tables: Vec<Arc<tables::TableRead>>,
+}
+
+/// "1 passage", "7 passages".
+fn passages_said(n: usize) -> String {
+    format!("{n} passage{}", if n == 1 { "" } else { "s" })
 }
 
 fn step_schema() -> Value {
@@ -876,7 +881,7 @@ impl Knowledge {
         // without looking further (each look reads every passage again).
         let rounds = if read_sections { 0 } else { TOOLS };
         let step = PROMPTS.get("chat.step")?;
-        // What is found from here on was asked for: it is shown before the first passages.
+        // What is found from here on was asked for: it is shown after the best of the first.
         let wanted = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
         for _ in 0..rounds {
             // Nothing in the papers, only web texts: straight to the answer.
@@ -886,7 +891,17 @@ impl Knowledge {
             let mut msgs = vec![Message::system(step.system.as_str())];
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
-            let (data, _) = evidence_block(&evs(&found), several, wanted);
+            let (data, read) = evidence_block(&evs(&found), several, wanted, u32::MAX);
+            self.say_detail(
+                cx,
+                sid,
+                &chat.id,
+                ChatStep::Reading,
+                Some(format!(
+                    "Reading {} to see if they are enough",
+                    passages_said(read.len())
+                )),
+            );
             let ask = Ask::messages("chat.step", msgs)
                 .data(data)
                 .schema(step_schema())
@@ -979,16 +994,29 @@ impl Knowledge {
             }
         }
         // 3. The tables the passages lie on, and those the question names, cell by cell.
-        self.with_tables(cx, &question, &items, &mut found).await;
+        // One the question names and no passage lies on is added after all others.
+        let named = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
+        let say = |detail: String| {
+            self.say_detail(cx, sid, &chat.id, ChatStep::Reading, Some(detail));
+        };
+        let mut reading = tables::Reading::new(&question, &say);
+        self.with_tables(cx, &mut reading, &items, &mut found).await;
+        turn.looked.append(&mut reading.looked);
         let has_tables = found.iter().any(|f| !f.tables.is_empty());
+        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted, named);
+        let table_names = tables::names(&found);
         // 4. The answer, streamed.
-        self.say_chat(
+        let from = match (seen.len(), table_names.as_str()) {
+            (0, _) => "the web".to_string(),
+            (n, "") => passages_said(n),
+            (n, t) => format!("{}, with {t}", passages_said(n)),
+        };
+        self.say_detail(
             cx,
             sid,
             &chat.id,
             ChatStep::Answering,
-            Some(String::new()),
-            None,
+            Some(format!("Writing the answer from {from}")),
         );
         let text = Arc::new(Mutex::new(String::new()));
         let _forward = self.forward_tokens(cx, sid, &chat.id, &text);
@@ -1008,12 +1036,19 @@ impl Knowledge {
         if !web.is_empty() {
             system.push_str(&PROMPTS.get("chat.web_note")?.system);
         }
+        // An abbreviation stands for what each paper says, not for what the model thinks of first.
+        let (meanings, differ) = self.told_meanings(cx, &question, &items).await;
+        if !meanings.is_empty() {
+            system.push_str(&PROMPTS.get("chat.meaning_note")?.system);
+        }
+        if differ {
+            system.push_str(&PROMPTS.get("chat.meanings_note")?.system);
+        }
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
-        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted);
         let ask = Ask::messages("chat.answer", msgs)
-            .data(format!("{data}{}", web_block(&web)))
+            .data(format!("{data}{}\n{meanings}", web_block(&web)))
             .tokens(base.tokens.unwrap_or(600))
             .temperature(0.1)
             .stream(sid.map(|s| format!("{s}:answer")));
@@ -1040,7 +1075,18 @@ impl Knowledge {
         };
         turn.model = Some(out.model);
         // 5. Checked by code.
-        self.say_chat(cx, sid, &chat.id, ChatStep::Checking, None, None);
+        let against = if table_names.is_empty() {
+            "the passages".to_string()
+        } else {
+            format!("the passages and {table_names}")
+        };
+        self.say_detail(
+            cx,
+            sid,
+            &chat.id,
+            ChatStep::Checking,
+            Some(format!("Checking every number against {against}")),
+        );
         let answer = without_closing_refusal(out.content.trim());
         if refuses(&answer) {
             turn.answer = NOT_SAID.into();
@@ -1073,7 +1119,7 @@ impl Knowledge {
                 .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
                 .collect();
             let texts: Vec<&str> = from.iter().map(|f| f.ev.text.as_str()).collect();
-            let tables = from.iter().flat_map(|f| f.tables.iter().map(Arc::as_ref));
+            let tables = from.iter().flat_map(|f| f.tables.iter().map(|t| &t.cells));
             (texts.join("\n"), tables.collect())
         };
         // What the cells contradict goes back to the model once, with what they say.

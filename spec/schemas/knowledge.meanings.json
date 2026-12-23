@@ -1,0 +1,118 @@
+{
+  "command": "knowledge.meanings",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.meanings`: the paper, or the hash of its file.",
+    "properties": {
+      "file": {
+        "description": "Hash of its file, for who does not know the paper.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "indexed_only": {
+        "default": false,
+        "description": "Only what is known now: a paper not read yet is not read for it.",
+        "type": "boolean"
+      },
+      "paper": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PaperId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The paper."
+      }
+    },
+    "title": "MeaningsRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "AbbreviationMeaning": {
+        "description": "What an abbreviation stands for in a paper.",
+        "properties": {
+          "field": {
+            "description": "The field it is used so in, when it is one with several meanings.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "$ref": "#/$defs/MeaningFrom",
+            "description": "Where it is from."
+          },
+          "long": {
+            "description": "The words it stands for.",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page that says it, else the first with the abbreviation.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "short": {
+            "description": "The abbreviation, without the \"s\" of a plural.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "short",
+          "long",
+          "from"
+        ],
+        "type": "object"
+      },
+      "MeaningFrom": {
+        "description": "Where a meaning is from.",
+        "oneOf": [
+          {
+            "const": "person",
+            "description": "A person said it.",
+            "type": "string"
+          },
+          {
+            "const": "paper",
+            "description": "The paper defines it, or writes it out.",
+            "type": "string"
+          },
+          {
+            "const": "cues",
+            "description": "The words around it tell it.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/AbbreviationMeaning"
+    },
+    "title": "Array_of_AbbreviationMeaning",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "What the abbreviations of a paper stand for in it"
+}

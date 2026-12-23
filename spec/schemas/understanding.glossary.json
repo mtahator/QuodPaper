@@ -56,6 +56,11 @@
       "GlossaryEntry": {
         "description": "One entry of the glossary.",
         "properties": {
+          "from": {
+            "$ref": "#/$defs/GlossaryFrom",
+            "default": "paper",
+            "description": "Where the meaning is from."
+          },
           "kind": {
             "$ref": "#/$defs/GlossaryKind",
             "description": "Which."
@@ -95,6 +100,26 @@
           "y"
         ],
         "type": "object"
+      },
+      "GlossaryFrom": {
+        "description": "Where a meaning of the glossary is from.",
+        "oneOf": [
+          {
+            "const": "paper",
+            "description": "The paper says it.",
+            "type": "string"
+          },
+          {
+            "const": "cues",
+            "description": "The words around it tell it.",
+            "type": "string"
+          },
+          {
+            "const": "person",
+            "description": "A person said it.",
+            "type": "string"
+          }
+        ]
       },
       "GlossaryKind": {
         "description": "What a glossary entry is.",

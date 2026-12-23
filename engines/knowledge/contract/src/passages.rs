@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Role;
 
 /// Version of the cutting into passages; passages of an older one are made again.
-pub const CHUNKER: u32 = 3;
+pub const CHUNKER: u32 = 4;
 
 /// What a passage mostly does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -129,6 +129,10 @@ pub struct PassageHit {
     pub vector_rank: Option<u32>,
     /// Words of the query it holds.
     pub terms: Vec<String>,
+    /// What an abbreviation of the query stands for in its paper ("CFD: contract for
+    /// difference"), when the papers searched give it more than one meaning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<String>,
 }
 
 /// Output of `knowledge.search`.

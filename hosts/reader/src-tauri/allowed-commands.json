@@ -94,6 +94,7 @@
     "knowledge.resolve_reference",
     "knowledge.scholar_search",
     "knowledge.search",
+    "knowledge.set_meaning",
     "knowledge.set_network",
     "knowledge.term_usage",
     "knowledge.history",
