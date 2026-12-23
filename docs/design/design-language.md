@@ -700,6 +700,7 @@ Hover popovers and previews close by themselves when:
 - the view scrolls or zooms;
 - Esc is pressed, or the user clicks outside.
 
+A card whose content grows (a list of related papers) keeps the side towards its anchor and stays inside the window: its head and foot stay, what is between them scrolls. Scrolling inside it does not close it.
 
 ---
 
