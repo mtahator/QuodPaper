@@ -108,8 +108,30 @@ fn phrases(row: &[Word], h: f32) -> Vec<(usize, usize)> {
     out
 }
 
-/// The middle of every gap between columns, from left to right.
+/// Every gap between columns, from left to right. A heading of several lines can lie over a gap
+/// the numbers below it leave ("Average annual mitigation" over "2035" and "2055"): such a gap is
+/// one when every row of numbers has it, clearly.
 fn separators(rows: &[Vec<Word>], h: f32) -> Vec<(f32, f32)> {
+    let mut out = gaps_of(rows, h, false);
+    let of_numbers = |r: &Vec<Word>| {
+        let n = r.iter().filter(|w| value(&w.text).is_some()).count();
+        n >= 2 && n * 2 >= r.len()
+    };
+    let head = rows.iter().take_while(|r| !of_numbers(r)).count();
+    if head > 0 {
+        for (a, b) in gaps_of(&rows[head..], h, true) {
+            if !out.iter().any(|(x, y)| a < *y && *x < b) {
+                out.push((a, b));
+            }
+        }
+        out.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
+    out
+}
+
+/// The gaps the rows leave; `sure`: only those between two numbers in every row, wider than a
+/// space inside a number.
+fn gaps_of(rows: &[Vec<Word>], h: f32, sure: bool) -> Vec<(f32, f32)> {
     type Row<'a> = (&'a Vec<Word>, Vec<(usize, usize)>);
     let many: Vec<Row> = rows
         .iter()
@@ -117,6 +139,7 @@ fn separators(rows: &[Vec<Word>], h: f32) -> Vec<(f32, f32)> {
         .filter(|(_, p)| p.len() > 1)
         .collect();
     let crossing = match many.len() {
+        _ if sure => 0,
         0..=3 => 0,
         4..=6 => 1,
         n => n * 15 / 100,
@@ -175,6 +198,10 @@ fn separators(rows: &[Vec<Word>], h: f32) -> Vec<(f32, f32)> {
             if gaps.is_empty() || (many.len() > 2 && gaps.len() < 2) {
                 return false;
             }
+            if sure {
+                let all = gaps.len() >= 3 && gaps.len() == many.len() && numbers == gaps.len();
+                return all && b - a >= h * 0.5;
+            }
             let wide = if numbers * 2 >= gaps.len() {
                 h * 0.18
             } else {
@@ -208,11 +235,12 @@ fn join_columns(
                 let usual = median(gaps.clone());
                 let mut start = first;
                 // A phrase over a gap stays whole (a heading of several columns), unless it is
-                // itself wider apart there.
+                // itself wider apart there or says the same of both.
                 for i in first..last {
                     let (a, b) = (r[i].rect.x1, r[i + 1].rect.x0);
                     let here = cuts.iter().any(|(x0, x1)| a < *x1 && b > *x0);
-                    if here && gaps.len() > 1 && b - a > usual * 1.3 {
+                    let wider = gaps.len() > 1 && b - a > usual * 1.3;
+                    if here && (wider || said_twice(&r[start..=i], &r[i + 1..=last])) {
                         at[start..=i].fill(column(begin(&r, start, i, h)));
                         start = i + 1;
                     }
@@ -241,6 +269,11 @@ fn join_columns(
         n -= 1;
     }
     (out, n)
+}
+
+/// Whether two parts of a phrase name two columns alike: "ν = 0.1" and "ν = 0.01".
+fn said_twice(a: &[Word], b: &[Word]) -> bool {
+    a.len() > 1 && a.len() == b.len() && a[0].text.trim() == b[0].text.trim()
 }
 
 /// Where a phrase stands: the middle of it, or of its beginning when it is long.
@@ -393,7 +426,8 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             .take_while(|(i, r)| !numeric(r) && (*i == 0 || !data(r)))
             .count();
         let rows = rows.min(3);
-        u32::try_from(rows + usize::from(counts_columns(&grid, rows))).unwrap_or(0)
+        let named = counts_columns(&grid, rows) || years(&grid, rows);
+        u32::try_from(rows + usize::from(named)).unwrap_or(0)
     } else {
         u32::from(!grid.is_empty())
     };
@@ -449,6 +483,24 @@ fn counts_columns(grid: &[Vec<Cell>], at: usize) -> bool {
         && counts(row)
         && !counts(next)
         && grid[..at].iter().all(titled)
+}
+
+/// Whether row `at` holds the years of the columns: nothing but years, no name of its own, a
+/// heading above it and named rows below.
+fn years(grid: &[Vec<Cell>], at: usize) -> bool {
+    let (Some(row), Some(next)) = (grid.get(at), grid.get(at + 1)) else {
+        return false;
+    };
+    let year = |c: &Cell| {
+        let t = c.text.trim();
+        t.len() == 4 && t.parse().is_ok_and(|y: u32| (1800..=2200).contains(&y))
+    };
+    let filled: Vec<&Cell> = row.iter().filter(|c| !c.text.is_empty()).collect();
+    at > 0
+        && filled.len() >= 2
+        && filled.iter().all(|c| year(c))
+        && row.first().is_some_and(|c| c.text.is_empty())
+        && next.first().is_some_and(|c| !c.text.is_empty())
 }
 
 /// A header cell whose words lie over several columns' entries covers them (`span`) when their
@@ -689,6 +741,76 @@ mod tests {
         );
         let t = table(&words, &object(1));
         assert_eq!(t.header_rows, 1, "{}", t.csv);
+    }
+
+    #[test]
+    fn a_heading_that_says_the_same_of_two_columns_is_two() {
+        let words = page(
+            1,
+            &[
+                ("Model        Burgers", 100.0, 100.0, 10.0),
+                ("             n = 0.1 n = 0.2", 100.0, 114.0, 10.0),
+                ("U-Net        0.162   0.225", 100.0, 128.0, 10.0),
+                ("FNO          0.015   0.044", 100.0, 142.0, 10.0),
+                ("MLP          0.013   0.039", 100.0, 156.0, 10.0),
+            ],
+        );
+        let mut o = object(1);
+        o.rect.y1 = 170.0;
+        let t = table(&words, &o);
+        assert!(t.csv.contains(",n = 0.1,n = 0.2"), "{}", t.csv);
+    }
+
+    #[test]
+    fn years_under_a_heading_name_their_columns() {
+        // The heading of two lines lies over both of its years.
+        let words = page(
+            1,
+            &[
+                (
+                    "          Annual mitigation   Annual costs",
+                    100.0,
+                    100.0,
+                    10.0,
+                ),
+                (
+                    "          of the whole world  in billion USD",
+                    100.0,
+                    114.0,
+                    10.0,
+                ),
+                (
+                    "          2035     2055       2035     2055",
+                    100.0,
+                    128.0,
+                    10.0,
+                ),
+                (
+                    "Low       0.6      0.7        1.1      1.9",
+                    100.0,
+                    142.0,
+                    10.0,
+                ),
+                (
+                    "Middle    2.1      2.3        15.7     26.9",
+                    100.0,
+                    156.0,
+                    10.0,
+                ),
+                (
+                    "High      5.0      6.0        177.5    392.7",
+                    100.0,
+                    170.0,
+                    10.0,
+                ),
+            ],
+        );
+        let mut o = object(1);
+        o.rect.y1 = 190.0;
+        let t = table(&words, &o);
+        assert_eq!(t.header_rows, 3, "{}", t.csv);
+        assert!(t.csv.ends_with("High,5.0,6.0,177.5,392.7"), "{}", t.csv);
+        assert!(t.csv.contains(",2035,2055,2035,2055"), "{}", t.csv);
     }
 
     #[test]
