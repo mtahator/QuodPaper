@@ -278,10 +278,15 @@
   }
 }
 
+/* The page is the whole app, so it never scrolls: only lists and papers inside it do. Without this
+   Windows pulls the page a little past its end with a touchpad or a finger (elastic overscroll),
+   and the whole app moves up and down (design language §17.20). */
 html,
 body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);

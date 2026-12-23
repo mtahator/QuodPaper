@@ -187,20 +187,23 @@ export interface PanelTab {
   shortcut?: string;
 }
 
-/** A side panel with icon tabs at its top. */
-export function Panel(props: { label: string; tabs: PanelTab[]; active: string; onTab: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
+/** A side panel: its name and a close button; icon tabs over them when it holds more than one. */
+export function Panel(props: { label: string; tabs: PanelTab[]; active: string; onTab?: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
   return (
     <aside class="ep-panel" data-side={props.side} aria-label={props.label}>
-      <div class="ep-panel-tabs" role="tablist">
-        <For each={props.tabs}>
-          {(tb) => (
-            <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab(tb.id)} />
-          )}
-        </For>
-        <span class="ep-spacer" />
+      <Show when={props.tabs.length > 1}>
+        <div class="ep-panel-tabs" role="tablist">
+          <For each={props.tabs}>
+            {(tb) => (
+              <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab?.(tb.id)} />
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="ep-panel-title">
+        <span>{props.tabs.find((tb) => tb.id === props.active)?.label ?? ""}</span>
         <IconButton icon="x" size="sm" label={props.closeLabel} onClick={props.onClose} />
       </div>
-      <div class="ep-panel-title">{props.tabs.find((tb) => tb.id === props.active)?.label ?? ""}</div>
       <div class="ep-panel-body">{props.children}</div>
     </aside>
   );

@@ -19,11 +19,19 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Changed
+- Chat has its own button beside Notes at the top of the window; Notes holds only notes.
+- The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
+  from Zotero, export. The tools of a paper come back when a paper is open. Ctrl+F in the Library
+  goes to its search.
+- Settings has a button at the top. The list of commands is in the ⋯ menu (Ctrl+K as before).
+- What a chat is about is chosen at its top; the way to answer that is on shows its name.
 - Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an
   equation stays with the sentences that explain it, and a table is cut between its rows with its
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- The whole app no longer moves up and down when a list or a paper is scrolled past its end with a
+  touchpad or a finger.
 - "The paper does not say" also when the model answers with the number of another method or about
   another thing than the one asked about.
 - Everyday questions ("How does the method work?") no longer wait while a table is looked for.

@@ -176,7 +176,7 @@ practice: fact
 - best: pictures of one figure join it, logos and running-head pictures are furniture, a table the model missed is taken from under its caption — `test:panels_join_their_figure_and_logos_are_furniture`
 - best: furniture is blanked in passages and offsets stay — `test:furniture_is_blanked_and_offsets_stay`
 - best: a mention naming several things shows them one at a time with arrows and ← / →, and says when one is not in this PDF (`ui/reader/src/intel/MentionPeek.tsx`, layout part `peek_range`) — `test:a mention steps through every thing it names, round at both ends` `test:the popover opens on the first thing in the paper; material outside it still gets an underline`
-- The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Assistant → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
+- The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Chat → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
 - best: a link changes only when the model says so twice; a missed citation is kept only when the sentence has the entry's surname and year — `test:a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added` `test:agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure`
 - best: a review stopped or failed midway keeps what it confirmed; "OK, but …" is not agreement — `test:a_confirmed_change_is_kept_when_a_later_question_fails` `test:an_ok_with_a_reservation_is_not_checked`
 - best: an entry the rules could not read is read by the model, keeping only fields found in the entry, and they fill only empty fields — `test:an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kept` `test:read_fields_fill_only_what_the_rules_left_empty`
@@ -311,8 +311,13 @@ practice: page popup dialog panel setting
 - best: no control is cut off, nothing leaves the window — `test:no_control_is_cut_off` `test:nothing_leaves_the_window`
 - best: controls do not touch — `test:controls_do_not_touch`
 - best: the paper keeps its room — `test:paper_keeps_room`
+- The window never moves, only what is inside it scrolls (design §17.20): `html, body` in `ui/kit/src/tokens.css` (`overflow: hidden; overscroll-behavior: none`), `.app` clips in `ui/reader/src/styles/frame.css`. Until 2026-12-23 Windows pulled the page past its end with a touchpad or a finger and the whole app moved. A mouse wheel and the touch of the DevTools protocol do not show it; a real touch does. In print the page is let go again (`folders.css`), or only one sheet comes out — `test:print_prints_the_chosen_pages`.
+- best: the page itself cannot be scrolled or pulled — `test:the_window_never_moves`
+- The top bar shows a paper's tools or the Library's (`App.tsx`; what the Library's do: `ui/reader/src/shell/library-actions.ts`); Notes and Chat are two buttons of one right panel (`toggleRightPanel` in `frame.ts`; kept as `notes` / `assistant`).
+- best: the Library shows only its own tools — `test:the_library_shows_only_its_tools`
+- best: Notes and Chat take each other's place — `test:notes_and_chat_take_each_others_place`
 - best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
-- Settings in pages (design §17.19): Appearance, Assistant, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
+- Settings in pages (design §17.19): Appearance, Chat, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
 - best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
 check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/screens.mjs <reader.exe> <scratch> <out>`
@@ -445,7 +450,7 @@ tags: export library, files, folder, PDF with annotations, notes Markdown, highl
 connects: #supplementary #matrix
 practice: engine
 - Engine: `engines/publishing/facade/src/library.rs` (`publishing.export_library`: unsaved annotations saved into the paper's PDF first, as Save into PDF does; then the PDFs, notes, marks and `.bib` written under names from BibTeX keys), the text files in `engines/publishing/core/src/library.rs` (publishing contract 0.2.0). The host gives the engine the stored files' paths (`Publishing::use_files`).
-- UI: *Export the library as files…* in the library tools, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
+- UI: *Export the library as files…* in the Library's top bar, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
 - best: the library as files comes back whole — `test:the_library_as_files_comes_back_whole`
 - best: place links in notes open the exported PDF — `test:place_links_in_notes_open_the_exported_pdf`
 check: `cargo test -p ep-publishing --test library` · `cargo test -p ep-publishing-core library` · `node e2e/library.mjs …` (step `library_as_files`)
@@ -626,12 +631,12 @@ practice: command engine ai page
 - best: chats are kept with the library, go on with their history, keep their scope — `test:chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed` `test:chats_and_references_are_kept_with_the_library`
 - best: without a model, the passages found are still given, marked unsupported — `test:without_a_model_the_passages_found_are_given_as_unsupported`
 - best: an answer is seen while it is made — `test:an_answer_is_seen_while_it_is_made`
-- Reader: the Assistant tab of the right panel (`ui/reader/src/assistant/ChatPanel.tsx`, state in `chat.ts`, design §17.14): scope menu (this paper, open papers, library), kept chats, streamed answer with Stop, `[n]` chips that open the page and mark the passage (`openCite` in `App.tsx`).
+- Reader: Chat in the right panel, with its own button in the top bar (`ui/reader/src/assistant/ChatPanel.tsx`, state in `chat.ts`, design §17.14): scope menu (this paper, open papers, library), kept chats, streamed answer with Stop, `[n]` chips that open the page and mark the passage (`openCite` in `App.tsx`).
 - best: a cite opens its page with the passage marked — `test:a_chip_marks_its_passage` `test:answer_cites_page_2`
 - best: Stop keeps what was said, marked stopped — `test:stop_keeps_the_answer_as_stopped`
 - best: when the papers cannot answer, outside sources are asked only when allowed and asked for, and the answer is labelled — `test:the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowed` `test:cannot_answer_then_outside_sources_labelled` (fall-back in `outside` of `engines/knowledge/facade/src/chat.rs`; recorded reply `fixtures/replay/scholar/openalex-search-quantum.json`)
 - best: Stop keeps the question and what was said, wherever it lands — `test:a_stopped_question_is_kept` `test:a_question_stopped_while_the_tools_look_is_kept` `test:stop_keeps_the_answer_as_stopped`
-- Composer (design §17.18): one card — `+` (what to ask about), the pill of toggles (Web), the model's name, the round Send/Stop; keys follow Settings → Assistant → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
+- Composer (design §17.18): one card — the way to answer, the Web toggle, the model's name, the round Send/Stop; keys follow Settings → Chat → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
 - best: Ctrl+Enter adds a line and Enter sends, swapped by the setting; the box grows — `test:composer_ctrl_enter_new_line_enter_sends` `test:send_key_follows_the_setting`
 - Web (`ChatRequest.web`): Wikipedia, OpenAlex and Semantic Scholar beside the passages, numbered after them, cited as `WebSource` in the web colour (`web_texts` in `engines/knowledge/facade/src/chat.rs`; Wikipedia in `engines/knowledge/adapters/scholar/src/sources.rs` and `parse.rs`; recorded replies `fixtures/replay/scholar/*-pinn.json`).
 - best: the web is asked only with Web on and the network allowed, numbered after the passages and cited apart — `test:web_texts_are_numbered_after_the_passages_and_cited_apart` `test:wikipedia_gives_the_introduction_of_the_pages_found_in_search_order` `test:web_toggle_allows_the_network_and_turns_off` `test:web_answer_formatted_and_cites_the_web_apart`

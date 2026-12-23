@@ -1,4 +1,4 @@
-// The Assistant tab: chatting with one paper, several or the whole library (P1.M6.UI.1–3, design
+// Chat: chatting with one paper, several or the whole library (P1.M6.UI.1–3, design
 // §17.14, §17.18). Answers are formatted Markdown; every [n] is a chip — to the passage it stands
 // on, or, in the web colour, to the web page it comes from.
 
@@ -371,16 +371,31 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
   };
 
   return (
-    <div class="chat-panel">
+    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && setAboutOpen(false)}>
       <div class="chat-head row">
-        <Icon name="sparkles" size={14} />
-        <span class="chat-scope-label" data-tip={t("chat.about")}>
-          {scopeLabel()}
-        </span>
+        <button type="button" class="chat-scope" data-tip={t("chat.about")} aria-label={`${t("chat.about")}: ${scopeLabel()}`} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setListOpen(false), setAboutOpen(!aboutOpen()))}>
+          <span class="chat-scope-label">{scopeLabel()}</span>
+          <Icon name="chevron-down" size={12} />
+        </button>
         <span class="grow" />
-        <IconButton icon="messages-square" size="sm" label={t("chat.list")} pressed={listOpen()} onClick={() => setListOpen(!listOpen())} />
+        <IconButton icon="messages-square" size="sm" label={t("chat.list")} pressed={listOpen()} onClick={() => (setAboutOpen(false), setListOpen(!listOpen()))} />
         <IconButton icon="plus" size="sm" label={t("chat.new")} onClick={() => (newChat(), chooseScope({ papers: [props.paper.id] }), setListOpen(false))} />
       </div>
+      <Show when={aboutOpen()}>
+        <div class="chat-menu chat-about" role="menu" aria-label={t("chat.about")}>
+          <button type="button" role="menuitemradio" aria-checked={scope()?.papers?.length === 1} onClick={() => pick({ papers: [props.paper.id] })}>
+            {t("chat.this_paper")}
+          </button>
+          <Show when={props.openPapers.length > 1}>
+            <button type="button" role="menuitemradio" aria-checked={several() && !!scope()?.papers} onClick={() => pick({ papers: props.openPapers.map((p) => p.id) })}>
+              {t("chat.open_papers")} ({props.openPapers.length})
+            </button>
+          </Show>
+          <button type="button" role="menuitemradio" aria-checked={!scope()?.papers} onClick={() => pick(null)}>
+            {t("chat.library")}
+          </button>
+        </div>
+      </Show>
       <Show when={listOpen()}>
         <div class="chat-list">
           <Show when={chats().length > 0} fallback={<p class="muted">{t("chat.no_chats")}</p>}>
@@ -453,9 +468,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             onKeyDown={onKey}
           />
           <div class="chat-tools">
-            <button type="button" class="chat-tool" aria-label={t("chat.about")} data-tip={t("chat.about")} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setModelsOpen(false), setAboutOpen(!aboutOpen()))}>
-              <Icon name="plus" size={18} />
-            </button>
             <div class="chat-mode" role="radiogroup" aria-label={t("chat.mode")}>
               <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "facts"} data-tip={t("chat.mode_facts_tip")} onClick={() => setMode("facts")}>
                 <Icon name="quote" size={14} />
@@ -550,21 +562,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               >
                 <Icon name="settings" size={14} />
                 <span>{t("chat.model_settings")}</span>
-              </button>
-            </div>
-          </Show>
-          <Show when={aboutOpen()}>
-            <div class="chat-menu" role="menu" aria-label={t("chat.about")}>
-              <button type="button" role="menuitem" aria-checked={scope()?.papers?.length === 1} onClick={() => pick({ papers: [props.paper.id] })}>
-                {t("chat.this_paper")}
-              </button>
-              <Show when={props.openPapers.length > 1}>
-                <button type="button" role="menuitem" aria-checked={several() && !!scope()?.papers} onClick={() => pick({ papers: props.openPapers.map((p) => p.id) })}>
-                  {t("chat.open_papers")} ({props.openPapers.length})
-                </button>
-              </Show>
-              <button type="button" role="menuitem" aria-checked={!scope()?.papers} onClick={() => pick(null)}>
-                {t("chat.library")}
               </button>
             </div>
           </Show>

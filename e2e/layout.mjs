@@ -52,19 +52,20 @@ await suite("layout", async (t) => {
     notes: { open: async () => (await bar("Notes"), has(".side.right, aside[aria-label*='otes']")), close: () => bar("Notes") },
     notes_versions: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Earlier versions"]'), has(".side.right .nv")), close: () => bar("Notes") },
     notes_help: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Writing help"]'), has(".ep-dialog .nh")), close: async () => (await escape(), await bar("Notes")) },
-    assistant: { open: async () => (await bar("Notes"), await click('.side.right [role="tab"][aria-label^="Assistant"]'), has(".chat-panel .chat-ask textarea")), keep: true },
+    assistant: { open: async () => (await bar("Chat"), has(".chat-panel .chat-ask textarea")), keep: true },
+    chat_about: { open: async () => (await click(".chat-head .chat-scope"), has(".chat-panel .chat-about")), close: () => click(".chat-head .chat-scope") },
     chat_list: {
       open: async () => (await click('.chat-head [aria-label^="Chats"]'), has(".chat-list")),
       close: async () => {
         await click('.chat-head [aria-label^="Chats"]');
-        await bar("Notes");
+        await bar("Chat");
       },
     },
     find: { open: async () => (await key("f", "KeyF", 70, 2), has(".find-bar")), close: escape },
     split: { open: async () => (await bar("Split view"), sleep(500), has(".pane")), close: () => bar("Split view") },
     more_menu: { open: async () => (await bar("More"), has(".ep-menu")), close: escape },
     theme_menu: { open: async () => (await bar("Theme"), has(".ep-menu")), close: escape },
-    commands: { open: async () => (await bar("Commands"), has(".palette")), close: escape },
+    commands: { open: async () => (await key("k", "KeyK", 75, 2), has(".palette")), close: escape },
     selection_bar: { open: async () => (await selectWords(), has(".selection-bar")), close: () => s.js("getSelection().removeAllRanges()") },
     translate_card: {
       open: async () => (await selectWords(), await has(".selection-bar"), await click('.selection-bar [aria-label="Translate to English"]'), has(".translate-card", 6000)),
@@ -133,7 +134,7 @@ await suite("layout", async (t) => {
     },
     print: { open: async () => (await s.js(`document.querySelector(".pane.focused .scroller").focus()`), await key("p", "KeyP", 80, 2), has(".ep-dialog .print-sheet")), close: escape },
     model_question: { open: async () => (await click(".ep-status-item", "Recognise"), has(".ep-dialog")), close: escape },
-    address: { open: async () => (await bar("Open URL"), has(".ep-dialog .prompt-input")), close: escape },
+    address: { open: async () => (await bar("Open from a web address"), has(".ep-dialog .prompt-input")), close: escape },
     tool_flyout: { open: async () => (await s.js(`document.querySelector('.tool-rail [aria-label^="Highlight"]').click()`), sleep(200), true), close: async () => (await escape(), escape()) },
     library_list: { open: async () => (await bar("Library"), await has(".library-view"), await click('.library-tools [aria-label="List"]'), has(".paper-item")), keep: true },
     library_selection: { open: async () => (await has(".library-view"), await s.js(`document.querySelector(".paper-check").click()`), has(".library-selection")), close: () => s.js(`[...document.querySelectorAll(".library-selection button")].at(-1).click()`) },
@@ -162,7 +163,7 @@ await suite("layout", async (t) => {
       close: async () => (await escape(), click(".library-nav .nav-item", "All papers")),
     },
     zotero_sheet: {
-      open: async () => (await click('.library-tools [aria-label="Import from Zotero…"]'), has(".ep-dialog .zotero-sheet .zotero-status", 8000)),
+      open: async () => (await click(".library-bar button", "From Zotero"), has(".ep-dialog .zotero-sheet .zotero-status", 8000)),
       close: escape,
     },
     cite_sheet: {
@@ -233,7 +234,19 @@ await suite("layout", async (t) => {
     }
     const u = (a) => [...new Set(a)].slice(0, 6);
     const panes = document.querySelector(".panes")?.getBoundingClientRect().width ?? null;
-    return { spill: u(spill), cut: u(cut), off: u(off), touching: u(touching), panes };
+    // The window never moves (§17.20): nothing of the page itself can be scrolled, nor pulled past its end.
+    const moves = [];
+    for (const e of [document.documentElement, document.body, document.querySelector(".app")]) {
+      const at = e.scrollTop;
+      e.scrollTop = 9999;
+      if (e.scrollTop > 0) moves.push(name(e) + " scrolls " + e.scrollTop);
+      e.scrollTop = at;
+    }
+    const page = getComputedStyle(document.documentElement);
+    if (page.overflowY !== "hidden" || page.overscrollBehaviorY !== "none") moves.push("page: " + page.overflowY + ", " + page.overscrollBehaviorY);
+    // The Library shows only its own tools (§17.20).
+    const strange = document.querySelector(".library-view") ? [...document.querySelectorAll('.topbar .viewer-tools, .topbar [aria-label^="Notes"], .topbar [aria-label^="Chat"], .topbar [aria-label^="Find"], .topbar [aria-label^="Split"], .topbar [aria-label^="Side panel"], .tool-rail')].map(name) : [];
+    return { spill: u(spill), cut: u(cut), off: u(off), touching: u(touching), panes, moves, strange };
   })()`;
 
   try {
@@ -270,6 +283,8 @@ await suite("layout", async (t) => {
           check("no_control_is_cut_off", m.cut?.length === 0, { id, cut: m.cut });
           check("nothing_leaves_the_window", m.off?.length === 0, { id, off: m.off });
           if (m.panes !== null) check("paper_keeps_room", m.panes >= 319, { id, panes: String(m.panes) });
+          check("the_window_never_moves", m.moves?.length === 0, { id, moves: m.moves });
+          check("the_library_shows_only_its_tools", m.strange?.length === 0, { id, strange: m.strange });
           check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
           if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
           await part.close?.();

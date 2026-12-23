@@ -41,7 +41,7 @@ export function NotesPanel(props: { paper: Paper }): JSX.Element {
         </span>
         <span class="ep-spacer" />
         <IconButton icon="sparkles" size="sm" label={t("notes.continue")} shortcut="Ctrl+J" onClick={() => continueNotesOf(props.paper.id)} />
-        <IconButton icon="messages-square" size="sm" label={t("notes.margin_view")} shortcut="Ctrl+Shift+M" pressed={marginView(props.paper.id)} onClick={() => toggleMarginView(props.paper.id)} />
+        <IconButton icon="panel-right" size="sm" label={t("notes.margin_view")} shortcut="Ctrl+Shift+M" pressed={marginView(props.paper.id)} onClick={() => toggleMarginView(props.paper.id)} />
         <IconButton icon="history" size="sm" label={t("notes.history")} pressed={versions()} onClick={() => setVersions(true)} />
         <IconButton icon="circle-help" size="sm" label={t("notes.help_tip")} shortcut="F1" pressed={help()} onClick={() => setHelp(true)} />
       </div>

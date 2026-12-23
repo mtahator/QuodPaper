@@ -6,7 +6,8 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  overflow: hidden;
+  position: relative; /* holds what is placed inside it, so nothing outside can be scrolled to */
+  overflow: clip;
   background: var(--bg-panel);
 }
 
@@ -29,12 +30,29 @@
   min-width: 0;
 }
 
+/* The Library's button, on while the Library is shown. */
+.to-library[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .bar-sep {
   flex: none;
   width: 1px;
   height: 20px;
   margin: 0 var(--space-1);
   background: var(--border);
+}
+
+/* A narrow bar: the word and the room beside the lines go, so every button stays in the window. */
+@media (width < 900px) {
+  .to-library > span {
+    display: none;
+  }
+
+  .topbar .bar-sep {
+    margin: 0;
+  }
 }
 
 .page-field {
