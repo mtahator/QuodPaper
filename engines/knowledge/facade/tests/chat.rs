@@ -346,6 +346,26 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
 }
 
 #[tokio::test]
+async fn an_unusable_look_for_more_does_not_cost_the_answer() {
+    let replay = Replay::new()
+        .on("chat.step", "{\"enough\": false, \"missing\": \"the")
+        .on_with("chat.answer", None, |p| {
+            format!("The manual explains this [{}].", shown(p)[0].0)
+        });
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let ask =
+        json!({ "question": "How do I clean the grinder?", "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", ask).await);
+    assert!(t.answer.contains("explains this"), "{t:?}");
+    assert!(
+        !t.cites.is_empty() && t.status != TurnStatus::Unsupported,
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_answer_is_seen_while_it_is_made() {
     let replay = Replay::new()
         .on("chat.step", common::ENOUGH)

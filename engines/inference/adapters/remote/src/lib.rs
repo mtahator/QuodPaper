@@ -7,6 +7,7 @@
 pub mod http;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ep_inference_contract::{LlmRequest, Message, Role, ServerKind};
@@ -22,6 +23,8 @@ use crate::http::Client;
 const STALL: Duration = Duration::from_secs(120);
 /// Waits before a busy server is asked again.
 const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+/// The least room for a structured answer.
+const STRUCTURED: u32 = 2000;
 /// Settings an answer can do without. Which of them a model takes is found once, when it is set up.
 const OPTIONAL: [&str; 4] = [
     "temperature",
@@ -241,6 +244,17 @@ fn schema_note(schema: &Value) -> String {
     )
 }
 
+/// How long the answer may be. A server does not hold a structured answer to the lengths in its
+/// schema while it writes, and a model that thinks first spends its thinking from the same
+/// number: cut short, the answer is lost. Only what is written costs anything.
+fn room(req: &Prepared) -> u32 {
+    if req.schema.is_some() {
+        req.max_tokens.max(STRUCTURED)
+    } else {
+        req.max_tokens
+    }
+}
+
 /// The request body for an OpenAI-style server, and a beginning the answer was asked to have.
 #[must_use]
 pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
@@ -271,7 +285,7 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
     let mut body = json!({
         "model": model,
         "messages": messages,
-        "max_tokens": req.max_tokens,
+        "max_tokens": room(req),
         "temperature": req.temperature,
         "stream": true,
         "stream_options": { "include_usage": true },
@@ -314,7 +328,7 @@ pub fn anthropic_body(model: &str, req: &Prepared) -> Value {
     let mut body = json!({
         "model": model,
         "messages": messages,
-        "max_tokens": req.max_tokens,
+        "max_tokens": room(req),
         "temperature": req.temperature.clamp(0.0, 1.0),
         "stream": true,
     });
@@ -426,6 +440,29 @@ pub fn unfenced(text: &str) -> String {
     rest.trim_end().trim_end_matches("```").trim().to_string()
 }
 
+/// Why there is no answer.
+enum NoAnswer {
+    /// The server had accepted the question; then it said it failed, or the connection broke.
+    Broke(String),
+    /// Anything else: asking again would not help.
+    Other(BackendError),
+}
+
+impl From<BackendError> for NoAnswer {
+    fn from(e: BackendError) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl From<NoAnswer> for BackendError {
+    fn from(e: NoAnswer) -> Self {
+        match e {
+            NoAnswer::Broke(why) => Self::Failed(why),
+            NoAnswer::Other(e) => e,
+        }
+    }
+}
+
 impl Remote {
     /// The body to send, a beginning the answer was asked to have, and the address.
     fn request(&self, req: &Prepared) -> (Value, Option<String>, String) {
@@ -507,16 +544,42 @@ impl Remote {
         }
     }
 
+    /// The answer. An answer that breaks off before its first word is asked for once more; after
+    /// that the reader has seen a part of it, and a second answer would not go on from there.
     async fn generate(
         &self,
         req: &Prepared,
         on_token: OnToken<'_>,
         cancelled: IsCancelled<'_>,
     ) -> Result<Completion, BackendError> {
+        let begun = AtomicBool::new(false);
+        let seen = |piece: &str| {
+            begun.store(true, Ordering::Relaxed);
+            on_token(piece);
+        };
+        match self.once(req, &seen, cancelled).await {
+            Err(NoAnswer::Broke(why))
+                if !begun.load(Ordering::Relaxed)
+                    && refused_setting(&why, &self.request(req).0).is_none() =>
+            {
+                tokio::time::sleep(AGAIN[0]).await;
+                Ok(self.once(req, &seen, cancelled).await?)
+            }
+            said => Ok(said?),
+        }
+    }
+
+    async fn once(
+        &self,
+        req: &Prepared,
+        on_token: OnToken<'_>,
+        cancelled: IsCancelled<'_>,
+    ) -> Result<Completion, NoAnswer> {
         if !req.images.is_empty() {
             return Err(BackendError::Failed(
                 "pictures are only read by a model on this computer".into(),
-            ));
+            )
+            .into());
         }
         check_secure(&self.target.address).map_err(BackendError::Failed)?;
         let anthropic = self.target.kind == ServerKind::Anthropic;
@@ -535,17 +598,18 @@ impl Remote {
                 openai_event(data.trim(), out, on_token)
             }
         };
+        let mut ended = false;
         'read: loop {
             if cancelled() {
-                return Err(BackendError::Cancelled);
+                return Err(BackendError::Cancelled.into());
             }
             let next = tokio::time::timeout(Duration::from_millis(100), res.next()).await;
             let piece = match next {
                 Err(_) if heard.elapsed() > STALL => {
-                    return Err(BackendError::Failed("the server stopped answering".into()));
+                    return Err(BackendError::Failed("the server stopped answering".into()).into());
                 }
                 Err(_) => continue,
-                Ok(Err(e)) => return Err(BackendError::Failed(e)),
+                Ok(Err(e)) => return Err(NoAnswer::Broke(e)),
                 Ok(Ok(None)) => break,
                 Ok(Ok(Some(b))) => b,
             };
@@ -554,13 +618,19 @@ impl Remote {
             while let Some(i) = pending.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=i).collect();
                 if event(&String::from_utf8_lossy(&line), &mut out) {
+                    ended = true;
                     break 'read;
                 }
             }
         }
-        event(&String::from_utf8_lossy(&pending), &mut out);
+        ended |= event(&String::from_utf8_lossy(&pending), &mut out);
         if let Some(e) = out.error.take() {
-            return Err(BackendError::Failed(e));
+            return Err(NoAnswer::Broke(e));
+        }
+        if !ended && out.done.text.is_empty() {
+            return Err(NoAnswer::Broke(
+                "the server broke off before it answered".into(),
+            ));
         }
         let mut done = out.done;
         if let Some(b) = begin.as_deref().map(str::trim).filter(|b| !b.is_empty())

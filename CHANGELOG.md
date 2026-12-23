@@ -43,6 +43,11 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - A pinch on the touchpad zooms the paper and the maps, as far as the fingers spread.
 - The whole app no longer moves up and down when a list or a paper is scrolled past its end with a
   touchpad or a finger.
+- A server's model has room for the app's short questions to itself, which it often answered too long
+  and so lost the whole answer; and when such a question goes wrong, the model still answers from
+  what was found.
+- When a server fails before the first word of its answer, it is asked once more; a question no
+  longer ends without an answer because of one failure.
 - "The paper does not say" also when the model answers with the number of another method or about
   another thing than the one asked about.
 - Everyday questions ("How does the method work?") no longer wait while a table is looked for.
