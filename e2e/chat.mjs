@@ -238,7 +238,7 @@ await suite("chat", async (t) => {
       await click(s, '.chat-mode-option:nth-child(1)');
       // The model button: "Model" with a dot for where it runs; a click lists the models.
       await click(s, ".chat-ask .chat-model");
-      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
+      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .ep-run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
       await s.shot("chat-models.png");
       await click(s, ".chat-ask .chat-model");
       check("model_button_shows_where_it_runs_and_lists_models", menu?.label === "Model" && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.models[0][1] === "true" && menu.settings, { menu });

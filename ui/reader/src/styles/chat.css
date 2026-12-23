@@ -388,57 +388,6 @@
   }
 }
 
-/* Where the model runs (design §17.19): green on the graphics card, amber on the processor,
-   blinking while it loads, hollow when it is not running. A server's model in Settings has the
-   same dot: blinking while it is tested, green when it answered (`ok`), red when it did not. */
-.run-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--fg-muted);
-  border-radius: 50%;
-}
-
-.run-dot[data-run="gpu"],
-.run-dot[data-run="ok"] {
-  border-color: var(--success);
-  background: var(--success);
-}
-
-.run-dot[data-run="cpu"],
-.run-dot[data-run="part"] {
-  border-color: var(--warning);
-  background: var(--warning);
-}
-
-.run-dot[data-run="part"] {
-  background: linear-gradient(90deg, var(--success) 50%, var(--warning) 50%);
-}
-
-.run-dot[data-run="failed"] {
-  border-color: var(--danger);
-  background: var(--danger);
-}
-
-.run-dot[data-run="loading"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  animation: run-blink 1s ease-in-out infinite;
-}
-
-@keyframes run-blink {
-  50% {
-    opacity: 0.2;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .run-dot[data-run="loading"] {
-    animation: none;
-    background: none;
-  }
-}
-
 .chat-models {
   align-self: flex-end;
   max-width: 100%;
@@ -451,7 +400,25 @@
   min-width: 0;
 }
 
-.chat-models > button > span {
+.chat-models > button > .ep-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.chat-models > button[aria-checked="true"] > .ep-icon {
+  color: inherit;
+}
+
+.chat-models > button > .ep-run-dot {
+  margin-inline-start: auto;
+}
+
+.chat-models > button:disabled {
+  color: var(--fg-muted);
+  cursor: default;
+}
+
+.chat-models > button > span:not(.ep-run-dot) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

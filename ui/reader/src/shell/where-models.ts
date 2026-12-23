@@ -1,7 +1,8 @@
 // Where models run (plan 2026-12-12 C3): the kinds of work, where each goes by default, and the
 // choices the routing table offers. Pure, so it is tested without the app.
 
-import type { LlmRuns, LlmServer } from "@quodpaper/bindings";
+import type { LlmModels, LlmRuns, LlmServer } from "@quodpaper/bindings";
+import type { RunState } from "@quodpaper/kit";
 
 /** The kinds of work the routing table shows, in its order. */
 export const KINDS = ["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"] as const;
@@ -15,13 +16,11 @@ export function serverModels(servers: readonly LlmServer[]): [string, string][] 
   return servers.flatMap((s) => (s.models ?? []).map((m) => [`${s.id}/${m}`, `${m} · ${s.name}`] as [string, string]));
 }
 
-/** What the dot beside a model says: being checked, answered, did not answer, or not checked yet. */
-export type Light = "loading" | "ok" | "failed" | "unknown";
-
-export function lightOf(server: LlmServer, model: string, checking: ReadonlySet<string>): Light {
+/** The dot of a server's model: being checked, answered, did not answer, or not checked yet. */
+export function lightOf(server: LlmServer, model: string, checking: ReadonlySet<string>): RunState {
   if (checking.has(`${server.id}/${model}`)) return "loading";
   const c = server.checks?.[model];
-  return c ? (c.ok ? "ok" : "failed") : "unknown";
+  return c ? (c.ok ? "ok" : "failed") : "off";
 }
 
 /** Where a kind of work goes now: its own route, or the default of the switch. */
@@ -34,12 +33,31 @@ export function routeOf(kind: string, runs: LlmRuns, routes: Record<string, stri
   return own ?? (SERVED_IN_HYBRID.includes(kind) && first ? first : "local");
 }
 
+/** The server and model that answer this kind of work now; null when it stays on this computer. */
+export function servedNow(kind: string, all: LlmModels | null): { server: LlmServer; model: string } | null {
+  const servers = all?.servers ?? [];
+  const to = routeOf(kind, all?.runs ?? "local", (all?.routes ?? {}) as Record<string, string>, servers);
+  const server = servers.find((s) => to.startsWith(`${s.id}/`));
+  return server ? { server, model: to.slice(server.id.length + 1) } : null;
+}
+
 /** The routes with one kind set; a choice equal to the default is not kept. */
 export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): Record<string, string> {
   const next = { ...routes };
   delete next[kind];
   if (routeOf(kind, runs, next, servers) !== to) next[kind] = to;
   return next;
+}
+
+/**
+ * The choice that makes `to` (a server's model, or `local`) answer the chat, and leaves every
+ * other kind of work where it goes now: picking a model in the chat moves the chat alone.
+ */
+export function chatWith(to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): { runs: LlmRuns; routes: Record<string, string> } {
+  const next: LlmRuns = to === "local" ? (runs === "api" ? "hybrid" : runs) : runs === "local" ? "hybrid" : runs;
+  let out = { ...routes };
+  if (next !== runs) for (const k of KINDS) out = withRoute(k, routeOf(k, runs, routes, servers), next, out, servers);
+  return { runs: next, routes: withRoute("chat", to, next, out, servers) };
 }
 
 /** A model named in *Add a server*, with the kinds of work it is to do. */

@@ -4,7 +4,7 @@
 // Hybrid, which model does each kind of work.
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
-import { Button, IconButton, type MessageKey, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
@@ -167,17 +167,17 @@ function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string
 
 /** A model of a server with its light: as the dot of the chat's model button: blinking while it is checked, green when it answered, red with why when not. */
 function ServerModel(p: { server: LlmServer; model: string }): JSX.Element {
-  const light = (): string => lightOf(p.server, p.model, checking());
+  const light = (): RunState => lightOf(p.server, p.model, checking());
   return (
     <li>
-      <span class="run-dot" data-run={light()} aria-hidden="true" />
+      <RunDot state={light()} />
       <span class="server-model-name">{p.model}</span>
       <span class="muted" role="status">
         {t(`server.light.${light()}` as MessageKey)}
       </span>
       <Show when={light() !== "loading"}>
         <Button variant="quiet" onClick={() => void checkServerModel(p.server.id, p.model).catch(() => undefined)}>
-          {t(light() === "unknown" ? "server.check" : "server.check_again")}
+          {t(light() === "off" ? "server.check" : "server.check_again")}
         </Button>
       </Show>
       <Show when={light() === "failed"}>
@@ -212,6 +212,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
   const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
   return (
     <li class="model-row server-row">
+      <Icon name={s().on_this_computer ? "laptop" : "cloud"} size={16} />
       <div class="model-text">
         <strong>{s().name}</strong>
         <span class="muted">{facts()}</span>
