@@ -1,6 +1,6 @@
 # Passages that keep their meaning whole
 
-Status: **draft for review, 2026-12-23**. Nothing is built.
+Status: **agreed 2026-12-23** (section 8). Nothing is built yet.
 
 A paper is cut into passages of about 700 characters. Search finds passages, the model reads them, and
 an answer cites them. A passage that stops in the middle of a sentence, an equation or a table loses
@@ -115,11 +115,10 @@ Each is useful alone, and is measured before the next.
 
 The version of the index goes up once, at the end, so that a person's papers are indexed again only once.
 
-## 8. To decide
+## 8. Decided (2026-12-23)
 
-1. **Size.** 400 to 1 000 characters, aiming at 700 (as now)? Larger passages keep more together, but fewer
-   of them fit in what a small model can read. *Proposed: yes.*
-2. **Cut again after preparation**, or wait for the preparation before a paper can be searched?
-   *Proposed: cut again; nobody waits.*
-3. **`fix/long-passages` first?** It is ready and helps at once, and stays as the safety net under step 4.
-   *Proposed: yes, as its own pull request, after a review.*
+1. **Size:** 400 to 1 000 characters, aiming at 700. Larger passages keep more together, but fewer of them
+   fit in what a small model can read.
+2. **Before the preparation** a paper can be searched at once; it is cut again when it is prepared.
+3. **`fix/long-passages` goes first**, after a review and as its own pull request. It stays as the safety
+   net under step 4.
