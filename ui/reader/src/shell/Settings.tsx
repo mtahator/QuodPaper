@@ -28,7 +28,7 @@ const shown = (ms: ModelInfo[]): ModelInfo[] =>
 export type Page = "appearance" | "assistant" | "llm" | "models" | "sources" | "packs";
 const PAGES: readonly (readonly [Page, Parameters<typeof Icon>[0]["name"]])[] = [
   ["appearance", "sun-moon"],
-  ["assistant", "message-circle"],
+  ["assistant", "bot-message-square"],
   ["llm", "cpu"],
   ["models", "scan-text"],
   ["sources", "globe"],

@@ -38,10 +38,12 @@ import {
   setRightPanel,
   setRightWidth,
   toggleMarginView,
+  toggleRightPanel,
 } from "./shell/frame";
 import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./assistant/ask";
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
+import { exportLibrary, focusLibrarySearch, setZoteroOpen } from "./shell/library-actions";
 import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
 import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
@@ -282,7 +284,7 @@ export function App(): JSX.Element {
     }
   };
 
-  // The history opens a chat in the Assistant panel.
+  // The history opens the chat.
   onOpenAssistant(() => setRightPanel("assistant"));
   // Location chips in notes go back to the place: the paper's tab comes forward, the passage
   // flashes once, a quoted mark opens its card.
@@ -413,16 +415,18 @@ export function App(): JSX.Element {
         setShowLibrary(true);
       },
     },
+    { id: "library.zotero", title: () => t("zotero.import"), enabled: () => session.showLibrary, run: () => setZoteroOpen(true) },
+    { id: "library.export", title: () => t("export_files.action"), enabled: () => session.showLibrary, run: () => void exportLibrary().catch(report) },
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
     { id: "setup", title: () => t("setup.again"), run: () => setSetup(true) },
-    { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => openFindBar() },
-    { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", run: openFind },
-    { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
-    ...LEFT_TABS.filter((x) => x.id !== "find").map((x) => ({ id: `panel.${x.id}`, title: x.label, run: () => toggleLeft(x.id) })),
-    { id: "panel.notes", title: () => t("panel.notes"), keys: "Ctrl+Shift+N", run: () => setRightPanel(rightPanel() === "notes" ? null : "notes") },
-    { id: "panel.assistant", title: () => t("panel.assistant"), keys: "Ctrl+Shift+A", enabled: () => !typing(), run: () => setRightPanel(rightPanel() === "assistant" ? null : "assistant") },
+    { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => (session.showLibrary ? focusLibrarySearch() : openFindBar()) },
+    { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", enabled: reading, run: openFind },
+    { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => reading() && !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
+    ...LEFT_TABS.filter((x) => x.id !== "find").map((x) => ({ id: `panel.${x.id}`, title: x.label, enabled: reading, run: () => toggleLeft(x.id) })),
+    { id: "panel.notes", title: () => t("panel.notes"), keys: "Ctrl+Shift+N", enabled: reading, run: () => toggleRightPanel("notes") },
+    { id: "panel.assistant", title: () => t("panel.assistant"), keys: "Ctrl+Shift+A", enabled: () => reading() && !typing(), run: () => toggleRightPanel("assistant") },
     { id: "view.focus", title: () => t("frame.focus_mode"), keys: "F11", run: () => setFocusMode(!focusMode()) },
     { id: "view.focus2", title: () => t("frame.focus_mode"), keys: "Ctrl+.", run: () => setFocusMode(!focusMode()) },
     {
@@ -435,8 +439,8 @@ export function App(): JSX.Element {
         void bus("workspace.add_bookmark", { name: "", location: { paper: paper.id, page } }).then(() => setLeftPanel("bookmarks"), report);
       }),
     },
-    { id: "view.split", title: () => (session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")), keys: "Ctrl+\\", run: toggleSplit },
-    { id: "view.split_same", title: () => t("tabs.split_same"), run: splitSame },
+    { id: "view.split", title: () => (session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")), keys: "Ctrl+\\", enabled: reading, run: toggleSplit },
+    { id: "view.split_same", title: () => t("tabs.split_same"), enabled: reading, run: splitSame },
     {
       id: "tab.close",
       title: () => t("tabs.close"),
@@ -489,7 +493,7 @@ export function App(): JSX.Element {
       enabled: () => canAddTextLayer(paperOnScreen()?.file.hash ?? "") && !addingText(),
       run: withPaper((p) => void addText(p)),
     },
-    { id: "annot.hide", title: () => (marksHidden() ? t("annot.show_all") : t("annot.hide_all")), keys: "Ctrl+H", run: () => setMarksHidden(!marksHidden()) },
+    { id: "annot.hide", title: () => (marksHidden() ? t("annot.show_all") : t("annot.hide_all")), keys: "Ctrl+H", enabled: reading, run: () => setMarksHidden(!marksHidden()) },
     { id: "notes.margin", title: () => t("notes.margin_view"), keys: "Ctrl+Shift+M", enabled: reading, run: withPaper((p) => toggleMarginView(p.id)) },
     {
       id: "annot.delete",
@@ -627,7 +631,7 @@ export function App(): JSX.Element {
         { separator: true },
         { label: t("frame.focus_mode"), icon: "maximize-2", shortcut: "F11", run: () => setFocusMode(true) },
         { label: marksHidden() ? t("annot.show_all") : t("annot.hide_all"), icon: marksHidden() ? "eye" : "eye-off", shortcut: "Ctrl+H", run: () => setMarksHidden(!marksHidden()) },
-        { label: t("notes.margin_view"), icon: "messages-square", shortcut: "Ctrl+Shift+M", checked: marginView(p.id), run: () => toggleMarginView(p.id) },
+        { label: t("notes.margin_view"), icon: "panel-right", shortcut: "Ctrl+Shift+M", checked: marginView(p.id), run: () => toggleMarginView(p.id) },
         { label: t("annot.save_pdf"), icon: "file-down", shortcut: "Ctrl+S", disabled: !annotationsOf(p.id)?.unsaved, run: () => void savePdf(p) },
         { label: t("paper_files.save_copy"), icon: "file-down", run: () => void saveCopyWithAnnotations(p).then(updatePaper).catch(report) },
         { label: t("paper_files.notes_markdown"), icon: "file-text", run: () => void exportNotes(p, "markdown").catch(report) },
@@ -645,7 +649,7 @@ export function App(): JSX.Element {
       ...TEXT_SIZES.map((n) => ({ label: `${n} %`, checked: textSize() === n, run: () => setTextSize(n) })),
       { separator: true },
       { label: t("keymap.title"), icon: "keyboard", run: () => setKeymap(true) },
-      { label: t("settings.title"), icon: "settings", shortcut: "Ctrl+,", run: () => setSettings(true) },
+      { label: t("palette.title"), icon: "command", shortcut: "Ctrl+K", run: () => setPalette(true) },
     );
     openMenu(t("frame.more"), items, at);
   };
@@ -673,11 +677,40 @@ export function App(): JSX.Element {
       </Show>
       <header class="topbar" onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
-          <IconButton icon="library" label={t("library.title")} shortcut="Ctrl+L" pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)} />
-          <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} disabled={session.showLibrary} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />
+          {/* The one way back from a paper, so it has its word (§17.20). */}
+          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={`${t("library.title")} (Ctrl+L)`} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
+            <span>{t("library.title")}</span>
+          </Button>
+          {/* The Library shows its own tools, a paper the paper's (design language §17.20). */}
+          <Show when={!session.showLibrary}>
+            <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />
+          </Show>
           <span class="bar-sep" />
-          <IconButton icon="file-plus" label={busy() ? t("library.adding") : t("library.add")} shortcut="Ctrl+O" disabled={busy()} onClick={() => void addPdfs()} />
-          <IconButton icon="link" label={t("library.open_url")} shortcut="Ctrl+Shift+O" disabled={busy()} onClick={() => setUrlPrompt(true)} />
+          <Show
+            when={session.showLibrary}
+            fallback={
+              <>
+                <IconButton icon="file-plus" label={busy() ? t("library.adding") : t("library.add")} shortcut="Ctrl+O" disabled={busy()} onClick={() => void addPdfs()} />
+                <IconButton icon="link" label={t("library.open_url")} shortcut="Ctrl+Shift+O" disabled={busy()} onClick={() => setUrlPrompt(true)} />
+              </>
+            }
+          >
+            <div class="bar-group library-bar">
+              <Button variant="primary" icon="file-plus" data-tip={`${t("library.add")} (Ctrl+O)`} disabled={busy()} onClick={() => void addPdfs()}>
+                {busy() ? t("library.adding") : t("library.add")}
+              </Button>
+              <Button variant="quiet" icon="link" data-tip={`${t("library.open_url")} (Ctrl+Shift+O)`} disabled={busy()} onClick={() => setUrlPrompt(true)}>
+                {t("library.from_web")}
+              </Button>
+              <Button variant="quiet" icon="book-down" data-tip={t("zotero.import")} onClick={() => setZoteroOpen(true)}>
+                {t("library.from_zotero")}
+              </Button>
+              <span class="bar-sep" />
+              <Button variant="quiet" icon="folder-output" data-tip={t("export_files.action")} onClick={() => void exportLibrary().catch(report)}>
+                {t("library.export")}
+              </Button>
+            </div>
+          </Show>
         </div>
         <span class="ep-spacer" />
         <Show when={reading() && st()}>
@@ -685,6 +718,7 @@ export function App(): JSX.Element {
             <div class="bar-group viewer-tools">
               <IconButton icon="arrow-left" label={t("viewer.back")} shortcut="Alt+←" disabled={!s().canBack} onClick={() => current().api?.back()} />
               <IconButton icon="arrow-right" label={t("viewer.forward")} shortcut="Alt+→" disabled={!s().canForward} onClick={() => current().api?.forward()} />
+              <span class="bar-sep" />
               <label class="page-field">
                 <input
                   class="ep-input page-box"
@@ -711,7 +745,8 @@ export function App(): JSX.Element {
           <Show when={!session.showLibrary}>
             <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
             <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
-            <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => setRightPanel(rightPanel() ? null : "notes")} />
+            <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => toggleRightPanel("notes")} />
+            <IconButton icon="bot-message-square" label={t("panel.assistant")} shortcut="Ctrl+Shift+A" pressed={rightPanel() === "assistant"} disabled={!current().paper} onClick={() => toggleRightPanel("assistant")} />
             <Show when={pins().length > 0}>
               {/* The pin window unfolds from here and folds back into it. */}
               <span class="pins-button">
@@ -724,7 +759,7 @@ export function App(): JSX.Element {
             <span class="bar-sep" />
           </Show>
           <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
-          <IconButton icon="command" label={t("palette.title")} shortcut="Ctrl+K" onClick={() => setPalette(true)} />
+          <IconButton icon="settings" label={t("settings.title")} shortcut="Ctrl+," onClick={() => setSettings(true)} />
           <IconButton icon="ellipsis" label={t("frame.more")} onClick={(e) => moreMenu(e.currentTarget.getBoundingClientRect())} />
         </div>
       </header>
@@ -738,7 +773,6 @@ export function App(): JSX.Element {
         fallback={<LibraryView
             onOpen={openTab}
             onOpenAt={openAt}
-            onAdd={() => void addPdfs()}
             onError={report}
             confirm={(name) => ask(t("confirm.delete_collection", { name }))}
             onRemoved={(p) =>
@@ -876,13 +910,9 @@ export function App(): JSX.Element {
             <div class="side right" style={{ width: `${rightWidth()}px` }}>
               <Panel
                 side="right"
-                label={t("frame.right_panel")}
-                tabs={[
-                  { id: "notes", icon: "notebook-pen", label: t("panel.notes"), shortcut: "Ctrl+Shift+N" },
-                  { id: "assistant", icon: "sparkles", label: t("panel.assistant"), shortcut: "Ctrl+Shift+A" },
-                ]}
+                label={rightPanel() === "assistant" ? t("panel.assistant") : t("panel.notes")}
+                tabs={rightPanel() === "assistant" ? [{ id: "assistant", icon: "bot-message-square", label: t("panel.assistant") }] : [{ id: "notes", icon: "notebook-pen", label: t("panel.notes") }]}
                 active={rightPanel() ?? "notes"}
-                onTab={(id) => setRightPanel(id as "notes" | "assistant")}
                 onClose={() => setRightPanel(null)}
                 closeLabel={t("common.close")}
               >
