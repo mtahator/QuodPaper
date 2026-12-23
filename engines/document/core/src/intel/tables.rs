@@ -3,7 +3,8 @@
 //!
 //! A heading over several columns, or one long entry, crosses a gap that the other rows have; so a
 //! few rows may cross it. Words of one entry stand close together; two numbers next to each other
-//! are two entries even when they are close.
+//! are two entries even when they are close. Entries over several lines are put together in
+//! `wrapped`; a table printed sideways is read as it is after turning the page.
 
 use std::sync::LazyLock;
 
@@ -11,13 +12,145 @@ use ep_document_contract::{Cell, DocObject, PageText, Table};
 use ep_types::PageRect;
 use regex::Regex;
 
-use super::{median, regression};
+use super::{median, regression, wrapped};
 
 /// A word with its box.
 #[derive(Clone, Debug)]
-struct Word {
-    text: String,
-    rect: PageRect,
+pub(super) struct Word {
+    pub(super) text: String,
+    pub(super) rect: PageRect,
+    /// It goes on in the next line (it ends with a soft hyphen).
+    pub(super) hyphen: bool,
+}
+
+/// How the letters of a table stand on the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    /// Read from left to right.
+    Upright,
+    /// Read from the bottom of the page to its top.
+    Up,
+    /// Read from the top of the page to its bottom.
+    Down,
+}
+
+impl Turn {
+    /// How most letters inside `r` follow each other.
+    fn of(pt: &PageText, r: &PageRect) -> Self {
+        let mut votes = [0_usize; 3];
+        let centre = |b: &[f32; 4]| (f32::midpoint(b[0], b[2]), f32::midpoint(b[1], b[3]));
+        let letters: Vec<Option<(f32, f32)>> = pt
+            .text
+            .chars()
+            .zip(&pt.boxes)
+            .map(|(c, b)| b.as_ref().filter(|_| !c.is_whitespace()).map(centre))
+            .collect();
+        for p in letters.windows(2) {
+            let (Some((ax, ay)), Some((bx, by))) = (p[0], p[1]) else {
+                continue;
+            };
+            if ax < r.x0 || ax > r.x1 || ay < r.y0 || ay > r.y1 {
+                continue;
+            }
+            let (dx, dy) = (bx - ax, by - ay);
+            if dx.abs() >= dy.abs() {
+                votes[0] += 1;
+            } else if dy < 0.0 {
+                votes[1] += 1;
+            } else {
+                votes[2] += 1;
+            }
+        }
+        match votes {
+            [a, b, c] if b > a && b > c => Self::Up,
+            [a, b, c] if c > a && c > b => Self::Down,
+            _ => Self::Upright,
+        }
+    }
+
+    /// A box as it stands after turning the page so that the letters are upright.
+    fn upright(self, r: PageRect) -> PageRect {
+        let (x0, y0, x1, y1) = match self {
+            Self::Upright => (r.x0, r.y0, r.x1, r.y1),
+            Self::Up => (-r.y1, r.x0, -r.y0, r.x1),
+            Self::Down => (r.y0, -r.x1, r.y1, -r.x0),
+        };
+        PageRect {
+            x0,
+            y0,
+            x1,
+            y1,
+            ..r
+        }
+    }
+
+    /// The box on the page of a box after turning.
+    fn on_page(self, r: PageRect) -> PageRect {
+        let (x0, y0, x1, y1) = match self {
+            Self::Upright => (r.x0, r.y0, r.x1, r.y1),
+            Self::Up => (r.y0, -r.x1, r.y1, -r.x0),
+            Self::Down => (-r.y1, r.x0, -r.y0, r.x1),
+        };
+        PageRect {
+            x0,
+            y0,
+            x1,
+            y1,
+            ..r
+        }
+    }
+}
+
+/// The words of a sideways table, turned upright. The words of the page's text are cut where a
+/// line would end, so they are made again from the letters.
+fn turned_words(pt: &PageText, r: &PageRect, turn: Turn) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut open = false;
+    for (c, b) in pt.text.chars().zip(&pt.boxes) {
+        // Generated line ends stand between the letters of one word here.
+        if c == '\n' || c == '\r' {
+            continue;
+        }
+        let Some(b) = b.filter(|_| !c.is_whitespace()) else {
+            open = false;
+            continue;
+        };
+        let (cx, cy) = (f32::midpoint(b[0], b[2]), f32::midpoint(b[1], b[3]));
+        if cx < r.x0 || cx > r.x1 || cy < r.y0 || cy > r.y1 {
+            open = false;
+            continue;
+        }
+        let rect = turn.upright(PageRect {
+            page: r.page,
+            x0: b[0],
+            y0: b[1],
+            x1: b[2],
+            y1: b[3],
+        });
+        let h = rect.height();
+        match out.last_mut() {
+            Some(w)
+                if open
+                    && (rect.x0 - w.rect.x1).abs() < h * 0.25
+                    && (f32::midpoint(rect.y0, rect.y1) - f32::midpoint(w.rect.y0, w.rect.y1))
+                        .abs()
+                        < h * 0.6 =>
+            {
+                w.hyphen = c == '\u{ad}';
+                if !w.hyphen {
+                    w.text.push(c);
+                }
+                w.rect = w.rect.union(&rect);
+            }
+            _ => out.push(Word {
+                text: c.to_string(),
+                rect,
+                hyphen: false,
+            }),
+        }
+        open = true;
+    }
+    out
 }
 
 fn words_in(pt: &PageText, r: &PageRect) -> Vec<Word> {
@@ -31,12 +164,15 @@ fn words_in(pt: &PageText, r: &PageRect) -> Vec<Word> {
             );
             cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1
         })
-        .map(|w| Word {
-            text: chars[w.start as usize..(w.end as usize).min(chars.len())]
+        .map(|w| {
+            let text: String = chars[w.start as usize..(w.end as usize).min(chars.len())]
                 .iter()
-                .collect::<String>()
-                .replace('\u{ad}', ""),
-            rect: w.rect,
+                .collect();
+            Word {
+                hyphen: text.trim_end().ends_with('\u{ad}'),
+                text: text.replace('\u{ad}', ""),
+                rect: w.rect,
+            }
         })
         .filter(|w| !w.text.trim().is_empty())
         .collect()
@@ -253,7 +389,13 @@ fn begin(r: &[Word], first: usize, last: usize, h: f32) -> f32 {
 #[must_use]
 #[allow(clippy::too_many_lines)] // rows, columns, cells, headers, units, CSV in one pass
 pub fn table(pt: &PageText, object: &DocObject) -> Table {
-    let ws = words_in(pt, &object.rect);
+    let turn = Turn::of(pt, &object.rect);
+    let ws = if turn == Turn::Upright {
+        words_in(pt, &object.rect)
+    } else {
+        turned_words(pt, &object.rect, turn)
+    };
+    let area = turn.upright(object.rect);
     // Rows: words whose vertical centres are close.
     let h = median(ws.iter().map(|w| w.rect.height()).collect()).max(4.0);
     let mut sorted = ws.clone();
@@ -284,19 +426,17 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
     }
     let cuts = separators(&rows, h);
     let (rows, n) = join_columns(rows, &cuts, h);
+    let rows = wrapped::rows(&rows, n, h).unwrap_or(rows);
     let cols: Vec<(f32, f32)> = (0..n)
         .map(|c| {
             let own = rows.iter().flatten().filter(|(at, _)| *at == c);
             let (a, b) = own.fold((f32::MAX, f32::MIN), |(a, b), (_, w)| {
                 (a.min(w.rect.x0), b.max(w.rect.x1))
             });
-            if a <= b {
-                (a, b)
-            } else {
-                (object.rect.x0, object.rect.x1)
-            }
+            if a <= b { (a, b) } else { (area.x0, area.x1) }
         })
         .collect();
+    let page = tight(&pt.text);
     let mut grid: Vec<Vec<Cell>> = Vec::new();
     // Left and right edge of the words of each cell.
     let mut extents: Vec<Vec<Option<(f32, f32)>>> = Vec::new();
@@ -319,11 +459,29 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             })
             .collect();
         let mut edges: Vec<Option<(f32, f32)>> = vec![None; cols.len()];
+        // The lines of each entry, to look for them on the page.
+        let mut entry: Vec<Vec<String>> = vec![Vec::new(); cols.len()];
+        let mut before: Option<(usize, &Word)> = None;
         for (at, w) in &r {
             let cell = &mut cells[*at];
-            if !cell.text.is_empty() {
+            let last = before.filter(|(c, _)| c == at).map(|(_, w)| w);
+            let new_line = last.is_none_or(|l| {
+                (f32::midpoint(l.rect.y0, l.rect.y1) - f32::midpoint(w.rect.y0, w.rect.y1)).abs()
+                    > h * 0.7
+            });
+            if last.is_some_and(|l| new_line && l.hyphen) {
+                // "Sub-" and "Saharan" keep their hyphen, "regenera-" and "tion" do not.
+                if w.text.starts_with(char::is_uppercase) {
+                    cell.text.push('-');
+                }
+            } else if !cell.text.is_empty() {
                 cell.text.push(' ');
             }
+            match entry[*at].last_mut() {
+                Some(l) if !new_line => l.push_str(w.text.trim()),
+                _ => entry[*at].push(w.text.trim().to_string()),
+            }
+            before = Some((*at, w));
             cell.text.push_str(w.text.trim());
             cell.rect.y0 = cell.rect.y0.min(w.rect.y0);
             cell.rect.y1 = cell.rect.y1.max(w.rect.y1);
@@ -341,6 +499,9 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             }
             c.value = value(&c.text);
             c.stars = regression::stars(&c.text);
+        }
+        for (c, lines) in cells.iter_mut().zip(&entry) {
+            c.found = lines.len() > 1 && lines.iter().all(|l| page.contains(&tight(l)));
         }
         grid.push(cells);
         extents.push(edges);
@@ -365,7 +526,9 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         grid.truncate(i);
         extents.truncate(i);
     }
-    notes.extend(notes_below(pt, &object.rect, h));
+    if turn == Turn::Upright {
+        notes.extend(notes_below(pt, &object.rect, h));
+    }
     // Header rows: leading rows where most filled cells are not numbers, before numeric rows.
     // Model numbers "(1) (2)" are a header.
     let numeric = |row: &Vec<Cell>| {
@@ -398,7 +561,13 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
         u32::from(!grid.is_empty())
     };
     merge_header_cells(&mut grid, &extents, &cols, header_rows as usize);
-    check_cells(&mut grid, pt);
+    // An entry over several lines is found when each line is.
+    let by_line: Vec<bool> = grid.iter().flatten().map(|c| c.found).collect();
+    check_cells(&mut grid, &page);
+    for (c, found) in grid.iter_mut().flatten().zip(by_line) {
+        c.found |= found;
+        c.rect = turn.on_page(c.rect);
+    }
     let units = (0..cols.len())
         .map(|ci| {
             grid.iter()
@@ -495,8 +664,10 @@ fn merge_header_cells(
             if start != c {
                 let text = std::mem::take(&mut grid[r][c].text);
                 let (y0, y1) = (grid[r][c].rect.y0, grid[r][c].rect.y1);
+                let found = std::mem::take(&mut grid[r][c].found);
                 let first = &mut grid[r][start];
                 first.text = text;
+                first.found = found;
                 first.rect.y0 = y0;
                 first.rect.y1 = y1;
                 first.value = None;
@@ -520,8 +691,7 @@ fn tight(s: &str) -> String {
 }
 
 /// A cell is found when its text stands in the page's text in that order (spaces aside).
-fn check_cells(grid: &mut [Vec<Cell>], pt: &PageText) {
-    let page = tight(&pt.text);
+fn check_cells(grid: &mut [Vec<Cell>], page: &str) {
     for c in grid.iter_mut().flatten() {
         let t = tight(&c.text);
         c.found = t.is_empty() || page.contains(&t);
@@ -904,7 +1074,144 @@ mod tests {
                 ("alpha  0.5", 100.0, 114.0, 10.0),
             ],
         );
-        check_cells(&mut t.rows, &p);
+        check_cells(&mut t.rows, &tight(&p.text));
         assert!(!t.rows[1][1].found);
+    }
+
+    #[test]
+    fn an_entry_over_several_lines_is_one_row() {
+        // Lines stand 12 points apart, rows 18.
+        let t = read(&[
+            ("Risk              Where it comes from", 100.0),
+            ("Water           Dust and chemicals from the", 118.0),
+            ("pollution       mill and from the harbour", 130.0),
+            ("Noise           Trucks", 148.0),
+        ]);
+        assert_eq!(
+            t,
+            [
+                ["Risk", "Where it comes from"],
+                [
+                    "Water pollution",
+                    "Dust and chemicals from the mill and from the harbour"
+                ],
+                ["Noise", "Trucks"],
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entry_beside_the_middle_of_a_long_one_is_in_its_row() {
+        let t = read(&[
+            ("Kind            What it is", 100.0),
+            ("                Collected from the branches of", 120.0),
+            ("Firewood", 126.0),
+            ("                trees found in the forest", 132.0),
+            ("                A product of the sawmill, used", 152.0),
+            ("Chips", 158.0),
+            ("                for making heat and power", 164.0),
+        ]);
+        assert_eq!(
+            t[1..],
+            [
+                [
+                    "Firewood",
+                    "Collected from the branches of trees found in the forest"
+                ],
+                [
+                    "Chips",
+                    "A product of the sawmill, used for making heat and power"
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_as_close_as_lines_start_where_every_column_starts() {
+        let t = read(&[
+            ("Study           What it does", 100.0),
+            ("Engels and      Combines the reserve with", 118.0),
+            ("others          peak shaving.", 130.0),
+            ("Attarha         Uses safe limits for energy", 142.0),
+            ("                and for reserve bids.", 154.0),
+        ]);
+        assert_eq!(
+            t[1..],
+            [
+                [
+                    "Engels and others",
+                    "Combines the reserve with peak shaving."
+                ],
+                [
+                    "Attarha",
+                    "Uses safe limits for energy and for reserve bids."
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn numbers_under_numbers_stay_rows() {
+        let t = read(&[
+            ("Year         Wood       Paper", 100.0),
+            ("2030         0.52       12.1", 118.0),
+            ("2050         0.61       14.3", 130.0),
+            ("2030         0.33       11.0", 148.0),
+            ("2050         0.42       11.9", 160.0),
+        ]);
+        assert_eq!(t.len(), 5, "{t:?}");
+        assert_eq!(t[2], ["2050", "0.61", "14.3"]);
+    }
+
+    #[test]
+    fn a_table_printed_sideways_is_read_as_after_turning_the_page() {
+        let lines = [
+            ("Year         Wood       Paper", 100.0),
+            ("2030         0.52       12.1", 114.0),
+            ("2050         0.61       14.3", 128.0),
+        ];
+        let upright = whole(&lines, 145.0);
+        let words = |t: &Table| -> Vec<Vec<String>> {
+            t.rows
+                .iter()
+                .map(|r| r.iter().map(|c| c.text.clone()).collect())
+                .collect()
+        };
+        for turn in [Turn::Up, Turn::Down] {
+            let mut sheet = page(
+                1,
+                &lines
+                    .iter()
+                    .map(|(t, y)| (*t, 100.0, *y, 10.0))
+                    .collect::<Vec<_>>(),
+            );
+            let mut obj = object(1);
+            obj.rect = PageRect {
+                page: 1,
+                x0: 80.0,
+                y0: 90.0,
+                x1: 500.0,
+                y1: 145.0,
+            };
+            let there = |r: PageRect| turn.on_page(r);
+            for b in sheet.boxes.iter_mut().flatten() {
+                let r = there(PageRect {
+                    page: 1,
+                    x0: b[0],
+                    y0: b[1],
+                    x1: b[2],
+                    y1: b[3],
+                });
+                *b = [r.x0, r.y0, r.x1, r.y1];
+            }
+            // The words of such a page are cut anywhere: they must not be used.
+            sheet.words.clear();
+            obj.rect = there(obj.rect);
+            let t = table(&sheet, &obj);
+            assert_eq!(words(&t), words(&upright), "{turn:?}");
+            assert!(t.rows.iter().flatten().all(|c| c.found), "{turn:?}");
+            let (a, b) = (t.rows[1][1].rect, there(upright.rows[1][1].rect));
+            assert!((a.x0 - b.x0).abs() < 1.0 && (a.y0 - b.y0).abs() < 1.0);
+        }
     }
 }

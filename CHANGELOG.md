@@ -35,6 +35,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ### Fixed
 - A click on "Fig. 1" finds the figure when its caption is printed on the page before it or after it,
   as Nature does with a full-page figure. "Extended Data Fig. 1" is found when it is in the PDF.
+- Tables: an entry printed over several lines is one row, not a row for each line, also when its
+  neighbours stand beside its middle. A table printed sideways on the page is read. Numbers printed
+  under each other stay rows of their own.
 - A long list in a card on the page (related papers, papers citing it) scrolls inside the card
   instead of running out of the window.
 - A pinch on the touchpad zooms the paper and the maps, as far as the fingers spread.

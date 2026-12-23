@@ -499,6 +499,9 @@ practice: engine
 - Engine: `engines/document/core/src/intel/tables.rs` (merged header cells by the columns their words lie over, notes in the box and just under it, every cell checked against the page's text) and `intel/regression.rs` (stars, a coefficient with its error in one cell, model numbers as a header, kinds of rows); contract `Cell.span/stars/found`, `Table.kinds/notes/regression` (document contract 0.6.0, *Tables*).
 - Table answers: `engines/understanding/facade/src/tables.rs` `grid` — error rows are not entries; a merged heading names its columns.
 - UI: `ui/reader/src/intel/TableView.tsx` (merged headings, errors stay under their coefficient when sorting, notes, marked cells; *Copy as* / *Save as*), `intel/table-export.ts` (CSV, TSV, Markdown, LaTeX booktabs, pandas).
+- Entries over several lines: `engines/document/core/src/intel/wrapped.rs` (lines of an entry stand closer than rows; where they do not, a row starts where every column starts). A table printed sideways is turned first (`Turn` in `tables.rs`), its words made again from the letters.
+- best: an entry over several lines is one row, wherever its neighbours stand; numbers under numbers stay rows — `test:an_entry_over_several_lines_is_one_row` `test:an_entry_beside_the_middle_of_a_long_one_is_in_its_row` `test:rows_as_close_as_lines_start_where_every_column_starts` `test:numbers_under_numbers_stay_rows`
+- best: a table printed sideways reads as after turning the page — `test:a_table_printed_sideways_is_read_as_after_turning_the_page`
 - best: a regression table with errors below and a note — `test:a_regression_table_with_errors_below_and_a_note`
 - best: a regression table with errors in the same cell and notes under it — `test:a_regression_table_with_errors_in_the_same_cell_and_notes_under_it`
 - best: a header over column groups is one merged cell each — `test:a_header_over_column_groups_is_one_merged_cell_each`
