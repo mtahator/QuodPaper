@@ -39,10 +39,13 @@ const COMMON: &[(&str, &[&str])] = &[
 /// What may stand after a figure that counts something: "CO 2 ppm" is two ppm of CO.
 const UNITS: &[&str] = &["%", "ppm", "ppb", "mg", "kg", "g", "mol", "vol"];
 
-/// Things that have a number: "Case NO 2" is the second case.
+/// Things that have a number, one or several: "Case NO 2" is the second case. In small letters
+/// ("in this case NO 2 is formed") the gas is meant.
 const NUMBERED: &[&str] = &[
     "appendix",
     "article",
+    "batch",
+    "bus",
     "case",
     "chapter",
     "contract",
@@ -54,6 +57,7 @@ const NUMBERED: &[&str] = &[
     "item",
     "paper",
     "patent",
+    "phase",
     "project",
     "question",
     "run",
@@ -61,6 +65,7 @@ const NUMBERED: &[&str] = &[
     "section",
     "series",
     "specimen",
+    "stage",
     "step",
     "table",
     "vol",
@@ -115,8 +120,10 @@ fn is_a_number(c: &[(usize, char)], from: usize, end: usize) -> bool {
         .flat_map(char::to_lowercase)
         .collect();
     let low = before.to_lowercase();
-    let counts = NUMBERED.contains(&low.as_str())
-        || (before == before.to_uppercase() && NUMBERED_IN_CAPITALS.contains(&low.as_str()));
+    let one = low.strip_suffix('s').unwrap_or(&low);
+    let of = |list: &[&str]| list.contains(&low.as_str()) || list.contains(&one);
+    let counts = before.starts_with(char::is_uppercase)
+        && (of(NUMBERED) || (before == before.to_uppercase() && of(NUMBERED_IN_CAPITALS)));
     counts && !OF_A_GAS.contains(&after.as_str())
 }
 
@@ -328,6 +335,9 @@ mod tests {
             "see TABLE NO 2 and Figure NO 2",
             "REPORT NO 2, 1953",
             "(Specimen NO 2)",
+            "PHASE NO 2",
+            "Bus NO 2 of the grid",
+            "CASES NO 2 AND 3",
         ] {
             assert_eq!(plain(t), t);
         }
@@ -341,6 +351,9 @@ mod tests {
                 "in each case NO2 concentrations",
             ),
             ("TEST NO 2 EMISSIONS", "TEST NO2 EMISSIONS"),
+            ("in this case NO 2 is formed", "in this case NO2 is formed"),
+            ("In case NO 2 was measured", "In case NO2 was measured"),
+            ("in each step NO 2 decreases", "in each step NO2 decreases"),
             ("Case NO₂", "Case NO2"),
         ] {
             assert_eq!(plain(t), gas);
