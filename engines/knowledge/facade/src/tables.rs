@@ -43,6 +43,8 @@ pub(super) struct TableRead {
     pub(super) cells: CellTable,
     /// Empty: too long, and nothing in it is asked for.
     shown: String,
+    /// What is shown holds every row the question names, or is the whole table.
+    enough: bool,
 }
 
 /// Says what is being done, for the person.
@@ -136,8 +138,8 @@ fn cells(t: &Table, o: &DocObject) -> Option<CellTable> {
 }
 
 /// The evidence as the model sees it: a table is written out once, at the first passage on it. A
-/// passage that is that table gives way to its cells: in a line of numbers a small model takes the
-/// wrong column.
+/// passage that is that table gives way to its cells when they hold the rows asked for: in a line of
+/// numbers a small model takes the wrong column.
 pub(super) fn shown(found: &[Found]) -> Vec<Evidence> {
     let mut seen: Vec<*const TableRead> = vec![];
     found
@@ -148,7 +150,7 @@ pub(super) fn shown(found: &[Found]) -> Vec<Evidence> {
             for t in &f.tables {
                 if !seen.contains(&Arc::as_ptr(t)) && !t.shown.is_empty() {
                     seen.push(Arc::as_ptr(t));
-                    if lines && t.shown == t.cells.shown() {
+                    if lines && t.enough {
                         ev.lead = None;
                         ev.text.clone_from(&t.cells.caption);
                     }
@@ -308,13 +310,17 @@ impl Knowledge {
         // Asked for by name, or found for a question that names none: worth asking the model about.
         let names_one = !named(r.question).is_empty();
         let asked = always || (!names_one && on.iter().any(|k| found[*k].passage.is_none()));
-        let shown = self.part_shown(cx, r, &t, asked).await;
+        let (shown, enough) = self.part_shown(cx, r, &t, asked).await;
         let caption = if t.caption.is_empty() {
             t.label.clone()
         } else {
             t.caption.clone()
         };
-        let t = Arc::new(TableRead { cells: t, shown });
+        let t = Arc::new(TableRead {
+            cells: t,
+            shown,
+            enough,
+        });
         for k in &on {
             found[*k].tables.push(t.clone());
         }
@@ -340,15 +346,22 @@ impl Knowledge {
     }
 
     /// What the model reads of a table: all of it when it is short, else the part the question asks
-    /// for. `asked`: the table is one the question is about, not only near a passage.
-    async fn part_shown(&self, cx: &Cx, r: &mut Reading<'_>, t: &CellTable, asked: bool) -> String {
+    /// for, and whether that holds every row the question names (or the whole table). `asked`: the
+    /// table is one the question is about, not only near a passage.
+    async fn part_shown(
+        &self,
+        cx: &Cx,
+        r: &mut Reading<'_>,
+        t: &CellTable,
+        asked: bool,
+    ) -> (String, bool) {
         let whole = t.shown();
         if whole.len() <= SHOWN {
-            return whole;
+            return (whole, true);
         }
         // The question is about other tables, by their names.
         if !asked && !named(r.question).is_empty() {
-            return String::new();
+            return (String::new(), false);
         }
         let all = t.len();
         let write = |p: &Part| t.shown_part(p, r.question, SHOWN);
@@ -365,11 +378,13 @@ impl Knowledge {
         };
         let by_code =
             fits(&rows_only).or_else(|| (!code.columns.is_empty()).then(|| fits(&code)).flatten());
+        // All the rows named by the question itself; rows a model picked may miss one.
+        let enough = by_code.is_some();
         let mut by_model = None;
         let (shown, taken) = if let Some(s) = by_code {
             s
         } else if !asked {
-            return String::new();
+            return (String::new(), false);
         } else if code.rows.is_empty() && t.ranks_whole(r.question) {
             write(&Part {
                 columns: code.columns.clone(),
@@ -415,7 +430,7 @@ impl Knowledge {
             asked: by_model,
             unsure: false,
         });
-        shown
+        (shown, enough)
     }
 
     /// The model picks rows and columns by their names; it sees no values.
@@ -473,10 +488,11 @@ mod tests {
         ];
         let cells = CellTable::new("Table 1", "Table 1: Errors", &grid, 1).unwrap_or_default();
         let whole = cells.shown();
-        let of = |table: bool, shown: &str| {
+        let of = |table: bool, shown: &str, enough: bool| {
             let t = Arc::new(TableRead {
                 cells: cells.clone(),
                 shown: shown.to_string(),
+                enough,
             });
             let f = Found {
                 ev: Evidence {
@@ -496,10 +512,13 @@ mod tests {
             };
             super::shown(&[f])[0].read()
         };
-        assert_eq!(of(true, &whole), format!("Table 1: Errors {whole}"));
-        // Text beside a table stays, and so do the lines of a table shown in part.
-        for (table, shown) in [(false, whole.as_str()), (true, "Table 1, a part: FNO")] {
-            let said = of(table, shown);
+        let part = "Table 1, a part: FNO";
+        for shown in [whole.as_str(), part] {
+            assert_eq!(of(true, shown, true), format!("Table 1: Errors {shown}"));
+        }
+        // Text beside a table stays, and so do the lines when a row asked for may be missing.
+        for (table, shown, enough) in [(false, whole.as_str(), true), (true, part, false)] {
+            let said = of(table, shown, enough);
             assert!(
                 said.contains("FNO 0.2 0.4") && said.ends_with(shown),
                 "{said}"
