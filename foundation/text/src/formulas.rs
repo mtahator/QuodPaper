@@ -39,6 +39,87 @@ const COMMON: &[(&str, &[&str])] = &[
 /// What may stand after a figure that counts something: "CO 2 ppm" is two ppm of CO.
 const UNITS: &[&str] = &["%", "ppm", "ppb", "mg", "kg", "g", "mol", "vol"];
 
+/// Things that have a number: "Case NO 2" is the second case.
+const NUMBERED: &[&str] = &[
+    "appendix",
+    "article",
+    "case",
+    "chapter",
+    "contract",
+    "equation",
+    "experiment",
+    "fig",
+    "figure",
+    "grant",
+    "item",
+    "paper",
+    "patent",
+    "project",
+    "question",
+    "run",
+    "scenario",
+    "section",
+    "series",
+    "specimen",
+    "step",
+    "table",
+    "vol",
+    "volume",
+];
+/// The same, but common before the gas too ("we model NO 2"): only in a heading in capitals.
+const NUMBERED_IN_CAPITALS: &[&str] = &[
+    "group", "model", "order", "part", "plant", "reactor", "report", "sample", "site", "station",
+    "test", "type", "unit", "well",
+];
+/// Words after the gas that no number has.
+const OF_A_GAS: &[&str] = &[
+    "absorption",
+    "adsorption",
+    "column",
+    "concentration",
+    "concentrations",
+    "emission",
+    "emissions",
+    "exposure",
+    "flux",
+    "formation",
+    "gas",
+    "level",
+    "levels",
+    "pollution",
+    "reduction",
+    "removal",
+    "sensor",
+    "sensors",
+];
+
+/// Whether the "NO 2" at these characters is "number 2": it counts what stands before it.
+fn is_a_number(c: &[(usize, char)], from: usize, end: usize) -> bool {
+    if !c[from..end].iter().map(|x| x.1).eq("NO 2".chars()) {
+        return false;
+    }
+    let space = c[..from].iter().rev().take_while(|x| x.1 == ' ').count();
+    let mut before: Vec<char> = c[..from - space]
+        .iter()
+        .rev()
+        .map(|x| x.1)
+        .take_while(|x| x.is_alphanumeric())
+        .collect();
+    before.reverse();
+    let before: String = before.into_iter().collect();
+    let after: String = c[end..]
+        .iter()
+        .map(|x| x.1)
+        .skip_while(|x| *x == ' ')
+        .take_while(|x| x.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let low = before.to_lowercase();
+    let counts = NUMBERED.contains(&low.as_str())
+        || (before == before.to_uppercase() && NUMBERED_IN_CAPITALS.contains(&low.as_str()));
+    counts && !OF_A_GAS.contains(&after.as_str())
+}
+
 /// The formulas of the list in a text: where each stands (bytes) and its one spelling.
 #[must_use]
 pub fn find(text: &str) -> Vec<(Range<usize>, &'static str)> {
@@ -51,6 +132,7 @@ pub fn find(text: &str) -> Vec<(Range<usize>, &'static str)> {
                 .iter()
                 .filter_map(|(f, _)| Some((written(&c, i, f)?, *f)))
                 .max_by_key(|x| x.0)
+                .filter(|(end, _)| !is_a_number(&c, i, *end))
         } else {
             None
         };
@@ -235,6 +317,33 @@ mod tests {
             "é CO",
         ] {
             assert_eq!(plain(t), t);
+        }
+    }
+
+    #[test]
+    fn a_number_of_a_thing_is_no_gas() {
+        for t in [
+            "CASE NO 2",
+            "Case NO 2: a long beam",
+            "see TABLE NO 2 and Figure NO 2",
+            "REPORT NO 2, 1953",
+            "(Specimen NO 2)",
+        ] {
+            assert_eq!(plain(t), t);
+        }
+        // The gas, as a PDF gives it, also after a word that can count.
+        for (t, gas) in [
+            ("the NO 2 emissions", "the NO2 emissions"),
+            ("we model NO 2 and SO 2", "we model NO2 and SO2"),
+            ("they report NO 2 levels", "they report NO2 levels"),
+            (
+                "in each case NO 2 concentrations",
+                "in each case NO2 concentrations",
+            ),
+            ("TEST NO 2 EMISSIONS", "TEST NO2 EMISSIONS"),
+            ("Case NO₂", "Case NO2"),
+        ] {
+            assert_eq!(plain(t), gas);
         }
     }
 

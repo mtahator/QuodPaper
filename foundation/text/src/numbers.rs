@@ -273,6 +273,7 @@ mod tests {
     fn digits_of_names_are_no_numbers() {
         assert_eq!(numbers("CO2, L2, x_1 and H2O").len(), 0);
         assert_eq!(numbers("CO 2, CO_{2} and H₂O at 3 GtCO 2"), ["3"]);
+        assert_eq!(numbers("CASE NO 2 emits NO 2"), ["2"]);
         assert_eq!(missing("It fell to 31 K.", "31K"), Vec::<String>::new());
         assert_eq!(missing("It fell by 47 %.", "31 K"), ["47"]);
     }
