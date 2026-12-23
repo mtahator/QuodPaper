@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod references;
 pub mod regression;
 pub mod tables;
+mod wrapped;
 
 use ep_document_contract::PageText;
 use ep_types::{PageQuad, PageRect};
