@@ -235,6 +235,13 @@
       "RelatedPaper": {
         "description": "A paper in which it may be.",
         "properties": {
+          "meaning": {
+            "description": "What an abbreviation of the question stands for in it (\"CFD: contract for difference\"),\nwhen it has another meaning in another paper found.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "paper": {
             "description": "Paper id.",
             "type": "string"

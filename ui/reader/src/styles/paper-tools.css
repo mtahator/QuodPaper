@@ -177,6 +177,21 @@
 .glossary-list dd {
   margin: 0;
 }
+.glossary-list dd > .muted {
+  margin-inline-start: var(--space-2);
+}
+.glossary-correct {
+  padding-block: 0;
+  min-height: 0;
+}
+.glossary-edit {
+  display: flex;
+  gap: var(--space-2);
+}
+.glossary-edit input {
+  flex: 1;
+  min-width: 0;
+}
 
 /* All highlights of the library (P1.M7.UI.4). */
 .highlights-view {

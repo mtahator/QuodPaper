@@ -782,11 +782,49 @@ fn known_mentions(sentence: &str, toks: &[Token<'_>], known: &KnownNames, out: &
     }
 }
 
+/// Abbreviations seen before, or told: under the name of the method when it is known.
+fn short_mentions(
+    toks: &[Token<'_>],
+    shorts: &BTreeMap<String, String>,
+    told: &[(String, String)],
+    found: &mut Vec<Found>,
+) {
+    for t in toks {
+        let Some(k) = shorts.get(t.text) else {
+            continue;
+        };
+        let name = told.iter().find(|(_, name)| key(name) == *k);
+        found.push(Found {
+            name: name.map_or(t.text, |(_, name)| name).to_owned(),
+            key: k.clone(),
+            short: name.map(|(short, _)| short.clone()),
+            start: t.start,
+            end: t.end,
+            known: false,
+        });
+    }
+}
+
+/// The abbreviations that stand for a known method, with its name.
+#[must_use]
+pub fn method_meanings(meanings: &[(String, String)], known: &KnownNames) -> Vec<(String, String)> {
+    meanings
+        .iter()
+        .filter_map(|(short, long)| Some((short.clone(), known.get(&key(long))?.clone())))
+        .collect()
+}
+
 /// Mentions of methods in a paper's paragraphs (design §16.2).
 #[must_use]
 pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
     let mut by_key: BTreeMap<String, Mention> = BTreeMap::new();
-    let mut shorts: BTreeMap<String, String> = BTreeMap::new();
+    // What an abbreviation stands for in this paper, when that is a known method: it is found by
+    // the abbreviation alone, under its name.
+    let told = method_meanings(&text.meanings, known);
+    let mut shorts: BTreeMap<String, String> = told
+        .iter()
+        .flat_map(|(s, name)| [s.clone(), format!("{s}s")].map(|s| (s, key(name))))
+        .collect();
     let mut known_keys: BTreeSet<String> = BTreeSet::new();
     // Keys whose quote is still the page-one header (the title run into the authors): any
     // other sentence that names it is the better quote (design §20.7).
@@ -806,19 +844,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
             let mut found = Vec::new();
             known_mentions(sentence, &toks, known, &mut found);
             shape_mentions(sentence, &toks, &mut found);
-            // Abbreviations seen before.
-            for t in &toks {
-                if let Some(k) = shorts.get(t.text) {
-                    found.push(Found {
-                        name: t.text.to_owned(),
-                        key: k.clone(),
-                        short: None,
-                        start: t.start,
-                        end: t.end,
-                        known: false,
-                    });
-                }
-            }
+            short_mentions(&toks, &shorts, &told, &mut found);
             let cites = cites_in(sentence, p, text);
             let header = is_front_matter(sentence)
                 || (title_key.split(' ').count() >= 3
@@ -1281,6 +1307,7 @@ pub fn profile(
             .cloned()
             .collect(),
         formulas: text.formulas.clone(),
+        meanings: text.meanings.clone(),
         made_ms,
     }
 }

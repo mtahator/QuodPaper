@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.18.2      Stability: experimental      Tier: T1
+Version: 0.19.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -28,6 +28,8 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.rename_chat` | `{ id, title }` → `ChatInfo` | create |
 | `knowledge.remove_chat` | `{ id }` → `null` (asked in the interface) | create |
 | `knowledge.term_usage` | `{ paper, term }` → `TermUsage { term, forms, total, per_page, definitions: [Use], uses: [Use] }` | read |
+| `knowledge.meanings` | `{ paper?, file?, indexed_only? }` → `[Meaning { short, long, field?, from, page? }]`: what the paper's abbreviations stand for in it (`file` is the hash of its file; `indexed_only` reads no paper for it) | read |
+| `knowledge.set_meaning` | `{ paper?, file?, short, long? }` → `[Meaning]`: a person says what one stands for in the paper; without `long` the paper counts again | create |
 | `knowledge.judge` | `{ judge, text, about }` → `Verdict { judge, version, yes, score, threshold, model? }` | read |
 | `knowledge.references` | `{ paper }` → `[ReferenceEntry { index, label?, text, page, rect, work?: Work }]` (the paper's list, with what is known of each without the network) | read |
 | `knowledge.resolve_reference` | `{ paper, index, network }` → `Work` (bibliography entry → DOI, arXiv id, abstract, open-access link; offline from the entry alone, enriched when `network`) | read · network |
@@ -85,6 +87,9 @@ Streamed as `knowledge.chatting { id, step: planning | reading | searching | fin
 
 ## Where a term is used (KNO.9)
 `term_usage` asks `document.search` for all forms of the term (as written, notation folded, word forms, its abbreviation or written-out form found by the "long form (ABBR)" pattern in the paper) and gives counts per page, leaving out the list of references (at most 400 places). `Use { page, quote, matched, quads, defines }`: places that **define** the term (the definition patterns of passages, in the sentence holding the term) come first, then the uses in page order.
+
+## What an abbreviation stands for (docs/design/meanings-2026-12-23.md)
+The first that holds: a person said it (`person`); the paper defines it, or the words of one meaning alone stand in it (`paper`); the words around it tell one meaning clearly (`cues`). Else it is not in the list: nothing is guessed. Found when a paper is indexed and kept with the index by the hash of the file; what a person said is kept by Workspace, with the paper. A search with an abbreviation looks for each meaning in the papers that give it; `meaning` of a hit is told when the papers give more than one.
 
 ## Judges (KNO.10)
 Narrow yes/no questions asked of the model with a schema; each judge is an asset `engines/knowledge/judges/<name>.toml` (`question`, `threshold`, `version`) with labelled cases `judges/<name>.labels.toml` kept in the private QuodLab repository (`quality/judges/`, ADR-018) and read by the test through `EP_QUALITY_DIR`. The model's grade (0–3) is divided by 3; `yes` when it reaches the threshold (0.66 for all three: a grade of 2 or 3). Judges: `answers_question` (does this passage answer the question?), `supports_claim` (does this passage support this sentence?), `is_definition` (does this sentence define this term?). Agreement with the labels is measured with the real model (`--ignored` test): with Qwen3-4B Q4_K_M on 2026-12-08, `answers_question` 12/12, `supports_claim` 10/10, `is_definition` 9/10 (it called "cast as a Markov decision process" a definition) — 0.97 in all, about 0.5 s a verdict.
@@ -170,6 +175,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.19.0 (2026-12-23): `meanings` and `set_meaning`; a search, a term and the chat follow what an abbreviation stands for in each paper (`Related.meaning`, `PassageHit.meaning`; tasks `chat.meaning_note`, `chat.meanings_note`).
 - 0.18.2 (2026-12-23): `term_usage` and the kind of a passage know "PVC (precessing vortex core)", "PINNs" and "H2" too (`ep_text::abbreviations`, shared by all engines).
 - 0.18.1 (2026-12-23): room in the evidence is kept for what the model asked for only when it asked for something; an answer that differs by case gives each case (`chat.answer@2`); a number belongs to the last name before it, "β = 0.1" is a setting and no value of a table, and a ratio or difference worked out right is kept (*Chatting* 3); an answer that ends in "so it is not given" is a refusal (*Chatting* 4). A chemical formula has one spelling in searches and checks: "CO₂", "CO_2", the "CO 2" of a PDF and "carbon dioxide" (`ep_text::formulas`).
 - 0.18.0 (2026-12-22): of a long table the model is shown the rows and columns asked for (*Chatting* 3; task `chat.table_part`; a `Looked` with tool `table_part` says how many rows); `Chatting.detail` says each thing done.

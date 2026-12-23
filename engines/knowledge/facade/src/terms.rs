@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::SearchResult;
-use ep_knowledge_contract::{PageCount, TermRequest, TermUsage, Use};
+use ep_knowledge_contract::{MeaningsRequest, PageCount, TermRequest, TermUsage, Use};
 use ep_knowledge_core::passage::defines_term;
 use ep_text::abbreviations;
+use ep_text::meanings::long_key;
 use ep_types::PageQuad;
 use serde_json::json;
 
@@ -79,7 +80,20 @@ impl Knowledge {
             .await
             .map(|ps| ps.into_iter().map(|p| p.text).collect())
             .unwrap_or_default();
-        let forms = forms(&i.term, &texts);
+        let mut forms = forms(&i.term, &texts);
+        if abbreviations::definable(i.term.trim()).is_some() {
+            let request = MeaningsRequest {
+                paper: Some(i.paper),
+                ..MeaningsRequest::default()
+            };
+            let short = abbreviations::key(i.term.trim());
+            for m in self.meanings(cx, request).await.unwrap_or_default() {
+                let new = !forms.iter().any(|f| long_key(f) == long_key(&m.long));
+                if abbreviations::key(&m.short) == short && new {
+                    forms.push(m.long);
+                }
+            }
+        }
         let terms: Vec<_> = forms.iter().map(|f| json!({ "text": f })).collect();
         let r: SearchResult = self
             .call(

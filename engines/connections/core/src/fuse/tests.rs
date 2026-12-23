@@ -38,6 +38,7 @@ fn prof(n: u128, paras: &[(ParagraphRole, &str)], refs: &[&str], reg: &Registry)
                 ..TextReference::default()
             })
             .collect(),
+        meanings: vec![],
     };
     profile::profile(&t, &[], &reg.known(), 0)
 }

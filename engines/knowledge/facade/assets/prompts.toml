@@ -30,6 +30,14 @@ system = "The papers the reader asked about do not answer the question. Answer i
 version = 1
 system = " Where a table is given cell by cell, take every number from the cell of the row and the column you write about."
 
+["chat.meaning_note"]
+version = 1
+system = " The last lines of the passages say what an abbreviation of the question means in the papers: take it to mean that and nothing else, and do not cite those lines."
+
+["chat.meanings_note"]
+version = 1
+system = " It means different things in these papers: say what it means in each, and never mix them."
+
 # A long table is shown in part: the model names what is needed of it, by keys, before any value is
 # read.
 ["chat.table_part"]

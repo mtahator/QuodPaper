@@ -25,6 +25,7 @@ use std::time::Instant;
 use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
 use ep_inference_client::{Marked, Model};
+use ep_knowledge_contract::{Meaning, MeaningFrom, MeaningsRequest};
 use ep_text::{abbreviations, head, squash, tail};
 use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
@@ -238,8 +239,21 @@ impl Understanding {
         self.quotes(cx, &i.file, hits, PASSAGES).await
     }
 
-    /// What the paper itself says abbreviations stand for: the last place at or before `page` that
-    /// defines one, else the first one after it. Those it does not define are not there.
+    /// What Knowledge knows of the abbreviations of a paper; nothing when it was not read yet.
+    async fn meanings(&self, cx: &Cx, file: &BlobRef) -> Vec<Meaning> {
+        let ask = MeaningsRequest {
+            file: Some(file.hash.to_string()),
+            indexed_only: true,
+            ..MeaningsRequest::default()
+        };
+        self.link()
+            .call(cx, "knowledge.meanings", json!(ask))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// What abbreviations stand for on `page`: what a person said, else what the paper defines
+    /// there, else what the rest of it tells. Those nothing tells are not there.
     async fn stands_for(
         &self,
         cx: &Cx,
@@ -250,6 +264,45 @@ impl Understanding {
         if abbrs.is_empty() {
             return vec![];
         }
+        let (known, defined) =
+            tokio::join!(self.meanings(cx, file), self.defined(cx, file, page, abbrs));
+        let of = |abbr: &str| {
+            let k = abbreviations::key(abbr);
+            known
+                .iter()
+                .filter(move |m| abbreviations::key(&m.short) == k)
+        };
+        abbrs
+            .iter()
+            .filter_map(|abbr| {
+                let person = of(abbr).find(|m| m.from == MeaningFrom::Person);
+                let words = person
+                    .map(|m| m.long.clone())
+                    .or_else(|| {
+                        let own = defined.iter().find(|(a, _)| a == abbr);
+                        own.map(|(_, words)| words.clone())
+                    })
+                    .or_else(|| {
+                        // Two meanings: the last one before the place counts.
+                        of(abbr)
+                            .rfind(|m| m.page.is_none_or(|p| p <= page))
+                            .or_else(|| of(abbr).next())
+                            .map(|m| m.long.clone())
+                    })?;
+                Some((abbr.clone(), words))
+            })
+            .collect()
+    }
+
+    /// What the paper itself says abbreviations stand for: the last place at or before `page` that
+    /// defines one, else the first one after it. Those it does not define are not there.
+    async fn defined(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        page: u32,
+        abbrs: &[String],
+    ) -> Vec<(String, String)> {
         let terms: Vec<String> = abbrs
             .iter()
             .flat_map(|a| [format!("({a}"), format!("{a} (")])

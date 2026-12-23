@@ -129,6 +129,10 @@ pub struct PassageHit {
     pub vector_rank: Option<u32>,
     /// Words of the query it holds.
     pub terms: Vec<String>,
+    /// What an abbreviation of the query stands for in its paper ("CFD: contract for
+    /// difference"), when the papers searched give it more than one meaning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<String>,
 }
 
 /// Output of `knowledge.search`.

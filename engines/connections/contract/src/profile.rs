@@ -182,6 +182,10 @@ pub struct PaperText {
     /// Reference entries.
     #[serde(default)]
     pub references: Vec<TextReference>,
+    /// What its abbreviations stand for in it, `(abbreviation, words)`: only those with one
+    /// meaning in the paper.
+    #[serde(default)]
+    pub meanings: Vec<(String, String)>,
 }
 
 /// Where an equation of a profile comes from.
@@ -313,6 +317,9 @@ pub struct Profile {
     /// Display formulas with LaTeX, as given.
     #[serde(default)]
     pub formulas: Vec<TextFormula>,
+    /// What its abbreviations stood for when it was made.
+    #[serde(default)]
+    pub meanings: Vec<(String, String)>,
     /// When it was made (Unix ms).
     pub made_ms: i64,
 }
@@ -329,6 +336,7 @@ impl Profile {
             formulas: self.formulas.clone(),
             markers: self.markers.clone(),
             references: self.references.clone(),
+            meanings: self.meanings.clone(),
         }
     }
 

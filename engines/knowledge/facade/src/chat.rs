@@ -1036,11 +1036,19 @@ impl Knowledge {
         if !web.is_empty() {
             system.push_str(&PROMPTS.get("chat.web_note")?.system);
         }
+        // An abbreviation stands for what each paper says, not for what the model thinks of first.
+        let (meanings, differ) = self.told_meanings(cx, &question, &items).await;
+        if !meanings.is_empty() {
+            system.push_str(&PROMPTS.get("chat.meaning_note")?.system);
+        }
+        if differ {
+            system.push_str(&PROMPTS.get("chat.meanings_note")?.system);
+        }
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
         let ask = Ask::messages("chat.answer", msgs)
-            .data(format!("{data}{}", web_block(&web)))
+            .data(format!("{data}{}\n{meanings}", web_block(&web)))
             .tokens(base.tokens.unwrap_or(600))
             .temperature(0.1)
             .stream(sid.map(|s| format!("{s}:answer")));

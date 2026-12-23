@@ -410,12 +410,14 @@ practice: engine
 check: `cargo test -p ep-publishing-core notes` · `cargo test -p ep-publishing --test library` (export_notes on a real PDF) · `node --test ui/reader/tests/file-names.test.mjs`
 
 ## #glossary Glossary of a paper (C12, P1.M7.UND.2)
-tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions
+tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions, meanings, senses, correct a meaning
 connects: #methods-card #hover
 practice: engine
 - Code only: `engines/understanding/core/src/glossary.rs` (abbreviations by `abbreviations::defined`, "X is defined as", "we define X as"), `engines/understanding/facade/src/glossary.rs` (`understanding.glossary`, with the paper's symbols from `math_words`; understanding contract 0.8.0).
-- UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/SummarySheet.tsx`), each entry with its page.
+- UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/GlossaryPart.tsx`), each entry with its page, where its meaning is from, and a field to correct an abbreviation.
+- What an abbreviation stands for in a paper (`docs/design/meanings-2026-12-23.md`): chosen in `foundation/text/src/meanings.rs` from the hand-checked list `senses.rs`, kept per paper by `engines/knowledge/facade/src/meanings.rs` (`knowledge.meanings`, `knowledge.set_meaning`), used by search, chat, explanations, the glossary, Connections and Discover. A new meaning goes into `senses.rs` with cue words that no other meaning shares.
 - best: abbreviations stand for the paper's own words — `test:abbreviations_stand_for_the_paper_s_own_words`
+- best: a paper's meaning comes before any list, a person's before the paper's, and none is better than a wrong one — `test:a_meaning_is_chosen_by_what_the_text_says` `test:each_paper_has_its_own_meaning_and_a_person_can_correct_it` `test:an_abbreviation_is_a_method_only_when_the_work_tells_it`
 - best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
 check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`)
 

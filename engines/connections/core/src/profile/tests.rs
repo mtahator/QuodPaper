@@ -26,6 +26,7 @@ fn text(paragraphs: Vec<TextParagraph>) -> PaperText {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     }
 }
 
@@ -358,6 +359,7 @@ fn a_journal_in_the_reference_list_is_no_method() {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     };
     let p = profile(&t, &[], &KnownNames::default(), 0);
     assert!(
@@ -492,6 +494,7 @@ fn two_paragraphs() -> PaperText {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     }
 }
 
@@ -523,5 +526,27 @@ fn old_arxiv_ids_and_every_doi_address_give_one_key_each() {
             "doi:10.1000/a",
             "doi:10.1000/b",
         ]
+    );
+}
+
+#[test]
+fn a_method_is_found_by_its_abbreviation_alone_when_the_paper_means_it() {
+    let mut t = text(vec![TextParagraph {
+        n: 0,
+        role: ParagraphRole::Method,
+        section: "Method".into(),
+        pages: [2, 2],
+        text: "The MPC controller runs every minute. We tune the MPC by hand.".into(),
+    }]);
+    let known = KnownNames::new(["model predictive control"]);
+    assert!(mentions(&t, &known).is_empty(), "nothing tells it");
+    t.meanings = vec![("MPC".into(), "multi-party computation".into())];
+    assert!(mentions(&t, &known).is_empty(), "another meaning");
+    t.meanings = vec![("MPC".into(), "Model Predictive Control".into())];
+    let m = mentions(&t, &known);
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert_eq!(
+        (m[0].key.as_str(), m[0].count),
+        ("model predictive control", 2)
     );
 }

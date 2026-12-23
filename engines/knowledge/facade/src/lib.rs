@@ -7,6 +7,7 @@ mod digest;
 mod find;
 mod judges;
 mod matrix;
+mod meanings;
 mod passages;
 mod provenance;
 mod reading;
@@ -24,10 +25,10 @@ pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
     DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest,
-    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, NetworkLogRequest, NetworkSetting,
-    OutlineRequest, PaperId, PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat,
-    ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting,
-    WorkRequest, commands as cmd, events,
+    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MeaningsRequest,
+    NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest, Papers,
+    PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch, ScopeRequest,
+    SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest, commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -705,6 +706,18 @@ impl Knowledge {
                 let _mark = me.mark(&cx, Some(vec![i.paper]), vec![]).await;
                 me.term_usage(&cx, i).await
             }
+        );
+        reg!(
+            cmd::MEANINGS,
+            "What the abbreviations of a paper stand for in it",
+            Permission::read(),
+            |me, cx, i: MeaningsRequest| me.meanings(&cx, i).await
+        );
+        reg!(
+            cmd::SET_MEANING,
+            "Say what an abbreviation stands for in a paper",
+            Permission::create(),
+            |me, cx, i: SetMeaning| me.set_meaning(&cx, i).await
         );
         reg!(
             cmd::JUDGE,

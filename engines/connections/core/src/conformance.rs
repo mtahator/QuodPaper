@@ -248,6 +248,7 @@ fn sample_profile(p: PaperId, made_ms: i64) -> Profile {
         references: vec![],
         lines: vec![(2, "∇²u = 0".into())],
         formulas: vec![],
+        meanings: vec![],
         made_ms,
     }
 }

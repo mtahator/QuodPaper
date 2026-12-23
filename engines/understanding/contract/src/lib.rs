@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.10.1";
+pub const VERSION: &str = "0.11.0";
 
 /// Command names.
 pub mod commands {
@@ -812,6 +812,22 @@ pub struct GlossaryEntry {
     /// A symbol's LaTeX, to draw it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latex: Option<String>,
+    /// Where the meaning is from.
+    #[serde(default)]
+    pub from: GlossaryFrom,
+}
+
+/// Where a meaning of the glossary is from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GlossaryFrom {
+    /// The paper says it.
+    #[default]
+    Paper,
+    /// The words around it tell it.
+    Cues,
+    /// A person said it.
+    Person,
 }
 
 /// Output of `understanding.glossary`: entries sorted by term.
