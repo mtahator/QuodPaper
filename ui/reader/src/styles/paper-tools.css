@@ -180,9 +180,12 @@
 .glossary-list dd > .muted {
   margin-inline-start: var(--space-2);
 }
-.glossary-correct {
-  padding-block: 0;
+.glossary-list .glossary-correct {
+  display: inline;
+  height: auto;
   min-height: 0;
+  padding: 0 var(--space-2);
+  font-size: 0.9em;
 }
 .glossary-edit {
   display: flex;

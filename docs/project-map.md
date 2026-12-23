@@ -66,7 +66,7 @@ tags: event log, chain broken, hash, bus, command, event, hub, cancel, progress,
 connects: #inference #explain #search
 practice: command
 - A command is a typed handler (`foundation/bus/src/bus.rs`); partial results are hub events with the caller's id (`document.searching`, `inference.token`, `understanding.explaining`).
-- The window may call only what `hosts/reader/src-tauri/allowed-commands.json` lists. Forgetting it is the usual "works in tests, fails in the app".
+- The window may call only what `hosts/reader/src-tauri/allowed-commands.json` lists. Forgetting it is the usual "works in tests, fails in the app". `ui/reader/tests/allowed-commands.test.mjs` checks every command the window names.
 - A call can carry its own id so the window can cancel it (`bus_cancel`).
 - best: a cancelled call ends and says so — `test:cancel_stops_the_answer`
 - best: the event log survives any number and any damage; large inputs are kept by size and hash — `test:any_number_survives_being_written_and_read` `test:two_programs_write_one_chain` `test:a_broken_log_is_kept_aside_and_work_goes_on` `test:large_inputs_are_recorded_by_size_and_hash`
@@ -419,7 +419,7 @@ practice: engine
 - best: abbreviations stand for the paper's own words — `test:abbreviations_stand_for_the_paper_s_own_words`
 - best: a paper's meaning comes before any list, a person's before the paper's, and none is better than a wrong one — `test:a_meaning_is_chosen_by_what_the_text_says` `test:each_paper_has_its_own_meaning_and_a_person_can_correct_it` `test:an_abbreviation_is_a_method_only_when_the_work_tells_it`
 - best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
-check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`)
+check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`) · `node e2e/meanings.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-knowledge --test meanings` · `cargo test -p ep-text meanings`
 
 ## #linux Linux (C11)
 tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
