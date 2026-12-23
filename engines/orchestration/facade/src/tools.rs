@@ -88,7 +88,8 @@ impl Tool for Search {
                             .map_or(h.passage.pages[0], |q| q.page),
                         quads: h.passage.quads,
                         quote: h.passage.text,
-                        said: None,
+                        // The caption and the header of the table it is a part of.
+                        said: h.passage.lead.map(|l| format!("(of the table: {l})")),
                     })
                 })
                 .collect())

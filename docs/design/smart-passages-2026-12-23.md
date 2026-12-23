@@ -1,7 +1,7 @@
 # Passages that keep their meaning whole
 
-Status: **agreed 2026-12-23** (section 8). Step 1 is built: `engines/knowledge/core/src/pages.rs`. Section 2
-tells how it was before.
+Status: **built** (agreed 2026-12-23, section 8). The code is in `pages.rs`, `blocks.rs` and `passage.rs` of
+`engines/knowledge/core/src`. Section 2 tells how it was before.
 
 A paper is cut into passages of about 700 characters. Search finds passages, the model reads them, and
 an answer cites them. A passage that stops in the middle of a sentence, an equation or a table loses
@@ -92,14 +92,19 @@ No new engine and no new model.
 
 Same papers and questions before and after, with Qwen3-4B and `e5-small-v2` together:
 
-| Measure | Now | Wanted |
-|---|---|---|
-| Passages that stop in the middle of something | 26 of 947 | under 5 |
-| Tables cut without a header | 7 | 0 |
-| Passages longer than the search model reads | 11 over 1 500 characters | 0 |
-| Number questions right / refused | 24 of 24 / 4 of 4 | the same |
-| Ordinary questions: words / page / refused | 53 / 52 of 55, 9 of 9 | not fewer |
-| Time to index a paper | to be measured first | at most a tenth more |
+| Measure | Before | Wanted | After |
+|---|---|---|---|
+| Passages that stop in the middle of something | 77 of about 3 020 (27 papers) | few | 43 of 2 938 by text alone |
+| Passages over 1 000 characters | 171 (after step 1) | few | 45 |
+| Words of a paper lost | 0 | 0 | 0, by text alone (27 papers) and once prepared (25 papers) |
+| Number questions right / refused | 24 of 24 / 4 of 4 | the same | to be filled in |
+| Ordinary questions: words / page / refused | 53 / 52 of 55, 9 of 9 | not fewer | to be filled in |
+| Text to embed for a paper | 1.85 million characters (25 papers, after step 1) | at most a tenth more | 1.67 million at first, and 0.24 million more when it is cut again: 3 % more in all |
+
+The bad ends left are mostly lists of references and authors, printed code, labels of figures and badly read scans.
+Passages that did not change keep their vectors when a paper is cut again. In a debug build, five papers took about
+4.6 s each to index, and about 1.7 s each for the second cut (1.2 s measured, the new vectors reckoned); a release
+build was not timed. All answers were measured with one model only; other models are still to be tried.
 
 The first three become a test over the sample papers, so that they cannot grow again unseen. If the
 answers get worse, the step that did it is taken back.
@@ -122,10 +127,21 @@ Each is useful alone, and is measured before the next.
    24 answers without the mending and 20 of 24 with it. "What error does a Vision Transformer reach on the Burgers
    equation?" was refused only now and then before step 1 too (3 of 5; after it 2 of 4; with the mending 0 of 4). Open.
    The run took about a tenth longer (979 s against 859 s); the cause was not looked for.
-2. Paragraph ends, and equations bound to their sentences.
-3. Tables by rows, with caption and header.
-4. Long passages cut in two in place of cut off.
-5. The whole measured with the real model; the index version and the release notes.
+   Mended in step 5.
+2. **Built.** Paragraph ends, and equations bound to their sentences (`core/src/blocks.rs`). Paragraphs are
+   known from where the lines stand on the page.
+3. **Built.** Tables by rows, with caption and header (`Passage.lead`). A paper not prepared yet is cut by its
+   text, and cut again at `document.prepared`. Printed code stays in the text around it: taken as rows, it fell
+   into many tiny passages.
+4. **Built.** A passage has at most about 480 tokens; one longer sentence is cut at a semicolon, a comma or a space.
+5. **Built.** `CHUNKER = 5`, the release notes, and the whole measured (section 6). Measuring found three faults,
+   which are mended:
+   - A table was given to the model twice, as a line of numbers and cell by cell, and the model took the wrong
+     column from the line (3 of 5 answers to one question). Now the cells stand in place of the line.
+   - The Vision Transformer question: code now looks whether a name in the question stands anywhere in the paper,
+     and tells the model that checks the answer. Refused 7 of 7.
+   - The new check refused a right answer about the limits of a study ("the baseline does not include current
+     policies"). It is now asked only when the answer says that the *paper* does not give something.
 
 The version of the index goes up once, at the end, so that a person's papers are indexed again only once.
 

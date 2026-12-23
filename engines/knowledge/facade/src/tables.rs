@@ -135,17 +135,25 @@ fn cells(t: &Table, o: &DocObject) -> Option<CellTable> {
     )
 }
 
-/// The evidence as the model sees it: a table is written out once, at the first passage on it.
+/// The evidence as the model sees it: a table is written out once, at the first passage on it. A
+/// passage that is that table gives way to its cells: in a line of numbers a small model takes the
+/// wrong column.
 pub(super) fn shown(found: &[Found]) -> Vec<Evidence> {
     let mut seen: Vec<*const TableRead> = vec![];
     found
         .iter()
         .map(|f| {
             let mut ev = f.ev.clone();
+            let mut lines = f.table;
             for t in &f.tables {
                 if !seen.contains(&Arc::as_ptr(t)) && !t.shown.is_empty() {
                     seen.push(Arc::as_ptr(t));
-                    ev.text = format!("{} {}", ev.text, t.shown);
+                    if lines && t.shown == t.cells.shown() {
+                        ev.lead = None;
+                        ev.text.clone_from(&t.cells.caption);
+                    }
+                    lines = false;
+                    ev.text = format!("{} {}", ev.text, t.shown).trim_start().to_string();
                 }
             }
             ev
@@ -317,9 +325,11 @@ impl Knowledge {
                     paper_title: title.to_string(),
                     page: o.rect.page,
                     text: caption,
+                    lead: None,
                 },
                 paper,
                 passage: None,
+                table: false,
                 quads: vec![PageQuad::from_rect(
                     o.caption_rect.as_ref().unwrap_or(&o.rect),
                 )],
@@ -446,5 +456,54 @@ impl Knowledge {
                 .filter_map(Value::as_str)
         };
         Some(t.picked(keys("rows").chain(keys("columns"))))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_passage_that_is_the_table_gives_way_to_its_cells() {
+        let row = |r: [&str; 3]| r.map(str::to_string).to_vec();
+        let grid = [
+            row(["Model", "Burgers", "Heat"]),
+            row(["FNO", "0.2", "0.4"]),
+        ];
+        let cells = CellTable::new("Table 1", "Table 1: Errors", &grid, 1).unwrap_or_default();
+        let whole = cells.shown();
+        let of = |table: bool, shown: &str| {
+            let t = Arc::new(TableRead {
+                cells: cells.clone(),
+                shown: shown.to_string(),
+            });
+            let f = Found {
+                ev: Evidence {
+                    n: 1,
+                    paper_title: String::new(),
+                    page: 1,
+                    text: "Model Burgers Heat FNO 0.2 0.4".into(),
+                    lead: Some("Table 1: Errors".into()),
+                },
+                paper: "018f0000-0000-7000-8000-000000000000"
+                    .parse()
+                    .expect("an id"),
+                passage: None,
+                table,
+                quads: vec![],
+                tables: vec![t],
+            };
+            super::shown(&[f])[0].read()
+        };
+        assert_eq!(of(true, &whole), format!("Table 1: Errors {whole}"));
+        // Text beside a table stays, and so do the lines of a table shown in part.
+        for (table, shown) in [(false, whole.as_str()), (true, "Table 1, a part: FNO")] {
+            let said = of(table, shown);
+            assert!(
+                said.contains("FNO 0.2 0.4") && said.ends_with(shown),
+                "{said}"
+            );
+        }
     }
 }

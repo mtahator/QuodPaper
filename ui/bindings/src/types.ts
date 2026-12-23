@@ -3451,11 +3451,16 @@ export interface PaperTextRequest {
 }
 
 /** A few sentences of a paper with their place on the page. */
-export interface Passage {
+export type Passage = {
   /** `<paper>/<n>`. */
   id: string;
   /** What it mostly does. */
   kind: PassageKind;
+  /**
+   * A later part of a table: its caption and header, to be read before the text. They stand
+   * elsewhere on the page, so they are no words of this passage.
+   */
+  lead?: string | null;
   /** 0-based, in reading order. */
   n: number;
   /** First and last page. */
@@ -3470,9 +3475,11 @@ export interface Passage {
   section: string;
   /** The section's heading. */
   section_title: string;
+  /** Rows of a table, lines of code or the labels of a figure, not sentences. */
+  table?: boolean;
   /** Its text, word for word (white space made one). */
   text: string;
-}
+};
 
 /** A passage found. */
 export type PassageHit = {

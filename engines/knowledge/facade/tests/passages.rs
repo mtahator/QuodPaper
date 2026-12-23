@@ -342,36 +342,83 @@ async fn the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_w
 
 /// Whether a text ends where a sentence can: at a stop, with closing marks or note numbers after it.
 fn ends_whole(text: &str) -> bool {
-    text.trim_end()
-        .trim_end_matches(|c: char| c.is_ascii_digit() || " ,[])\"'”’»".contains(c))
-        .ends_with(['.', '?', '!', ':', ';', '。'])
+    // An equation ends with its number.
+    let number = text.trim_end().rsplit_once(" (").map_or("", |x| x.1);
+    let equation = number
+        .strip_suffix(')')
+        .is_some_and(|n| n.len() <= 5 && n.starts_with(|c: char| c.is_ascii_digit()));
+    equation
+        || text
+            .trim_end()
+            .trim_end_matches(|c: char| c.is_ascii_digit() || " ,[])\"'”’»".contains(c))
+            .ends_with(['.', '?', '!', ':', ';', '。'])
 }
 
-/// How many passages stop in the middle of a sentence, a table or code, though their section goes
-/// on: counted over the sample papers, so that it cannot grow unseen
-/// (`docs/design/smart-passages-2026-12-23.md`). `EP_PASSAGES=<file>` writes what was counted.
+/// Passages keep their meaning whole, counted over sample papers so that it cannot grow worse unseen
+/// (`docs/design/smart-passages-2026-12-23.md`): few stop in the middle of a sentence, each part of a
+/// table knows its caption or header, and none is longer than the search model reads.
+/// `EP_PASSAGES=<file>` writes the passages of every paper there, or of those
+/// named in `EP_ONLY`, and checks nothing; with `EP_MODELS_DIR` they are prepared first.
 #[tokio::test]
-async fn few_passages_stop_in_the_middle_of_a_sentence() {
-    // Papers and the most bad ends allowed: the six are the ends of tables.
-    let papers = [
-        ("arxiv-1909.13129v1", 0),
-        ("arxiv-2111.12066v2", 0),
-        ("natcomm-s41467-020-19578-z", 0),
-        ("plos-pone-0232683", 6),
-    ];
+async fn passages_keep_their_meaning_whole() {
+    let write = std::env::var_os("EP_PASSAGES");
+    // Papers and the most bad ends allowed.
+    let mut papers: Vec<(String, usize)> = [
+        "arxiv-1909.13129v1",
+        "arxiv-2111.12066v2",
+        "natcomm-s41467-020-19578-z",
+        "plos-pone-0232683",
+    ]
+    .map(|n| (n.to_string(), 0))
+    .to_vec();
+    if write.is_some() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        papers = std::fs::read_dir(root.join(".fixtures/papers"))
+            .unwrap()
+            .flatten()
+            .filter_map(|f| {
+                let name = f.file_name().to_string_lossy().into_owned();
+                Some((name.strip_suffix(".pdf")?.to_string(), usize::MAX))
+            })
+            .filter(|(n, _)| {
+                std::env::var("EP_ONLY").is_ok_and(|o| n.contains(&o))
+                    || std::env::var_os("EP_ONLY").is_none()
+            })
+            .collect();
+        papers.sort();
+    }
     let mut all = vec![];
     for (name, most) in papers {
         let file = format!(".fixtures/papers/{name}.pdf");
         let Some(l) = lib(&[&file], no_model()).await else {
             continue;
         };
+        if write.is_some() && std::env::var_os("EP_MODELS_DIR").is_some() {
+            // Prepared, as after it is opened in the Reader.
+            let all = json!({ "limit": 1, "offset": 0, "sort": "added" });
+            let p = l.ok("workspace.list_papers", all).await;
+            let file = json!({ "file": p[0]["file"] });
+            l.ok("document.prepare", file.clone()).await;
+            loop {
+                let state = l.ok("document.preparation", file.clone()).await;
+                let stages = state["stages"].as_array().unwrap();
+                if stages
+                    .iter()
+                    .all(|s| s["status"] != "pending" && s["status"] != "running")
+                {
+                    println!("{name}: {stages:?}");
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        }
         let ps = passages(
             l.ok("knowledge.passages", json!({ "paper": l.ids[0] }))
                 .await,
         );
         let bad: Vec<String> = ps
             .windows(2)
-            .filter(|w| w[0].section == w[1].section && !ends_whole(&w[0].text))
+            .filter(|w| w[0].section == w[1].section && !w[0].table && !ends_whole(&w[0].text))
             .map(|w| {
                 let end: Vec<char> = w[0].text.chars().rev().take(90).collect();
                 let end: String = end.into_iter().rev().collect();
@@ -379,12 +426,16 @@ async fn few_passages_stop_in_the_middle_of_a_sentence() {
                 format!("{name} {:?}: …{end} | {next}…", w[0].pages)
             })
             .collect();
-        if std::env::var_os("EP_PASSAGES").is_none() {
+        if write.is_none() {
             assert!(bad.len() <= most, "{} > {most}: {bad:#?}", bad.len());
+            for p in &ps {
+                let n = ep_knowledge_core::passage::tokens(&p.read());
+                assert!(n <= 512, "{name} {:?}: {n} tokens", p.pages);
+            }
         }
         all.push(json!({ "paper": name, "bad": bad, "passages": ps }));
     }
-    if let Some(to) = std::env::var_os("EP_PASSAGES") {
+    if let Some(to) = write {
         std::fs::write(to, json!(all).to_string()).unwrap();
     }
 }
