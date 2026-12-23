@@ -108,9 +108,13 @@ fn holds(text: &str, expect: &[String]) -> bool {
             _ => {}
         }
     }
-    expect
-        .iter()
-        .all(|e| e.split('|').any(|w| stands_in(&plain, w)))
+    let said = |text: &str, e: &String| e.split('|').any(|w| stands_in(text, w));
+    // An answer that ends in another value is wrong, also when the right one stands before it.
+    let last = plain
+        .to_lowercase()
+        .rfind("answer:")
+        .and_then(|at| plain.get(at..));
+    expect.iter().all(|e| said(&plain, e)) && last.is_none_or(|l| expect.iter().any(|e| said(l, e)))
 }
 
 #[test]
@@ -120,6 +124,11 @@ fn a_number_is_only_found_by_itself() {
     assert!(stands_in("It is 4.", "4") && stands_in("the 30,000 epochs", "30,000"));
     assert!(stands_in("It took 20309.8s.", "20309.8") && !stands_in("It is 0.0043.", "0.004"));
     assert!(!holds("The error is small [4].", &["4".into()]));
+    assert!(!holds(
+        "It is 6.0 in 2055. Final answer: 5.0",
+        &["6.0".into()]
+    ));
+    assert!(holds("Answer: 6.0 [1]", &["6.0".into()]));
 }
 
 #[test]
