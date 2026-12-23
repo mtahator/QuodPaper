@@ -144,6 +144,8 @@ pub(super) struct Found {
     pub(super) paper: PaperId,
     pub(super) passage: Option<String>,
     pub(super) quads: Vec<PageQuad>,
+    /// It is a table, or a part of one, as lines of text.
+    pub(super) table: bool,
     /// The tables it lies on, read cell by cell.
     pub(super) tables: Vec<Arc<tables::TableRead>>,
 }
@@ -382,9 +384,11 @@ impl Knowledge {
                             "{}{}{}",
                             h.before, h.matched, h.after
                         )),
+                        lead: None,
                     },
                     paper,
                     passage: None,
+                    table: false,
                     quads: h.rects.iter().map(PageQuad::from_rect).collect(),
                     tables: vec![],
                 })
@@ -442,9 +446,11 @@ impl Knowledge {
                         paper_title: title.clone(),
                         page: page.max(1),
                         text,
+                        lead: None,
                     },
                     paper,
                     passage: None,
+                    table: false,
                     quads: vec![],
                     tables: vec![],
                 });
@@ -541,9 +547,11 @@ impl Knowledge {
                         },
                         page: p.pages[0],
                         text: p.text.clone(),
+                        lead: p.lead.clone(),
                     },
                     paper,
                     passage: Some(p.id.clone()),
+                    table: p.table,
                     quads: p.quads.clone(),
                     tables: vec![],
                 });
@@ -598,9 +606,11 @@ impl Knowledge {
                         paper_title: if several { title } else { String::new() },
                         page: h.passage.pages[0],
                         text: h.passage.text.clone(),
+                        lead: h.passage.lead.clone(),
                     },
                     paper: h.passage.paper,
                     passage: Some(h.passage.id.clone()),
+                    table: h.passage.table,
                     quads: h.passage.quads.clone(),
                     tables: vec![],
                 }
@@ -1125,7 +1135,7 @@ impl Knowledge {
                 .iter()
                 .filter(|e| seen.contains(&e.n))
                 .find(|e| e.n == n)
-                .map(|e| e.text.clone())
+                .map(Evidence::read)
                 .or_else(|| web_n(n).map(|w| w.text.clone()))
         };
         let source = |ns: &[u32]| {
@@ -1133,7 +1143,7 @@ impl Knowledge {
                 .iter()
                 .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
                 .collect();
-            let texts: Vec<&str> = from.iter().map(|f| f.ev.text.as_str()).collect();
+            let texts: Vec<String> = from.iter().map(|f| f.ev.read()).collect();
             let tables = from.iter().flat_map(|f| f.tables.iter().map(|t| &t.cells));
             (texts.join("\n"), tables.collect())
         };
@@ -1201,8 +1211,8 @@ impl Knowledge {
     }
 
     /// Whether an answer tells of something else than what was asked. Looked at only when half of
-    /// what the question names stands nowhere in its papers; the model then says so, and without
-    /// its word the answer stays. An error only when the person stopped it.
+    /// what the question names stands nowhere in its papers, or the answer says that something is
+    /// not given; the model then says so, and without its word the answer stays. An error only when the person stopped it.
     async fn misses_question(
         &self,
         cx: &Cx,
@@ -1217,24 +1227,79 @@ impl Knowledge {
             .iter()
             .map(|i| text_of(&store.passages(&i.id)).0)
             .collect();
-        if papers.is_empty() || !ep_knowledge_core::chat::unnamed(question, &papers) {
-            return Ok(false);
-        }
-        let p = PROMPTS.get("chat.on_question")?;
         let said = ep_knowledge_core::chat::without_cites(answer);
-        let ask = Ask::new("chat.on_question", p.system.as_str(), "Does it answer?")
-            .data(format!("Question: {question}\nAnswer: {said}"))
-            .schema(json!({
-                "type": "object",
-                "properties": { "answers": { "type": "boolean" } },
-                "required": ["answers"],
-                "additionalProperties": false
-            }))
+        let data = format!("Question: {question}\nAnswer: {said}");
+        if !papers.is_empty()
+            && ep_knowledge_core::chat::unnamed(question, &papers)
+            && self
+                .answers_not(
+                    cx,
+                    "chat.on_question",
+                    &data,
+                    json!({ "answers": { "type": "boolean" } }),
+                )
+                .await?
+        {
+            return Ok(true);
+        }
+        // A name of the question stands nowhere in the papers, or the answer says itself that
+        // something is not given: what was asked, or only a detail?
+        let absent = ep_knowledge_core::chat::absent_names(question, &papers);
+        if (!papers.is_empty() && !absent.is_empty())
+            || ep_knowledge_core::chat::says_lacking(answer)
+        {
+            let data = if papers.is_empty() || absent.is_empty() {
+                data
+            } else {
+                format!(
+                    "{data}\nChecked: the source never uses the name {}.",
+                    absent.join(" or ")
+                )
+            };
+            let fields = json!({
+                "gives": { "type": "string", "maxLength": 160 },
+                "is_given": { "type": "boolean" }
+            });
+            return self.answers_not(cx, "chat.answered", &data, fields).await;
+        }
+        Ok(false)
+    }
+
+    /// Whether the model says an answer does not give what was asked, in the `fields` it fills. A
+    /// model that fails refuses nothing.
+    async fn answers_not(
+        &self,
+        cx: &Cx,
+        prompt: &str,
+        data: &str,
+        fields: Value,
+    ) -> Result<bool, CommandError> {
+        let p = PROMPTS.get(prompt)?;
+        let names: Vec<&String> = fields
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.keys())
+            .collect();
+        let schema = json!({
+            "type": "object",
+            "properties": fields,
+            "required": names,
+            "additionalProperties": false
+        });
+        let ask = Ask::new(prompt, p.system.as_str(), "Does it answer?")
+            .data(data.to_string())
+            .schema(schema)
             .tokens(p.tokens.unwrap_or(20));
         match self.model.text(cx, ask).await {
             Ok(r) => {
                 let v: Value = serde_json::from_str(&r.content).unwrap_or_default();
-                Ok(v["answers"] == false)
+                // The words that give it may say themselves that it is not given.
+                let gives = v["gives"].as_str();
+                Ok(v["answers"] == false
+                    || v["is_given"] == false
+                    || gives.is_some_and(|g| {
+                        g.trim().is_empty() || ep_knowledge_core::chat::says_lacking(g)
+                    }))
             }
             Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
             Err(_) => Ok(false),
@@ -1474,9 +1539,11 @@ fn given(facts: &[ChatFact], papers: Option<&[PaperId]>) -> Vec<Found> {
                     Some(s) => format!("{} {}", f.quote, s),
                     None => f.quote.clone(),
                 },
+                lead: None,
             },
             paper: f.paper,
             passage: None,
+            table: false,
             quads: f.quads.clone(),
             tables: vec![],
         })

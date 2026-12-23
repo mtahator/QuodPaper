@@ -14,7 +14,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.
 
+### Changed
+- Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an
+  equation stays with the sentences that explain it, and a table is cut between its rows with its
+  caption and header kept. Your papers are indexed again once, by themselves, after the update.
+
 ### Fixed
+- "The paper does not say" also when the model answers with the number of another method or about
+  another thing than the one asked about.
 - Everyday questions ("How does the method work?") no longer wait while a table is looked for.
 - An answer that may be missing something says when the tables could not be read, and why.
 - *Translate to English* finds the language itself, for about 70 languages, instead of asking the

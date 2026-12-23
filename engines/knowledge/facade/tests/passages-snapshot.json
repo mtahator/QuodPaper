@@ -32,13 +32,23 @@
     },
     {
       "kind": "text",
-      "lines": 12,
+      "lines": 6,
       "pages": [
         4,
         4
       ],
       "section": "3 Getting started · 3.1 Before first use · 3.2 Grinding coffee",
       "start": "Remove all packing material and wipe the hopper"
+    },
+    {
+      "kind": "text",
+      "lines": 6,
+      "pages": [
+        4,
+        4
+      ],
+      "section": "3 Getting started · 3.1 Before first use · 3.2 Grinding coffee",
+      "start": "Table 1: Recommended grind settings Brew method Setting"
     },
     {
       "kind": "text",

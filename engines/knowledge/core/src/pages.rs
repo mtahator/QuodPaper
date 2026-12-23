@@ -44,7 +44,7 @@ fn lines(page: &str) -> Vec<Line<'_>> {
 }
 
 /// "Figure 8: …", "Table 2. …", "FIG. 6. …", "Table 3 Settings": a caption, not "Table 2 we see".
-fn caption(line: &str) -> bool {
+pub(crate) fn caption(line: &str) -> bool {
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or("").trim_end_matches('.');
     if ![

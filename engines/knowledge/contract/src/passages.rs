@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Role;
 
 /// Version of the cutting into passages; passages of an older one are made again.
-pub const CHUNKER: u32 = 4;
+pub const CHUNKER: u32 = 5;
 
 /// What a passage mostly does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -48,6 +48,24 @@ pub struct Passage {
     pub text: String,
     /// Its lines on the page, in reading order.
     pub quads: Vec<PageQuad>,
+    /// A later part of a table: its caption and header, to be read before the text. They stand
+    /// elsewhere on the page, so they are no words of this passage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+    /// Rows of a table, lines of code or the labels of a figure, not sentences.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub table: bool,
+}
+
+impl Passage {
+    /// Its text with the caption and header of its table before it: what is searched and read.
+    #[must_use]
+    pub fn read(&self) -> String {
+        match &self.lead {
+            Some(l) => format!("{l} {}", self.text),
+            None => self.text.clone(),
+        }
+    }
 }
 
 /// What is indexed of a paper.
