@@ -3,6 +3,7 @@ export {
   Button,
   Card,
   Dialog,
+  FoldButton,
   EmptyState,
   Icon,
   IconButton,
@@ -31,6 +32,7 @@ export type { KeyLike } from "./keymap";
 export { AS_TEXT, kept, oneOf } from "./kept";
 export type { Codec, Kept } from "./kept";
 export { followPointer } from "./drag";
+export { firstFit, foldToFit } from "./fold";
 export { place } from "./place";
 export type { Anchor, PlaceOptions, Placement, Side, View } from "./place";
 export { dismissable } from "./dismiss";

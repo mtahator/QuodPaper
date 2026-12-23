@@ -3,8 +3,8 @@
 
 import type { Cite, Hit, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Banner, Button, Dialog, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { Banner, Button, Dialog, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 
 import { ToolRail, toolHint } from "./annotations/ToolRail";
@@ -589,11 +589,28 @@ export function App(): JSX.Element {
     return s ? `${Math.round(s.scale * 100)} %` : "";
   };
 
+  // A narrow window: groups of the bar fold in this order, as many as it takes (§17.21).
+  const barFolds = (): string[] => (session.showLibrary ? ["look", "word"] : ["look", "edits", "zoom", "places", "word", "view"]);
+  const barFold = foldToFit(
+    "width",
+    () => barFolds().length,
+    () => [session.showLibrary, reading(), !!paperOnScreen(), !!st(), pins().length > 0, st()?.pages, textSize(), density(), busy()],
+  );
+  const foldedGroups = createMemo(() => barFolds().slice(0, barFold.step()).join());
+  const folded = (group: string): boolean => foldedGroups().split(",").includes(group);
+
   const zoomMenu = (at: DOMRect): void => {
     const z = st()?.zoom;
     openMenu(
       t("viewer.zoom"),
       [
+        ...(folded("zoom")
+          ? [
+              { label: t("viewer.zoom_in"), icon: "zoom-in" as const, shortcut: "Ctrl+=", run: () => current().api?.zoomBy(1.2) },
+              { label: t("viewer.zoom_out"), icon: "zoom-out" as const, shortcut: "Ctrl+−", run: () => current().api?.zoomBy(1 / 1.2) },
+              { separator: true as const },
+            ]
+          : []),
         { label: t("viewer.fit_width"), checked: z?.kind === "fit_width", run: () => current().api?.setZoom({ kind: "fit_width" }) },
         { label: t("viewer.fit_page"), checked: z?.kind === "fit_page", run: () => current().api?.setZoom({ kind: "fit_page" }) },
         { separator: true },
@@ -622,6 +639,12 @@ export function App(): JSX.Element {
     const s = st();
     const p = paperOnScreen();
     const items: MenuItem[] = [];
+    if (folded("look"))
+      items.push(
+        { label: t("settings.theme"), icon: "sun-moon", run: () => themeMenu(at) },
+        { label: t("settings.title"), icon: "settings", shortcut: "Ctrl+,", run: () => setSettings(true) },
+        { separator: true },
+      );
     if (s && p) {
       items.push(
         { heading: t("viewer.mode") },
@@ -675,11 +698,13 @@ export function App(): JSX.Element {
       <Show when={focusMode()}>
         <div class="bar-zone" onPointerEnter={() => setBarShown(true)} />
       </Show>
-      <header class="topbar" onPointerLeave={() => setBarShown(false)}>
+      <header class="topbar" ref={barFold.ref} onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
           {/* The one way back from a paper, so it has its word (§17.20). */}
           <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={`${t("library.title")} (Ctrl+L)`} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
-            <span>{t("library.title")}</span>
+            <Show when={!folded("word")}>
+              <span>{t("library.title")}</span>
+            </Show>
           </Button>
           {/* The Library shows its own tools, a paper the paper's (design language §17.20). */}
           <Show when={!session.showLibrary}>
@@ -689,9 +714,26 @@ export function App(): JSX.Element {
             {(p) => (
               <>
                 <span class="bar-sep" />
-                <IconButton icon="undo-2" label={t("annot.undo")} shortcut="Ctrl+Z" disabled={!annotationsOf(p().id)?.can_undo} onClick={() => void undo(p().id)} />
-                <IconButton icon="redo-2" label={t("annot.redo")} shortcut="Ctrl+Y" disabled={!annotationsOf(p().id)?.can_redo} onClick={() => void redo(p().id)} />
-                <IconButton icon="history" label={t("panel.history_of_paper")} pressed={leftPanel() === "history"} onClick={() => toggleLeft("history")} />
+                <Show
+                  when={!folded("edits")}
+                  fallback={
+                    <FoldButton
+                      group="edits"
+                      icon="undo-2"
+                      label={t("frame.group.edits")}
+                      pressed={leftPanel() === "history"}
+                      items={() => [
+                        { label: t("annot.undo"), icon: "undo-2", shortcut: "Ctrl+Z", disabled: !annotationsOf(p().id)?.can_undo, run: () => void undo(p().id) },
+                        { label: t("annot.redo"), icon: "redo-2", shortcut: "Ctrl+Y", disabled: !annotationsOf(p().id)?.can_redo, run: () => void redo(p().id) },
+                        { label: t("panel.history_of_paper"), icon: "history", checked: leftPanel() === "history" || undefined, run: () => toggleLeft("history") },
+                      ]}
+                    />
+                  }
+                >
+                  <IconButton icon="undo-2" label={t("annot.undo")} shortcut="Ctrl+Z" disabled={!annotationsOf(p().id)?.can_undo} onClick={() => void undo(p().id)} />
+                  <IconButton icon="redo-2" label={t("annot.redo")} shortcut="Ctrl+Y" disabled={!annotationsOf(p().id)?.can_redo} onClick={() => void redo(p().id)} />
+                  <IconButton icon="history" label={t("panel.history_of_paper")} pressed={leftPanel() === "history"} onClick={() => toggleLeft("history")} />
+                </Show>
               </>
             )}
           </Show>
@@ -718,8 +760,23 @@ export function App(): JSX.Element {
         <Show when={reading() && st()}>
           {(s) => (
             <div class="bar-group viewer-tools">
-              <IconButton icon="arrow-left" label={t("viewer.back")} shortcut="Alt+←" disabled={!s().canBack} onClick={() => current().api?.back()} />
-              <IconButton icon="arrow-right" label={t("viewer.forward")} shortcut="Alt+→" disabled={!s().canForward} onClick={() => current().api?.forward()} />
+              <Show
+                when={!folded("places")}
+                fallback={
+                  <FoldButton
+                    group="places"
+                    icon="arrow-left"
+                    label={t("frame.group.places")}
+                    items={() => [
+                      { label: t("viewer.back"), icon: "arrow-left", shortcut: "Alt+←", disabled: !s().canBack, run: () => current().api?.back() },
+                      { label: t("viewer.forward"), icon: "arrow-right", shortcut: "Alt+→", disabled: !s().canForward, run: () => current().api?.forward() },
+                    ]}
+                  />
+                }
+              >
+                <IconButton icon="arrow-left" label={t("viewer.back")} shortcut="Alt+←" disabled={!s().canBack} onClick={() => current().api?.back()} />
+                <IconButton icon="arrow-right" label={t("viewer.forward")} shortcut="Alt+→" disabled={!s().canForward} onClick={() => current().api?.forward()} />
+              </Show>
               <span class="bar-sep" />
               <label class="page-field">
                 <input
@@ -734,19 +791,42 @@ export function App(): JSX.Element {
                 <span class="muted">/ {s().pages}</span>
               </label>
               <span class="bar-sep" />
-              <IconButton icon="zoom-out" label={t("viewer.zoom_out")} shortcut="Ctrl+−" onClick={() => current().api?.zoomBy(1 / 1.2)} />
+              <Show when={!folded("zoom")}>
+                <IconButton icon="zoom-out" label={t("viewer.zoom_out")} shortcut="Ctrl+−" onClick={() => current().api?.zoomBy(1 / 1.2)} />
+              </Show>
               <button type="button" class="zoom-button" aria-label={`${t("viewer.zoom")}: ${zoomLabel()}`} data-tip={t("viewer.zoom")} onClick={(e) => zoomMenu(e.currentTarget.getBoundingClientRect())}>
                 {zoomLabel()}
+                <Show when={folded("zoom")}>
+                  <Icon name="chevron-down" size={12} />
+                </Show>
               </button>
-              <IconButton icon="zoom-in" label={t("viewer.zoom_in")} shortcut="Ctrl+=" onClick={() => current().api?.zoomBy(1.2)} />
+              <Show when={!folded("zoom")}>
+                <IconButton icon="zoom-in" label={t("viewer.zoom_in")} shortcut="Ctrl+=" onClick={() => current().api?.zoomBy(1.2)} />
+              </Show>
             </div>
           )}
         </Show>
         <span class="ep-spacer" />
         <div class="bar-group">
           <Show when={!session.showLibrary}>
-            <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
-            <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
+            <Show
+              when={!folded("view")}
+              fallback={
+                <FoldButton
+                  group="view"
+                  icon="search"
+                  label={t("frame.group.view")}
+                  pressed={findBar() > 0 || session.panes.length > 1}
+                  items={() => [
+                    { label: t("panel.find"), icon: "search", shortcut: "Ctrl+F", checked: findBar() > 0 || undefined, run: () => (findBar() > 0 ? closeFindBar() : openFindBar()) },
+                    { label: session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split"), icon: "columns-2", shortcut: "Ctrl+\\", run: toggleSplit },
+                  ]}
+                />
+              }
+            >
+              <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
+              <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
+            </Show>
             <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => toggleRightPanel("notes")} />
             <IconButton icon="bot-message-square" label={t("panel.assistant")} shortcut="Ctrl+Shift+A" pressed={rightPanel() === "assistant"} disabled={!current().paper} onClick={() => toggleRightPanel("assistant")} />
             <Show when={pins().length > 0}>
@@ -760,8 +840,10 @@ export function App(): JSX.Element {
             </Show>
             <span class="bar-sep" />
           </Show>
-          <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
-          <IconButton icon="settings" label={t("settings.title")} shortcut="Ctrl+," onClick={() => setSettings(true)} />
+          <Show when={!folded("look")}>
+            <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
+            <IconButton icon="settings" label={t("settings.title")} shortcut="Ctrl+," onClick={() => setSettings(true)} />
+          </Show>
           <IconButton icon="ellipsis" label={t("frame.more")} onClick={(e) => moreMenu(e.currentTarget.getBoundingClientRect())} />
         </div>
       </header>
