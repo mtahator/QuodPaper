@@ -103,9 +103,15 @@ pub fn evidence_block(
         &mut lines.iter().filter(|(n, _)| *n >= named),
         EVIDENCE_CHARS / 2,
     );
+    // Room is kept only for what was asked for: with nothing asked, the first have it all.
+    let asked: usize = lines
+        .iter()
+        .filter(|(n, _)| (wanted..named).contains(n))
+        .map(|(_, l)| l.len())
+        .sum();
     take(
         &mut lines.iter().filter(|(n, _)| *n < wanted),
-        EVIDENCE_CHARS * 2 / 3,
+        EVIDENCE_CHARS - asked.min(EVIDENCE_CHARS / 3),
     );
     take(
         &mut lines.iter().filter(|(n, _)| *n >= wanted),
@@ -177,6 +183,12 @@ pub fn check_answer(
             .collect::<Vec<_>>()
             .join(" ")
     };
+    let have = crate::check::numbers(&source_of(&all));
+    let given: Vec<f64> = crate::check::numbers(&prose(&without_cites(answer)))
+        .iter()
+        .filter(|n| have.contains(*n))
+        .filter_map(|n| n.parse().ok())
+        .collect();
     let mut out: Vec<String> = vec![];
     let mut wrong = BTreeSet::new();
     let mut uncited = 0;
@@ -229,18 +241,22 @@ pub fn check_answer(
         for s in sentences(body) {
             let own = cites(&s);
             let from = if own.is_empty() { all.clone() } else { own };
+            let said = prose(&without_cites(&s));
             if !is_refuted(at, &s)
-                && wrong_numbers(&prose(&without_cites(&s)), &source_of(&from)).is_empty()
+                && wrong_numbers(&said, &source_of(&from))
+                    .iter()
+                    .all(|n| !have.contains(n) && worked_out(n, &said, &given))
             {
                 kept.push(s);
             } else {
                 wrong.extend(from);
             }
         }
-        if kept.is_empty() {
+        let text = kept.join(" ");
+        // Nothing left, or only the cites of what was taken out.
+        if without_cites(&text).trim().is_empty() {
             continue;
         }
-        let text = kept.join(" ");
         let lead_in = text.trim_end().trim_end_matches(['*', '_']).ends_with(':');
         if cites(&text).is_empty() && !lead_in {
             uncited += 1;
@@ -255,13 +271,20 @@ pub fn check_answer(
 }
 
 /// An answer with what the papers say, without a closing "The paper does not say." the model
-/// added by habit (a small model often ends so even after answering).
+/// added by habit (a small model often ends so even after answering). Kept where the sentence
+/// before it concludes the same.
 #[must_use]
 pub fn without_closing_refusal(answer: &str) -> String {
     let t = answer.trim_end();
     for end in ["The paper does not say.", "The papers do not say."] {
         if let Some(head) = t.strip_suffix(end) {
+            // As a list item of its own too.
             let head = head.trim_end();
+            let head = head
+                .strip_suffix("\n-")
+                .or_else(|| head.strip_suffix("\n*"))
+                .unwrap_or(head)
+                .trim_end();
             if !head.is_empty()
                 && !refuses(head)
                 && (head.ends_with('\n')
@@ -276,12 +299,65 @@ pub fn without_closing_refusal(answer: &str) -> String {
     answer.to_string()
 }
 
+/// Whether the last sentence concludes that the answer is not in the papers.
+fn concludes_not(low: &str) -> bool {
+    let last = low.trim().lines().last().unwrap_or_default();
+    sentences(last).last().is_some_and(|s| {
+        let s = s.trim_start_matches(['-', '*', ' ']);
+        let starts = ["therefore", "thus", "so ", "hence"];
+        let not = ["given", "provided", "specified", "mentioned", "reported"];
+        let said_not = s.split_once(" not ").is_some_and(|(_, after)| {
+            let mut next = after.split_whitespace().take(2);
+            next.any(|w| not.contains(&w.trim_matches(|c: char| !c.is_alphabetic())))
+        });
+        // One that gives a value answers something.
+        starts.iter().any(|w| s.starts_with(w))
+            && said_not
+            && !s.contains(|c: char| c.is_ascii_digit())
+    })
+}
+
+/// Words of a sentence that compares two values.
+const COMPARES: [&str; 13] = [
+    "times", "ratio", "differ", "lower", "higher", "larger", "smaller", "greater", "longer",
+    "shorter", "less", "more", "factor",
+];
+
+/// Whether a number of a sentence that compares is the ratio or the difference of two numbers the
+/// answer takes from its sources, as exactly as it is written.
+fn worked_out(n: &str, sentence: &str, given: &[f64]) -> bool {
+    let low = sentence.to_lowercase();
+    let decimals = n.split_once('.').map_or(0, |(_, d)| d.len());
+    // "3" is the difference of too many numbers.
+    if (decimals == 0 && n.len() < 3) || !COMPARES.iter().any(|w| low.contains(w)) {
+        return false;
+    }
+    let Ok(v) = n.parse::<f64>() else {
+        return false;
+    };
+    let near = 0.501 * 10f64.powi(-i32::try_from(decimals).unwrap_or(0));
+    given.iter().any(|x| {
+        given.iter().any(|y| {
+            (x - y).abs() > f64::EPSILON * x.abs()
+                && ((x - y - v).abs() <= near || (*y != 0.0 && (x / y - v).abs() <= near))
+        })
+    })
+}
+
 /// Whether an answer is a refusal: it says the papers do not answer, and says little else. An
 /// answer that tells what the paper does say and then "it does not say how…" is kept.
 #[must_use]
 pub fn refuses(answer: &str) -> bool {
     let a = without_cites(answer).trim().to_lowercase();
     if a.is_empty() {
+        return true;
+    }
+    // "… so the answer must be: The paper does not say.", "Therefore it is not given in the data."
+    let closing = ["the paper does not say.", "the papers do not say."]
+        .iter()
+        .find_map(|end| a.strip_suffix(end));
+    if closing.is_some_and(|h| h.trim_end().ends_with(':')) || concludes_not(closing.unwrap_or(&a))
+    {
         return true;
     }
     let says_not = [
@@ -324,6 +400,19 @@ mod tests {
         assert!(refuses("The paper does not say."));
         assert!(refuses("The papers do not say which dataset was used [1]."));
         assert!(refuses(""));
+        let guess = "- PDEformer reaches 0.0921 [2].\n- It is the only model discussed in the context of differential equations, not a Vision Transformer [1, 2].\n- Therefore, the error of a Vision Transformer is not provided in the data.";
+        assert!(refuses(guess));
+        assert!(refuses(&without_closing_refusal(&format!(
+            "{guess}\n\nThe paper does not say."
+        ))));
+        assert_eq!(
+            without_closing_refusal("- The error is 0.0155 [1].\n- The paper does not say."),
+            "- The error is 0.0155 [1]."
+        );
+        assert!(refuses(&format!(
+            "- {} [8]\n\nNo such model is described, so the answer must be: The paper does not say.",
+            "Physics-informed networks are used for the thermal model of the building".repeat(3)
+        )));
         assert!(!refuses(
             "The study assesses how forest biomass supply affects forest carbon and ecosystem services [1]. \
              It finds that plantations can grow without losing natural forest [2]. The paper does not say how costs are split."
@@ -386,6 +475,11 @@ mod tests {
         let (text, shown) = evidence_block(&more, false, 9, 15);
         assert_eq!(shown, [1, 2, 3, 9, 15]);
         assert!(text.len() <= EVIDENCE_CHARS);
+        // With nothing asked for, no room is left for it: in order, as many as fit.
+        let sizes = [743, 815, 837, 782, 863, 764, 855, 732];
+        let read: Vec<_> = (1..).zip(sizes).map(|(n, s)| piece(n, s)).collect();
+        let (_, shown) = evidence_block(&read, false, 9, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5, 6, 7]);
         // A long one does not hide the shorter ones after it.
         let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9, u32::MAX);
         assert_eq!(shown, [2]);
@@ -433,6 +527,25 @@ mod tests {
         assert_eq!(c.wrong.into_iter().collect::<Vec<_>>(), vec![2]);
         // The task line cites nothing; the line ending in a colon needs nothing.
         assert_eq!(c.uncited, 1);
+    }
+
+    #[test]
+    fn a_ratio_worked_out_right_is_kept() {
+        let src = "Advection: FNO = 0.0089; PDEformer-FT = 0.0043; U-Net = 0.0873";
+        let text_of = |n: u32| (n == 1).then(|| src.to_string());
+        let with = |end: &str| {
+            let a = format!("- FNO: 0.0089 [1]\n- PDEformer-FT: 0.0043 [1]\n\n{end}");
+            check_answer(&a, &text_of, &[]).answer.contains(end)
+        };
+        assert!(with("The error is 2.07 times larger [1]."));
+        assert!(with("The error is 0.0046 lower [1]."));
+        // Worked out wrong, no comparison, or too short to tell.
+        assert!(!with("The error is 2.17 times larger [1]."));
+        assert!(!with("The error is 2.07 [1]."));
+        assert!(!with("The error is 2 times larger [1]."));
+        // No line of cites alone is left.
+        let c = check_answer("FNO: 0.0089 [1]\n\nIt is 7.77. [1]", &text_of, &[]);
+        assert_eq!(c.answer, "FNO: 0.0089 [1]");
     }
 
     #[test]

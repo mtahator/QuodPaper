@@ -2,30 +2,34 @@
 
 tags: accuracy, evaluation, benchmark, numbers, tables, memory, 8 gb, small model
 
-What was measured, with which model, and what still goes wrong. Measured on 2026-12-22 on the code after
+What was measured, with which model, and what still goes wrong. Measured on 2026-12-22 and 23 on the code after
 0.1.0-alpha, on one laptop (Ryzen 7 5800H, 16 GB RAM, 4 GB graphics card), one run of each. The papers
 are open-access; the questions and their expected answers are in the repository.
 
 ## Questions on numbers and tables
 
-26 questions on papers with tables: 22 the paper answers, 4 it does not.
+28 questions on papers with tables: 24 the paper answers, 4 it does not. The last two, on amounts of
+CO₂, were added for the last row; the rows above it are of 22.
 
-| Model and version | Right, of 22 | Wrong | Refused though the paper answers | Rightly refused, of 4 | Each |
+| Model and version | Right | Wrong | Refused though the paper answers | Rightly refused, of 4 | Each |
 |---|---|---|---|---|---|
-| Qwen3-4B, before the changes below | 13 | 8 | 1 | 4 | 22 s |
-| Qwen3-4B, with them | 19 | 3 | 0 | 3 | 30 s |
-| Qwen3-4B, and with the rows asked for of long tables | **21** | 1 | 0 | 4 | 29 s |
-| LFM2.5-1.2B, with them | **0** | 15 | 7 | 0 | 6 s |
+| Qwen3-4B, before the changes below | 13 of 22 | 8 | 1 | 4 | 22 s |
+| Qwen3-4B, with them | 19 of 22 | 3 | 0 | 3 | 30 s |
+| Qwen3-4B, and with the rows asked for of long tables | 21 of 22 | 1 | 0 | 4 | 29 s |
+| Qwen3-4B, and with formulas known in every spelling | **24 of 24** | 0 | 0 | 4 | 25 s |
+| LFM2.5-1.2B, with them | **0 of 22** | 15 | 7 | 0 | 6 s |
 
 What changed after 0.1.0-alpha: the app looks up tables cell by cell before the model writes, works out differences
 itself, and checks every number of the answer against its own row and column. This needs the page models
 (Settings, or the first-run setup); without them a table is only text. Since then a table too long for the
-model is no longer left out: it gets the rows and columns the question asks for.
+model is no longer left out: it gets the rows and columns the question asks for. Common formulas are one
+word however the paper sets them ("CO2", "CO₂", "CO 2"), and the 2 in them is no number.
 
 ## Other questions
 
-63 questions on what papers say, with Qwen3-4B: the page that holds the answer is cited in 52 of 55, the
-expected words are in 51 of 55, and all 8 the papers cannot answer are refused.
+64 questions on what papers say, with Qwen3-4B: the page that holds the answer is cited in 52 of 55, the
+expected words are in 53 of 55, and 8 of the 9 the papers cannot answer are refused. The ninth asks how
+many patients took part in a clinical trial, of a paper that has none.
 
 ## What still goes wrong
 
@@ -33,10 +37,11 @@ expected words are in 51 of 55, and all 8 the papers cannot answer are refused.
   Open the page for anything you will use.
 - "Supported" means that the numbers and pages passed the checks. A weak model can write sentences that
   pass and answer nothing: LFM2.5-1.2B did so often.
-- Of two training times both were right, but the difference asked for was not given.
 - Asked for one entry of a table with several panels, the chat gave the right one and, beside it, a number
   from another part of the paper.
-- Some right answers are marked "not supported by the passages": the check is stricter than it should be.
+- Some right answers are marked "partly supported" (5 of the 24): the check is stricter than it should be.
+- An answer can change from one run to the next. Asked for a model that is not in the table, the chat
+  refused in this run, but in another gave the error of a different model and said so.
 
 ## Memory and small computers
 
@@ -54,7 +59,7 @@ The app, its window and its model servers together, two papers open, the graphic
 
 ## How to read this
 
-- The set is small, and the app was improved with the 26 questions in view. New questions would be a
+- The set is small, and the app was improved with these questions in view. New questions would be a
   fairer test, and other papers will give other results.
 - Larger models were not measured.
 

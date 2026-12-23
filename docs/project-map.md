@@ -856,7 +856,7 @@ check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-
 tags: squash, sentences, numbers, quote, evidence, doi, arxiv, prompt, prompts.toml, model, ask, link, task, testkit, copy, shared
 connects: #bus #inference #chat #harness
 practice: engine ai test
-- `foundation/text` (`ep-text`, pure, cores may use it): white space, head and tail, folding, sentences, numbers (powers of ten and Persian digits included), DOIs and arXiv ids in one spelling, whether a quote stands in a text (`quote`), and numbered evidence within a budget (`evidence`). Places are ranges of bytes.
+- `foundation/text` (`ep-text`, pure, cores may use it): white space, head and tail, folding, sentences, numbers (powers of ten and Persian digits included), common chemical formulas in one spelling (`formulas`: "CO₂", "CO 2"), DOIs and arXiv ids in one spelling, whether a quote stands in a text (`quote`), and numbered evidence within a budget (`evidence`). Places are ranges of bytes.
 - `ep_bus::Link` is an engine's way to the others: a nested call keeps who asked and ends with the call it is made in. `ep_bus::Task` ends with its owner.
 - `engines/inference/client` (`ep-inference-client`) is the only way to a language model: `Model` (`text`, `json`, `corrected`, `tokens`, and the mark of how far a text may go) and `Ask`. It is of `Role::Client`: only facades of engines that may use Inference depend on it.
 - What a model is told is in the engine's `facade/assets/prompts.toml`, each prompt with a version; provenance records `name@version`.
