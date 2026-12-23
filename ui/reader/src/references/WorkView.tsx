@@ -153,7 +153,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
       <Show when={failure()}>{(f) => <p class="error small">{t("refs.failed", { reason: f() })}</p>}</Show>
       <Show when={list()}>
         {(l) => (
-          <div class="work-list">
+          <div class="work-list" ref={(el) => queueMicrotask(() => el.querySelector("li")?.scrollIntoView({ block: "nearest" }))}>
             <p class="muted small">{l().kind === "citing" ? t("refs.citing_title", { n: l().works.length }) : t("refs.related_title", { n: l().works.length })}</p>
             <ul>
               <For each={l().works} fallback={<li class="muted small">{t("refs.none")}</li>}>
