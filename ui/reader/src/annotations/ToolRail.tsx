@@ -1,6 +1,6 @@
 // The tool rail (guideline §2, P1.MD.FRM.2): annotation tools as icons with tooltips and keys,
 // grouped; the chosen tool's options (colour, category, line width) in a small flyout next to it.
-// At the bottom: undo, redo, show/hide annotations and Save into PDF.
+// At the bottom: show/hide annotations and Save into PDF.
 
 import type { Category } from "@quodpaper/bindings";
 import { IconButton, type IconName, Segmented, Swatches, t, dismissable } from "@quodpaper/kit";
@@ -19,7 +19,6 @@ import {
   isMarkup,
   markColor,
   marksHidden,
-  redo,
   setCategory,
   setInkColor,
   setMarkColor,
@@ -28,7 +27,6 @@ import {
   setTool,
   strokeWidth,
   tool,
-  undo,
 } from "./state";
 
 interface ToolDef {
@@ -117,8 +115,6 @@ export function ToolRail(props: { paper: string; onSave: () => void; saving: boo
         </For>
         <span class="ep-spacer" />
         <div class="tool-group" role="group">
-          <IconButton icon="undo-2" label={t("annot.undo")} shortcut="Ctrl+Z" disabled={!set()?.can_undo} onClick={() => void undo(props.paper)} />
-          <IconButton icon="redo-2" label={t("annot.redo")} shortcut="Ctrl+Y" disabled={!set()?.can_redo} onClick={() => void redo(props.paper)} />
           <IconButton icon={marksHidden() ? "eye-off" : "eye"} label={marksHidden() ? t("annot.show_all") : t("annot.hide_all")} shortcut="Ctrl+H" pressed={marksHidden()} onClick={() => setMarksHidden(!marksHidden())} />
           <IconButton
             icon="file-down"

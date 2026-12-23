@@ -187,8 +187,9 @@ export interface PanelTab {
   shortcut?: string;
 }
 
-/** A side panel: its name and a close button; icon tabs over them when it holds more than one. */
-export function Panel(props: { label: string; tabs: PanelTab[]; active: string; onTab?: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
+/** A side panel: its name and a close button; icon tabs over them when it holds more than one.
+ *  `title` names what is shown when it has no tab of its own (opened from elsewhere). */
+export function Panel(props: { label: string; title?: string; tabs: PanelTab[]; active: string; onTab?: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
   return (
     <aside class="ep-panel" data-side={props.side} aria-label={props.label}>
       <Show when={props.tabs.length > 1}>
@@ -201,7 +202,7 @@ export function Panel(props: { label: string; tabs: PanelTab[]; active: string; 
         </div>
       </Show>
       <div class="ep-panel-title">
-        <span>{props.tabs.find((tb) => tb.id === props.active)?.label ?? ""}</span>
+        <span>{props.tabs.find((tb) => tb.id === props.active)?.label ?? props.title ?? ""}</span>
         <IconButton icon="x" size="sm" label={props.closeLabel} onClick={props.onClose} />
       </div>
       <div class="ep-panel-body">{props.children}</div>

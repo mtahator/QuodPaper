@@ -27,6 +27,7 @@ import { quoteToNotes } from "../notes/state";
 import { marginView } from "../shell/frame";
 import { History, type Place } from "./history";
 import { pageTakes } from "./keys";
+import { zoomStep } from "./zoom";
 import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, scaleFor, toPage, toScreen, visible } from "./layout";
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
@@ -804,7 +805,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const onWheel = (e: WheelEvent): void => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    const step = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    const step = zoomStep(e);
     if (wheelZoom) {
       wheelZoom.factor *= step;
       wheelZoom.x = e.clientX;

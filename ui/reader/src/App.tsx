@@ -685,16 +685,18 @@ export function App(): JSX.Element {
           <Show when={!session.showLibrary}>
             <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />
           </Show>
-          <span class="bar-sep" />
-          <Show
-            when={session.showLibrary}
-            fallback={
+          <Show when={reading() && paperOnScreen()}>
+            {(p) => (
               <>
-                <IconButton icon="file-plus" label={busy() ? t("library.adding") : t("library.add")} shortcut="Ctrl+O" disabled={busy()} onClick={() => void addPdfs()} />
-                <IconButton icon="link" label={t("library.open_url")} shortcut="Ctrl+Shift+O" disabled={busy()} onClick={() => setUrlPrompt(true)} />
+                <span class="bar-sep" />
+                <IconButton icon="undo-2" label={t("annot.undo")} shortcut="Ctrl+Z" disabled={!annotationsOf(p().id)?.can_undo} onClick={() => void undo(p().id)} />
+                <IconButton icon="redo-2" label={t("annot.redo")} shortcut="Ctrl+Y" disabled={!annotationsOf(p().id)?.can_redo} onClick={() => void redo(p().id)} />
+                <IconButton icon="history" label={t("panel.history_of_paper")} pressed={leftPanel() === "history"} onClick={() => toggleLeft("history")} />
               </>
-            }
-          >
+            )}
+          </Show>
+          <Show when={session.showLibrary}>
+            <span class="bar-sep" />
             <div class="bar-group library-bar">
               <Button variant="primary" icon="file-plus" data-tip={`${t("library.add")} (Ctrl+O)`} disabled={busy()} onClick={() => void addPdfs()}>
                 {busy() ? t("library.adding") : t("library.add")}
@@ -789,7 +791,8 @@ export function App(): JSX.Element {
                   <Panel
                     side="left"
                     label={t("frame.left_panel")}
-                    tabs={LEFT_TABS.map((x) => ({ id: x.id, icon: x.icon, label: x.label(), shortcut: x.shortcut }))}
+                    title={t(`panel.${k()}`)}
+                    tabs={LEFT_TABS.filter((x) => x.id !== "history").map((x) => ({ id: x.id, icon: x.icon, label: x.label(), shortcut: x.shortcut }))}
                     active={k()}
                     onTab={(id) => (id === "find" ? openFind() : setLeftPanel(id as LeftTab))}
                     onClose={() => setLeftPanel(null)}

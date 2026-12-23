@@ -61,6 +61,7 @@ const en = {
   "panel.assistant": "Chat",
   "panel.references": "References",
   "panel.history": "History",
+  "panel.history_of_paper": "History of this paper",
   "panel.connected": "Connected",
   "connections.find": "Find connections",
   "connections.finding": "Reading the library…",
