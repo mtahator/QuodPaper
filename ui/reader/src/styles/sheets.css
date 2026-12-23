@@ -252,6 +252,29 @@
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
 }
+/* The models of a server, each with the dot of the chat's model button (`.run-dot`). */
+.server-lights {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.server-lights li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.server-model-name,
+.server-model-why {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.server-model-why {
+  flex-basis: 100%;
+}
 /* Add a server: the models to use and the work each does (founder request 2026-12-14). */
 .server-model-rows {
   display: flex;

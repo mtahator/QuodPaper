@@ -9,10 +9,10 @@ use std::sync::Arc;
 use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
-    AddServer, LlmRequest, Runs, Sensitivity, Server, ServerModels, ServerRef, SetServerModels,
-    errors,
+    AddServer, CheckServerModel, LlmRequest, Message, ModelCheck, Runs, Sensitivity, Server,
+    ServerModels, ServerRef, SetServerModels, errors,
 };
-use ep_inference_core::InferenceBackend;
+use ep_inference_core::{InferenceBackend, prepare};
 use ep_inference_remote::http::{Client, Sent};
 use ep_inference_remote::{
     Remote, Target, check_address, check_secure, list_models, on_this_computer,
@@ -84,12 +84,59 @@ impl Inference {
         if let Some(f) = self.server_backends.read().clone() {
             return f(s, model);
         }
-        Arc::new(Remote {
+        Arc::new(self.remote(s, model))
+    }
+
+    fn remote(&self, s: &Server, model: &str) -> Remote {
+        Remote {
             server: s.name.clone(),
             target: self.target(s),
             model: model.to_string(),
+            leaves_out: s
+                .checks
+                .get(model)
+                .map(|c| c.leaves_out.clone())
+                .unwrap_or_default(),
             client: self.client(),
-        })
+        }
+    }
+
+    /// Ask a model one short question, once, when it is set up: whether it answers and which
+    /// settings it takes. What was found is kept and used for every request.
+    pub(crate) async fn check_server_model(
+        &self,
+        i: &CheckServerModel,
+    ) -> Result<Server, CommandError> {
+        let s = self.server(&i.id)?;
+        if !s.models.contains(&i.model) {
+            return Err(CommandError::InvalidInput {
+                message: format!("{} does not offer {}", s.name, i.model),
+            });
+        }
+        let started = std::time::Instant::now();
+        let stand_in = self.server_backends.read().clone();
+        let (found, leaves_out) = if let Some(f) = stand_in {
+            let req = prepare(&LlmRequest::new("check", vec![Message::user("Hello")]));
+            let answer = f(&s, &i.model).complete(&req, &|_| {}, &|| false).await;
+            (answer.map(|_| ()).map_err(|e| e.to_string()), vec![])
+        } else {
+            let mut r = self.remote(&s, &i.model);
+            (r.check().await, r.leaves_out)
+        };
+        let check = ModelCheck {
+            ok: found.is_ok(),
+            leaves_out,
+            error: found.err(),
+            ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
+        };
+        self.change(|c| {
+            if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id)
+                && s.models.contains(&i.model)
+            {
+                s.checks.insert(i.model.clone(), check);
+            }
+        })?;
+        self.server(&i.id)
     }
 
     /// The server model that answers this request, if the switch sends it to one; with why.
@@ -97,9 +144,12 @@ impl Inference {
         let c = self.choices.read().clone();
         let kind = kind_of(&req.task);
         let first = || {
-            c.servers
-                .iter()
-                .find_map(|s| s.models.first().map(|m| format!("{}/{m}", s.id)))
+            // A model that failed its check is not chosen by itself.
+            let good = |s: &Server, m: &String| s.checks.get(m).is_none_or(|c| c.ok);
+            c.servers.iter().find_map(|s| {
+                let m = s.models.iter().find(|m| good(s, m))?;
+                Some(format!("{}/{m}", s.id))
+            })
         };
         let route = c.routes.get(kind).cloned();
         let target = match c.runs {
@@ -157,6 +207,7 @@ impl Inference {
             on_this_computer: on_this_computer(&address),
             address,
             models: vec![],
+            checks: std::collections::BTreeMap::new(),
             has_key: key.is_some(),
             key_until_closed,
         };
@@ -215,6 +266,7 @@ impl Inference {
         self.change(|c| {
             if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id) {
                 s.models.clone_from(&models);
+                s.checks.retain(|m, _| models.contains(m));
             }
             // A route to a model no longer offered goes back to its default.
             c.routes.retain(|_, r| {

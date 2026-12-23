@@ -161,6 +161,7 @@
     "inference.remove_server",
     "inference.server_models",
     "inference.set_server_models",
+    "inference.check_server_model",
     "workspace.set_air_gap",
     "workspace.air_gap",
     "workspace.attach",

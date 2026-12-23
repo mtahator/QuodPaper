@@ -47,6 +47,14 @@ fn answer(head: &str) -> (u16, &'static str, String) {
         );
     }
     if line.starts_with("POST /v1/chat/completions") {
+        if head.contains("model-strict") {
+            for s in ["temperature", "response_format", "max_tokens"] {
+                if head.contains(&format!("\"{s}\":")) {
+                    let e = format!(r#"{{"error":{{"message":"Unsupported parameter: '{s}'"}}}}"#);
+                    return (400, "application/json", e);
+                }
+            }
+        }
         let body = sse(&[
             r#"{"choices":[{"delta":{"content":"Hel"}}]}"#,
             r#"{"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}"#,
@@ -119,8 +127,21 @@ async fn server() -> (String, Arc<Mutex<Vec<String>>>) {
                     buf.extend_from_slice(&chunk[..n]);
                 }
                 let body = String::from_utf8_lossy(&buf[head.len() + 4..]).to_string();
-                s.lock().unwrap().push(format!("{head}\n\n{body}"));
-                let (status, kind, text) = answer(&head);
+                let whole = format!("{head}\n\n{body}");
+                let before = {
+                    let mut s = s.lock().unwrap();
+                    s.push(whole.clone());
+                    s.len()
+                };
+                let (status, kind, text) = if whole.contains("model-busy") && before == 1 {
+                    (
+                        429,
+                        "application/json",
+                        r#"{"error":{"message":"busy"}}"#.into(),
+                    )
+                } else {
+                    answer(&whole)
+                };
                 let reply = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
                     text.len()
@@ -142,6 +163,7 @@ fn remote(kind: ServerKind, address: &str, key: Option<&str>) -> Remote {
             key: key.map(str::to_string),
         },
         model: "model-a".into(),
+        leaves_out: vec![],
         client: Arc::new(Client::default()),
     }
 }
@@ -175,6 +197,54 @@ async fn an_openai_style_server_answers_in_pieces() {
     );
     assert!(sent.contains("\"model\":\"model-a\""));
     assert!(sent.contains("Begin your answer with exactly: Answer:"));
+}
+
+#[tokio::test]
+async fn the_check_finds_what_a_model_takes_and_requests_then_send_only_that() {
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.model = "model-strict".into();
+    r.check().await.unwrap();
+    assert_eq!(
+        r.leaves_out,
+        ["temperature", "response_format", "max_tokens"]
+    );
+    // Once for each of the three settings, then the answer.
+    assert_eq!(seen.lock().unwrap().len(), 4);
+    let mut req = LlmRequest::new("chat.answered", vec![Message::user("Say hello")]);
+    req.schema = Some(serde_json::json!({ "type": "object" }));
+    let c = r.complete(&prepare(&req), &|_| {}, &|| false).await;
+    assert_eq!(c.unwrap().text, "Hello");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 5, "asked once: nothing is tried out any more");
+    assert!(
+        seen[4].contains("\"max_completion_tokens\":"),
+        "the limit stays"
+    );
+    assert!(
+        seen[4].contains("JSON Schema"),
+        "the form is still said in words"
+    );
+}
+
+#[tokio::test]
+async fn the_check_of_a_model_that_takes_all_leaves_nothing_out_and_a_wrong_key_is_said() {
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.check().await.unwrap();
+    assert!(r.leaves_out.is_empty() && seen.lock().unwrap().len() == 1);
+    let mut r = remote(ServerKind::Openai, &address, Some("wrong"));
+    assert_eq!(r.check().await.unwrap_err(), "HTTP 401: invalid key");
+}
+
+#[tokio::test]
+async fn a_busy_server_is_asked_again() {
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.model = "model-busy".into();
+    let p = prepare(&LlmRequest::new("chat.answer", vec![Message::user("Hi")]));
+    let c = r.complete(&p, &|_| {}, &|| false).await.unwrap();
+    assert_eq!((c.text.as_str(), seen.lock().unwrap().len()), ("Hello", 2));
 }
 
 #[tokio::test]
@@ -273,4 +343,49 @@ async fn only_requests_to_other_computers_are_reported_also_when_they_fail() {
     let sent = sent.lock().unwrap();
     assert_eq!(sent.len(), 1);
     assert_eq!((sent[0].url.as_str(), sent[0].status), (far, 0));
+}
+
+/// `EP_API_BASE=… EP_API_KEY=… EP_API_MODEL="a|b" cargo test -p ep-inference-remote live -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "asks a real server (EP_API_BASE, EP_API_KEY, EP_API_MODEL)"]
+async fn live_models_answer_whatever_settings_they_take() {
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let (Some(address), Some(key), Some(models)) =
+        (set("EP_API_BASE"), set("EP_API_KEY"), set("EP_API_MODEL"))
+    else {
+        eprintln!("skipped: no server is set");
+        return;
+    };
+    let mut r = remote(ServerKind::Openai, address.trim(), Some(key.trim()));
+    let mut req = LlmRequest::new(
+        "chat.answered",
+        vec![Message::user("Is water made of hydrogen and oxygen?")],
+    );
+    req.schema = Some(serde_json::json!({
+        "type": "object",
+        "properties": { "yes": { "type": "boolean" } },
+        "required": ["yes"]
+    }));
+    let p = prepare(&req);
+    let mut failed = 0;
+    for m in models.split('|') {
+        r.model = m.into();
+        let t0 = std::time::Instant::now();
+        let found = r.check().await;
+        println!(
+            "{m} check {found:?} {} ms, without {:?}",
+            t0.elapsed().as_millis(),
+            r.leaves_out
+        );
+        for _ in 0..2 {
+            let t0 = std::time::Instant::now();
+            let c = r.complete(&p, &|_| {}, &|| false).await;
+            let ok = c.as_ref().is_ok_and(|c| {
+                serde_json::from_str::<serde_json::Value>(&c.text).is_ok_and(|v| v["yes"] == true)
+            });
+            failed += usize::from(!ok);
+            println!("{m} {ok} {} ms {c:?}", t0.elapsed().as_millis());
+        }
+    }
+    assert_eq!(failed, 0);
 }

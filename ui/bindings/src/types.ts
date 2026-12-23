@@ -1990,6 +1990,14 @@ export type LlmAddServer = {
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "cpu" | "none";
 
+/** Input of `inference.check_server_model`. */
+export interface LlmCheckServerModel {
+  /** Server. */
+  id: string;
+  /** One of the models it offers. */
+  model: string;
+}
+
 /** Input of `inference.choose`. */
 export type LlmChoose = {
   /** Load a model when the app starts and keep it. */
@@ -2091,6 +2099,18 @@ export type LlmModel = {
   size: number;
   /** Whether it is running. */
   state: LlmModelState;
+};
+
+/** What the check of a server's model found, when it was set up. */
+export type LlmModelCheck = {
+  /** Why it did not answer. */
+  error?: string | null;
+  /** Settings it does not take (`temperature`, …): they are not sent to it. */
+  leaves_out?: string[];
+  /** How long the answer took. */
+  ms?: number;
+  /** It answered. */
+  ok: boolean;
 };
 
 /** What a model file can be used for. */
@@ -2198,6 +2218,8 @@ export type LlmSensitivity = "local_only" | "any";
 export interface LlmServer {
   /** Address (`https://api.example.org`, `http://localhost:11434`). */
   address: string;
+  /** What the last check of each model found; none for a model not checked yet. */
+  checks?: Record<string, LlmModelCheck>;
   /** A key is kept for it in the key store (the key itself is never shown). */
   has_key?: boolean;
   /** Id. */
