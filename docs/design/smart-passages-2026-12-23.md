@@ -1,6 +1,7 @@
 # Passages that keep their meaning whole
 
-Status: **agreed 2026-12-23** (section 8). Nothing is built yet.
+Status: **agreed 2026-12-23** (section 8). Step 1 is built: `engines/knowledge/core/src/pages.rs`. Section 2
+tells how it was before.
 
 A paper is cut into passages of about 700 characters. Search finds passages, the model reads them, and
 an answer cites them. A passage that stops in the middle of a sentence, an equation or a table loses
@@ -107,7 +108,10 @@ answers get worse, the step that did it is taken back.
 
 Each is useful alone, and is measured before the next.
 
-1. The count of bad cuts as a test. Join the pages; heads, feet and page numbers out of sentences.
+1. **Built.** The count of bad cuts as a test. Join the pages; heads, feet and page numbers out of sentences.
+   In all 27 sample papers: about 320 sentences made whole; passages that stop in the middle of something
+   from 77 to 49 of about 3 020. Those left are mostly tables, formulas, code and title pages (steps 2 and 3).
+   About one join in forty is wrong, nearly always a heading or a label joined to the text after it.
 2. Paragraph ends, and equations bound to their sentences.
 3. Tables by rows, with caption and header.
 4. Long passages cut in two in place of cut off.

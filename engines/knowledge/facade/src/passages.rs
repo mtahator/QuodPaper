@@ -18,7 +18,7 @@ use ep_knowledge_core::fuse::{self, SHORT_LIST};
 use ep_knowledge_core::index::{Embedder, ExactVectors, TextDoc, TextIndex, VectorIndex};
 use ep_knowledge_core::locate::{self, PageChars};
 use ep_knowledge_core::passage::{self, Section};
-use ep_knowledge_core::split;
+use ep_knowledge_core::{pages, split};
 use ep_workspace_contract::{Paper, ProjectInfo};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -344,10 +344,15 @@ impl Knowledge {
         {
             return Ok(k.info.clone());
         }
-        let texts = self.page_texts(cx, &item.file).await?;
+        let mut texts = self.page_texts(cx, &item.file).await?;
         let heads = self.headings(cx, &item.file).await;
         let plain: Vec<String> = texts.iter().map(|t| t.text.clone()).collect();
-        let pieces = split::split(&split::without_running(&plain), &heads);
+        let plain = split::without_running(&plain);
+        let pieces = split::split(&pages::joined(&plain, &heads), &heads);
+        // Placed on the pages without what runs along them.
+        for (t, p) in texts.iter_mut().zip(plain) {
+            t.text = p;
+        }
         let roles = split::roles(&pieces);
         let sections: Vec<Section> = pieces
             .iter()

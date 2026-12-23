@@ -6,6 +6,7 @@ pub mod check;
 pub mod fuse;
 pub mod index;
 pub mod locate;
+pub mod pages;
 pub mod passage;
 pub mod plan;
 pub mod rank;

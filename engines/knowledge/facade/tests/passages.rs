@@ -339,3 +339,52 @@ async fn the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_w
     assert!(!r.used_vectors);
     assert!(r.hits.iter().take(3).any(|h| h.passage.n == 2));
 }
+
+/// Whether a text ends where a sentence can: at a stop, with closing marks or note numbers after it.
+fn ends_whole(text: &str) -> bool {
+    text.trim_end()
+        .trim_end_matches(|c: char| c.is_ascii_digit() || " ,[])\"'”’»".contains(c))
+        .ends_with(['.', '?', '!', ':', ';', '。'])
+}
+
+/// How many passages stop in the middle of a sentence, a table or code, though their section goes
+/// on: counted over the sample papers, so that it cannot grow unseen
+/// (`docs/design/smart-passages-2026-12-23.md`). `EP_PASSAGES=<file>` writes what was counted.
+#[tokio::test]
+async fn few_passages_stop_in_the_middle_of_a_sentence() {
+    // Papers and the most bad ends allowed: the six are the ends of tables.
+    let papers = [
+        ("arxiv-1909.13129v1", 0),
+        ("arxiv-2111.12066v2", 0),
+        ("natcomm-s41467-020-19578-z", 0),
+        ("plos-pone-0232683", 6),
+    ];
+    let mut all = vec![];
+    for (name, most) in papers {
+        let file = format!(".fixtures/papers/{name}.pdf");
+        let Some(l) = lib(&[&file], no_model()).await else {
+            continue;
+        };
+        let ps = passages(
+            l.ok("knowledge.passages", json!({ "paper": l.ids[0] }))
+                .await,
+        );
+        let bad: Vec<String> = ps
+            .windows(2)
+            .filter(|w| w[0].section == w[1].section && !ends_whole(&w[0].text))
+            .map(|w| {
+                let end: Vec<char> = w[0].text.chars().rev().take(90).collect();
+                let end: String = end.into_iter().rev().collect();
+                let next: String = w[1].text.chars().take(90).collect();
+                format!("{name} {:?}: …{end} | {next}…", w[0].pages)
+            })
+            .collect();
+        if std::env::var_os("EP_PASSAGES").is_none() {
+            assert!(bad.len() <= most, "{} > {most}: {bad:#?}", bad.len());
+        }
+        all.push(json!({ "paper": name, "bad": bad, "passages": ps }));
+    }
+    if let Some(to) = std::env::var_os("EP_PASSAGES") {
+        std::fs::write(to, json!(all).to_string()).unwrap();
+    }
+}
