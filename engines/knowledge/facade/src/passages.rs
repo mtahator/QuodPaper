@@ -697,3 +697,56 @@ pub(crate) fn located(texts: &[PageText], quote: &str, near: Option<u32>) -> Opt
 fn elapsed(t: std::time::Instant) -> u64 {
     u64::try_from(t.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Looking for every abbreviation of every paper made a search in 200 papers take seconds.
+    #[test]
+    fn a_question_looks_only_for_its_own_abbreviations() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Store::open(dir.path(), None).unwrap();
+        let ids = [1, 2].map(|n| PaperId::from_uuid(uuid::Uuid::from_u128(n)));
+        let texts = [
+            "We use a rotating shear apparatus (RSA) and a folded tube heater (FTH).",
+            "The RSA and the FTH are old. A rotating shear apparatus is large, a folded tube heater is not.",
+        ];
+        for (paper, text) in ids.iter().zip(texts) {
+            let passage = Passage {
+                id: format!("{paper}/0"),
+                paper: *paper,
+                n: 0,
+                section: "s1".into(),
+                section_title: String::new(),
+                role: ep_knowledge_contract::Role::default(),
+                kind: ep_knowledge_contract::PassageKind::Text,
+                pages: [1, 1],
+                text: text.into(),
+                quads: vec![],
+            };
+            let info = IndexInfo {
+                paper: *paper,
+                passages: 1,
+                vectors: 0,
+                chunker: CHUNKER,
+                embedder: None,
+                made_ms: 0,
+            };
+            let kept = Kept {
+                chunker: CHUNKER,
+                file: "f".into(),
+                info,
+                passages: vec![passage],
+            };
+            st.keep(kept, None).unwrap();
+        }
+        let of = |asked: Option<&[String]>| -> Vec<String> {
+            let all = Knowledge::meanings_in(&st, &ids[1].to_string(), asked);
+            all.into_iter().map(|m| m.short).collect()
+        };
+        assert_eq!(of(None), ["FTH", "RSA"]);
+        assert_eq!(of(Some(&["RSA".into()])), ["RSA"]);
+        assert_eq!(of(Some(&["XYZ".into()])), [""; 0]);
+    }
+}

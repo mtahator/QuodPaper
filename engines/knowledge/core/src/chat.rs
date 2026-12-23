@@ -299,22 +299,44 @@ pub fn without_closing_refusal(answer: &str) -> String {
     answer.to_string()
 }
 
-/// Whether the last sentence concludes that the answer is not in the papers.
+/// Whether the last sentence concludes that the answer is not in the papers, and says nothing else.
 fn concludes_not(low: &str) -> bool {
     let last = low.trim().lines().last().unwrap_or_default();
     sentences(last).last().is_some_and(|s| {
         let s = s.trim_start_matches(['-', '*', ' ']);
         let starts = ["therefore", "thus", "so ", "hence"];
-        let not = ["given", "provided", "specified", "mentioned", "reported"];
-        let said_not = s.split_once(" not ").is_some_and(|(_, after)| {
-            let mut next = after.split_whitespace().take(2);
-            next.any(|w| not.contains(&w.trim_matches(|c: char| !c.is_alphabetic())))
-        });
+        let said_not = s
+            .split_once(" not ")
+            .is_some_and(|(before, after)| one_clause(before) && is_left_out(after));
         // One that gives a value answers something.
         starts.iter().any(|w| s.starts_with(w))
             && said_not
             && !s.contains(|c: char| c.is_ascii_digit())
     })
+}
+
+/// Whether what stands before "not" is one statement: "FNO is the best; the time is" is two.
+fn one_clause(before: &str) -> bool {
+    let verbs = before
+        .split_whitespace()
+        .filter(|w| matches!(*w, "is" | "are" | "was" | "were"));
+    !before.contains(';') && verbs.count() < 2
+}
+
+/// "provided in the data", "explicitly given": left out of the papers. "given any labelled data"
+/// tells of the thing itself.
+fn is_left_out(after_not: &str) -> bool {
+    let words: Vec<&str> = after_not
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let said = ["given", "provided", "specified", "mentioned", "reported"];
+    let Some(at) = words.iter().take(2).position(|w| said.contains(w)) else {
+        return false;
+    };
+    let goes_on = ["in", "by", "for", "here", "anywhere", "explicitly", "or"];
+    words.get(at + 1).is_none_or(|w| goes_on.contains(w))
 }
 
 /// Words of a sentence that compares two values.
@@ -413,6 +435,14 @@ mod tests {
             "- {} [8]\n\nNo such model is described, so the answer must be: The paper does not say.",
             "Physics-informed networks are used for the thermal model of the building".repeat(3)
         )));
+        // A conclusion about the thing asked, or one that also answers, is an answer.
+        for answer in [
+            "- The solver learns from the equation alone [1].\n- It reaches an error of 0.0155 on Burgers [2].\n- Thus, the network is not given any labelled data [1].",
+            "- PINN reaches 0.0155 on Burgers [1].\n- FNO reaches 0.0089 [2].\n- Therefore, FNO is the more accurate; the training time is not reported.",
+            "- PINN reaches 0.0155 on Burgers [1].\n- FNO reaches 0.0089 [2].\n- Therefore, FNO is the more accurate and the training time is not reported.",
+        ] {
+            assert!(!refuses(answer), "{answer}");
+        }
         assert!(!refuses(
             "The study assesses how forest biomass supply affects forest carbon and ecosystem services [1]. \
              It finds that plantations can grow without losing natural forest [2]. The paper does not say how costs are split."
