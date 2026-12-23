@@ -21,8 +21,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ### Changed
 - Chat has its own button beside Notes at the top of the window; Notes holds only notes.
 - The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
-  from Zotero, export. The tools of a paper come back when a paper is open. Ctrl+F in the Library
-  goes to its search.
+  from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
+  add papers (Ctrl+O and Ctrl+Shift+O still do). Ctrl+F in the Library goes to its search.
+- Undo, Redo and History are together at the top of the window with a paper open.
 - Settings has a button at the top. The list of commands is in the ⋯ menu (Ctrl+K as before).
 - What a chat is about is chosen at its top; the way to answer that is on shows its name.
 - Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an
@@ -30,6 +31,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- A pinch on the touchpad zooms the paper and the maps, as far as the fingers spread.
 - The whole app no longer moves up and down when a list or a paper is scrolled past its end with a
   touchpad or a finger.
 - "The paper does not say" also when the model answers with the number of another method or about

@@ -50,6 +50,10 @@
     display: none;
   }
 
+  .topbar {
+    gap: var(--space-1);
+  }
+
   .topbar .bar-sep {
     margin: 0;
   }

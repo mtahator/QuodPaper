@@ -67,7 +67,7 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 | Region | Holds | Rules |
 |---|---|---|
-| **Top bar** | With a paper: Library, side panel, add PDF, back/forward, page and zoom, find, split, notes, chat, theme, settings, overflow menu `⋯` (which holds the command palette). In the Library: only the Library's own tools (§17.20) | One row, 40 px. Never wraps: items that do not fit go into `⋯`. No more than two text buttons with a paper; the rest are icons. The Library's few tools have their words (§17.20). Document tabs sit at the top of each pane, so split view keeps one tab strip per pane. |
+| **Top bar** | With a paper: Library, side panel, undo, redo and history, back/forward, page and zoom, find, split, notes, chat, theme, settings, overflow menu `⋯` (which holds the command palette). In the Library: only the Library's own tools (§17.20) | One row, 40 px. Never wraps: items that do not fit go into `⋯`. No more than two text buttons with a paper; the rest are icons. The Library's few tools have their words (§17.20). Document tabs sit at the top of each pane, so split view keeps one tab strip per pane. |
 | **Tool rail** | Annotation and page tools (Reader); mode tools (Lab) | Vertical, 44 px wide, icons only (20 px) with tooltips and shortcuts. Grouped with 8 px gaps, no labels. The active tool has a filled background in the accent tint. Tool options (colour, width, category) appear in a small flyout next to the rail when a tool is chosen, not as a permanent bar. |
 | **Left panel** | Navigation: contents, page thumbnails, find results, bookmarks, the list of annotations | 240–480 px, resizable, remembers its width. Chosen with a vertical icon strip at its edge. Closes with the same icon or `Ctrl+B`. |
 | **Canvas** | The document | Neutral surround (`--viewer-bg`). Pages have a soft shadow and no border. Nothing is drawn on the canvas except the document, its annotations, the selection bar and cards the user opened. |
@@ -500,7 +500,7 @@ The page in view, its text and links, a search being typed and a click come befo
 ### 17.8 Touch screens, touchpads and pens (binding, added 2026-11-15)
 Every app works fully on touch laptops and with precision touchpads, not only with a mouse.
 - **Gestures:**
-  - two-finger pinch on a touchpad or a touch screen zooms the page around the fingers, never the whole interface;
+  - two-finger pinch on a touchpad or a touch screen zooms the page around the fingers and as far as they spread, never the whole interface (Ctrl with +, - or 0 does not zoom the interface either);
   - one finger (touch) or two fingers (touchpad) scroll;
   - double-tap zooms in to fit width, or back.
 - **Taps:**
@@ -603,7 +603,7 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 
 ### 17.17 History of a paper (M6, added 2026-12-08)
 
-1. **Where:** the **History** tab of the left panel (`history`), after References. It lists, newest first, the questions asked about the paper, the answers, the explanations and the annotation changes, each with its kind (strong), when (muted) and its text.
+1. **Where:** the left panel, opened by **History** (`history`) in the top bar beside undo and redo (not a tab of its strip). It lists, newest first, the questions asked about the paper, the answers, the explanations and the annotation changes, each with its kind (strong), when (muted) and its text.
 2. **Where it came from:** an AI entry shows the page chips of the places it stands on (a click goes there), and in muted text *Generated · model* and the prompts used (`chat.answer@1`). An answer from outside sources lists the works' titles instead of chips.
 3. **Filter:** a Segmented row *All*, *Question*, *Answer*, *Explanation*, *Summary* (only the kinds there are; shown once there are two kinds, and wrapping in a narrow panel).
 4. **Correct** (`pencil`, not for annotation changes): the text opens in place; *Save* keeps the person's words above the original, which stays visible, struck through, under *Your correction:*. Saving an empty text takes the correction back.
@@ -672,14 +672,15 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 The founder's report: the chat was hidden inside Notes, the Library showed the tools of a PDF, and the whole app moved up and down when scrolling.
 
 1. **Chat has its own button** (`bot-message-square`) beside Notes in the top bar. A press opens the chat, another closes it; with the notes open it takes their place, and the other way round. Notes holds only notes. The same word everywhere: *Chat*, in the top bar, the panel, the command palette and Settings.
-2. **The Library shows only what works on the Library.** Its top bar holds the Library button and, in this order: *Add PDF* (primary), *From the web*, *From Zotero*, and apart from them *Export*, each with its word: a first-time user could not tell the bare icons apart; on the right the theme, the settings and `⋯`. The side panel, page, zoom, find, split, notes, chat and pin buttons belong to a paper: they are not there, rather than there and grey, and come back with the paper. Their commands are not offered by the palette either, and their keys do nothing. `Ctrl+F` puts the caret in the Library's own search.
+2. **The Library shows only what works on the Library.** Its top bar holds the Library button and, in this order: *Add PDF* (primary), *From the web*, *From Zotero*, and apart from them *Export*, each with its word: a first-time user could not tell the bare icons apart; on the right the theme, the settings and `⋯`. The side panel, page, zoom, find, split, notes, chat and pin buttons belong to a paper: they are not there, rather than there and grey, and come back with the paper. Their commands are not offered by the palette either, and their keys do nothing. The other way round, *Add PDF* and *From the web* are not in a paper's bar, where they were taken for adding to that paper (founder decision, 2026-12-23); `Ctrl+O`, `Ctrl+Shift+O` and the palette still do them. In their place stand *Undo*, *Redo* and *History*: the three say what was done to this paper, so they are together, and they are no longer at the foot of the tool rail and in the panel's strip. `Ctrl+F` puts the caret in the Library's own search.
    - The list at the side: *Ask the library*, then the lists of papers (*Home*, *All papers*, *Recently opened*), then *Map* and *Highlights*, then folders and tags.
    - The row over the list keeps what changes the list: search, sort, list or covers. No tool is in both rows.
 3. **The window never moves; only what is inside it scrolls.** A page of the web gives a little at its ends (elastic overscroll) with a touchpad or a finger, and the page here is the whole app. So the page itself never scrolls (`html, body`: `overflow: hidden; overscroll-behavior: none`), and the frame clips what is placed outside it. A list or a paper stops at its own end.
-4. **From two user tests** with someone who saw only pictures of the screens (2026-12-23):
+4. **From three user tests** with someone who saw only pictures of the screens (2026-12-23):
    - *Settings* is a gear in the top bar; the command palette (`Ctrl+K`), whose sign said nothing to them, is in `⋯`.
    - The *Library* button has its word (from 900 px): with a paper open it is the way back, and the arrow was tried first.
    - Back and forward stand apart from the page number, so they are not taken for the previous and next page.
+   - Undo and redo at the top are known at once; the clock beside them is read as history, and its tip says of what.
    - The chat's composer has no `+`: it was taken for attaching a file. What the chat is about is chosen at its top.
    - In a narrow chat the chosen way to answer keeps its word beside its icon; *Web* has a tint only while it is on.
 

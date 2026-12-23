@@ -134,7 +134,7 @@ await suite("layout", async (t) => {
     },
     print: { open: async () => (await s.js(`document.querySelector(".pane.focused .scroller").focus()`), await key("p", "KeyP", 80, 2), has(".ep-dialog .print-sheet")), close: escape },
     model_question: { open: async () => (await click(".ep-status-item", "Recognise"), has(".ep-dialog")), close: escape },
-    address: { open: async () => (await bar("Open from a web address"), has(".ep-dialog .prompt-input")), close: escape },
+    address: { open: async () => (await key("O", "KeyO", 79, 10), has(".ep-dialog .prompt-input")), close: escape },
     tool_flyout: { open: async () => (await s.js(`document.querySelector('.tool-rail [aria-label^="Highlight"]').click()`), sleep(200), true), close: async () => (await escape(), escape()) },
     library_list: { open: async () => (await bar("Library"), await has(".library-view"), await click('.library-tools [aria-label="List"]'), has(".paper-item")), keep: true },
     library_selection: { open: async () => (await has(".library-view"), await s.js(`document.querySelector(".paper-check").click()`), has(".library-selection")), close: () => s.js(`[...document.querySelectorAll(".library-selection button")].at(-1).click()`) },

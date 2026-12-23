@@ -5,6 +5,7 @@
 import { type Accessor, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { drawLoop } from "./loop";
+import { zoomStep } from "../viewer/zoom";
 import { type Camera, DEFAULT_CAMERA, clamp, project } from "./scene";
 import { FITTED, type Pt, type View, fitTo, toScreen, zoomAt } from "./view2d";
 
@@ -219,7 +220,7 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
     onWheel: (e: WheelEvent): void => {
       e.preventDefault();
       setSpinning(false);
-      zoomBy(Math.exp(-e.deltaY * 0.0015), local(e));
+      zoomBy(e.ctrlKey ? zoomStep(e) : Math.exp(-e.deltaY * 0.0015), local(e));
     },
     onDblClick: (e: MouseEvent): void => zoomBy(1.6, local(e)),
     onKeyDown: (e: KeyboardEvent): void => {
