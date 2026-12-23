@@ -18,9 +18,10 @@ const UNITS: &str = "KCVWAFNTL";
 /// The sentences of a text as byte ranges, in order, without the white space around them.
 ///
 /// A sentence ends at `.`, `?`, `!` (or `؟`, `۔`, `。`) followed by white space, unless the next
-/// word starts in lower case or the stop belongs to an abbreviation ("Fig. 3", "et al. [3]"), an
-/// initial ("J. Smith") or a number ("3.5"). Closing quotes and brackets stay with their
-/// sentence. An empty line always ends one; the end of a line does not.
+/// word starts in lower case, a comma or another stop follows ("1, . . . , L"), or the stop
+/// belongs to an abbreviation ("Fig. 3", "et al. [3]"), an initial ("J. Smith") or a number
+/// ("3.5"). Closing quotes and brackets stay with their sentence. An empty line always ends one;
+/// the end of a line does not.
 #[must_use]
 pub fn sentences(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
@@ -65,7 +66,8 @@ pub fn sentences(text: &str) -> Vec<Range<usize>> {
             continue;
         }
         let next = rest.trim_start().chars().next();
-        if next.is_some_and(char::is_lowercase) {
+        // A comma or another stop goes on with it: "1, . . . , L".
+        if next.is_some_and(|n| n.is_lowercase() || matches!(n, '.' | ',' | ';' | ':')) {
             continue;
         }
         if c == '.' && end == i + 1 && next.is_some() && abbreviated(&text[start..i], next) {
@@ -216,6 +218,18 @@ mod tests {
                 "Then 31K.",
                 "Later 1.2 V.",
                 "In 2019 K. Smith left."
+            ]
+        );
+    }
+
+    #[test]
+    fn dots_of_a_list_do_not_end_a_sentence() {
+        assert_eq!(
+            cut("For ℓ = 1, . . . , L, we let µ be the mean. Then x1, ..., xn follow. The end."),
+            [
+                "For ℓ = 1, . . . , L, we let µ be the mean.",
+                "Then x1, ..., xn follow.",
+                "The end."
             ]
         );
     }

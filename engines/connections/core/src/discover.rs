@@ -35,6 +35,9 @@ pub struct Walked {
     pub vector: Option<Vec<f32>>,
     /// The journal or meeting it appeared in, when known: never a topic (design §19.5).
     pub venue: String,
+    /// What its abbreviations stand for, `(abbreviation, words)`, when it is a paper of the
+    /// library: the whole paper, or a person, told it.
+    pub meanings: Vec<(String, String)>,
 }
 
 impl Walked {
@@ -51,6 +54,7 @@ impl Walked {
             summary: summary.unwrap_or_default().to_owned(),
             vector,
             venue: venue.unwrap_or_default().to_owned(),
+            meanings: Vec::new(),
         }
     }
 }
@@ -512,6 +516,25 @@ fn known_names() -> &'static [(String, usize, String)] {
     })
 }
 
+/// The abbreviations of a work's title and abstract with what they stand for in it: what is
+/// known of the whole paper, else what the title and abstract tell. One that nothing tells
+/// clearly is not there: no name is better than a wrong one.
+fn stand_for(w: &Walked, text: &str) -> Vec<(String, String)> {
+    use ep_text::abbreviations::{all, key};
+    use ep_text::meanings::{of_text, only};
+    let told = of_text(text, text, &[]);
+    all(text, usize::MAX)
+        .into_iter()
+        .filter_map(|short| {
+            let paper = w.meanings.iter().find(|(s, _)| key(s) == key(&short));
+            let long = paper
+                .map(|(_, long)| long.clone())
+                .or_else(|| only(&short, &told).map(|m| m.long.clone()))?;
+            Some((short, long))
+        })
+        .collect()
+}
+
 /// The methods and equations each work names in its title and abstract (design §19.5): the
 /// names the engine knows without a pack, their abbreviations as titles write them, and the
 /// equations a text names. A name held in a longer one found is not counted again.
@@ -543,12 +566,9 @@ pub fn concepts(works: &[Walked]) -> Vec<Vec<Concept>> {
                     add(*node, name, &mut out);
                 }
             }
-            for (short, name) in crate::seed::SHORT {
-                let whole = text
-                    .split(|c: char| !c.is_alphanumeric())
-                    .any(|t| t == *short);
-                if whole && let Some(node) = reg.find(name) {
-                    add(node, short, &mut out);
+            for (short, name) in stand_for(w, &text) {
+                if let Some(node) = reg.find(&name) {
+                    add(node, &short, &mut out);
                 }
             }
             for (name, latex) in crate::profile::named_in(&text) {

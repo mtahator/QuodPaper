@@ -137,6 +137,18 @@ q = "What do Table 1's numbers say about mitigation in 2055 for the $100 tax ris
 page = 5
 expect = ["6.0|6"]
 
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "How much carbon dioxide is mitigated a year in 2055 for the $100 tax rising at 3%, according to Table 1?"
+page = 5
+expect = ["6.0"]
+
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "How many GtCO₂ a year does Table 1 give for mitigation in 2055 with the $100 tax rising at 3%?"
+page = 5
+expect = ["6.0"]
+
 # --- arxiv-2510.08338v3, Table 1 (p. 14)
 [[case]]
 paper = "arxiv-2510.08338v3.pdf"

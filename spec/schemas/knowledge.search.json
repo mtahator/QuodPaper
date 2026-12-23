@@ -216,6 +216,13 @@
       "PassageHit": {
         "description": "A passage found.",
         "properties": {
+          "meaning": {
+            "description": "What an abbreviation of the query stands for in its paper (\"CFD: contract for\ndifference\"), when the papers searched give it more than one meaning.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "passage": {
             "$ref": "#/$defs/Passage",
             "description": "The passage."

@@ -15,7 +15,7 @@ const STOP: &str = " a an the of in on at by for from to with and or as is are w
 
 /// Lower-case words and numbers of a text, their plural ending taken off.
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase()
+    ep_text::formulas::named(text)
         .split(|c: char| !(c.is_alphanumeric() || c == '.'))
         .map(|w| w.trim_matches('.'))
         .filter(|w| !w.is_empty())
@@ -29,7 +29,7 @@ fn words(text: &str) -> Vec<String> {
 /// The words of a question that name things, each once.
 fn telling(question: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    for raw in question.split_whitespace() {
+    for raw in ep_text::formulas::plain(question).split_whitespace() {
         let plain = raw
             .trim_matches(|c: char| !c.is_alphanumeric())
             .to_lowercase();

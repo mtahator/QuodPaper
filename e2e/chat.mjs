@@ -189,11 +189,15 @@ await suite("chat", async (t) => {
     try {
       const { papers } = await assistant(s);
       const t0 = Date.now();
+      // What it does is listed while it answers, and the list goes with the answer.
+      await s.js(`(() => { window.__steps = []; new MutationObserver(() => { const l = [...document.querySelectorAll(".chat-steps li")].map((x) => x.textContent); if (l.length) window.__steps = l; }).observe(document.querySelector(".chat-turns"), { childList: true, subtree: true, characterData: true }); })()`);
       await ask(s, ANSWERED);
       const streamed = await s.until(`document.querySelector(".chat-panel .spinner") && /\\w{3}/.test([...document.querySelectorAll(".chat-turn .chat-answer")].at(-1)?.textContent ?? "") ? true : null`, 120000);
       const turn = await lastTurn(s, 120000);
       const ms = Date.now() - t0;
       await s.shot("chat-answer.png");
+      const steps = await s.js(`({ said: window.__steps, left: document.querySelectorAll(".chat-steps").length })`);
+      check("steps_are_listed_while_it_answers", steps.left === 0 && new Set(steps.said).size === steps.said.length && ["Reading ", "Writing the answer from ", "Checking every number "].every((w) => steps.said.some((x) => x.startsWith(w))), steps);
       check("answer_cites_page_2", ["supported", "partly"].includes(turn?.status) && /physics[- ]informed|PINN/i.test(turn.text) && turn.chips.some((c) => /\b2\b/.test(c)), { streamed, turn, ms });
       // Stop.
       await ask(s, "Explain in detail how the physics informed network is trained and what its inputs are.");

@@ -2015,6 +2015,7 @@ dependencies = [
  "ep-inference",
  "ep-inference-client",
  "ep-inference-contract",
+ "ep-knowledge-contract",
  "ep-os",
  "ep-testkit",
  "ep-text",

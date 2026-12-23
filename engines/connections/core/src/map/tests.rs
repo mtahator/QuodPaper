@@ -25,6 +25,7 @@ fn prof(n: u128, text: &str, topic: usize, wobble: f32, reg: &Registry) -> Profi
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     };
     let mut p = profile::profile(&t, &[], &reg.known(), 0);
     let mut v = vec![0.0f32; 8];
@@ -177,6 +178,7 @@ fn written(n: u128, title: &str, abstract_text: &str, method: &str, reg: &Regist
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     };
     let mut p = profile::profile(&t, &[], &reg.known(), 0);
     p.vectors = vec![vec![1.0, 0.0, 0.0, 0.0]];

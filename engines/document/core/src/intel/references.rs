@@ -371,7 +371,7 @@ fn aliases(text: &str, authors: &[String]) -> Vec<String> {
     // The author part: up to the year or the first ". ".
     let head_end = YEAR
         .find(text)
-        .map_or(text.len().min(120), |m| m.start())
+        .map_or(text.floor_char_boundary(120), |m| m.start())
         .min(text.find(". ").map_or(usize::MAX, |i| i + 1));
     let head = text[..head_end].trim().trim_end_matches(['(', ',', ' ']);
     if let Some(first) = authors.first() {
@@ -553,6 +553,13 @@ fn split_authors(s: &str) -> Vec<String> {
 mod tests {
     use super::super::{lines, testing::page};
     use super::*;
+
+    #[test]
+    fn an_entry_without_a_year_is_cut_between_characters() {
+        // The bullet stands over the 120th byte.
+        let text = format!("{}\u{2022} more words", "a".repeat(118));
+        assert_eq!(aliases(&text, &[]).len(), 0);
+    }
 
     #[test]
     fn bracketed_list_with_wrapped_lines() {

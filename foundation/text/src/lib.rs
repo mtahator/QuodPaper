@@ -2,21 +2,25 @@
 //!
 //! One rule for each question that several engines ask of a text:
 //! where its sentences end ([`sentences`]), whether a quote stands in it ([`quote`]), which
-//! numbers it names ([`numbers`]), when two spellings are the same ([`fold()`]), which work an id
+//! numbers it names ([`numbers`]), when two spellings are the same ([`fold()`]; [`formulas`] for "CO₂"), which work an id
 //! means ([`ids`]), which language it is in ([`language()`]), what a model was really shown ([`evidence`]), and whether what it says of a
 //! table agrees with the cells ([`tables`]).
 //!
 //! Positions are **byte** ranges, so `&text[range]` is always the text found.
 #![deny(missing_docs)]
 
+pub mod abbreviations;
 pub mod cites;
 pub mod evidence;
 mod fold;
+pub mod formulas;
 pub mod ids;
 mod language;
 pub mod markdown;
+pub mod meanings;
 pub mod numbers;
 pub mod quote;
+pub mod senses;
 mod sentences;
 pub mod tables;
 pub mod words;

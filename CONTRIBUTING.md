@@ -134,6 +134,7 @@ node e2e/layout.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>
 node e2e/pages.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # pages of different sizes and directions
 node e2e/folders.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # library folders, several papers at once; EP_LLM_DIR for suggested sorting
 node e2e/find.mjs        target/release/quodpaper-reader.exe <scratch> <scratch>/out   # asking the library, summaries; EP_LLM_DIR for the part with a model, EP_FIND_PDF=<a real report> for the founder's question
+node e2e/meanings.mjs    target/release/quodpaper-reader.exe <scratch> <scratch>/out   # what an abbreviation stands for: the glossary, a correction and taking it back
 node e2e/understand.mjs  target/release/quodpaper-reader.exe <scratch> <scratch>/out   # understanding papers by themselves; EP_LLM_DIR for the part with a model, EP_REAL_DATA=<copy of a library's data folder> to sort all its papers
 node e2e/models.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # automatic model search; EP_LLM_PARENT=<folder with real models below it>
 node e2e/connections.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # connections: Connected panel, Discover, library map (folder and selection), Knowledge packs (Light and Dark)
