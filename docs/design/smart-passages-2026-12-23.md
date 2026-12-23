@@ -112,6 +112,11 @@ Each is useful alone, and is measured before the next.
    In all 27 sample papers: about 320 sentences made whole; passages that stop in the middle of something
    from 77 to 49 of about 3 020. Those left are mostly tables, formulas, code and title pages (steps 2 and 3).
    About one join in forty is wrong, nearly always a heading or a label joined to the text after it.
+   Answers with the real model, before and after: expected words 53 and 54 of 55, the right page 52 and 53 of
+   55, numbers 24 and 24 of 24, refused numbers 4 and 4 of 4, **refused questions 9 and 8 of 9**. The one lost
+   ("How many patients took part in the clinical trial?") is lost every time, five of five: the answer is a
+   true sentence on something else (25 000 training points), marked as unsupported. Open.
+   The run took about a tenth longer (979 s against 859 s); the cause was not looked for.
 2. Paragraph ends, and equations bound to their sentences.
 3. Tables by rows, with caption and header.
 4. Long passages cut in two in place of cut off.
