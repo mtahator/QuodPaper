@@ -41,7 +41,7 @@ pub(crate) struct KeptMeanings {
 }
 
 /// The text of a paper, and where the passages stand in it.
-fn text_of(passages: &[Passage]) -> (String, Vec<(usize, u32)>) {
+pub(crate) fn text_of(passages: &[Passage]) -> (String, Vec<(usize, u32)>) {
     let (mut text, mut at) = (String::new(), vec![]);
     for p in passages.iter().filter(|p| {
         !matches!(

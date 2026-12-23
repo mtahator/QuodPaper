@@ -16,7 +16,7 @@ pub struct Number {
 }
 
 /// The numbers of a text, in order, in one spelling: `1,234.50` → `1234.5`, `0,25` → `0.25`,
-/// `6.99 × 10⁻³` and `6.99E-03` → `6.99e-3`, `۲۵` → `25`, `53%` → `53`.
+/// `25′000` → `25000`, `6.99 × 10⁻³` and `6.99E-03` → `6.99e-3`, `۲۵` → `25`, `53%` → `53`.
 ///
 /// Digits that belong to a name (`CO2`, `L2`, `x_1`) are no numbers. A sign is not part of the
 /// number: whether a dash is a minus cannot be told from the text of a PDF.
@@ -30,7 +30,8 @@ pub fn numbers(text: &str) -> Vec<String> {
 pub fn scan(text: &str) -> Vec<Number> {
     let at: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
     let byte = |i: usize| at.get(i).copied().unwrap_or(text.len());
-    let c: Vec<char> = text.chars().map(western).collect();
+    let mut c: Vec<char> = text.chars().map(western).collect();
+    marks_of_thousands(&mut c);
     let digit = |i: usize| c.get(i).is_some_and(char::is_ascii_digit);
     // "CO 2" and "CO_{2}" name a gas, not a two.
     let formulas = crate::formulas::find(text);
@@ -102,6 +103,19 @@ fn western(c: char) -> char {
         _ => return c,
     };
     char::from_digit(u32::from(c) - base, 10).unwrap_or(c)
+}
+
+/// "25′000" and "1'234'567" with commas. "5′30″" stays minutes and seconds.
+fn marks_of_thousands(c: &mut [char]) {
+    let digit = |c: &[char], i: usize| c.get(i).is_some_and(char::is_ascii_digit);
+    for i in 1..c.len() {
+        let three = (i + 1..i + 4).all(|k| digit(c, k)) && !digit(c, i + 4);
+        // One to three digits before it, or a group that was joined already.
+        let before = c[..i].iter().rev().take_while(|x| x.is_ascii_digit());
+        if matches!(c[i], '\'' | '’' | '′') && three && (1..=3).contains(&before.count()) {
+            c[i] = ',';
+        }
+    }
 }
 
 /// Digits with points and commas as numbers in one spelling, each with its length as written.
@@ -225,6 +239,8 @@ mod tests {
             ("دمای ۲۵ درجه، ۳٫۵", vec!["25", "3.5"]),
             ("STAR 2.7.10", vec!["2.7.10"]),
             ("in 2019, then", vec!["2019"]),
+            ("25′000 of 1'234’567", vec!["25000", "1234567"]),
+            ("5′30″ and '100'", vec!["5", "30", "100"]),
         ] {
             assert_eq!(numbers(text), wanted, "{text}");
         }

@@ -270,6 +270,17 @@ pub fn check_answer(
     }
 }
 
+/// Whether half or more of what a question names stands nowhere in the papers: "How many patients took
+/// part in the clinical trial?" asked of a paper on flow. It may still be answered there in other
+/// words or another language, so this alone refuses nothing.
+#[must_use]
+pub fn unnamed(question: &str, papers: &str) -> bool {
+    let asked: BTreeSet<String> = crate::content(question).collect();
+    let have: std::collections::HashSet<String> = crate::content(papers).collect();
+    let missing = asked.iter().filter(|w| !have.contains(*w)).count();
+    missing >= 2 && missing * 2 >= asked.len()
+}
+
 /// An answer with what the papers say, without a closing "The paper does not say." the model
 /// added by habit (a small model often ends so even after answering). Kept where the sentence
 /// before it concludes the same.
@@ -405,6 +416,22 @@ pub fn refuses(answer: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_a_question_names_is_looked_for_in_the_paper() {
+        let paper = "Water flows in many parts of a cylinder. The training used 25′000 points. A trial function \
+                     is chosen. Two optimizers minimise the loss.";
+        for (q, none) in [
+            ("How many patients took part in the clinical trial?", true),
+            ("How many GPUs were bought for the project?", true),
+            ("How many points did the training take?", false),
+            // One word of another kind is no reason.
+            ("Which optimizers are employed for the loss?", false),
+            ("What is the goal of this paper?", false),
+        ] {
+            assert_eq!(unnamed(q, paper), none, "{q}");
+        }
+    }
+
     #[test]
     fn a_refusal_added_after_an_answer_is_dropped() {
         assert_eq!(

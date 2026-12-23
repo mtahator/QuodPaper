@@ -25,6 +25,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::digest::Item;
+use super::meanings::text_of;
 use super::tables;
 use super::{Knowledge, PROMPTS};
 
@@ -1088,7 +1089,21 @@ impl Knowledge {
             Some(format!("Checking every number against {against}")),
         );
         let answer = without_closing_refusal(out.content.trim());
-        if refuses(&answer) {
+        let refused = refuses(&answer)
+            // The web, or the paper as a whole, may answer in words of its own.
+            || web.is_empty() && !understand && {
+                match self.misses_question(cx, &question, &answer, &items).await {
+                    Ok(misses) => misses,
+                    Err(e) => {
+                        turn.answer = answer;
+                        turn.status = TurnStatus::Stopped;
+                        kept.store(true, Ordering::Relaxed);
+                        let _ = self.finish(cx, sid, chat, turn, papers).await;
+                        return Err(e);
+                    }
+                }
+            };
+        if refused {
             turn.answer = NOT_SAID.into();
             turn.status = TurnStatus::CannotAnswer;
             if i.outside {
@@ -1183,6 +1198,47 @@ impl Knowledge {
         };
         turn.answer = if kept.is_empty() { answer } else { kept };
         self.finish(cx, sid, chat, turn, papers).await
+    }
+
+    /// Whether an answer tells of something else than what was asked. Looked at only when half of
+    /// what the question names stands nowhere in its papers; the model then says so, and without
+    /// its word the answer stays. An error only when the person stopped it.
+    async fn misses_question(
+        &self,
+        cx: &Cx,
+        question: &str,
+        answer: &str,
+        items: &[Item],
+    ) -> Result<bool, CommandError> {
+        let Ok(store) = self.store(cx).await else {
+            return Ok(false);
+        };
+        let papers: String = items
+            .iter()
+            .map(|i| text_of(&store.passages(&i.id)).0)
+            .collect();
+        if papers.is_empty() || !ep_knowledge_core::chat::unnamed(question, &papers) {
+            return Ok(false);
+        }
+        let p = PROMPTS.get("chat.on_question")?;
+        let said = ep_knowledge_core::chat::without_cites(answer);
+        let ask = Ask::new("chat.on_question", p.system.as_str(), "Does it answer?")
+            .data(format!("Question: {question}\nAnswer: {said}"))
+            .schema(json!({
+                "type": "object",
+                "properties": { "answers": { "type": "boolean" } },
+                "required": ["answers"],
+                "additionalProperties": false
+            }))
+            .tokens(p.tokens.unwrap_or(20));
+        match self.model.text(cx, ask).await {
+            Ok(r) => {
+                let v: Value = serde_json::from_str(&r.content).unwrap_or_default();
+                Ok(v["answers"] == false)
+            }
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            Err(_) => Ok(false),
+        }
     }
 
     /// The papers do not say: ask trusted outside sources (only when the person allowed the
