@@ -20,6 +20,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- Tables whose heading lies over two columns of numbers ("Average annual mitigation" over 2035 and
+  2055) are read as two columns, and a row of years names its columns.
 - "The paper does not say" also when the model answers with the number of another method or about
   another thing than the one asked about.
 - Everyday questions ("How does the method work?") no longer wait while a table is looked for.
