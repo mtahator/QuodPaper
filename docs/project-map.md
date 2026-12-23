@@ -314,12 +314,14 @@ practice: page popup dialog panel setting
 - The window never moves, only what is inside it scrolls (design §17.20): `html, body` in `ui/kit/src/tokens.css` (`overflow: hidden; overscroll-behavior: none`), `.app` clips in `ui/reader/src/styles/frame.css`. Until 2026-12-23 Windows pulled the page past its end with a touchpad or a finger and the whole app moved. A mouse wheel and the touch of the DevTools protocol do not show it; a real touch does. In print the page is let go again (`folders.css`), or only one sheet comes out — `test:print_prints_the_chosen_pages`.
 - best: the page itself cannot be scrolled or pulled — `test:the_window_never_moves`
 - The top bar shows a paper's tools or the Library's (`App.tsx`; what the Library's do: `ui/reader/src/shell/library-actions.ts`); Notes and Chat are two buttons of one right panel (`toggleRightPanel` in `frame.ts`; kept as `notes` / `assistant`).
+- Tools without room fold into groups (design §17.21): `foldToFit` in `ui/kit/src/fold.ts` measures a row or column step by step, `FoldButton` in `components.tsx` is the folded group; the order is `barFolds` in `App.tsx` and `TOOL_GROUPS` in `annotations/ToolRail.tsx`. A test that clicks a tool at a small size goes through `tool()` in `e2e/layout.mjs`.
 - best: the Library shows only its own tools — `test:the_library_shows_only_its_tools`
 - best: Notes and Chat take each other's place — `test:notes_and_chat_take_each_others_place`
 - best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
 - Settings in pages (design §17.19): Appearance, Chat, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
 - best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
+- best: no tool is cut off or has to be scrolled to; only as many groups fold as it takes — `test:every_tool_can_be_reached` `test:only_as_many_groups_fold_as_it_takes` `test:a_step_after_the_one_that_fits_is_not_built`
 check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/screens.mjs <reader.exe> <scratch> <out>`
 
 ## #print Printing

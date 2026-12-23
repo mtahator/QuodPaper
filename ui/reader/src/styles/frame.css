@@ -44,19 +44,9 @@
   background: var(--border);
 }
 
-/* A narrow bar: the word and the room beside the lines go, so every button stays in the window. */
-@media (width < 900px) {
-  .to-library > span {
-    display: none;
-  }
-
-  .topbar {
-    gap: var(--space-1);
-  }
-
-  .topbar .bar-sep {
-    margin: 0;
-  }
+/* The groups of the bar keep apart; when they cannot, one folds (§17.21). */
+.topbar > .ep-spacer {
+  min-width: var(--space-3);
 }
 
 .page-field {
@@ -73,6 +63,10 @@
 }
 
 .zoom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   min-width: 4.2em;
   height: var(--control-h);
   padding: 0 var(--space-1);
@@ -106,7 +100,7 @@
   border-inline-end: 1px solid var(--border);
   background: var(--bg-panel);
 
-  /* Scrolls in low windows; the strip has no room for a scroll bar (design language §5.4). */
+  /* Its groups fold in low windows (§17.21); it scrolls only if even that is too much. The strip has no room for a scroll bar (design language §5.4). */
   overflow: hidden auto;
   scrollbar-width: none;
 }
@@ -127,7 +121,7 @@
   position: fixed;
   z-index: 30;
   left: calc(var(--rail-w) + 6px);
-  width: 232px;
+  width: max(232px, 14.5rem);
 }
 
 .tool-flyout strong {

@@ -24,6 +24,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
   add papers (Ctrl+O and Ctrl+Shift+O still do). Ctrl+F in the Library goes to its search.
 - Undo, Redo and History are together at the top of the window with a paper open.
+- In a small window the tools fold into groups instead of being cut off: one button with an arrow
+  opens drawing, marking text, notes, undo and history, or find and split view.
 - Settings has a button at the top. The list of commands is in the ⋯ menu (Ctrl+K as before).
 - What a chat is about is chosen at its top; the way to answer that is on shows its name.
 - Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an

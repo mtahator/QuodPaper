@@ -78,7 +78,7 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 **Density.** Two densities: *comfortable* (default) and *compact* (−4 px row height, for small screens). No other variation.
 
-**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
+**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
 
 ---
 
@@ -171,7 +171,7 @@ A 4 px grid: tokens `--space-1` (4) `--space-2` (8) `--space-3` (12) `--space-4`
 ### 5.4 Boxes and their contents (binding, added 2026-11-24)
 1. **The container owns the width; its content never does.** Fixed and minimum widths belong to surfaces of the kit (dialog, sheet, menu, card, panel, palette). Content inside fills the width it is given (`flex`, `min-width: 0`) and wraps. No `min-width`, and no `vw`, on content.
 2. **Every surface has a limit in both directions** and says what happens at it: wrap, shorten with an ellipsis and a tooltip, or scroll. Nothing spills, nothing is cut off without one of the three.
-3. **A scroll bar takes its own room.** A strip too narrow for one (the tool rail) hides it and still scrolls.
+3. **A scroll bar takes its own room.** A strip too narrow for one (the tool rail) hides it and still scrolls; its tools fold first (§17.21).
 4. **Sizes to hold:** 800 × 500, 1024 × 640 and a large window, each at 90, 100 and 150 % text, with the longest text the app has.
 5. **Checked by machine, not by eye:** `e2e/layout.mjs` opens every part of the interface at all of these sizes; the style check refuses widths outside surfaces. A new part is added to `e2e/layout.mjs` in the same change.
 
@@ -678,17 +678,28 @@ The founder's report: the chat was hidden inside Notes, the Library showed the t
 3. **The window never moves; only what is inside it scrolls.** A page of the web gives a little at its ends (elastic overscroll) with a touchpad or a finger, and the page here is the whole app. So the page itself never scrolls (`html, body`: `overflow: hidden; overscroll-behavior: none`), and the frame clips what is placed outside it. A list or a paper stops at its own end.
 4. **From three user tests** with someone who saw only pictures of the screens (2026-12-23):
    - *Settings* is a gear in the top bar; the command palette (`Ctrl+K`), whose sign said nothing to them, is in `⋯`.
-   - The *Library* button has its word (from 900 px): with a paper open it is the way back, and the arrow was tried first.
+   - The *Library* button has its word (while there is room, §17.21): with a paper open it is the way back, and the arrow was tried first.
    - Back and forward stand apart from the page number, so they are not taken for the previous and next page.
    - Undo and redo at the top are known at once; the clock beside them is read as history, and its tip says of what.
    - The chat's composer has no `+`: it was taken for attaching a file. What the chat is about is chosen at its top.
    - In a narrow chat the chosen way to answer keeps its word beside its icon; *Web* has a tint only while it is on.
+
+### 17.21 Groups that fold in a small window (founder request, 2026-12-23)
+
+The founder's report: in a small window the tools at the foot of the rail could not be seen, and the top bar was crammed. As in the ribbon of Excel, a group that has no room becomes one button.
+
+1. **No tool ever disappears.** A row or a column of tools is never cut and does not have to be scrolled. When it has no room, its groups fold one after the other, only as many as it takes, and unfold when there is room again. What counts is the room there is, not a width of the window: a larger text or one more button folds a group too (`foldToFit` in the kit).
+2. **One look for a folded group** (`FoldButton`): the sign of the group and a small arrow. A press opens the group as a menu: sign, word and key of each tool. The button is lit while something of the group is on.
+3. **The tool rail** folds *Draw and shapes*, then *Mark text*, then *Notes and text*; last go the two buttons at its foot, which are in `⋯` as well. A folded group shows the tool used last, with its colour, and its menu opens to the right; choosing a tool opens its options as always. *Select* and *Eraser* stay.
+4. **The top bar** folds, in this order: theme and settings into `⋯`; undo, redo and History; zoom in and out into the menu of the zoom number; back and forward; the word *Library* (its sign stays); find and split view. What moved into a menu comes first in it. The page number, Notes and Chat stay. In the Library only the theme with the settings, and the word, fold.
+5. **Menus grow with the text.** A row is as high as its words and the menu as wide as its longest row (up to 440 px), so nothing overlaps at 150 %.
 
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:
 - the pointer leaves both the trigger and the popover (after 300 ms);
 - the view scrolls or zooms;
 - Esc is pressed, or the user clicks outside.
+
 
 ---
 
