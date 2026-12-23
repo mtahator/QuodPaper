@@ -4,7 +4,7 @@
 use ep_knowledge_contract::{PaperId, Passage, PassageKind, Role};
 use ep_text::abbreviations;
 
-use crate::locate::{PageChars, locate, quads};
+use crate::locate::{PageChars, locate, locate_parts, quads};
 
 /// About this many characters in a passage.
 pub const SIZE: usize = 700;
@@ -45,7 +45,10 @@ pub fn passages(paper: &PaperId, sections: &[Section], pages: &[PageChars<'_>]) 
                 .filter(|p| p.page + 1 >= from && p.page <= to + 1)
                 .copied()
                 .collect();
-            let Some(found) = locate(&window, &text, Some(from)) else {
+            // In its own words, in parts where a caption or a footnote stands in a sentence.
+            let Some(found) = locate_parts(&window, &text, Some(from))
+                .or_else(|| locate(&window, &text, Some(from)))
+            else {
                 continue;
             };
             let q: Vec<_> = found
@@ -57,8 +60,8 @@ pub fn passages(paper: &PaperId, sections: &[Section], pages: &[PageChars<'_>]) 
                 continue;
             }
             let n = u32::try_from(out.len()).unwrap_or(u32::MAX);
-            let first = q.first().map_or(from, |q| q.page);
-            let last = q.last().map_or(to, |q| q.page);
+            let first = q.iter().map(|q| q.page).min().unwrap_or(from);
+            let last = q.iter().map(|q| q.page).max().unwrap_or(to);
             out.push(Passage {
                 id: format!("{paper}/{n}"),
                 paper: *paper,

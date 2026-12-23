@@ -8,7 +8,7 @@ use ep_inference_client::Said;
 use ep_knowledge_contract::{
     DIGEST_VERSION, Digest, Kind, Level, ObjectDigest, Quote, Role, SectionDigest, Source, errors,
 };
-use ep_knowledge_core::{check, head, split, squash};
+use ep_knowledge_core::{check, head, pages, split, squash};
 use ep_types::BlobRef;
 use serde_json::{Value, json};
 
@@ -178,7 +178,7 @@ impl Knowledge {
         let pages: Vec<String> = texts.into_iter().map(|t| t.text).collect();
         let n = u32::try_from(pages.len()).unwrap_or(u32::MAX);
         let pages = split::without_running(&pages);
-        Ok((n, split::split(&pages, &heads)))
+        Ok((n, split::split(&pages::joined(&pages, &heads), &heads)))
     }
 
     async fn objects(&self, cx: &Cx, file: &BlobRef) -> Vec<ObjectDigest> {

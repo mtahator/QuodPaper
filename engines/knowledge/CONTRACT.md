@@ -52,7 +52,7 @@ Error kinds: `nothing_to_find`, `no_text` (a paper without any text), `not_index
 
 ## Passages (KNO.2)
 `Passage { id: "<paper>/<n>", paper, n, section, section_title, role, kind: definition | method | result | text, pages: [from, to], text, quads: [PageQuad] }`
-- Made from the digest's sections (the same cutting: outline, else headings, else pages; running heads and feet left out): sentences are gathered into passages of about **700 characters** (never past a section's end, never cutting a sentence), the last sentence of one passage repeated at the start of the next.
+- Made from the digest's sections (the same cutting: outline, else headings, else pages; running heads and feet left out): sentences are gathered into passages of about **700 characters** (never past a section's end, never cutting a sentence), the last sentence of one passage repeated at the start of the next. A sentence that runs over the end of a page is made whole first, past the captions and footnotes between, and page numbers are taken out of it (`core/src/pages.rs`).
 - **Evidence is positional.** Every passage is located on its pages (below); one that cannot be located is not indexed. `quads` are its lines, in reading order.
 - **Kind** (no model): `definition` when a sentence defines ("X is defined as", "we define", "X denotes", "let X be", "X, which we call", "long form (ABBR)"); else `method` in method and data sections; `result` in results, discussion and conclusion sections, or where a sentence reports a measured number ("achieves 93.1 %", "reduced by 12 %"); else `text`.
 - Chunker version `CHUNKER = 4`; passages of an older chunker are made again.

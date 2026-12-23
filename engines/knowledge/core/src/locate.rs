@@ -141,6 +141,67 @@ pub fn locate(pages: &[PageChars<'_>], quote: &str, near: Option<u32>) -> Option
     })
 }
 
+/// Fewest letters and digits of a part that [`locate_parts`] looks for.
+const PART: usize = 12;
+/// Most parts of a text; formulas with their signs out of order have many.
+const PARTS: usize = 40;
+
+/// Where a text stands that is the paper's own words but not in one piece: a sentence that goes on
+/// behind a caption or a footnote. Each part is found word for word, near the one before it; one
+/// too short to be sure of is left out. `None` when a longer part is not found.
+#[must_use]
+pub fn locate_parts(pages: &[PageChars<'_>], text: &str, near: Option<u32>) -> Option<Found> {
+    let s = Stream::new(pages);
+    // Letters of the text, and which of them end a word.
+    let mut want: Vec<char> = vec![];
+    let mut ends: Vec<usize> = vec![];
+    for w in text.split_whitespace() {
+        want.extend(reduce(w).chars());
+        if ends.last() != Some(&want.len()) && !want.is_empty() {
+            ends.push(want.len());
+        }
+    }
+    let mut spans_found: Vec<(usize, usize, usize)> = vec![];
+    let mut from = 0;
+    let mut at: Option<usize> = None;
+    let mut parts = 0;
+    while from < want.len() {
+        if want.len() - from < PART && parts > 0 {
+            break;
+        }
+        parts += 1;
+        if parts > PARTS {
+            return None;
+        }
+        // The most words that stand together: what holds for a part holds for its beginning.
+        let stands = |e: usize| !s.all(&want[from..e], 0, s.text.len()).is_empty();
+        let stops: Vec<usize> = ends.iter().copied().filter(|&e| e > from).collect();
+        let end = match stops.partition_point(|&e| stands(e)) {
+            // A word broken over the pages: its first letters, then the rest.
+            0 => (from + 1..stops[0]).rev().find(|&e| stands(e))?,
+            n => stops[n - 1],
+        };
+        if end - from >= PART || end == want.len() {
+            let place = |i: usize| match at {
+                Some(a) => i.abs_diff(a),
+                None => near.map_or(0, |p| pages[s.from[i].0].page.abs_diff(p) as usize),
+            };
+            let i = s
+                .all(&want[from..end], 0, s.text.len())
+                .into_iter()
+                .min_by_key(|&i| (place(i), i))?;
+            spans_found.extend(spans(&s, i, i + end - from));
+            at = Some(i + end - from);
+        }
+        from = end;
+    }
+    (!spans_found.is_empty()).then_some(Found {
+        spans: spans_found,
+        exact: parts == 1,
+        score: 1.0,
+    })
+}
+
 /// Starts worth trying: where the longest of the first few words stands.
 fn candidates(s: &Stream, words: &[Vec<char>]) -> Vec<usize> {
     let mut out = vec![];
@@ -314,6 +375,46 @@ mod tests {
         let q = quads(&p[0], a, e);
         let m = printed(&p[0], a, e);
         Some((f, q, m))
+    }
+
+    #[test]
+    fn a_sentence_that_goes_on_behind_a_caption_is_placed_in_its_parts() {
+        let texts = [
+            "Before. For each level of noise we do have",
+            "Figure 8: A plot of it.\na slope close to two. After it.",
+        ];
+        let none = [None; 80];
+        let pages: Vec<PageChars<'_>> = (1..)
+            .zip(texts)
+            .map(|(page, text)| PageChars {
+                page,
+                text,
+                boxes: &none[..text.chars().count()],
+            })
+            .collect();
+        let said = "For each level of noise we do have a slope close to two.";
+        let f = locate_parts(&pages, said, Some(1)).unwrap();
+        let words: Vec<String> = f
+            .spans
+            .iter()
+            .map(|&(p, a, e)| printed(&pages[p], a, e))
+            .collect();
+        assert_eq!(
+            words,
+            ["For each level of noise we do have", "a slope close to two"],
+            "the caption is not marked"
+        );
+        assert!(!f.exact);
+        assert!(locate_parts(&pages, "After it.", Some(2)).unwrap().exact);
+        // Letters that stand nowhere.
+        assert!(locate_parts(&pages, "For each level of 風 we do have a slope", None).is_none());
+        // A word broken over the pages.
+        let broken = locate_parts(
+            &pages,
+            "level of noise we do havea slope close to two",
+            None,
+        );
+        assert_eq!(broken.unwrap().spans.len(), 2);
     }
 
     #[test]
