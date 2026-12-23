@@ -153,13 +153,22 @@ impl Knowledge {
     }
 
     /// The meanings of a paper of the index; what only another paper defines counts when those
-    /// very words stand in this one.
-    fn meanings_in(st: &Store, paper: &str) -> Vec<Meaning> {
+    /// very words stand in this one. `asked`: only these are looked for in the other papers, as that
+    /// reads the whole text of this one; none: all of them.
+    pub(crate) fn meanings_in(st: &Store, paper: &str, asked: Option<&[String]>) -> Vec<Meaning> {
         let Some(own) = st.meanings(paper) else {
             return vec![];
         };
         let mut of = own.found.clone();
-        let wanted: HashSet<&String> = own.unknown.iter().collect();
+        let asked: Option<HashSet<String>> = asked.map(|a| a.iter().map(|s| key(s)).collect());
+        let wanted: HashSet<&String> = own
+            .unknown
+            .iter()
+            .filter(|u| asked.as_ref().is_none_or(|a| a.contains(*u)))
+            .collect();
+        if wanted.is_empty() {
+            return of;
+        }
         let mut others: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for k in st.all_meanings() {
             for m in k.found.iter().filter(|m| m.from == MeaningFrom::Paper) {
@@ -207,7 +216,7 @@ impl Knowledge {
         let st = self.store(cx).await?;
         let id = paper.to_string();
         let given = self.given(cx, Some(&[paper])).await?;
-        let mut of = Self::meanings_in(&st, &id);
+        let mut of = Self::meanings_in(&st, &id, None);
         if let Some(g) = given.get(&id) {
             of = with_given(of, g);
         }
@@ -278,7 +287,7 @@ impl Knowledge {
             .filter(|p| only.is_none_or(|o| o.contains(p)))
             .collect();
         for paper in papers {
-            let mut of = Self::meanings_in(st, &paper);
+            let mut of = Self::meanings_in(st, &paper, Some(&shorts));
             if let Some(g) = given.get(&paper) {
                 of = with_given(of, g);
             }

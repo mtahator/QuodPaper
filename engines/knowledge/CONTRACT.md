@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.19.0      Stability: experimental      Tier: T1
+Version: 0.19.1      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -175,6 +175,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.19.1 (2026-12-23): a search looks only for the abbreviations of its question in the other papers, so it stays fast in a large library; an answer that ends in "Thus, the network is not given any labelled data", or that concludes something besides what is not reported, is no refusal (*Chatting* 4); the "NO 2" of "CASE NO 2" is a number, not the gas (`ep_text::formulas`).
 - 0.19.0 (2026-12-23): `meanings` and `set_meaning`; a search, a term and the chat follow what an abbreviation stands for in each paper (`Related.meaning`, `PassageHit.meaning`; tasks `chat.meaning_note`, `chat.meanings_note`).
 - 0.18.2 (2026-12-23): `term_usage` and the kind of a passage know "PVC (precessing vortex core)", "PINNs" and "H2" too (`ep_text::abbreviations`, shared by all engines).
 - 0.18.1 (2026-12-23): room in the evidence is kept for what the model asked for only when it asked for something; an answer that differs by case gives each case (`chat.answer@2`); a number belongs to the last name before it, "β = 0.1" is a setting and no value of a table, and a ratio or difference worked out right is kept (*Chatting* 3); an answer that ends in "so it is not given" is a refusal (*Chatting* 4). A chemical formula has one spelling in searches and checks: "CO₂", "CO_2", the "CO 2" of a PDF and "carbon dioxide" (`ep_text::formulas`).
