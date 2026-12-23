@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.19.1      Stability: experimental      Tier: T1
+Version: 0.19.2      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -175,6 +175,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.19.2 (2026-12-23): a search reads the text of a paper for the written-out forms of an abbreviation once, so it stays fast too when many papers define it; an answer that concludes something ("FNO has the lowest error, but the time is not reported") is kept, and "it is not mentioned at all" is a refusal again (*Chatting* 4); "in this case NO 2 is formed" is the gas, "PHASE NO 2" and "CASES NO 2 AND 3" are numbers (`ep_text::formulas`).
 - 0.19.1 (2026-12-23): a search looks only for the abbreviations of its question in the other papers, so it stays fast in a large library; an answer that ends in "Thus, the network is not given any labelled data", or that concludes something besides what is not reported, is no refusal (*Chatting* 4); the "NO 2" of "CASE NO 2" is a number, not the gas (`ep_text::formulas`).
 - 0.19.0 (2026-12-23): `meanings` and `set_meaning`; a search, a term and the chat follow what an abbreviation stands for in each paper (`Related.meaning`, `PassageHit.meaning`; tasks `chat.meaning_note`, `chat.meanings_note`).
 - 0.18.2 (2026-12-23): `term_usage` and the kind of a passage know "PVC (precessing vortex core)", "PINNs" and "H2" too (`ep_text::abbreviations`, shared by all engines).

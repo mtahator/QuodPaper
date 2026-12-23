@@ -248,6 +248,13 @@ pub fn written_in(text: &str, long: &str) -> bool {
     stands(&plain(text), &long_key(long))
 }
 
+/// Which of the written-out forms stand in a text; the text is read once for all of them.
+#[must_use]
+pub fn which_written_in(text: &str, longs: &[String]) -> Vec<bool> {
+    let text = plain(text);
+    longs.iter().map(|l| stands(&text, &long_key(l))).collect()
+}
+
 /// The one meaning of an abbreviation among those of a text; none when it has two.
 #[must_use]
 pub fn only<'a>(short: &str, of: &'a [Meaning]) -> Option<&'a Meaning> {
