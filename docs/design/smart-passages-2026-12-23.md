@@ -115,7 +115,12 @@ Each is useful alone, and is measured before the next.
    Answers with the real model, before and after: expected words 53 and 54 of 55, the right page 52 and 53 of
    55, numbers 24 and 24 of 24, refused numbers 4 and 4 of 4, **refused questions 9 and 8 of 9**. The one lost
    ("How many patients took part in the clinical trial?") is lost every time, five of five: the answer is a
-   true sentence on something else (25 000 training points), marked as unsupported. Open.
+   true sentence on something else (25 000 training points), marked as unsupported. **Mended** by asking the
+   model whether such an answer is about what was asked (`chat.on_question`): refused 9 of 9 again, five of five.
+   With it: right page 53, expected words 51, numbers 24 of 24, refused numbers 3 of 4. The lower two come from
+   the model answering differently each time: asked again, the three questions changed most had the words in 18 of
+   24 answers without the mending and 20 of 24 with it. "What error does a Vision Transformer reach on the Burgers
+   equation?" was refused only now and then before step 1 too (3 of 5; after it 2 of 4; with the mending 0 of 4). Open.
    The run took about a tenth longer (979 s against 859 s); the cause was not looked for.
 2. Paragraph ends, and equations bound to their sentences.
 3. Tables by rows, with caption and header.

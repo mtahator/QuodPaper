@@ -20,7 +20,12 @@ fn asked(turn: &ChatTurn) -> Vec<String> {
     let names: &[&str] = match turn.mode {
         ChatMode::QuickRead => &["quick_read"],
         ChatMode::Understanding => &["chat.step", "chat.understand", "chat.correct"],
-        ChatMode::Facts => &["chat.step", "chat.answer", "chat.correct"],
+        ChatMode::Facts => &[
+            "chat.step",
+            "chat.answer",
+            "chat.on_question",
+            "chat.correct",
+        ],
     };
     let mut names = names.to_vec();
     if !turn.web.is_empty() {

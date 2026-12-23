@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.19.1";
+pub const VERSION: &str = "0.19.2";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;

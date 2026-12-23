@@ -145,6 +145,43 @@ async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
 }
 
 #[tokio::test]
+async fn an_answer_to_something_else_is_a_refusal() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let ask = async |question: &str, answers: bool| {
+        let n = asked.clone();
+        let replay = Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.answer", None, |p| {
+                format!("The manual explains the cleaning [{}].", shown(p)[0].0)
+            })
+            .on_with("chat.on_question", None, move |_| {
+                n.fetch_add(1, Ordering::SeqCst);
+                json!({ "answers": answers }).to_string()
+            });
+        let l = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await?;
+        let i = json!({ "question": question, "scope": { "papers": [l.ids[0]] } });
+        Some(turn(l.ok("knowledge.paper_chat", i).await))
+    };
+    // Most of what it names stands nowhere in the manual, and the model says it is not answered.
+    let elsewhere = "How many patients joined the clinical study of the grinder?";
+    let Some(t) = ask(elsewhere, false).await else {
+        return;
+    };
+    assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+    assert_eq!(t.answer, "The paper does not say.");
+    assert_eq!(t.cites.len(), 0);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // In other words it may be answered all the same.
+    let t = ask(elsewhere, true).await.unwrap();
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    // A question on what the manual names is not looked at again.
+    let t = ask("How do I clean the grinder?", false).await.unwrap();
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
 async fn chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed() {
     let replay = Replay::new()
         .on("chat.step", common::ENOUGH)
