@@ -12,6 +12,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   passages, exact words, tables cell by cell, definitions.
 - A model on a server is tested once, when you add it: a dot beside it shows that it is being tested,
   is connected or is not, with the reason. Settings the model does not take are left out by themselves.
+- The chat's model button lists the models of your servers (a cloud) beside those of this computer
+  (a laptop). Picking one there moves the chat alone; other work stays where it goes.
 - The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.

@@ -252,7 +252,11 @@
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
 }
-/* The models of a server, each with the dot of the chat's model button (`.run-dot`). */
+/* The models of a server, each with the dot of the chat's model button (`RunDot`). */
+.server-row > .ep-icon {
+  align-self: flex-start;
+  margin-top: 2px;
+}
 .server-lights {
   display: flex;
   flex-direction: column;

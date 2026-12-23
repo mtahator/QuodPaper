@@ -3,7 +3,7 @@
 // commands as Settings; downloads go on in the background after the setup closes.
 
 import type { LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, t, theme, kept } from "@quodpaper/kit";
+import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, RunDot, t, theme, kept } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
@@ -366,9 +366,9 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
                         <span>{t("setup.ai.model")}</span>
                         <input class="ep-input" placeholder={MODEL_HINT[kind()]} value={model()} onInput={(e) => setModel(e.currentTarget.value)} />
                       </label>
-                      <Show when={connected()}>
-                        <p class="setup-ok">
-                          <Icon name="circle-check" size={14} /> {t("setup.ai.connected", { name: connected() ?? "" })}
+                      <Show when={connected() || busy()}>
+                        <p class="setup-ok" role="status">
+                          <RunDot state={connected() ? "ok" : "loading"} /> {connected() ? t("setup.ai.connected", { name: connected() ?? "" }) : t("server.light.loading")}
                         </p>
                       </Show>
                     </div>

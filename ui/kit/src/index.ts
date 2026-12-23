@@ -6,6 +6,7 @@ export {
   EmptyState,
   Icon,
   IconButton,
+  RunDot,
   Kbd,
   MenuHost,
   Panel,
@@ -20,7 +21,7 @@ export {
   hideToast,
   showToast,
 } from "./components";
-export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, SegmentedProps } from "./components";
+export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, RunState, SegmentedProps } from "./components";
 export { ICONS } from "./icons";
 export type { IconName } from "./icons";
 export { t } from "./i18n";
