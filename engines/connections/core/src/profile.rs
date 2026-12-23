@@ -8,7 +8,7 @@ use ep_connections_contract::profile::{
     EquationFrom, Mention, PROFILE_VERSION, PaperText, ParagraphRole, Profile, ProfileEquation,
     SourceKey, TextParagraph,
 };
-use ep_text::{ids, sentences};
+use ep_text::{abbreviations::right_after, ids, sentences};
 
 use crate::names::{self, is_stop, key};
 use crate::signature::{self, Family};
@@ -679,43 +679,6 @@ pub fn name_spans(sentence: &str, known: &KnownNames) -> Vec<Span> {
     out
 }
 
-/// An abbreviation right after the token range: "(POD)" or "(PODs)", whose letters start the
-/// name's words.
-fn abbreviation(sentence: &str, after: usize, name: &str) -> Option<String> {
-    let rest = sentence[after..].trim_start();
-    let inner = rest.strip_prefix('(')?;
-    let close = inner.find(')')?;
-    let ab = inner[..close].trim();
-    let ab = ab.strip_suffix('s').unwrap_or(ab);
-    if ab.len() < 2
-        || ab.len() > 8
-        || !ab.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        || ab.chars().filter(char::is_ascii_uppercase).count() < 2
-    {
-        return None;
-    }
-    let initials: String = names::words(name)
-        .iter()
-        .filter_map(|w| w.chars().next())
-        .collect();
-    let letters: String = ab
-        .chars()
-        .filter(char::is_ascii_alphabetic)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    // Every letter of the abbreviation in order among the name's letters, the first matching.
-    let first_ok = initials.chars().next() == letters.chars().next();
-    let mut it = names::words(name).join("");
-    let mut ok = first_ok;
-    for l in letters.chars() {
-        match it.find(l) {
-            Some(p) => it = it[p + 1..].to_owned(),
-            None => ok = false,
-        }
-    }
-    ok.then(|| ab.to_owned())
-}
-
 /// Words that carry a name on past its head word ("scientific machine learning" is no
 /// "scientific machine").
 const GOES_ON: &[&str] = &[
@@ -767,7 +730,7 @@ fn shape_mentions(sentence: &str, toks: &[Token<'_>], out: &mut Vec<Found>) {
         if k.split(' ').count() < 2 {
             continue;
         }
-        let short = abbreviation(sentence, t.end, name);
+        let short = right_after(&sentence[t.end..], name);
         out.push(Found {
             name: name.to_owned(),
             key: k,
@@ -803,7 +766,7 @@ fn known_mentions(sentence: &str, toks: &[Token<'_>], known: &KnownNames, out: &
                     first += 1;
                 }
                 let span = &sentence[toks[first].start..toks[last].end];
-                let short = abbreviation(sentence, toks[last].end, span);
+                let short = right_after(&sentence[toks[last].end..], span);
                 out.push(Found {
                     name: span.to_owned(),
                     key: k,

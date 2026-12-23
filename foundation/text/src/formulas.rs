@@ -64,6 +64,18 @@ pub fn find(text: &str) -> Vec<(Range<usize>, &'static str)> {
     out
 }
 
+/// The name of a formula of the list, when `text` ends with it: "methane" before "(CH4)".
+#[must_use]
+pub fn name_before<'a>(formula: &str, text: &'a str) -> Option<&'a str> {
+    let formula: String = formula.chars().map(figure).collect();
+    let (_, names) = COMMON.iter().find(|(f, _)| *f == formula)?;
+    names.iter().find_map(|n| {
+        let at = text.len().checked_sub(n.len())?;
+        let end = text.get(at..)?;
+        (end.eq_ignore_ascii_case(n) && !text[..at].ends_with(char::is_alphanumeric)).then_some(end)
+    })
+}
+
 /// The text with its formulas in one spelling.
 #[must_use]
 pub fn plain(text: &str) -> String {

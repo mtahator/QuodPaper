@@ -25,7 +25,7 @@ use std::time::Instant;
 use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
 use ep_inference_client::{Marked, Model};
-use ep_text::{head, squash, tail};
+use ep_text::{abbreviations, head, squash, tail};
 use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
 use ep_understanding_contract::{
@@ -33,7 +33,7 @@ use ep_understanding_contract::{
     Explanation, FiguresSeenRequest, LookAtFigures, ReviewLinks, SuggestFolders, TableQuestion,
     commands as cmd, errors, events,
 };
-use ep_understanding_core::{abbreviations, numbers};
+use ep_understanding_core::numbers;
 use serde_json::{Value, json};
 
 use draft::Draft;
@@ -260,16 +260,15 @@ impl Understanding {
             .iter()
             .enumerate()
             .filter_map(|(n, abbr)| {
-                let found: Vec<String> = hits
+                let found: Vec<abbreviations::Definition> = hits
                     .iter()
                     .filter(|h| h.term / 2 == n)
-                    .filter_map(|h| {
+                    .flat_map(|h| {
                         let around = format!("{}{}{}", h.before, h.matched, h.after);
-                        let at = h.before.len() + h.matched.find(abbr.as_str())?;
-                        abbreviations::defined(abbr, &around[..at], &around[at + abbr.len()..])
+                        abbreviations::definitions(&around)
                     })
                     .collect();
-                let words = abbreviations::best_written(found.first()?, &found);
+                let words = abbreviations::meaning_of(abbr, &found)?;
                 Some((abbr.clone(), words))
             })
             .collect()
@@ -378,10 +377,7 @@ impl Understanding {
         let id = i.stream.as_ref().map(|s| s.id.clone());
         let (before, after) = self.nearby(cx, &i).await;
         // An abbreviation stands for what the paper says, not for what the model thinks of first.
-        let abbr: Vec<String> = abbreviations::abbreviation(&sel)
-            .map(String::from)
-            .into_iter()
-            .collect();
+        let abbr: Vec<String> = abbreviations::definable(&sel).into_iter().collect();
         let stands_for = self.stands_for(cx, &i.file, i.page, &abbr).await.pop();
         let begin = match &stands_for {
             Some((abbr, words)) => format!("{abbr} stands for {words}"),

@@ -9,6 +9,7 @@
 //! Positions are **byte** ranges, so `&text[range]` is always the text found.
 #![deny(missing_docs)]
 
+pub mod abbreviations;
 pub mod cites;
 pub mod evidence;
 mod fold;
