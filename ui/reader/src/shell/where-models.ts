@@ -15,10 +15,20 @@ export function serverModels(servers: readonly LlmServer[]): [string, string][] 
   return servers.flatMap((s) => (s.models ?? []).map((m) => [`${s.id}/${m}`, `${m} · ${s.name}`] as [string, string]));
 }
 
+/** What the dot beside a model says: being checked, answered, did not answer, or not checked yet. */
+export type Light = "loading" | "ok" | "failed" | "unknown";
+
+export function lightOf(server: LlmServer, model: string, checking: ReadonlySet<string>): Light {
+  if (checking.has(`${server.id}/${model}`)) return "loading";
+  const c = server.checks?.[model];
+  return c ? (c.ok ? "ok" : "failed") : "unknown";
+}
+
 /** Where a kind of work goes now: its own route, or the default of the switch. */
 export function routeOf(kind: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): string {
   const own = routes[kind];
-  const first = serverModels(servers)[0]?.[0];
+  // As the engine does: a model that failed its check is not chosen by itself.
+  const first = servers.flatMap((s) => (s.models ?? []).filter((m) => s.checks?.[m]?.ok !== false).map((m) => `${s.id}/${m}`))[0];
   if (runs === "local") return "local";
   if (runs === "api") return own && own !== "local" ? own : (first ?? "local");
   return own ?? (SERVED_IN_HYBRID.includes(kind) && first ? first : "local");

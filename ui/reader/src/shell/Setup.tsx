@@ -7,7 +7,7 @@ import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTh
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
-import { addModelFolder, addServer, chooseModels, languageModels, offerServerModels, searchModels } from "../assistant/explain";
+import { addModelFolder, addServer, checkServerModel, chooseModels, languageModels, offerServerModels, removeServer, searchModels } from "../assistant/explain";
 import { download, fetchModel, models, refreshModels, setDownload } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { KINDS, routesFromRows } from "./where-models";
@@ -190,6 +190,13 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
       const m = model().trim();
       if (m) {
         await offerServerModels(server.id, [m]);
+        // Next only when the model answered; the person corrects the address, key or name and tries again.
+        const c = await checkServerModel(server.id, m);
+        if (!c.ok) {
+          await removeServer(server.id);
+          setError(t("server.check_failed", { model: m, why: c.error ?? "" }));
+          return false;
+        }
         await chooseModels({ runs: "api", routes: routesFromRows(server.id, [{ model: m, kinds: [...KINDS] }], {}) });
       }
       setKeyForNow(server.key_until_closed ?? false);

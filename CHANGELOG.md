@@ -10,6 +10,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
 - MCP: an agent can search the whole library and gets the paper and page of everything it finds:
   passages, exact words, tables cell by cell, definitions.
+- A model on a server is tested once, when you add it: a dot beside it shows that it is being tested,
+  is connected or is not, with the reason. Settings the model does not take are left out by themselves.
 - The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.

@@ -167,6 +167,49 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
 
+#[tokio::test]
+async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen() {
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new().on("chat.answer", "from here")));
+    // "good" answers; "bad" fails as a replay without a reply does.
+    engine.use_server_backends(Arc::new(|_: &Server, model: &str| {
+        let r = if model == "good" {
+            Replay::new()
+                .on("check", "yes")
+                .on("chat.answer", "from good")
+        } else {
+            Replay::new()
+        };
+        Arc::new(r) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["bad", "good"] });
+    let before: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    assert!(before.checks.is_empty(), "not checked yet");
+    let check = async |m: &str| {
+        let i = json!({ "id": s.id, "model": m });
+        call::<Server>(&bus, "inference.check_server_model", i).await
+    };
+    assert!(check("good").await.unwrap().checks["good"].ok);
+    let bad = check("bad").await.unwrap().checks["bad"].clone();
+    assert!(!bad.ok && bad.error.is_some(), "{bad:?}");
+    assert!(check("other").await.is_err(), "not offered");
+    // The first model that passed answers; what was found goes with the model.
+    let _: Models = call(&bus, "inference.choose", json!({ "runs": "hybrid" }))
+        .await
+        .unwrap();
+    assert_eq!(ask(&bus, "chat.answer", "any").await, "from good");
+    let offer = json!({ "id": s.id, "models": ["good"] });
+    let after: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    assert_eq!(after.checks.keys().collect::<Vec<_>>(), ["good"]);
+}
+
 /// A system without a key store: what is set is there, and gone with the app.
 #[derive(Default)]
 struct NoKeyring(MemoryKeyStore);

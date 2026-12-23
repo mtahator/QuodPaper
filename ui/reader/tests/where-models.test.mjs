@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { lightOf, routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -13,6 +13,17 @@ test("server models are offered with their server's name", () => {
     ["s1/big", "big · University"],
     ["s1/small", "small · University"],
   ]);
+});
+
+test("the light of a model says what its check found", () => {
+  const s = { ...servers[0], checks: { big: { ok: false, error: "HTTP 401: invalid key" }, small: { ok: true } } };
+  const none = new Set();
+  assert.equal(lightOf(servers[0], "big", none), "unknown");
+  assert.equal(lightOf(s, "big", none), "failed");
+  assert.equal(lightOf(s, "small", none), "ok");
+  assert.equal(lightOf(s, "big", new Set(["s1/big"])), "loading");
+  // One that failed is not chosen by itself.
+  assert.equal(routeOf("chat", "hybrid", {}, [s]), "s1/small");
 });
 
 test("each kind of work goes where the switch and its route say", () => {

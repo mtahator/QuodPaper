@@ -389,7 +389,8 @@
 }
 
 /* Where the model runs (design §17.19): green on the graphics card, amber on the processor,
-   blinking while it loads, hollow when it is not running. */
+   blinking while it loads, hollow when it is not running. A server's model in Settings has the
+   same dot: blinking while it is tested, green when it answered (`ok`), red when it did not. */
 .run-dot {
   flex: none;
   width: 8px;
@@ -398,7 +399,8 @@
   border-radius: 50%;
 }
 
-.run-dot[data-run="gpu"] {
+.run-dot[data-run="gpu"],
+.run-dot[data-run="ok"] {
   border-color: var(--success);
   background: var(--success);
 }
