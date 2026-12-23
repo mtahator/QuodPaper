@@ -12,7 +12,6 @@
 #![deny(missing_docs)]
 #![allow(clippy::many_single_char_names)] // places, units and numbers of formulas
 
-pub mod abbreviations;
 pub mod formula;
 pub mod glossary;
 mod latex;

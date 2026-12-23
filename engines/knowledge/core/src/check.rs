@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ep_text::formulas::plain;
+
 use crate::{content, head, is_stop, squash, stem, words};
 
 /// Share of a summary's content words that must stand in its source.
@@ -20,8 +22,14 @@ fn names_in(text: &str) -> Vec<String> {
     for sentence in crate::split::sentences(text) {
         for w in sentence.split_whitespace().skip(1) {
             let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+            // "Biot's" is "Biot", whichever mark is written.
+            let w = w
+                .strip_suffix("'s")
+                .or_else(|| w.strip_suffix("’s"))
+                .unwrap_or(w);
             let starts_upper = w.chars().next().is_some_and(char::is_uppercase);
-            let lower = w.to_lowercase();
+            // Spelled one way: "GtCO₂" is "GtCO2", "Schrödinger" is "Schrodinger".
+            let lower = ep_text::fold(w);
             if starts_upper && w.chars().count() >= 4 && !is_stop(&lower) && !out.contains(&lower) {
                 out.push(lower);
             }
@@ -33,9 +41,11 @@ fn names_in(text: &str) -> Vec<String> {
 /// Numbers of `said` that do not stand in `source`, or stand there only far from every name
 /// `said` gives them (connections design §20.8): "the Schrödinger error is 6.99e-3" is wrong
 /// when the source gives 6.99e-3 for Allen–Cahn. Near is the sentence with the number and the
-/// sentences on either side.
+/// sentences on either side, or the last sentence before it that names anything: a caption names
+/// its equation once, and gives the numbers further on.
 #[must_use]
 pub fn wrong_numbers(said: &str, source: &str) -> Vec<String> {
+    let (said, source) = (&plain(said), &plain(source));
     let have = numbers(source);
     let names = names_in(said);
     let windows: Vec<String> = if names.is_empty() {
@@ -48,8 +58,16 @@ pub fn wrong_numbers(said: &str, source: &str) -> Vec<String> {
             numbers(w).contains(n) && {
                 let from = i.saturating_sub(1);
                 let to = (i + 2).min(windows.len());
-                let around = windows[from..to].join(" ").to_lowercase();
-                names.iter().any(|x| around.contains(x.as_str()))
+                let holds = |s: &str| {
+                    let s = ep_text::fold(s);
+                    names.iter().any(|x| s.contains(x.as_str()))
+                };
+                windows[from..to].iter().any(|s| holds(s))
+                    || windows[..=i]
+                        .iter()
+                        .rev()
+                        .find(|s| holds(s) || !names_in(s).is_empty())
+                        .is_some_and(|s| holds(s))
             }
         })
     };
@@ -199,6 +217,30 @@ mod tests {
     use super::*;
 
     const SOURCE: &str = "Wood-chip CHP of 4 MWe has an NPV of £41.36 million and saves 7,250 t of CO2 per year (47.0%). Simple payback is 3.40 years.";
+
+    #[test]
+    fn a_name_holds_until_the_next_one() {
+        let caption = "Table 7. Biot’s equations—inverse modeling: PINN performance as function \
+                       of hyperparameters. Relative L2 error of p, u, and v for different number \
+                       of layers, Nhl. The Ntr is fixed at 250. Note that we pick the optimal \
+                       hyperparameters, i.e., Nhl = 6 and Nn = 20 from the forward model.";
+        let of = |name: &str| format!("For {name} equation, 6 layers of 20 neurons are used.");
+        assert_eq!(wrong_numbers(&of("Biot's"), caption), [""; 0]);
+        assert_eq!(wrong_numbers(&of("the Darcy"), caption), ["20", "6"]);
+        // A subscript does not make another name.
+        let table = "At $100@3% the mitigation in 2055 is 6.0 GtCO2 a year.";
+        for t in ["GtCO₂", "GtCO 2", "GtCO_2"] {
+            assert_eq!(
+                wrong_numbers(&format!("The mitigation is 6.0 {t} a year."), table),
+                [""; 0]
+            );
+        }
+        // Another name comes between.
+        let two = "We solve the Biot equation. It is hard. Then the Darcy equation is solved. \
+                   It is easy. It is linear. We use 6 layers of 20 neurons.";
+        assert_eq!(wrong_numbers(&of("the Biot"), two), ["20", "6"]);
+        assert_eq!(wrong_numbers(&of("the Darcy"), two), [""; 0]);
+    }
 
     #[test]
     fn wrong_numbers_are_seen_and_dropped() {

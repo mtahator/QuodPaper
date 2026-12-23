@@ -187,6 +187,8 @@ export interface Commands {
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
   /** One cell of the cross-paper matrix, from its paper, with a located quote */
   "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
+  /** What the abbreviations of a paper stand for in it */
+  "knowledge.meanings": { input: T.MeaningsRequest; output: T.AbbreviationMeaning[] };
   /** What was asked of scholarly sources */
   "knowledge.network_log": { input: T.NetworkLogRequest; output: T.NetworkEntry[] };
   /** Whether scholarly sources may be asked */
@@ -215,6 +217,8 @@ export interface Commands {
   "knowledge.search": { input: T.PassageSearch; output: T.PassageResults };
   /** Whether the text of some papers must stay on this computer (air-gapped) */
   "knowledge.sensitivity": { input: T.SensitivityRequest; output: T.SensitivityAnswer };
+  /** Say what an abbreviation stands for in a paper */
+  "knowledge.set_meaning": { input: T.SetMeaning; output: T.AbbreviationMeaning[] };
   /** Allow or stop asking scholarly sources */
   "knowledge.set_network": { input: T.NetworkSetting; output: T.NetworkSetting };
   /** Where a term is defined and used in a paper */
@@ -309,6 +313,8 @@ export interface Commands {
   "workspace.get_digests": { input: T.GetDigests; output: T.PaperDigest[] };
   /** What was seen in the figures of papers */
   "workspace.get_figures": { input: T.GetDigests; output: T.PaperDigest[] };
+  /** The meanings persons gave to the abbreviations of papers */
+  "workspace.get_meanings": { input: T.GetDigests; output: T.PaperDigest[] };
   /** The notebook of a paper */
   "workspace.get_notes": { input: T.PaperInput; output: T.PaperNotes };
   /** The AI outlines kept with papers */
@@ -365,6 +371,8 @@ export interface Commands {
   "workspace.save_digest": { input: T.PaperDigest; output: null };
   /** Keep what was seen in a paper's figures with it */
   "workspace.save_figures": { input: T.PaperDigest; output: null };
+  /** Keep the meanings a person gave to a paper's abbreviations with it */
+  "workspace.save_meanings": { input: T.PaperDigest; output: null };
   /** Save the notebook of a paper (a new version; earlier ones stay in the history) */
   "workspace.save_notes": { input: T.SaveNotes; output: T.PaperNotes };
   /** Keep a paper's AI outline with it */

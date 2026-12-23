@@ -1,6 +1,6 @@
 # Orchestration engine — contract
 
-Version: 0.2.0      Stability: experimental      Tier: T1
+Version: 0.3.0      Stability: experimental      Tier: T1
 Crates: `ep-orchestration-contract` (types), `ep-orchestration-core` (which tools a question needs, which table fits it, a table written out — pure), `ep-orchestration` (facade)
 
 ## Purpose
@@ -21,6 +21,10 @@ One set of tools over papers for whoever answers a question: the Reader's chat, 
 - `papers` missing: the whole library. `table`, `compute` and `define` then read the three papers whose passages fit best.
 - `gather` uses the tools the rules name; a question no rule is sure of is (also) searched in the passages. When the tools of a sure rule find nothing the language model picks from the tools not used yet (closed list, enforced schema), at most 3 times and 20 s in all. `trace` names every use, who chose it (`rules`, `model`) and how it ended.
 - `chat` gathers, then calls `knowledge.paper_chat` with the facts as evidence. What each tool did goes with them and is kept in the turn (`ChatTurn.looked`), also that it could not look and why, and whether the question surely needed it (`unsure`). Tools that fail do not stop the chat. A question stopped while the tools look is still handed on, so that it is kept as `stopped`. In the mode `quick_read` nothing is gathered: it reads the whole paper itself. The Reader asks through `chat`.
+
+## Events
+
+- `orchestration.looking` — `Looking { id, detail }`: what a tool is doing for a question of `chat` that has a stream id, in words ("Working out the value from Table 1").
 
 ## Tools
 
@@ -46,5 +50,6 @@ Text of papers goes only to the engines on this computer. The choice of a tool s
 
 ## Changelog
 
+- 0.3.0 (2026-12-22): event `orchestration.looking`.
 - 0.2.0 (2026-12-22): `chat` needs `create`, as it keeps the chat; what the tools did is kept in `ChatTurn.looked`; everyday words ("how does", "at the same time") no longer cost a choice by the model.
 - 0.1.0 (2026-12-22): `tools`, `use_tool`, `gather`, `chat` with five tools.
