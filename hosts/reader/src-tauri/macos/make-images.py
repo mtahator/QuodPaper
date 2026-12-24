@@ -45,7 +45,7 @@ def background() -> Image.Image:
     text(d, (w / 2, 86 * k), "Drag it to Applications", ImageFont.truetype(REGULAR, 14 * k), MUTED)
     # Finder writes the names black or white by the system's theme: a middle grey carries both.
     for x in (180, 480):
-        d.rounded_rectangle(((x - 62) * k, 270 * k, (x + 62) * k, 294 * k), 12 * k, fill=(0x86, 0x8C, 0x98))
+        d.rounded_rectangle(((x - 62) * k, 282 * k, (x + 62) * k, 306 * k), 12 * k, fill=(0x86, 0x8C, 0x98))
     d.line((290 * k, 210 * k, 366 * k, 210 * k), fill=DOT_DARK, width=4 * k)
     d.line((352 * k, 196 * k, 367 * k, 210 * k, 352 * k, 224 * k), fill=DOT_DARK, width=4 * k, joint="curve")
     return img.convert("RGB")
