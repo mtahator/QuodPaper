@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.icns"
+    ],
+    "category": "Education",
+    "resources": {
+      "../../../.natives/llama-cpp-metal/llama-server": "llama-cpp-metal/llama-server",
+      "../../../.natives/llama-cpp-metal/libllama-server-impl.dylib": "llama-cpp-metal/libllama-server-impl.dylib",
+      "../../../.natives/llama-cpp-metal/libllama.0.dylib": "llama-cpp-metal/libllama.0.dylib",
+      "../../../.natives/llama-cpp-metal/libllama-common.0.dylib": "llama-cpp-metal/libllama-common.0.dylib",
+      "../../../.natives/llama-cpp-metal/libmtmd.0.dylib": "llama-cpp-metal/libmtmd.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml.0.dylib": "llama-cpp-metal/libggml.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml-base.0.dylib": "llama-cpp-metal/libggml-base.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml-cpu.0.dylib": "llama-cpp-metal/libggml-cpu.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml-metal.0.dylib": "llama-cpp-metal/libggml-metal.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml-blas.0.dylib": "llama-cpp-metal/libggml-blas.0.dylib",
+      "../../../.natives/llama-cpp-metal/libggml-rpc.0.dylib": "llama-cpp-metal/libggml-rpc.0.dylib",
+      "../../../.natives/llama-cpp-metal/LICENSE*": "licenses/llama-cpp/",
+      "../../../.natives/pdfium/lib/libpdfium.dylib": "libpdfium.dylib",
+      "../../../.natives/onnxruntime/onnxruntime-osx-arm64-1.31.1/lib/libonnxruntime.dylib": "libonnxruntime.dylib",
+      "../../../.natives/onnxruntime/onnxruntime-osx-arm64-1.31.1/LICENSE": "licenses/onnxruntime-LICENSE.txt"
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "entitlements": "macos/entitlements.plist",
+      "dmg": {
+        "background": "macos/dmg-background.png",
+        "windowSize": {
+          "width": 660,
+          "height": 420
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 210
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 210
+        }
+      }
+    }
+  }
+}
