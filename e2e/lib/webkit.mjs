@@ -10,6 +10,9 @@ import { join } from "node:path";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The page's size in every suite: the window of `tauri.conf.json`, which a small screen cuts. */
+const SIZE = [1280, 860];
+
 /** What each key types and its number on a Mac's keyboard. */
 const KEYS = {
   Enter: ["\r", 36],
@@ -71,6 +74,7 @@ export async function connectWebKit(port, onEvent) {
   try {
     if ((await value(`document.readyState !== "loading" && !!window.__TAURI_INTERNALS__`, 2000)) !== true) return null;
     await value(LISTEN);
+    await ask({ size: SIZE });
   } catch {
     return null;
   }
@@ -138,12 +142,18 @@ export async function connectWebKit(port, onEvent) {
     await sleep(20);
     return {};
   };
+  const resize = async (width, height) => {
+    await ask({ size: [width, height] });
+    return {};
+  };
   const methods = {
     "Runtime.enable": async () => ({}),
     "Runtime.evaluate": evaluate,
     "Input.dispatchMouseEvent": mouse,
     "Input.dispatchKeyEvent": key,
     "Input.insertText": ({ text }) => evaluate({ expression: `document.execCommand("insertText", false, ${JSON.stringify(text)})` }),
+    "Emulation.setDeviceMetricsOverride": ({ width, height }) => resize(width, height),
+    "Emulation.clearDeviceMetricsOverride": () => resize(...SIZE),
     "Page.captureScreenshot": async () => {
       const file = join(tmpdir(), `quodpaper-${process.pid}.png`);
       execFileSync("/usr/sbin/screencapture", ["-x", file]);

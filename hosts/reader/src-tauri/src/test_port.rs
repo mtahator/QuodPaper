@@ -3,7 +3,8 @@
 //! has none of this.
 //!
 //! One JSON object for each request to `http://127.0.0.1:<port>/`: `{"eval": "<script>"}` answers its
-//! value as JSON, `{"mouse": …}` and `{"key": …}` go to the window (`ep_app::system::test_input`).
+//! value as JSON, `{"mouse": …}` and `{"key": …}` go to the window (`ep_app::system::test_input`),
+//! `{"size": [width, height]}` gives the page that size, also on a smaller screen.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -66,10 +67,14 @@ fn body(stream: &TcpStream) -> Option<Vec<u8>> {
 }
 
 fn handle(app: &tauri::AppHandle, asked: Value) -> anyhow::Result<String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| anyhow::anyhow!("no window"))?;
+    if let (Some(w), Some(h)) = (asked["size"][0].as_f64(), asked["size"][1].as_f64()) {
+        window.set_size(tauri::LogicalSize::new(w, h))?;
+        return Ok("null".into());
+    }
     if let Some(script) = asked["eval"].as_str() {
-        let window = app
-            .get_webview_window("main")
-            .ok_or_else(|| anyhow::anyhow!("no window"))?;
         let (tell, told) = mpsc::channel();
         window.eval_with_callback(script, move |said| {
             let _ = tell.send(said);

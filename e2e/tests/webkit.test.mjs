@@ -33,8 +33,12 @@ test("values, promises and errors of the page come back, and its events are told
     window.__test.events.push(["warning", "careful"]);
     await js("0");
     assert.equal(events[0].params.args[0].value, "careful");
+    // Statements, and what JSON cannot hold, as DevTools answers them.
+    assert.deepEqual(await js("window.two = 2; window.two"), { result: { result: { value: 2 } } });
+    assert.deepEqual(await js("(() => { const e = {}; e.self = e; return e; })()"), { result: { result: { value: {} } } });
+    assert.deepEqual(input[0], { size: [1280, 860] });
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "o", modifiers: 10 });
-    assert.deepEqual(input[0], { key: { down: true, types: "o", code: 31, modifiers: 12 } });
+    assert.deepEqual(input[1], { key: { down: true, types: "o", code: 31, modifiers: 12 } });
     assert.match((await send("Page.printToPDF")).error.message, /not known/);
   } finally {
     console.warn = warn;

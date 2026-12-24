@@ -51,7 +51,8 @@ pub fn mouse(kind: &str, x: f64, y: f64, right: bool, clicks: isize, modifiers: 
         _ => return Err(OsError::Unsupported("this mouse event")),
     };
     let (app, window) = window()?;
-    let height = window.contentView().map_or(0.0, |v| v.frame().size.height);
+    // The page is below the title bar, which the content view reaches under.
+    let height = window.contentLayoutRect().size.height;
     let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
         kind,
         NSPoint::new(x, height - y),
