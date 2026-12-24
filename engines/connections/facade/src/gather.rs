@@ -357,13 +357,17 @@ impl Connections {
         Ok(profile::method_meanings(&now, &known) == profile::method_meanings(&p.meanings, &known))
     }
 
-    /// Profile one paper when its kept profile is missing, of another version or embedder.
+    /// Profile one paper when its kept profile is missing, of another version or embedder; says
+    /// whether it was made now. Its questions are marked by `cx`: papers profiled at the same time
+    /// need one each.
     pub(crate) async fn profile_one(
         &self,
         cx: &Cx,
         paper: PaperId,
         force: bool,
-    ) -> Result<ProfileInfo, CommandError> {
+    ) -> Result<(ProfileInfo, bool), CommandError> {
+        let turn = self.turn_of(paper);
+        let _one = turn.lock().await;
         let t = self.tables(cx).await?;
         let embedder = self.embedder(cx).await;
         if !force
@@ -378,25 +382,41 @@ impl Connections {
             }
             && self.same_methods(cx, &p).await?
         {
-            return Ok(p.info());
+            return Ok((p.info(), false));
         }
-        let (text, lines) = self.paper_text(cx, paper).await?;
+        // Answered on this computer, papers take turns; a server gets them all at once.
+        let _here = if self.at_once(cx, &[paper]).await > 1 {
+            None
+        } else {
+            self.turns.here.acquire().await.ok()
+        };
+        let (text, lines) = {
+            let _turn = self.turns.reading.acquire().await;
+            self.paper_text(cx, paper).await?
+        };
         if text.paragraphs.is_empty() {
             return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
         let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
-        self.read_own_methods(cx, &t, &mut p).await?;
         let texts: Vec<String> = p.paragraphs.iter().map(|x| cut(&x.text)).collect();
-        if embedder.is_some()
-            && let Some((model, v)) = self.embed_paragraphs(cx, &texts).await?
+        let vectors = async {
+            if embedder.is_none() {
+                return Ok(None);
+            }
+            let _turn = self.turns.vectors.acquire().await;
+            self.embed_paragraphs(cx, &texts).await
+        };
+        let (asked, vectors) = tokio::join!(self.read_own_methods(cx, &t, &mut p), vectors);
+        asked?;
+        if let Some((model, v)) = vectors?
             && v.len() == texts.len()
         {
             p.vectors = v;
             p.embedder = Some(model);
         }
         t.put_profile_data(&p).map_err(store_failed)?;
-        Ok(p.info())
+        Ok((p.info(), true))
     }
 }
 
