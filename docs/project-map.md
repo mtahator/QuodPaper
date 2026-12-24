@@ -333,11 +333,15 @@ check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `
 tags: print, ctrl+p, dialog
 connects: #viewer #annotations
 practice: dialog fact
-- `ui/reader/src/shell/Print.tsx`: pages are drawn as images into a print-only layer, then the standard dialog. Never print the window.
-- The Windows "print" verb fails (the Reader is the default PDF app and registers only "open").
+- `ui/reader/src/shell/Print.tsx` asks for pages and annotations; `document.print_copy` (`engines/document/facade/src/annotations.rs`) makes the PDF to print in the render cache; `print_paper` in `hosts/reader/src-tauri/src/shell.rs` gives it to `system::print` of this system. The PDF itself is printed, never pictures of pages, never the window.
+- Windows, `hosts/reader/src-tauri/src/system/windows.rs`: a web view window with the PDF (`/print/<hash>`) and `window.print()`. The web view tells nobody when the dialog closes; it is seen as a second page inside the window (`windows_in` in `foundation/os-windows`). The window is ended later than it is hidden, so a job under way is not cut off.
+- macOS, `foundation/os-macos/src/print.rs`: PDFKit's sheet. Linux, `foundation/os-linux/src/print.rs` (feature `print`): GTK's Unix dialog, which the `gtk` crate leaves out; chosen pages are for the app to pick.
+- What failed before is in design language §17.9: the Windows "print" verb, pictures in a print-only layer (slow, empty sheets).
 - More print features are written down (design language §17.9) and not built until asked.
-- best: exactly the chosen pages are printed — `test:print_prints_the_chosen_pages`
-check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
+- best: exactly the chosen pages are printed, in the real dialog, and its window goes with it — `test:print_prints_the_chosen_pages` `test:the_print_window_goes_with_its_dialog` `test:the_app_goes_on_after_printing`
+- best: what is printed is the PDF with the marks as they are now, or with none, and printing changes neither the paper nor what is saved — `test:a_print_copy_holds_the_chosen_pages`
+- best: the Linux dialog prints the PDF itself — `test:the_dialogs_ranges_are_pages`
+check: `node e2e/library.mjs <reader.exe> <scratch> <out>` · on Linux `xvfb-run -a cargo test -p ep-os-linux --features print --test print`
 
 ## #library Library
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
@@ -438,7 +442,7 @@ tags: windows, linux, macos, mac, unix, port, system, platform, adapter, cfg, os
 connects: #linux #macos #library-files #harness
 practice: engine
 - One app on three systems, grown together (ADR-002, addition of 2026-12-24). What differs has one place for each system, with the same names in each:
-  `foundation/os-<system>` (folders, memory and battery, keys, opening and printing), `hosts/app/src/system/<system>.rs` (which of them the hosts use), `hosts/reader/src-tauri/src/system/<system>.rs` (the window: menu, events), `hosts/reader/src-tauri/tauri.<system>.conf.json` (the package; `tauri.conf.json` holds what all share), `hosts/reader/src-tauri/<system>/` (images and package files), `.github/scripts/check-*` and one job each in `ci.yml` and `release.yml`.
+  `foundation/os-<system>` (folders, memory and battery, keys, opening, the print dialog), `hosts/app/src/system/<system>.rs` (which of them the hosts use), `hosts/reader/src-tauri/src/system/<system>.rs` (the window: menu, events), `hosts/reader/src-tauri/tauri.<system>.conf.json` (the package; `tauri.conf.json` holds what all share), `hosts/reader/src-tauri/<system>/` (images and package files), `.github/scripts/check-*` and one job each in `ci.yml` and `release.yml`.
 - `foundation/os-unix` holds only what Linux and macOS truly share: children in a process group that ends with the app (`GroupSpawner`).
 - Outside these places no code names a system: `cargo xtask arch-check` looks (`xtask/src/os_scan.rs`). The interface asks `IS_MAC` in `ui/kit/src/platform.ts` only.
 - Installed files: `ep_config::installed_dirs` (beside the program, `../lib/<product>` on Linux, `../Resources` on a Mac). Natives: `natives.toml`, entries per `os`; `fetch-natives` takes only this system's.
@@ -463,7 +467,7 @@ tags: macos, mac, apple silicon, metal, dmg, keychain, gatekeeper, codesign, web
 connects: #systems #linux #harness
 practice: engine
 - Design and results: `docs/design/macos-2026-12-24.md`. Apple Silicon, macOS 14 or later.
-- `foundation/os-macos`: folders of `~/Library` (`MacDirs`), memory that is really free and battery (`MacMachine`), the Keychain (`Keychain`), `open` and the print sheet (`MacShell`). Children: `foundation/os-unix`; a shell on a pipe ends them however the app ends.
+- `foundation/os-macos`: folders of `~/Library` (`MacDirs`), memory that is really free and battery (`MacMachine`), the Keychain (`Keychain`), `open` (`MacShell`) and the print sheet (`print`). Children: `foundation/os-unix`; a shell on a pipe ends them however the app ends.
 - Local models: llama.cpp's Metal build. The graphics use the computer's memory, so it is counted once (`shares_memory`, `Machine::memory_free`).
 - Shortcuts: `primary(e)` is Cmd on a Mac; `shortcut()` and `tip()` of `ui/kit/src/platform.ts` write them the Mac way.
 - WebKit has no DevTools protocol: a build with the feature `test-port` (never released) answers the suites (`hosts/reader/src-tauri/src/test_port.rs`, `e2e/lib/webkit.mjs`).

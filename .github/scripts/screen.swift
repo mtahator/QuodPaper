@@ -6,8 +6,12 @@ import Foundation
 let screen = CGMainDisplayID()
 let modes = CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []
 let enough = modes.filter { $0.width >= 1440 && $0.height >= 1000 && $0.isUsableForDesktopGUI() }
+// Kept after this program ends, which `CGDisplaySetDisplayMode` alone does not do.
+var change: CGDisplayConfigRef?
 guard let mode = enough.min(by: { $0.width * $0.height < $1.width * $1.height }),
-  CGDisplaySetDisplayMode(screen, mode, nil) == .success
+  CGBeginDisplayConfiguration(&change) == .success,
+  CGConfigureDisplayWithDisplayMode(change, screen, mode, nil) == .success,
+  CGCompleteDisplayConfiguration(change, .permanently) == .success
 else {
   print("no larger screen")
   exit(1)

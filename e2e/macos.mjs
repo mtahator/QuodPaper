@@ -47,12 +47,17 @@ await suite("macos", async (t) => {
     await s.press("w", "KeyW", 87, 2);
     check("cmd_w_closes_a_tab", (await s.until(`${tabs} === ${before} - 1`, 5000)) !== null, { before, after: await s.js(tabs) });
 
-    // The system's print sheet comes up over the window (nothing is sent), and the app goes on.
-    const hash = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => p[0].file.hash)`);
-    const printed = await s.js(`window.__TAURI_INTERNALS__.invoke("print_paper", { hash: ${JSON.stringify(hash)} }).then(() => "asked")`);
+    // Cmd+P, Print: the system's print sheet comes up over the window (nothing is sent), and the app
+    // goes on.
+    const sheet = `document.querySelector('.ep-dialog[aria-label="Print"]')`;
+    await s.press("p", "KeyP", 80, 2);
+    const asked = await s.until(`${sheet} ? true : null`, 5000);
+    await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Print").click()`);
+    const given = await s.until(`${sheet} ? null : true`, 10000);
+    const why = await s.js(`${sheet}?.querySelector(".error")?.textContent ?? null`);
     await sleep(3000);
     await s.shot("macos-print.png");
-    check("print_sheet", printed === "asked" && (await s.js("1 + 1")) === 2, { printed, hash });
+    check("print_sheet", asked !== null && given !== null && (await s.js("1 + 1")) === 2, { asked, given, why });
   });
 
   await t.phase("model", async () => {

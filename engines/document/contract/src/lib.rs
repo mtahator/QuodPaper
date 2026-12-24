@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.9.1";
+pub const VERSION: &str = "0.10.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -409,6 +409,8 @@ pub mod commands {
     pub const ANNOTATIONS_MARK: &str = "document.annotations_mark";
     /// Write a paper's annotations into a new version of its PDF (incremental update).
     pub const ANNOTATE: &str = "document.annotate";
+    /// Chosen pages of a paper as a PDF to print, with its annotations or without them.
+    pub const PRINT_COPY: &str = "document.print_copy";
     /// Prepare a file in the background (text, outline, objects, OCR, links); streams progress.
     pub const PREPARE: &str = "document.prepare";
     /// How far preparation of a file has come.

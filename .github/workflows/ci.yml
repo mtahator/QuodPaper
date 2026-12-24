@@ -143,6 +143,9 @@ jobs:
         run: |
           sudo apt-get install -y gnome-keyring dbus
           dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets; cargo test -p ep-os-linux -- --ignored'
+      # The desktop's print dialog, printing to a file.
+      - name: print dialog
+        run: xvfb-run -a cargo test -p ep-os-linux --features print --test print
       - name: app
         run: cargo build -p ep-reader
       - name: self-test (opens a paper, prepares it, exits)

@@ -1107,7 +1107,6 @@ const en = {
   "print.current": "Current page ({n})",
   "print.range": "Pages",
   "print.annotations": "Include annotations",
-  "print.preparing": "Preparing page {done} of {total}",
   "print.bad_range": "Write pages as 1-5, 8, 11-13 (the paper has {n} pages).",
   "common.undo": "Undo",
   "library.view": "View",

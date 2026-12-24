@@ -46,6 +46,29 @@ async function end(child) {
   if (!gone(child)) child.kill("SIGKILL");
 }
 
+/** The pages the web view shows, with their addresses: also those of its own windows. */
+export async function shownPages(port) {
+  return (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) })).json();
+}
+
+/** Ask one of `shownPages` for the value of an expression. */
+export async function askPage(page, expression) {
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  try {
+    return await new Promise((answer, refused) => {
+      ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } })));
+      ws.addEventListener("message", (m) => {
+        const msg = JSON.parse(m.data);
+        if (msg.id === 1) answer(msg.result?.result?.value);
+      });
+      ws.addEventListener("close", () => answer(undefined));
+      ws.addEventListener("error", () => refused(new Error("the DevTools connection was refused")));
+    });
+  } finally {
+    ws.close();
+  }
+}
+
 /** Start the app and connect to its page. `children` holds every process not yet seen to end, so
  * the caller can kill them should the script end in any other way. `onEvent` gets every DevTools
  * event. */
@@ -74,7 +97,7 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
       if (MAC) webkit = await connectWebKit(port, onEvent);
       else {
         try {
-          target = (await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) })).json()).find((t) => t.type === "page");
+          target = (await shownPages(port)).find((t) => t.type === "page");
         } catch {}
       }
       if (!target && !webkit) await sleep(50);
@@ -113,7 +136,7 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
       await end(app);
     };
     await send("Runtime.enable");
-    return { app, ws, send, close };
+    return { app, ws, send, close, port };
   } catch (e) {
     await end(app);
     throw e;

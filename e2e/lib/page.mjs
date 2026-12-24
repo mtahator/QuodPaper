@@ -108,5 +108,5 @@ export function driver(conn, out) {
     if (await until(`document.querySelector(${JSON.stringify(quick ? ".setup-skip, .topbar" : ".setup-skip")}) ? true : null`, 2000)) await js(`document.querySelector(".setup-skip")?.click()`);
   };
 
-  return { app, ws, send, mac, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
+  return { app, ws, port: conn.port, send, mac, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
 }

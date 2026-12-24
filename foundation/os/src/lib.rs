@@ -148,11 +148,6 @@ pub trait ShellOpen: Send + Sync {
     /// # Errors
     /// Another scheme, or the shell refused.
     fn open_url(&self, url: &str) -> Result<()>;
-    /// Print a file with its usual app (the system print dialog or default printer).
-    ///
-    /// # Errors
-    /// The file is missing or the shell refused.
-    fn print(&self, path: &Path) -> Result<()>;
 }
 
 /// Whether a link may be handed to the shell: `http`, `https` or `mailto` only.

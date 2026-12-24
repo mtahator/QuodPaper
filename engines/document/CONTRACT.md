@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.9.1      Stability: experimental      Tier: T1
+Version: 0.10.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -67,6 +67,7 @@ The store is the truth; a PDF is an export. Annotations belong to a **paper** (`
 | `document.annotations_goto` | `{ paper, step }` → `AnnotationSet` (step 0: as first opened; undo up to the common ancestor, redo down; one write) | create |
 | `document.annotations_mark` | `{ paper, step, name? }` → `AnnotationHistory` (no name or empty: the mark is taken off; at most 80 characters) | create |
 | `document.annotate` | `{ paper, file }` → `Annotated { file, written, kept }`: a new file in the library's blob store = the given file's bytes + an incremental update with every annotation | create |
+| `document.print_copy` | `{ paper, file, pages: [n], annotations }` → `BlobRef`: the chosen pages (none: all) as a PDF in the render cache, with the paper's annotations as they are now or with no marks at all (links and form fields stay). The paper's own file when nothing has to change. The paper, its annotations and `unsaved` stay as they are | read |
 
 `Annotation { id, page, kind, rect, quads, paths, line?, color "#rrggbb", opacity, width, font_size?, category?, body, text?, author?, parent?, resolved, created_ms, modified_ms, pristine }`; kinds `highlight | underline | strike_out | squiggly | note | free_text | ink | rectangle | ellipse | line | arrow`; categories `definition | method | result | question | to_check`.
 `AnnotationSet { paper, annotations, can_undo, can_redo, unsaved }` (`unsaved`: changes not yet written into the PDF).
@@ -173,6 +174,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.10.0 (2026-12-24): `document.print_copy`, the PDF that is printed (design language §17.9).
 - 0.9.1 (2026-12-24): `document.references` reads each entry by the way its names are printed (`intel/entry.rs`), finds lists without a heading and labels such as "[Name et al., 2021]" and "(12)", and leaves running heads out of the list.
 - 0.9.0 (2026-12-22): `document.paper_text`; `document.search` knows the sections (its section filters did nothing before); corrections of links and reference fields moved from the result cache to `document.sqlite` (database version 3), writing them needs an open library or project; a scanned page is reported as scanned on every reading; objects and LaTeX are not served from before OCR or from a partly read formula; mentions of Roman and hyphenated numbers, none from running heads; the equations stage is `failed` when a formula could not be read.
 - 0.8.0 (2026-12-21): `PdfMetadata.arxiv`; `document.metadata` fills a missing title, DOI and arXiv id from page one (connections design §20.6, founder request 2026-12-21).

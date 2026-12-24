@@ -537,6 +537,12 @@ impl Document {
             annotate,
             Permission::create()
         );
+        reg!(
+            commands::PRINT_COPY,
+            "Chosen pages of a paper as a PDF to print, with its annotations or without them",
+            print_copy,
+            Permission::read()
+        );
         Ok(())
     }
 

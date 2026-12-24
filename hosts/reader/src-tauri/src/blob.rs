@@ -52,21 +52,25 @@ pub fn serve(ws: &Workspace, doc: &Document, req: &Request<Vec<u8>>) -> Response
     }
     let path = req.uri().path();
     let (kind, hash) = match path.trim_start_matches('/').split_once('/') {
-        Some((k @ ("blob" | "render"), h)) => match h.parse::<Hash>() {
+        Some((k @ ("blob" | "render" | "print"), h)) => match h.parse::<Hash>() {
             Ok(h) => (k, h),
             Err(_) => return fail(StatusCode::BAD_REQUEST, "bad hash"),
         },
         _ => {
             return fail(
                 StatusCode::BAD_REQUEST,
-                "expected /blob/<hash> or /render/<hash>",
+                "expected /blob/<hash>, /render/<hash> or /print/<hash>",
             );
         }
     };
-    let (found, content_type) = if kind == "blob" {
-        (ws.blob_path(&hash), "application/pdf")
-    } else {
-        (doc.render_path(&hash), "image/png")
+    let (found, content_type) = match kind {
+        "blob" => (ws.blob_path(&hash), "application/pdf"),
+        "render" => (doc.render_path(&hash), "image/png"),
+        // What is printed: a copy from the render cache, or the paper's own file.
+        _ => (
+            doc.render_path(&hash).or_else(|| ws.blob_path(&hash)),
+            "application/pdf",
+        ),
     };
     let Some(file_path) = found else {
         return fail(StatusCode::NOT_FOUND, "not available");

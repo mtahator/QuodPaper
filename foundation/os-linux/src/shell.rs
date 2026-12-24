@@ -1,4 +1,4 @@
-//! Hand things to the desktop: `xdg-open` for files and addresses, `lp` to print.
+//! Hand things to the desktop: `xdg-open` for files and addresses.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -48,9 +48,5 @@ impl ShellOpen for XdgShell {
             return Err(OsError::Unsupported("only http, https and mailto links"));
         }
         run(OPENER, OsStr::new(url.trim()))
-    }
-    fn print(&self, path: &Path) -> Result<()> {
-        exists(path)?;
-        run("lp", path.as_os_str())
     }
 }

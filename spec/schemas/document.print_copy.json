@@ -1,0 +1,125 @@
+{
+  "command": "document.print_copy",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `document.print_copy`.",
+    "properties": {
+      "annotations": {
+        "default": false,
+        "description": "With the paper's annotations as they are now, saved into the PDF or not.",
+        "type": "boolean"
+      },
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "Its PDF."
+      },
+      "pages": {
+        "default": [],
+        "description": "1-based pages, in the order they are printed (empty: all).",
+        "items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper",
+      "file"
+    ],
+    "title": "PrintCopy",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+    "properties": {
+      "hash": {
+        "$ref": "#/$defs/Hash",
+        "description": "Content hash."
+      },
+      "media_type": {
+        "$ref": "#/$defs/MediaType",
+        "description": "What the bytes are."
+      },
+      "size": {
+        "description": "Size in bytes.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "hash",
+      "size",
+      "media_type"
+    ],
+    "title": "BlobRef",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Chosen pages of a paper as a PDF to print, with its annotations or without them"
+}

@@ -8,7 +8,7 @@
 use std::path::Path;
 
 mod annotations;
-pub use annotations::{WriteReport, read_annotations, write_annotations};
+pub use annotations::{WriteReport, read_annotations, without_marks, write_annotations};
 mod text_layer;
 pub use text_layer::write_text_layer;
 

@@ -3694,6 +3694,18 @@ export interface PrepareRequest {
   first_pages?: number[];
 }
 
+/** Input of `document.print_copy`. */
+export interface PrintCopy {
+  /** With the paper's annotations as they are now, saved into the PDF or not. */
+  annotations?: boolean;
+  /** Its PDF. */
+  file: BlobRef;
+  /** 1-based pages, in the order they are printed (empty: all). */
+  pages?: number[];
+  /** The paper. */
+  paper: PaperId;
+}
+
 /**
  * A library or project.
  * 

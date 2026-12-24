@@ -2,8 +2,9 @@
 //
 //   node e2e/library.mjs <reader.exe> <scratch-dir> <out-dir>
 //
-// Library: list and cover views, rename in place, remove with Undo. Printing: Ctrl+P hands the
-// paper to the system print (dry run here: no real print job) and never prints the window.
+// Library: list and cover views, rename in place, remove with Undo. Printing: Ctrl+P opens the
+// print sheet, and the real print dialog comes up with the paper in it (it is cancelled: nothing is
+// ever sent to a printer).
 // Zotero (plan C2): a collection of a sample Zotero data folder is imported through the sheet.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { askPage, shownPages } from "./lib/app.mjs";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("library", async (t) => {
@@ -56,24 +58,42 @@ await suite("library", async (t) => {
     await s.js(`document.querySelector(".ep-banner button")?.click()`);
     await s.until(`document.querySelector(".pane.focused img.page-canvas")`, 20000);
 
-    // Printing (design language §17.9): Ctrl+P opens the print sheet; pages 2-4 are drawn and the
-    // print layer holds exactly them. What would be printed is checked by printing to PDF through
-    // the same path (the system dialog itself is not opened in a test).
-    await s.js(`window.__printed = 0; window.print = () => { window.__printed += 1; }`);
-    await s.js(`document.querySelector(".pane.focused .scroller").focus()`);
-    await key("p", "KeyP", 80, 2);
-    const sheet = await s.until(`document.querySelector('.ep-dialog[aria-label="Print"]') ? true : null`, 5000).catch(() => null);
-    await s.js(`(() => { const i = document.querySelector(".print-range .ep-input"); i.focus(); i.value = "2-4"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
-    await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Print").click()`);
-    const asked = await s.until(`window.__printed > 0 ? true : null`, 30000).catch(() => null);
-    const layer = await s.js(`document.querySelectorAll(".print-root img.print-page").length`);
-    const pdf = await s.send("Page.printToPDF", { preferCSSPageSize: true, printBackground: true });
-    const bytes = Buffer.from(pdf.result?.data ?? "", "base64").toString("latin1");
-    writeFileSync(join(out, "printed.pdf"), Buffer.from(pdf.result?.data ?? "", "base64"));
-    const pages = (bytes.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
-    check("print_prints_the_chosen_pages", !!sheet && !!asked && layer === 3 && pages === 3, { sheet: !!sheet, print_dialog_asked: !!asked, layer_pages: layer, printed_pdf_pages: pages });
-    await s.js(`window.dispatchEvent(new Event("afterprint"))`);
-    await s.until(`document.querySelector(".print-root") ? null : true`, 3000).catch(() => null);
+    // Printing (design language §17.9): Ctrl+P, pages 2-4, Print. The dialog is the web view's own page
+    // over a window that holds the PDF; it says how many sheets it prints. Cancel puts both away.
+    const inDialog = (expression) => `(() => { const all = []; const walk = (n) => { for (const e of n.querySelectorAll("*")) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } }; walk(document); ${expression} })()`;
+    const print = async (range) => {
+      const [port, begun] = [s.port, Date.now()];
+      await s.js(`document.querySelector(".pane.focused .scroller").focus()`);
+      await key("p", "KeyP", 80, 2);
+      const sheet = !!(await s.until(`document.querySelector('.ep-dialog[aria-label="Print"]') ? true : null`, 5000));
+      if (range) await s.js(`(() => { const i = document.querySelector(".print-range .ep-input"); i.focus(); i.value = ${JSON.stringify(range)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+      await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Print").click()`);
+      const clicked = Date.now();
+      let [dialog, sheets, ms] = [null, null, null];
+      while (!sheets && Date.now() - clicked < 30000) {
+        dialog = (await shownPages(port)).find((p) => p.url.startsWith("edge://print"));
+        const text = dialog && (await askPage(dialog, inDialog(`return all.filter((e) => !e.children.length).map((e) => e.textContent).join(" ");`)).catch(() => ""));
+        sheets = Number(/(\d+)\s+sheets?/.exec(text ?? "")?.[1]) || null;
+        ms = Date.now() - clicked;
+        if (!sheets) await sleep(50);
+      }
+      const closedSheet = await s.js(`!document.querySelector('.ep-dialog[aria-label="Print"]')`);
+      const paper = (await shownPages(port)).find((p) => p.url.includes("/print/"));
+      const look = async () => paper && askPage(paper, "document.visibilityState").catch(() => "gone");
+      const before = await look();
+      if (dialog) await askPage(dialog, inDialog(`const b = all.find((e) => e.matches("fluent-button.cancel, .cancel-button")) ?? all.find((e) => /button/i.test(e.tagName) && e.textContent.trim() === "Cancel"); b?.click(); return !!b;`)).catch(() => {});
+      let after = before;
+      for (let i = 0; i < 100 && after === "visible"; i++) {
+        await sleep(100);
+        after = await look();
+      }
+      return { sheet, closedSheet, sheets, ms, before, after, whole: Date.now() - begun };
+    };
+    const pages = await s.js(`Number(/\\/\\s*(\\d+)/.exec([...document.querySelectorAll(".topbar *")].map((e) => (e.children.length ? "" : e.textContent)).join(" "))?.[1])`);
+    const [some, whole] = [await print("2-4"), await print("")];
+    check("print_prints_the_chosen_pages", some.sheet && some.closedSheet && some.sheets === 3 && pages > 3 && whole.sheets === pages, { pages, some, whole });
+    check("the_print_window_goes_with_its_dialog", [some, whole].every((p) => p.before === "visible" && p.after !== "visible"), { some, whole });
+    check("the_app_goes_on_after_printing", (await s.js(`document.querySelectorAll(".tab").length`)) === 2);
 
     // Library: covers view with first pages.
     await s.js(`document.querySelector('.topbar [aria-label="Library"]').click()`);

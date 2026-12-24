@@ -309,6 +309,21 @@ pub struct AnnotationHistory {
     pub marks: Vec<StepMark>,
 }
 
+/// Input of `document.print_copy`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrintCopy {
+    /// The paper.
+    pub paper: PaperId,
+    /// Its PDF.
+    pub file: BlobRef,
+    /// 1-based pages, in the order they are printed (empty: all).
+    #[serde(default)]
+    pub pages: Vec<u32>,
+    /// With the paper's annotations as they are now, saved into the PDF or not.
+    #[serde(default)]
+    pub annotations: bool,
+}
+
 /// Output of `document.annotate`: the new version of the file, with every annotation written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Annotated {

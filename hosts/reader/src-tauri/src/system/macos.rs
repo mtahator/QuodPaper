@@ -59,5 +59,12 @@ pub fn on_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     }
 }
 
+/// The system's print dialog, with the pages in it.
+pub fn print(app: &tauri::AppHandle, pdf: super::Printed) -> Result<(), String> {
+    super::on_main_thread(app, move |_| {
+        ep_os_macos::print(&pdf.path).map_err(|e| e.to_string())
+    })
+}
+
 /// Programs open no console window here.
 pub fn without_console(_cmd: &mut Command) {}

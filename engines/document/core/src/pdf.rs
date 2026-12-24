@@ -241,6 +241,14 @@ pub trait PdfBackend: Send + Sync {
     ) -> Result<Bitmap, BackendError> {
         self.render(file, index, width_px)
     }
+    /// Some pages of a file, in the order given, as a PDF of their own.
+    ///
+    /// # Errors
+    /// See [`BackendError`].
+    fn copy_pages(&self, file: &Path, pages: &[u32]) -> Result<Vec<u8>, BackendError> {
+        let _ = (file, pages);
+        Err(BackendError::Unreadable("copying pages".into()))
+    }
     /// The bookmarks.
     ///
     /// # Errors

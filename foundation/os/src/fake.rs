@@ -84,10 +84,6 @@ impl ShellOpen for Recorder {
         self.note(format!("url {url}"));
         Ok(())
     }
-    fn print(&self, path: &Path) -> Result<()> {
-        self.note(format!("print {}", path.display()));
-        Ok(())
-    }
 }
 
 impl Notifier for Recorder {

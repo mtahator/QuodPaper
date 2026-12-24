@@ -8,7 +8,8 @@ mod dirs;
 #[cfg(target_os = "linux")]
 mod keyring;
 mod machine;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "print"))]
+mod print;
 mod shell;
 
 pub use dirs::{XdgDirs, xdg_dirs};
@@ -17,5 +18,6 @@ pub use ep_os_unix::GroupSpawner;
 #[cfg(target_os = "linux")]
 pub use keyring::SecretStore;
 pub use machine::{LinuxMachine, low_on_power};
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "print"))]
+pub use print::print;
 pub use shell::XdgShell;

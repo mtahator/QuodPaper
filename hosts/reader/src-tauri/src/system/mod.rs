@@ -12,4 +12,32 @@ mod this;
 #[path = "windows.rs"]
 mod this;
 
-pub use this::{configure, menu, on_event, without_console};
+pub use this::{configure, menu, on_event, print, without_console};
+
+/// A PDF for the system's print dialog.
+pub struct Printed {
+    /// Where it is.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub path: std::path::PathBuf,
+    /// Its name for the web view (`/print/<hash>`).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub hash: ep_types::Hash,
+    /// What the dialog and the printer's queue call it.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub title: String,
+}
+
+/// Do something of the interface on the main thread, and hear how it went.
+#[cfg(not(windows))]
+fn on_main_thread(
+    app: &tauri::AppHandle,
+    f: impl FnOnce(&tauri::AppHandle) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let (tell, hear) = std::sync::mpsc::channel();
+    let on = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tell.send(f(&on));
+    })
+    .map_err(|e| e.to_string())?;
+    hear.recv().map_err(|e| e.to_string())?
+}

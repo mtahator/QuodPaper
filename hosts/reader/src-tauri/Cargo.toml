@@ -42,6 +42,14 @@ tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 ep-config = { path = "../../../foundation/config" }
+ep-os-macos = { path = "../../../foundation/os-macos" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ep-os-linux = { path = "../../../foundation/os-linux", features = ["print"] }
+gtk = "0.18.2"
+
+[target.'cfg(windows)'.dependencies]
+ep-os-windows = { path = "../../../foundation/os-windows" }
 
 [dev-dependencies]
 tempfile.workspace = true

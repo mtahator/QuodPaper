@@ -6,17 +6,28 @@ license.workspace = true
 publish.workspace = true
 description = "Linux adapters of the ep-os ports: folders, desktop, machine, keyring"
 
+[features]
+# The print dialog, for the host with a window.
+print = ["dep:gtk"]
+
 [dependencies]
 ep-os = { path = "../os" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ep-os-unix = { path = "../os-unix" }
 serde.workspace = true
+# The window is GTK's (Tauri).
+gtk = { version = "0.18.2", optional = true }
 # Already in the tree through Tauri; the keyring speaks D-Bus.
 zbus = "5.19.0"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[test]]
+name = "print"
+harness = false
+required-features = ["print"]
 
 [lints]
 workspace = true

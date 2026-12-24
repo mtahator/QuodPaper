@@ -236,7 +236,7 @@ await suite("layout", async (t) => {
     const boxed = (e) => { const c = getComputedStyle(e); return (c.backgroundColor !== "rgba(0, 0, 0, 0)" && c.backgroundColor !== "transparent") || parseFloat(c.borderRightWidth) > 0; };
     const control = (e) => e.matches("button, select, input, textarea, [role=button]");
     for (const e of document.querySelectorAll("body *")) {
-      if (e.closest("svg, .scroller, .ep-sr-only, [aria-hidden=true], .print-root, option")) continue;
+      if (e.closest("svg, .scroller, .ep-sr-only, [aria-hidden=true], option")) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 2 || r.height < 2 || getComputedStyle(e).visibility === "hidden" || getComputedStyle(e).opacity === "0") continue;
       const style = getComputedStyle(e);

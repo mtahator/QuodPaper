@@ -12,6 +12,7 @@ pub mod input;
 mod keychain;
 mod machine;
 #[cfg(target_os = "macos")]
+mod print;
 mod shell;
 
 pub use dirs::{MacDirs, mac_dirs};
@@ -21,4 +22,5 @@ pub use ep_os_unix::GroupSpawner;
 pub use keychain::Keychain;
 pub use machine::{MacMachine, battery_low, memory_free};
 #[cfg(target_os = "macos")]
+pub use print::print;
 pub use shell::MacShell;
