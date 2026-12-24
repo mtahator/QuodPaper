@@ -26,12 +26,25 @@ pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend>
 /// Kinds of work that go to a server in *Hybrid* unless the person chose otherwise.
 const SERVED_IN_HYBRID: [&str; 2] = ["chat", "reading"];
 
+/// Every kind of work, as Settings shows them.
+const KINDS: [&str; 8] = [
+    "chat",
+    "reading",
+    "explain",
+    "digest",
+    "links",
+    "notes",
+    "sorting",
+    "translate",
+];
+
 /// The kind of work of a task, the key of its route: from its first part (`chat.answer` →
 /// `chat`). The kinds are those Settings shows (see CONTRACT.md).
 #[must_use]
 pub fn kind_of(task: &str) -> &str {
     match task.split('.').next().unwrap_or(task) {
-        "find" | "judge" | "judges" => "digest",
+        "find" | "judge" | "judges" | "connections" => "digest",
+        "tool" => "chat",
         "refs" => "links",
         "sort" => "sorting",
         "outline" | "quick_read" | "matrix" | "methods" | "table" => "reading",
@@ -139,10 +152,9 @@ impl Inference {
         self.server(&i.id)
     }
 
-    /// The server model that answers this request, if the switch sends it to one; with why.
-    pub(crate) fn served(&self, req: &LlmRequest) -> Option<(Arc<dyn InferenceBackend>, String)> {
-        let c = self.choices.read().clone();
-        let kind = kind_of(&req.task);
+    /// The server model this kind of work goes to now, `<server id>/<model>`; `None`: the local one.
+    fn route(&self, kind: &str) -> Option<String> {
+        let c = self.choices.read();
         let first = || {
             // A model that failed its check is not chosen by itself.
             let good = |s: &Server, m: &String| s.checks.get(m).is_none_or(|c| c.ok);
@@ -152,14 +164,47 @@ impl Inference {
             })
         };
         let route = c.routes.get(kind).cloned();
-        let target = match c.runs {
+        match c.runs {
             Runs::Local => None,
             Runs::Api => route.filter(|r| r != "local").or_else(first),
             Runs::Hybrid => {
                 route.or_else(|| SERVED_IN_HYBRID.contains(&kind).then(first).flatten())
             }
-        }?;
-        let (id, model) = target.split_once('/')?;
+        }
+        .filter(|to| {
+            to.split_once('/')
+                .is_some_and(|(id, _)| c.servers.iter().any(|s| s.id == id))
+        })
+    }
+
+    /// Where a request goes now, as [`Self::route`]; text that must stay here has no server.
+    pub(crate) fn goes_to(&self, req: &LlmRequest) -> Option<String> {
+        let to = self.route(kind_of(&req.task))?;
+        let here = || {
+            let c = self.choices.read();
+            c.servers
+                .iter()
+                .any(|s| s.on_this_computer && to.starts_with(&format!("{}/", s.id)))
+        };
+        (req.sensitivity != Sensitivity::LocalOnly || here()).then_some(to)
+    }
+
+    /// Does any kind of work go to the local model? If none does, it is not kept loaded; text that
+    /// must stay here starts it when it is needed.
+    pub(crate) fn local_has_work(&self) -> bool {
+        KINDS.iter().any(|k| self.route(k).is_none())
+    }
+
+    /// The server model that answers this request, when `to` (see [`Self::goes_to`]) names one;
+    /// with why.
+    pub(crate) fn served(
+        &self,
+        req: &LlmRequest,
+        to: Option<&str>,
+    ) -> Option<(Arc<dyn InferenceBackend>, String)> {
+        let c = self.choices.read().clone();
+        let kind = kind_of(&req.task);
+        let (id, model) = to?.split_once('/')?;
         let server = c.servers.iter().find(|s| s.id == id)?;
         let backend = self.server_backend(server, model);
         // Guarantee 4: text that must stay here is answered here, whatever the switch says.
@@ -296,5 +341,8 @@ mod tests {
         assert_eq!(kind_of("methods.card"), "reading");
         assert_eq!(kind_of("table.plan"), "reading");
         assert_eq!(kind_of("translate.selection"), "translate");
+        // Every kind has its row in Settings: one without a row could never leave this computer.
+        assert_eq!(kind_of("connections"), "digest");
+        assert_eq!(kind_of("tool.choose"), "chat");
     }
 }

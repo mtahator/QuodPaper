@@ -353,7 +353,20 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
 // ------------------------------------------------------------------------------- Menus ------
 
 export type MenuItem =
-  | { label: string; icon?: IconName; shortcut?: string; run: () => void; danger?: boolean; checked?: boolean; disabled?: boolean }
+  | {
+      label: string;
+      icon?: IconName;
+      shortcut?: string;
+      run: () => void;
+      danger?: boolean;
+      checked?: boolean;
+      disabled?: boolean;
+      /** One of several whose icon says something: when checked it takes the accent and keeps its icon. */
+      choice?: boolean;
+      tip?: string;
+      /** The state of a model, at the end of the row. */
+      light?: RunState;
+    }
   | { separator: true }
   | { heading: string };
 
@@ -407,17 +420,20 @@ export function MenuHost(): JSX.Element {
                     aria-checked={it.checked}
                     class="ep-menu-item"
                     data-danger={it.danger ? "" : undefined}
+                    data-choice={it.choice ? "" : undefined}
+                    data-tip={it.tip}
                     disabled={it.disabled}
                     onClick={() => {
                       closeMenu();
                       it.run();
                     }}
                   >
-                    <span class="ep-menu-icon">{it.checked ? <Icon name="check" size={16} /> : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
+                    <span class="ep-menu-icon">{it.checked && !it.choice ? <Icon name="check" size={16} /> : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
                     <span class="ep-menu-label">{it.label}</span>
                     <Show when={it.shortcut}>
                       <span class="ep-menu-key">{it.shortcut}</span>
                     </Show>
+                    <Show when={it.light}>{(light) => <RunDot state={light()} />}</Show>
                   </button>
                 );
               }}

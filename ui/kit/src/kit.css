@@ -559,6 +559,17 @@ button.ep-status-item:hover {
   color: var(--danger);
 }
 
+.ep-menu-item[data-choice][aria-checked="true"],
+.ep-menu-item[data-choice][aria-checked="true"] > .ep-menu-icon {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ep-menu-item[data-choice] > .ep-menu-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ep-menu-item:disabled {
   opacity: 0.45;
   cursor: default;
