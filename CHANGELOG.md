@@ -20,7 +20,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.
 
+- The menu of *Understanding papers* in the status line lists the models, as the chat does: pick which
+  one reads your papers. Other work stays where it goes.
+
 ### Changed
+- Choosing another model while a paper is being understood takes effect at once: the part that is
+  being written is begun again with the new model, and what is done stays. When all work goes to a
+  server, the local model leaves the memory. In Hybrid, connections between papers now go to the
+  model chosen for understanding papers; before, they always stayed on this computer.
 - When online sources are allowed, the references of the paper you open are found and linked by
   themselves: by the most similar title, and only when author and year agree. You can stop it. Each
   reference has a button that opens its page, or a Google Scholar search when none is known.
@@ -38,6 +45,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- Without a graphics card, choosing another local model takes effect at once, not at the next start.
 - Reference lists are read far better: many more ways of printing names, titles in quotation marks,
   organisations as authors, lists without a heading and entries with a DOI on a line of its own.
 - Related papers are shown for every reference: one that no scholarly source knows, such as a web page,

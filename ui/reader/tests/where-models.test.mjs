@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KINDS, chatWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -44,11 +44,11 @@ test("picking a model in the chat moves the chat alone", () => {
   for (const runs of ["local", "api", "hybrid"])
     for (const routes of [{}, { digest: to }, { reading: "local" }])
       for (const pick of [to, "local"]) {
-        const next = chatWith(pick, runs, routes, servers);
+        const next = kindWith("chat", pick, runs, routes, servers);
         assert.equal(where(next).chat, pick, `${runs} ${pick}`);
         assert.deepEqual(where(next, others), where({ runs, routes }, others), `${runs} ${JSON.stringify(routes)} ${pick}`);
       }
-  assert.equal(chatWith("local", "local", {}, servers).runs, "local");
+  assert.equal(kindWith("chat", "local", "local", {}, servers).runs, "local");
 });
 
 test("each kind of work goes where the switch and its route say", () => {
@@ -96,4 +96,14 @@ test("a kind of work ticked in one row leaves the others", () => {
     { model: "a", kinds: [] },
     { model: "b", kinds: [] },
   ]);
+});
+
+test("a model picked for understanding papers moves that work alone", () => {
+  // Everything here: only papers are read on the server, the chat stays.
+  const up = kindWith("digest", "s1/big", "local", {}, servers);
+  assert.equal(up.runs, "hybrid");
+  for (const k of KINDS) assert.equal(routeOf(k, up.runs, up.routes, servers), k === "digest" ? "s1/big" : "local");
+  // And back, from everything on the server.
+  const down = kindWith("digest", "local", "api", {}, servers);
+  for (const k of KINDS) assert.equal(routeOf(k, down.runs, down.routes, servers), k === "digest" ? "local" : "s1/big");
 });
