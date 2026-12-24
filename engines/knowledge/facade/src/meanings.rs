@@ -10,7 +10,7 @@ use ep_knowledge_contract::{
     Meaning, MeaningFrom, MeaningsRequest, PaperId, Passage, Role, SetMeaning, errors,
 };
 use ep_text::abbreviations::{all, definable, key};
-use ep_text::meanings::{self, Told, long_key, written_in};
+use ep_text::meanings::{self, Told, long_key, which_written_in, written_in};
 use ep_workspace_contract::PaperDigest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -84,6 +84,35 @@ pub(crate) fn found_in(file: &str, passages: &[Passage]) -> KeptMeanings {
     }
 }
 
+/// Written-out forms by abbreviation, as the papers of the index define them.
+pub(crate) type Defined = BTreeMap<String, Vec<String>>;
+
+/// What the papers of the index themselves define these abbreviations as.
+pub(crate) fn defined(st: &Store, shorts: &[String]) -> Defined {
+    let wanted: HashSet<String> = shorts.iter().map(|s| key(s)).collect();
+    let mut out = Defined::new();
+    if wanted.is_empty() {
+        return out;
+    }
+    for k in st.all_meanings() {
+        for m in k.found.iter().filter(|m| m.from == MeaningFrom::Paper) {
+            let short = key(&m.short);
+            if wanted.contains(&short) {
+                let longs = out.entry(short).or_default();
+                if !longs.iter().any(|l| long_key(l) == long_key(&m.long)) {
+                    longs.push(m.long.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Which of the written-out forms stand in the text of a paper.
+pub(crate) fn said_in(passages: &[Passage], longs: &[String]) -> Vec<bool> {
+    which_written_in(&text_of(passages).0, longs)
+}
+
 /// The meanings, with those a person gave in the place of the others.
 fn with_given(mut of: Vec<Meaning>, given: &BTreeMap<String, String>) -> Vec<Meaning> {
     for (short, long) in given {
@@ -153,43 +182,24 @@ impl Knowledge {
     }
 
     /// The meanings of a paper of the index; what only another paper defines counts when those
-    /// very words stand in this one. `asked`: only these are looked for in the other papers, as that
-    /// reads the whole text of this one; none: all of them.
-    pub(crate) fn meanings_in(st: &Store, paper: &str, asked: Option<&[String]>) -> Vec<Meaning> {
+    /// very words stand in this one. `elsewhere`: what the papers define ([`defined`]), all of it or
+    /// what a question asks for.
+    pub(crate) fn meanings_in(st: &Store, paper: &str, elsewhere: &Defined) -> Vec<Meaning> {
         let Some(own) = st.meanings(paper) else {
             return vec![];
         };
         let mut of = own.found.clone();
-        let asked: Option<HashSet<String>> = asked.map(|a| a.iter().map(|s| key(s)).collect());
-        let wanted: HashSet<&String> = own
-            .unknown
-            .iter()
-            .filter(|u| asked.as_ref().is_none_or(|a| a.contains(*u)))
-            .collect();
-        if wanted.is_empty() {
-            return of;
-        }
-        let mut others: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for k in st.all_meanings() {
-            for m in k.found.iter().filter(|m| m.from == MeaningFrom::Paper) {
-                let short = key(&m.short);
-                if wanted.contains(&short) {
-                    let longs = others.entry(short).or_default();
-                    if !longs.iter().any(|l| long_key(l) == long_key(&m.long)) {
-                        longs.push(m.long.clone());
-                    }
-                }
-            }
-        }
-        if others.is_empty() {
-            return of;
-        }
-        let (text, _) = text_of(&st.passages(paper));
-        for (short, longs) in others {
-            let here: Vec<&String> = longs.iter().filter(|l| written_in(&text, l)).collect();
-            if let [long] = here[..] {
+        for short in &own.unknown {
+            let Some(longs) = elsewhere.get(short) else {
+                continue;
+            };
+            let mut here = longs
+                .iter()
+                .zip(st.says(paper, longs))
+                .filter_map(|(long, says)| says.then_some(long));
+            if let (Some(long), None) = (here.next(), here.next()) {
                 of.push(Meaning {
-                    short,
+                    short: short.clone(),
                     long: long.clone(),
                     field: None,
                     from: MeaningFrom::Paper,
@@ -216,7 +226,9 @@ impl Knowledge {
         let st = self.store(cx).await?;
         let id = paper.to_string();
         let given = self.given(cx, Some(&[paper])).await?;
-        let mut of = Self::meanings_in(&st, &id, None);
+        let unknown = st.meanings(&id).map(|m| m.unknown.clone());
+        let elsewhere = defined(&st, &unknown.unwrap_or_default());
+        let mut of = Self::meanings_in(&st, &id, &elsewhere);
         if let Some(g) = given.get(&id) {
             of = with_given(of, g);
         }
@@ -286,8 +298,9 @@ impl Knowledge {
             .into_iter()
             .filter(|p| only.is_none_or(|o| o.contains(p)))
             .collect();
+        let elsewhere = defined(st, &shorts);
         for paper in papers {
-            let mut of = Self::meanings_in(st, &paper, Some(&shorts));
+            let mut of = Self::meanings_in(st, &paper, &elsewhere);
             if let Some(g) = given.get(&paper) {
                 of = with_given(of, g);
             }
