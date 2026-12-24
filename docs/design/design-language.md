@@ -701,7 +701,8 @@ The founder's report: pasting the link of a paper did nothing useful, and a DOI 
 1. **One field for both.** A web address, a paper's page, a DOI bare, with `doi:` or as a doi.org link: the person does not say which. A paper's page leads to its PDF by itself where the page names it.
 2. **The dialog stays until the paper is here.** It says what is under way (*Finding the paper*, *Downloading the PDF*) and, once known, the title and authors; then it closes and the paper opens. *Cancel* and Esc work at any time.
 3. **What goes wrong is said there, in plain words, with the way on.** One sentence says what happened and what can be done (not a PDF, refused, nothing there, no answer, no free copy known, DOI unknown), never a code; what was typed stays to be corrected. Where a page exists, *Open the page in the browser* stands under it. There is no way around a paywall and no hint of one.
-4. **A DOI needs the online sources.** While they are off, the dialog says what is asked and of whom, and its button becomes *Allow and download*. While the app is air-gapped it only says so.
+4. **A DOI needs the online sources.** While they are off, the dialog says what is asked and of whom, and its button becomes *Allow and download*.
+5. **Air-gapped means nothing is downloaded**, by DOI or by address: the dialog only says so, and the host refuses the download itself.
 
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:

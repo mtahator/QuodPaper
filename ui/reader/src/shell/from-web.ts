@@ -24,7 +24,7 @@ function decoded(link: string): string {
 }
 
 /** Kinds of failure the window has words for: `web.why.<kind>`. */
-const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "network_off", "copy_failed"] as const;
+const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "network_off", "copy_failed", "air_gapped"] as const;
 export type Why = (typeof KINDS)[number];
 
 /** The kind of a failure of the host (`{ kind, message }`) or of an engine; null for any other. */

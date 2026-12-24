@@ -45,7 +45,7 @@ const en = {
   "web.why.source_failed": "The scholarly sources did not answer. Check your connection and try again.",
   "web.why.network_off": "Online sources are turned off in Settings.",
   "web.why.copy_failed": "A free PDF is known, but its website did not give it to the app. You can download it in the browser and use Add PDF.",
-  "web.why.air_gapped": "The app is air-gapped in Settings, so it cannot look up a DOI.",
+  "web.why.air_gapped": "The app is air-gapped in Settings, so nothing is downloaded from the web.",
   "library.drop_here": "Drop PDFs to add them",
   "library.not_added_one": "{name} was not added ({why}).",
   "library.not_added": "{n} files were not added: {list}.",

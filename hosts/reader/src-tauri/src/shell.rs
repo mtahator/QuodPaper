@@ -6,10 +6,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ep_bus::Bus;
+use ep_bus::{Bus, Envelope};
 use ep_text::{ids, webpage};
 use ep_types::Hash;
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
 use crate::{AppState, curl};
@@ -98,7 +99,7 @@ pub fn downloads_dir() -> PathBuf {
 /// Why nothing was downloaded: `kind` is what the window has words for.
 #[derive(Debug, Serialize)]
 pub struct NoDownload {
-    /// `bad_address`, `not_pdf`, `refused`, `missing`, `no_answer`, `too_large` or `failed`.
+    /// `air_gapped`, `bad_address`, `not_pdf`, `refused`, `missing`, `no_answer`, `too_large` or `failed`.
     kind: &'static str,
     /// The same with its details.
     message: String,
@@ -137,14 +138,29 @@ const PAGE: u64 = 4 << 20;
 /// Download a PDF from a web address the user gave (P1.M2.SH.7) with the system `curl`
 /// (http and https only, at most 200 MB, 2 minutes). An address of a paper's page leads to the
 /// PDF that page names. Returns the downloaded file's path; the window then adds it to the library
-/// with the address kept as its source.
+/// with the address kept as its source. While the app is air-gapped nothing is asked.
 #[tauri::command]
 pub async fn download_pdf(state: State<'_, AppState>, url: String) -> Result<String, NoDownload> {
     let bus = state.bus.clone();
+    if air_gapped(&bus).await {
+        return Err(NoDownload::new(
+            "air_gapped",
+            "the app is air-gapped: nothing is downloaded",
+        ));
+    }
     tauri::async_runtime::spawn_blocking(move || pdf_from(&bus, url.trim(), "=https,http"))
         .await
         .map_err(|e| e.to_string())?
         .map(|file| file.display().to_string())
+}
+
+/// The person keeps the whole app off the network. Not known counts as yes.
+async fn air_gapped(bus: &Bus) -> bool {
+    bus.call(Envelope::new("knowledge.network_setting", Value::Null))
+        .await
+        .ok()
+        .and_then(|v| v.get("air_gapped").and_then(Value::as_bool))
+        .unwrap_or(true)
 }
 
 fn pdf_from(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDownload> {
@@ -298,6 +314,12 @@ mod tests {
             }
         });
         at
+    }
+
+    #[test]
+    fn not_knowing_whether_the_app_is_air_gapped_counts_as_yes() {
+        let bus = Bus::default();
+        assert!(tauri::async_runtime::block_on(air_gapped(&bus)));
     }
 
     #[test]
