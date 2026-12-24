@@ -4,7 +4,7 @@
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
+import { type MenuItem, copyTextLater, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
@@ -469,22 +469,22 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (kind === "figure" && canLook()) ai.push({ label: t("look.action"), icon: "eye", run: () => void lookAt(thing) });
     const own = kind === "paragraph" ? null : o.text;
     const picture: MenuItem = { label: t("intel.copy_image"), icon: "image", run: () => copied(copyPart(file, o.rect), "") };
-    const text: MenuItem = { label: t("intel.copy_text"), icon: "copy", run: () => void textOf(o.rect, own).then(copyText).catch(() => showToast(t("intel.copy_failed"))) };
+    const text: MenuItem = { label: t("intel.copy_text"), icon: "copy", run: () => copied(copyTextLater(textOf(o.rect, own)), t("intel.copied_text")) };
     const copy: MenuItem[] = [];
     if (kind === "figure") {
       copy.push(picture);
       if (o.text) copy.push({ label: t("intel.copy_caption"), icon: "copy", run: () => copyText(o.text ?? "") });
     } else if (kind === "table") {
       copy.push({ label: t("intel.open_table"), icon: "table", run: () => void setTableOpen({ file, object: o, ask: false }) });
-      copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copied(bus("document.table", { file, object: ref }).then((tb) => navigator.clipboard.writeText(tb.csv)), t("intel.copied_csv")) });
+      copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copied(copyTextLater(bus("document.table", { file, object: ref }).then((tb) => tb.csv)), t("intel.copied_csv")) });
       copy.push(picture);
     } else if (kind === "equation") {
-      const latex = async (): Promise<void> => {
+      const latex = async (): Promise<string> => {
         const e = await bus("document.equation", { file, object: ref });
         if (!e.latex) throw new Error("no LaTeX");
-        await navigator.clipboard.writeText(e.latex);
+        return e.latex;
       };
-      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copied(latex(), t("intel.copied_latex")) });
+      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copied(copyTextLater(latex()), t("intel.copied_latex")) });
       copy.push(text, picture);
     } else {
       copy.push(text);
@@ -543,7 +543,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const thing: ExplainThing = { ...base, y: rect.y0, at: onScreen(page, rect), title: t("explain.here"), kind: "here", rect };
       items.push({ label: t("explain.what.here"), icon: "sparkles", run: () => void explain(thing) }, { separator: true });
     }
-    items.push({ label: t("intel.copy_text"), icon: "copy", run: () => void textOf({ page: n, ...rect }).then(copyText).catch(() => showToast(t("intel.copy_failed"))) });
+    items.push({ label: t("intel.copy_text"), icon: "copy", run: () => copied(copyTextLater(textOf({ page: n, ...rect })), t("intel.copied_text")) });
     items.push({ label: t("intel.copy_page"), icon: "image", run: () => copied(copyPart(props.paper.file, { page: n, x0: 0, y0: 0, x1: size?.width ?? 1, y1: size?.height ?? 1 }), "") });
     openMenu(t("intel.page_menu"), items, at);
   };

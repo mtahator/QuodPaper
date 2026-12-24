@@ -23,11 +23,11 @@ await suite("macos", async (t) => {
     const tips = await s.js(`[...document.querySelectorAll("[data-tip]")].map((e) => e.dataset.tip).join(" | ")`);
     check("shortcuts_are_shown_as_on_a_mac", /⌘/.test(tips) && !/Ctrl/.test(tips), { tips });
 
-    // The clipboard, also without a click a moment before (an answer that comes back first).
+    // The clipboard: a text, and a picture that comes after the click (as in ui/kit clipboard.ts).
     await s.js(`navigator.clipboard.writeText("quod erat")`);
     check("text_is_copied", run("/usr/bin/pbpaste") === "quod erat", { got: run("/usr/bin/pbpaste") });
     const wrote = await s.js(`(async () => { const c = document.createElement("canvas"); c.width = c.height = 8; c.getContext("2d").fillRect(0, 0, 8, 8);
-      const blob = await new Promise((r) => c.toBlob(r)); await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); return true; })()`);
+      const later = new Promise((r) => setTimeout(() => c.toBlob(r), 1500)); await navigator.clipboard.write([new ClipboardItem({ "image/png": later })]); return true; })()`);
     const info = run("/usr/bin/osascript", "-e", "clipboard info");
     check("a_picture_is_copied", wrote === true && /PNG/i.test(info), { wrote, info });
 
@@ -48,7 +48,7 @@ await suite("macos", async (t) => {
     check("cmd_w_closes_a_tab", (await s.until(`${tabs} === ${before} - 1`, 5000)) !== null, { before, after: await s.js(tabs) });
 
     // The system's print sheet comes up over the window (nothing is sent), and the app goes on.
-    const hash = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => (p.papers ?? p)[0].file)`);
+    const hash = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => p[0].file.hash)`);
     const printed = await s.js(`window.__TAURI_INTERNALS__.invoke("print_paper", { hash: ${JSON.stringify(hash)} }).then(() => "asked")`);
     await sleep(3000);
     await s.shot("macos-print.png");

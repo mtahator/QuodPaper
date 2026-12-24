@@ -36,8 +36,11 @@ export const asCmd = (modifiers = 0) => (modifiers & 2 ? (modifiers & ~2) | 4 : 
 // Errors of the page since the last question, kept by the page itself.
 const LISTEN = `(() => {
   if (window.__test) return true;
-  const T = (window.__test = { done: {}, events: [] });
-  addEventListener("error", (e) => T.events.push(["exception", String(e.error?.stack ?? e.message)]));
+  // As DevTools gives a value: an element is an empty object.
+  const json = (v) => { try { return JSON.stringify(v); } catch { return "{}"; } };
+  const T = (window.__test = { done: {}, events: [], json });
+  // (DevTools does not count the notice of an observer that is told again in the next frame.)
+  addEventListener("error", (e) => /^ResizeObserver loop/.test(e.message) || T.events.push(["exception", String(e.error?.stack ?? e.message)]));
   addEventListener("unhandledrejection", (e) => T.events.push(["exception", String(e.reason?.stack ?? e.reason?.message ?? e.reason)]));
   for (const type of ["error", "warn"]) {
     const was = console[type].bind(console);
@@ -45,6 +48,15 @@ const LISTEN = `(() => {
   }
   return true;
 })()`;
+
+/** One expression, not statements (those can only be run, and their last value taken). */
+const isExpression = (js) => {
+  try {
+    return !!new Function(`return async () => (${js.trim().replace(/;$/, "")}\n);`);
+  } catch {
+    return false;
+  }
+};
 
 /** Connect to the app's test port; `null` while nothing answers. */
 export async function connectWebKit(port, onEvent) {
@@ -71,18 +83,20 @@ export async function connectWebKit(port, onEvent) {
   };
   const evaluate = async ({ expression }) => {
     await value(LISTEN);
+    if (!isExpression(expression)) return { result: { result: { value: await ask({ eval: expression }) } } };
     const n = ++id;
     // The value may be a promise: the page keeps what became of it, and is asked for it.
     const started = await value(
-      `(() => { (async () => (${expression.trim().replace(/;$/, "")}))().then((v) => (__test.done[${n}] = { v }), (e) => (__test.done[${n}] = { e: String(e?.stack ?? e?.message ?? JSON.stringify(e) ?? e) })); return "started"; })()`,
+      `(() => { (async () => (${expression.trim().replace(/;$/, "")}\n))().then((v) => (__test.done[${n}] = { v: __test.json(v) }), (e) => (__test.done[${n}] = { e: String(e?.stack ?? e?.message ?? JSON.stringify(e) ?? e) })); return "started"; })()`,
     );
-    if (started !== "started") return { result: { result: { value: await ask({ eval: expression }) } } };
-    for (;;) {
+    if (started !== "started") throw new Error(`the page did not take: ${expression.slice(0, 200)}`);
+    for (let end = Date.now() + 180_000; ; ) {
       const said = await value(`(() => { const d = __test.done[${n}]; if (!d) return null; delete __test.done[${n}]; return { ...d, events: __test.events.splice(0) }; })()`);
       if (said) {
         tell(said.events);
-        return said.e === undefined ? { result: { result: { value: said.v } } } : { result: { exceptionDetails: { text: said.e } } };
+        return said.e === undefined ? { result: { result: { value: said.v === undefined ? undefined : JSON.parse(said.v) } } } : { result: { exceptionDetails: { text: said.e } } };
       }
+      if (Date.now() > end) throw new Error(`no answer in three minutes: ${expression.slice(0, 200)}`);
       await sleep(15);
     }
   };
@@ -143,6 +157,8 @@ export async function connectWebKit(port, onEvent) {
       const f = methods[method];
       return f ? await f(params) : { error: { message: `${method} is not known on this system` } };
     } catch (e) {
+      // A suite does not look at what a click answers.
+      if (method.startsWith("Input.")) tell([["exception", `${method}: ${e?.message ?? e}`]]);
       return { error: { message: String(e?.message ?? e) } };
     }
   };
