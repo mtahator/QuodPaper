@@ -1,4 +1,4 @@
-# Every check of a change: Windows in full, Linux with its packages, macOS compile and core tests.
+# Every check of a change: Windows in full, Linux and macOS with their packages.
 name: ci
 
 on:
@@ -142,7 +142,10 @@ jobs:
       - name: keyring
         run: |
           sudo apt-get install -y gnome-keyring dbus
-          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets; cargo test -p ep-os-unix -- --ignored'
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets; cargo test -p ep-os-linux -- --ignored'
+      # The desktop's print dialog, printing to a file.
+      - name: print dialog
+        run: xvfb-run -a cargo test -p ep-os-linux --features print --test print
       - name: app
         run: cargo build -p ep-reader
       - name: self-test (opens a paper, prepares it, exits)
@@ -163,6 +166,102 @@ jobs:
       - name: command line and MCP server
         run: cargo xtask tools
 
+  macos:
+    name: macos (engines, app, end-to-end)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: ui build
+        run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
+      - name: end-to-end harness
+        run: node --test e2e/tests/*.test.mjs
+      - name: natives and models (macOS)
+        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-metal && cargo xtask fetch-models
+      - name: lint
+        run: cargo clippy --workspace --all-targets --features ep-reader/test-port -- -D warnings
+      # A small language model, so that llama.cpp is run and not only started.
+      - uses: actions/cache@v4
+        id: model
+        with:
+          path: ~/models
+          key: qwen3-1.7b-q4-b139949c
+      - name: language model for the tests
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/models && cd ~/models
+          curl -fsSL --retry 3 -o Qwen3-1.7B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf
+          echo "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897  Qwen3-1.7B-Q4_K_M.gguf" | shasum -a 256 -c
+      # Everything was fetched above: a test that finds a library missing fails here.
+      - name: tests
+        env:
+          EP_TEST_REQUIRE: 1
+        run: cargo test --workspace --no-fail-fast
+      - name: a language model answers
+        run: EP_LLM_DIR=~/models cargo test -p ep-inference --test conformance live_llamacpp_sidecar -- --nocapture
+      - name: keychain
+        run: cargo test -p ep-os-macos -- --ignored
+      # Tauri leaves out how the image looks in Finder when it sees CI.
+      - name: package (.dmg)
+        run: env -u CI pnpm --filter @quodpaper/reader-host bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-dmg
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - name: installed app
+        run: bash .github/scripts/check-dmg.sh target/release/bundle/dmg/*.dmg fixtures/documents/product-manual.pdf
+      - name: command line and MCP server
+        run: cargo xtask tools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools-macos
+          path: target/tools/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/cache@v4
+        with:
+          path: .fixtures/papers
+          key: papers-${{ hashFiles('fixtures/papers.toml') }}
+      - name: papers of the end-to-end suites
+        run: cargo xtask fetch-fixtures arxiv-2111.12066v2 plos-pone-0232683
+      # WebKit has no DevTools protocol: this build, which nobody gets, has a port for the suites.
+      - name: app for the end-to-end suites
+        run: pnpm --filter @quodpaper/reader-host tauri build --features test-port --bundles app
+      - name: end-to-end (reading, pages, selection, annotations, macOS)
+        run: |
+          swift .github/scripts/screen.swift
+          app=target/release/bundle/macos/QuodPaper.app/Contents/MacOS/quodpaper-reader failed=""
+          export EP_KEYSTORE=memory
+          for s in reader pages selection annotations; do
+            node "e2e/$s.mjs" $app "$RUNNER_TEMP/e2e" "$RUNNER_TEMP/e2e/out" || failed="$failed $s"
+          done
+          EP_LLM_DIR=~/models node e2e/macos.mjs $app "$RUNNER_TEMP/e2e" "$RUNNER_TEMP/e2e/out" || failed="$failed macos"
+          [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots-macos
+          path: ${{ runner.temp }}/e2e/out
+          if-no-files-found: ignore
+
+  macos-newest:
+    name: macos (package on the newest macOS)
+    needs: macos
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: reader-dmg
+          path: dmg
+      - name: installed app
+        run: bash .github/scripts/check-dmg.sh dmg/*.dmg fixtures/documents/product-manual.pdf
+
   portability:
     name: macos (compile + core tests)
     strategy:
@@ -173,7 +272,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      # The Reader host is Windows-only until the port stage (ADR-002); everything else must compile.
+      # Quick, before the macOS job above is done.
       - name: compile
         run: cargo check --workspace --all-targets --exclude ep-reader
       - name: tests (contracts, cores, tooling)

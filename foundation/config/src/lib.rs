@@ -19,14 +19,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Where an installed app keeps its own files (native libraries, models), given the executable's
-/// folder: that folder (Windows installer), and the package's `../lib/<PRODUCT>` (where Linux
-/// `.deb` and `AppImage` bundles put them, plan C11). Only folders that exist are returned.
+/// folder: that folder (Windows installer), the package's `../lib/<PRODUCT>` (where Linux `.deb`
+/// and `AppImage` bundles put them, plan C11), and `../Resources` (inside a Mac's `.app`). Only folders that exist are returned.
 #[must_use]
 pub fn installed_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     let beside = exe_dir.to_path_buf();
-    let lib = exe_dir.parent().map(|u| u.join("lib").join(PRODUCT));
+    let packaged = exe_dir
+        .parent()
+        .map(|p| [p.join("lib").join(PRODUCT), p.join("Resources")]);
     std::iter::once(beside)
-        .chain(lib)
+        .chain(packaged.into_iter().flatten())
         .filter(|d| d.is_dir())
         .collect()
 }
@@ -195,6 +197,12 @@ mod tests {
         assert_eq!(installed_dirs(&bin), vec![bin.clone()]);
         std::fs::create_dir_all(&lib).unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(installed_dirs(&bin), vec![bin, lib]);
+        let mac = d.path().join("QuodPaper.app/Contents");
+        let (bin, resources) = (mac.join("MacOS"), mac.join("Resources"));
+        for f in [&bin, &resources] {
+            std::fs::create_dir_all(f).unwrap_or_else(|e| unreachable!("{e}"));
+        }
+        assert_eq!(installed_dirs(&bin), vec![bin, resources]);
     }
     use super::*;
     use serde::Deserialize;

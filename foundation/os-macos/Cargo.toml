@@ -1,0 +1,39 @@
+[package]
+name = "ep-os-macos"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "macOS adapters of the ep-os ports: folders, Finder and printing, machine, Keychain"
+
+[features]
+# Mouse and keys for the end-to-end suites; never in a released app.
+test-input = ["objc2-app-kit/NSEvent", "objc2-app-kit/NSGraphicsContext", "objc2-app-kit/NSView", "objc2-foundation/NSGeometry", "objc2-foundation/NSProcessInfo"]
+
+[dependencies]
+ep-os = { path = "../os" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ep-os-unix = { path = "../os-unix" }
+# The Keychain.
+security-framework = "3.7.0"
+# The print dialog; all but the PDF kit are already in the tree through Tauri.
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+objc2-pdf-kit = { version = "0.3.2", default-features = false, features = ["std", "PDFDocument", "objc2-app-kit"] }
+
+# Boundary crate: `unsafe` is denied (not forbidden) so that each system call can be allowed one
+# item at a time, with a SAFETY comment. Everything else matches the workspace lints.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"

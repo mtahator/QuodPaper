@@ -10,6 +10,10 @@ description = "QuodPaper: the Tauri host (engine builder, bus bridge, blob proto
 name = "quodpaper-reader"
 path = "src/main.rs"
 
+[features]
+# The end-to-end suites' way in where the web view has no DevTools protocol (macOS); never released.
+test-port = ["ep-app/test-port"]
+
 [build-dependencies]
 tauri-build = { version = "=2.7.4", features = [] }
 
@@ -36,11 +40,16 @@ tracing.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+ep-config = { path = "../../../foundation/config" }
+ep-os-macos = { path = "../../../foundation/os-macos" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ep-os-linux = { path = "../../../foundation/os-linux", features = ["print"] }
+gtk = "0.18.2"
+
 [target.'cfg(windows)'.dependencies]
 ep-os-windows = { path = "../../../foundation/os-windows" }
-
-[target.'cfg(unix)'.dependencies]
-ep-os-unix = { path = "../../../foundation/os-unix" }
 
 [dev-dependencies]
 tempfile.workspace = true

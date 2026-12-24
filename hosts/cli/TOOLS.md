@@ -10,6 +10,9 @@ nothing installed.
 
 Keep the files of this folder together: the programs load PDFium from beside them.
 
+On macOS (Apple Silicon) the programs are not notarised by Apple yet. If macOS refuses to run them, take
+the download mark off the folder once: `xattr -dr com.apple.quarantine <folder>`.
+
 ```
 ep commands                 # what there is
 ep import paper.pdf         # add a paper to the default library

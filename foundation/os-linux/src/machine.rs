@@ -37,9 +37,9 @@ fn read_batteries(root: &Path) -> Vec<(String, String)> {
 
 /// The machine, as Linux reports it.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct UnixMachine;
+pub struct LinuxMachine;
 
-impl Machine for UnixMachine {
+impl Machine for LinuxMachine {
     fn graphics_used(&self) -> Option<u64> {
         None
     }

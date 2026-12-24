@@ -45,3 +45,7 @@ ElectroChat 2.5 runs models with vLLM inside WSL: 60–90 s to start (77.6 s mea
 - **Why:** asked for 22 numbers in papers, LFM2.5-1.2B got none right and 15 wrong; Qwen3-4B got 19 right and 3 wrong (`docs/accuracy.md`).
 - **Cost, on the processor:** 35 to 46 s an answer instead of 12 to 28, and 4.8 GB of memory for the whole app instead of 2.4. Not tested on a computer with 8 GB. A model slower than 3 tokens a second twice in a row still gives way to the next, smaller one.
 - The user's own order is never changed. With LFM no longer suggested first, its licence question matters only to people who choose it.
+
+## Addition, 2026-12-24 (macOS)
+- llama.cpp's own macOS build is the backend `metal`; with the graphics turned off the same build runs on the processor.
+- Apple's graphics use the computer's memory. It is counted once when a model is suggested, and how much is really free is asked of the system (`docs/design/macos-2026-12-24.md` §3).

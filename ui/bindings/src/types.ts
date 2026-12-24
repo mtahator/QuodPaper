@@ -2030,7 +2030,7 @@ export interface LlmAtOnceRequest {
 }
 
 /** The llama.cpp build in use. */
-export type LlmBackend = "cuda" | "vulkan" | "cpu" | "none";
+export type LlmBackend = "cuda" | "vulkan" | "metal" | "cpu" | "none";
 
 /** Input of `inference.check_server_model`. */
 export interface LlmCheckServerModel {
@@ -3692,6 +3692,18 @@ export interface PrepareRequest {
   file: BlobRef;
   /** Pages to do first (the ones in view). */
   first_pages?: number[];
+}
+
+/** Input of `document.print_copy`. */
+export interface PrintCopy {
+  /** With the paper's annotations as they are now, saved into the PDF or not. */
+  annotations?: boolean;
+  /** Its PDF. */
+  file: BlobRef;
+  /** 1-based pages, in the order they are printed (empty: all). */
+  pages?: number[];
+  /** The paper. */
+  paper: PaperId;
 }
 
 /**

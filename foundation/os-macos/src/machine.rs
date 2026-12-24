@@ -1,0 +1,130 @@
+//! Memory and battery of a Mac, from the system's own tools (`sysctl`, `vm_stat`, `pmset`), which are
+//! always there. What they say is read by plain functions, tested on every system.
+
+use ep_os::Machine;
+
+/// The memory other programs leave, in bytes, from what `vm_stat` says and all of the memory: as
+/// Activity Monitor counts it, all but the memory of apps, wired memory and compressed memory. Files
+/// kept in memory count as free: the system gives that up when asked.
+#[must_use]
+pub fn memory_free(vm_stat: &str, total: u64) -> Option<u64> {
+    let page: u64 = vm_stat
+        .split_once("page size of ")?
+        .1
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let pages = |name: &str| -> Option<u64> {
+        let line = vm_stat.lines().find(|l| l.starts_with(name))?;
+        line.rsplit(':')
+            .next()?
+            .trim()
+            .trim_end_matches('.')
+            .parse()
+            .ok()
+    };
+    let apps = pages("Anonymous pages:")?.saturating_sub(pages("Pages purgeable:")?);
+    let used = apps + pages("Pages wired down:")? + pages("Pages occupied by compressor:")?;
+    Some(total.saturating_sub(used * page))
+}
+
+/// Low on power from what `pmset -g batt` says: `None` without a battery, `Some(true)` when the Mac
+/// runs on it and less than half is left.
+#[must_use]
+pub fn battery_low(pmset: &str) -> Option<bool> {
+    let battery = pmset.lines().find(|l| l.contains("InternalBattery"))?;
+    let (before, _) = battery.split_once('%')?;
+    let left: u32 = before.split_whitespace().next_back()?.parse().ok()?;
+    Some(pmset.contains("'Battery Power'") && left < 50)
+}
+
+/// The machine, as macOS reports it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MacMachine;
+
+/// What a tool of the system says.
+fn said(program: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+impl Machine for MacMachine {
+    fn graphics_used(&self) -> Option<u64> {
+        None
+    }
+    fn low_on_power(&self) -> Option<bool> {
+        battery_low(&said("/usr/bin/pmset", &["-g", "batt"])?)
+    }
+    fn memory(&self) -> Option<u64> {
+        said("/usr/sbin/sysctl", &["-n", "hw.memsize"])?
+            .trim()
+            .parse()
+            .ok()
+    }
+    fn memory_free(&self) -> Option<u64> {
+        memory_free(&said("/usr/bin/vm_stat", &[])?, self.memory()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VM_STAT: &str = "Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               11523.
+Pages active:                            171632.
+Pages inactive:                          168541.
+Pages speculative:                         2140.
+Pages throttled:                              0.
+Pages wired down:                        100000.
+Pages purgeable:                           5000.
+\"Translation faults\":                 123456789.
+File-backed pages:                       120000.
+Anonymous pages:                         205000.
+Pages stored in compressor:              300000.
+Pages occupied by compressor:            100000.
+";
+
+    #[test]
+    fn what_other_programs_leave_is_counted_as_activity_monitor_does() {
+        let total = 16 << 30;
+        // 200 000 of apps, 100 000 wired, 100 000 compressed.
+        assert_eq!(
+            memory_free(VM_STAT, total),
+            Some(total - 400_000 * 16_384),
+            "files in memory are not in the way"
+        );
+        assert_eq!(memory_free(VM_STAT, 1 << 30), Some(0));
+        assert_eq!(memory_free("something else", total), None);
+    }
+
+    #[test]
+    fn a_battery_is_low_when_the_mac_runs_on_it_and_half_is_gone() {
+        let said = |from: &str, left: &str| {
+            format!(
+                "Now drawing from '{from}'\n -InternalBattery-0 (id=1234)\t{left}%; discharging; 3:45 remaining present: true\n"
+            )
+        };
+        assert_eq!(battery_low(&said("Battery Power", "42")), Some(true));
+        assert_eq!(battery_low(&said("Battery Power", "85")), Some(false));
+        assert_eq!(battery_low(&said("AC Power", "12")), Some(false));
+        assert_eq!(battery_low("Now drawing from 'AC Power'\n"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_mac_says_how_much_memory_it_has_and_how_much_is_free() {
+        let all = MacMachine.memory().unwrap_or_default();
+        let free = MacMachine.memory_free().unwrap_or_default();
+        assert!(all >= 1 << 30, "{all}");
+        assert!(free > 0 && free < all, "{free} of {all}");
+    }
+}

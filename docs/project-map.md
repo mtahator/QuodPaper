@@ -56,7 +56,7 @@ tags: commit, push, hook, ci
 connects: #start #commands
 practice: release
 - Remote `mtahator/QuodPaper` (public, renamed from `electrolab`; the private `mtahator/QuodLab` is ADR-018), branch `main`. Never skip the hooks (`--no-verify`).
-- CI: Windows full, Ubuntu and macOS compile + core tests. A job "not acquired by a runner" is capacity: re-run it.
+- CI: Windows, Linux and macOS in full, each with its packages. A job "not acquired by a runner" is capacity: re-run it.
 - best: an installer comes only from committed code that passed every check — `test:a_release_stops_at_the_first_failure` `test:every_suite_is_part_of_a_release`
 - best: the product name lives in one place — `test:slug_and_templates`
 check: `cargo deny check` · `cargo xtask practices`
@@ -333,11 +333,15 @@ check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `
 tags: print, ctrl+p, dialog
 connects: #viewer #annotations
 practice: dialog fact
-- `ui/reader/src/shell/Print.tsx`: pages are drawn as images into a print-only layer, then the standard dialog. Never print the window.
-- The Windows "print" verb fails (the Reader is the default PDF app and registers only "open").
+- `ui/reader/src/shell/Print.tsx` asks for pages and annotations; `document.print_copy` (`engines/document/facade/src/annotations.rs`) makes the PDF to print in the render cache; `print_paper` in `hosts/reader/src-tauri/src/shell.rs` gives it to `system::print` of this system. The PDF itself is printed, never pictures of pages, never the window.
+- Windows, `hosts/reader/src-tauri/src/system/windows.rs`: a web view window with the PDF (`/print/<hash>`) and `window.print()`. The web view tells nobody when the dialog closes; it is seen as a second page inside the window (`windows_in` in `foundation/os-windows`). The window is ended later than it is hidden, so a job under way is not cut off.
+- macOS, `foundation/os-macos/src/print.rs`: PDFKit's sheet. Linux, `foundation/os-linux/src/print.rs` (feature `print`): GTK's Unix dialog, which the `gtk` crate leaves out; chosen pages are for the app to pick.
+- What failed before is in design language §17.9: the Windows "print" verb, pictures in a print-only layer (slow, empty sheets).
 - More print features are written down (design language §17.9) and not built until asked.
-- best: exactly the chosen pages are printed — `test:print_prints_the_chosen_pages`
-check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
+- best: exactly the chosen pages are printed, in the real dialog, and its window goes with it — `test:print_prints_the_chosen_pages` `test:the_print_window_goes_with_its_dialog` `test:the_app_goes_on_after_printing`
+- best: what is printed is the PDF with the marks as they are now, or with none, and printing changes neither the paper nor what is saved — `test:a_print_copy_holds_the_chosen_pages`
+- best: the Linux dialog prints the PDF itself — `test:the_dialogs_ranges_are_pages`
+check: `node e2e/library.mjs <reader.exe> <scratch> <out>` · on Linux `xvfb-run -a cargo test -p ep-os-linux --features print --test print`
 
 ## #library Library
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
@@ -433,24 +437,43 @@ practice: engine
 - best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
 check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`) · `node e2e/meanings.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-knowledge --test meanings` · `cargo test -p ep-text meanings`
 
-## #linux Linux (C11)
-tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
-connects: #library-files
+## #systems Windows, Linux and macOS
+tags: windows, linux, macos, mac, unix, port, system, platform, adapter, cfg, os-windows, os-linux, os-macos, os-unix, bundle, installer, self-test
+connects: #linux #macos #library-files #harness
 practice: engine
-- `foundation/os-unix`: XDG folders (`XdgDirs`), children in their own process group, ended with the app (`GroupSpawner`: `process_group`, `PR_SET_PDEATHSIG`, `killpg`), `xdg-open`/`lp` (`XdgShell`), battery from `/sys/class/power_supply` (`UnixMachine`). The hosts use them on Unix.
-- Installed files: `ep_config::installed_dirs` (beside the executable, or `../lib/<product>` where `.deb`/AppImage bundles put them); PDFium, ONNX Runtime, llama.cpp and the bundled models are looked for there.
-- Bundles: `hosts/reader/src-tauri/tauri.linux.conf.json` (`.deb`, `.AppImage`, PNG icons, Linux libraries). Natives: `natives.toml` entries per `os`; `fetch-natives` takes only this system's, and unpacks zips with `unzip` on Linux.
-- `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI job `linux` runs it under `xvfb-run`.
-- One place maps Ctrl/Cmd: `primary(e)` in `ui/kit/src/keymap.ts`.
+- One app on three systems, grown together (ADR-002, addition of 2026-12-24). What differs has one place for each system, with the same names in each:
+  `foundation/os-<system>` (folders, memory and battery, keys, opening, the print dialog), `hosts/app/src/system/<system>.rs` (which of them the hosts use), `hosts/reader/src-tauri/src/system/<system>.rs` (the window: menu, events), `hosts/reader/src-tauri/tauri.<system>.conf.json` (the package; `tauri.conf.json` holds what all share), `hosts/reader/src-tauri/<system>/` (images and package files), `.github/scripts/check-*` and one job each in `ci.yml` and `release.yml`.
+- `foundation/os-unix` holds only what Linux and macOS truly share: children in a process group that ends with the app (`GroupSpawner`).
+- Outside these places no code names a system: `cargo xtask arch-check` looks (`xtask/src/os_scan.rs`). The interface asks `IS_MAC` in `ui/kit/src/platform.ts` only.
+- Copying something that is fetched first goes through `ui/kit/src/clipboard.ts`: WebKit (macOS, Linux) allows it only when the write starts in the click itself.
+- Installed files: `ep_config::installed_dirs` (beside the program, `../lib/<product>` on Linux, `../Resources` on a Mac). Natives: `natives.toml`, entries per `os`; `fetch-natives` takes only this system's.
+- `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI runs it on each system.
+- best: an installed app's files are found where each system puts them — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
+check: `cargo xtask arch-check` · `cargo test -p ep-config -p ep-app` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
+
+## #linux Linux (C11)
+tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, xvfb, keyring, natives
+connects: #systems #library-files
+practice: engine
+- `foundation/os-linux`: XDG folders (`XdgDirs`), `xdg-open` (`XdgShell`), memory and battery from `/proc` and `/sys` (`LinuxMachine`), keys (`SecretStore`, `keyring.rs`): the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2). Children: `foundation/os-unix`, ended by the kernel with the app (`PR_SET_PDEATHSIG`).
+- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
 - best: folders follow the XDG rules — `test:folders_follow_the_xdg_rules`
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
-- best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
-check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
-- Keys of model servers: `SecretStore` (`foundation/os-unix/src/secrets.rs`), the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2).
-- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
 - best: a key without a keyring is held in memory, never in a file — `test:without_a_keyring_a_key_is_held_until_the_app_closes`
 - best: a key is kept in a real keyring (CI starts one) — `test:a_key_is_kept_in_the_keyring`
-- best: a key that will not last is said so — `test:a_key_that_will_not_last_is_said_so`
+check: `cargo test -p ep-os-unix -p ep-os-linux` (on Linux) · `cargo check -p ep-os-linux --target x86_64-unknown-linux-gnu`
+
+## #macos macOS
+tags: macos, mac, apple silicon, metal, dmg, keychain, gatekeeper, codesign, webkit, test-port, cmd, finder, pdfkit
+connects: #systems #linux #harness
+practice: engine
+- Design and results: `docs/design/macos-2026-12-24.md`. Apple Silicon, macOS 14 or later.
+- `foundation/os-macos`: folders of `~/Library` (`MacDirs`), memory that is really free and battery (`MacMachine`), the Keychain (`Keychain`), `open` (`MacShell`) and the print sheet (`print`). Children: `foundation/os-unix`; a shell on a pipe ends them however the app ends.
+- Local models: llama.cpp's Metal build. The graphics use the computer's memory, so it is counted once (`shares_memory`, `Machine::memory_free`).
+- Shortcuts: `primary(e)` is Cmd on a Mac; `shortcut()` and `tip()` of `ui/kit/src/platform.ts` write them the Mac way.
+- WebKit has no DevTools protocol: a build with the feature `test-port` (never released) answers the suites (`hosts/reader/src-tauri/src/test_port.rs`, `e2e/lib/webkit.mjs`).
+- best: shortcuts are written the way each system writes them — `test:shortcuts_are_written_the_way_of_each_system`
+check: on a Mac: `cargo test -p ep-os-unix -p ep-os-macos` · `bash .github/scripts/check-dmg.sh <dmg> <pdf>` · `node e2e/macos.mjs …`; elsewhere: `cargo check -p ep-os-macos --target aarch64-apple-darwin`
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours

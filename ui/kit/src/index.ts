@@ -23,12 +23,14 @@ export {
   showToast,
 } from "./components";
 export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, RunState, SegmentedProps } from "./components";
+export { copyPictureLater, copyTextLater } from "./clipboard";
 export { ICONS } from "./icons";
 export type { IconName } from "./icons";
 export { t } from "./i18n";
 export type { MessageKey } from "./i18n";
 export { bind, chord, fieldKeeps, installKeymap, isTextField, primary } from "./keymap";
 export type { KeyLike } from "./keymap";
+export { IS_MAC, keyParts, shortcut, tip } from "./platform";
 export { AS_TEXT, kept, oneOf } from "./kept";
 export type { Codec, Kept } from "./kept";
 export { followPointer } from "./drag";

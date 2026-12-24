@@ -84,10 +84,10 @@ pub async fn call(
         );
     }
     head.push_str("\r\n");
+    // In one piece: a server that answers from the head alone may be gone before a second one, and
+    // on macOS its answer is then lost.
+    head.push_str(body.unwrap_or_default());
     stream.write_all(head.as_bytes()).await?;
-    if let Some(b) = body {
-        stream.write_all(b.as_bytes()).await?;
-    }
     stream.flush().await?;
     let mut raw = Vec::new();
     let read = async {

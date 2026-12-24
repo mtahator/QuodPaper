@@ -404,6 +404,24 @@ impl PdfBackend for PdfiumBackend {
         self.draw(file, index, width_px, true)
     }
 
+    fn copy_pages(&self, file: &Path, pages: &[u32]) -> Result<Vec<u8>, BackendError> {
+        let (file, pages) = (file.to_path_buf(), pages.to_vec());
+        self.run(move |s| {
+            let mut out = s.pdfium.create_new_pdf().map_err(|e| internal(&e))?;
+            let doc = s.doc(&file)?;
+            let count = u32::try_from(doc.pages().len()).unwrap_or(0);
+            if let Some(bad) = pages.iter().find(|p| **p >= count) {
+                return Err(BackendError::BadPage(*bad));
+            }
+            // In one go: page by page, every page would get its own copy of the fonts.
+            let list: Vec<String> = pages.iter().map(|p| (p + 1).to_string()).collect();
+            out.pages_mut()
+                .copy_pages_from_document(doc, &list.join(","), 0)
+                .map_err(|e| internal(&e))?;
+            out.save_to_bytes().map_err(|e| internal(&e))
+        })
+    }
+
     fn outline(&self, file: &Path) -> Result<Vec<RawBookmark>, BackendError> {
         let file = file.to_path_buf();
         self.run(move |s| {

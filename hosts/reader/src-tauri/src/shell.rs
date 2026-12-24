@@ -1,5 +1,5 @@
 //! Window commands that hand things to the operating system (P1.M2.VW.6, P1.M2.SH.2, P1.M2.SH.5):
-//! open a link in the browser, open or print a paper with the user's usual app, and PDFs given
+//! open a link in the browser, open a paper with the user's usual app, the print dialog, and PDFs given
 //! to the app on the command line or by a second launch (double-click in Explorer).
 
 use std::io::Read;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
-use crate::{AppState, curl};
+use crate::{AppState, curl, system};
 
 /// PDF files among command-line arguments (the first argument is the program).
 pub fn pdf_args(args: &[String]) -> Vec<String> {
@@ -59,23 +59,42 @@ pub fn open_paper_externally(state: State<'_, AppState>, hash: String) -> Result
         .map_err(|e| e.to_string())
 }
 
-/// Print the paper with the user's usual PDF app.
+/// Show the system's print dialog for a paper, or for a copy of it made by `document.print_copy`.
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)]
-pub fn print_paper(state: State<'_, AppState>, hash: String) -> Result<(), String> {
-    let path = paper_path(&state, &hash)?;
-    // End-to-end checks set this so no real print job is sent; the file is still resolved.
-    if std::env::var_os("EP_PRINT_DRY_RUN").is_some() {
-        return Ok(());
-    }
-    state.shell.print(&path).map_err(|e| e.to_string())
+pub async fn print_paper(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    hash: String,
+    title: String,
+) -> Result<(), String> {
+    let hash: Hash = hash.parse().map_err(|_| "not a file hash".to_string())?;
+    let path = state
+        .document
+        .render_path(&hash)
+        .or_else(|| state.workspace.blob_path(&hash))
+        .ok_or_else(|| "the paper is not in the open library".to_string())?;
+    system::print(&app, system::Printed { path, hash, title })
 }
 
-/// PDFs waiting to be opened (given at start-up); taking them empties the list.
+/// PDFs waiting to be opened (given at start-up). The window takes them once, when it already
+/// listens for `open-files`.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn take_pending_files(state: State<'_, AppState>) -> Vec<String> {
-    std::mem::take(&mut *state.pending.lock())
+    state.pending.lock().take().unwrap_or_default()
+}
+
+/// Open PDFs in the window: they wait for it at start-up, and go to it later.
+pub fn open_files(app: &tauri::AppHandle, files: Vec<String>) {
+    if files.is_empty() {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if let Some(waiting) = &mut *state.pending.lock() {
+        waiting.extend(files);
+        return;
+    }
+    let _ = app.emit("open-files", files);
 }
 
 /// A second launch (e.g. double-clicking a PDF while the app runs): bring the window forward
@@ -86,9 +105,7 @@ pub fn on_second_instance(app: &tauri::AppHandle, args: &[String]) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
-    if !files.is_empty() {
-        let _ = app.emit("open-files", files);
-    }
+    open_files(app, files);
 }
 
 /// Where downloads wait until they are added to the library (emptied at start-up).

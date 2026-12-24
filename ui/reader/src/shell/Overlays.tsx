@@ -1,7 +1,7 @@
 // Command palette and keyboard-shortcut settings (P1.M2.SH.6), and a one-line prompt; built on
 // the kit's dialog (guideline §8).
 
-import { Button, Dialog, Icon, Kbd, chord, t } from "@quodpaper/kit";
+import { Button, Dialog, Icon, Kbd, chord, shortcut, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { type Action, actions, keysOf, setKeys } from "./actions";
@@ -89,7 +89,7 @@ export function KeymapSettings(props: { onClose: () => void }): JSX.Element {
                     <td>{a.title()}</td>
                     <td>
                       <button type="button" class="key-button" onClick={() => setCapturing(a.id)}>
-                        {capturing() === a.id ? t("keymap.press") : pretty(keysOf(a)) || "—"}
+                        {capturing() === a.id ? t("keymap.press") : shortcut(pretty(keysOf(a))) || "—"}
                       </button>
                     </td>
                     <td>

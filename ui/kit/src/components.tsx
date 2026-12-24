@@ -7,6 +7,7 @@ import { type Countdown, countdown } from "./countdown";
 import { dismissable } from "./dismiss";
 import { ICONS, type IconName } from "./icons";
 import { type Anchor, type Side, place } from "./place";
+import { shortcut, tip } from "./platform";
 
 // ---------------------------------------------------------------------------------- Icon -----
 
@@ -66,7 +67,7 @@ export function IconButton(props: IconButtonProps): JSX.Element {
       data-size={local.size ?? "md"}
       aria-label={local.label}
       aria-pressed={local.pressed === undefined ? undefined : local.pressed}
-      data-tip={local.shortcut ? `${local.label} (${local.shortcut})` : local.label}
+      data-tip={tip(local.label, local.shortcut)}
     >
       <Icon name={local.icon} size={local.size === "sm" ? 16 : 20} />
       <Show when={local.dot}>
@@ -168,7 +169,7 @@ export function Swatches(props: { label: string; colors: readonly string[]; valu
 
 /** A keyboard shortcut. */
 export function Kbd(props: { children: string }): JSX.Element {
-  return <kbd class="ep-kbd">{props.children}</kbd>;
+  return <kbd class="ep-kbd">{shortcut(props.children)}</kbd>;
 }
 
 // --------------------------------------------------------------------------- Containers -----
@@ -431,7 +432,7 @@ export function MenuHost(): JSX.Element {
                     <span class="ep-menu-icon">{it.checked && !it.choice ? <Icon name="check" size={16} /> : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
                     <span class="ep-menu-label">{it.label}</span>
                     <Show when={it.shortcut}>
-                      <span class="ep-menu-key">{it.shortcut}</span>
+                      {(keys) => <span class="ep-menu-key">{shortcut(keys())}</span>}
                     </Show>
                     <Show when={it.light}>{(light) => <RunDot state={light()} />}</Show>
                   </button>

@@ -2,7 +2,7 @@
 // or saved as a reference file. The citations are made by the Publishing engine.
 
 import type { Entry, Format, Source, Style } from "@quodpaper/bindings";
-import { AS_TEXT, Button, Dialog, type MessageKey, kept, oneOf, openMenu, showToast, t } from "@quodpaper/kit";
+import { AS_TEXT, Button, Dialog, type MessageKey, copyTextLater, kept, oneOf, openMenu, showToast, t } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { For, type JSX, Show, createEffect, createSignal, on } from "solid-js";
@@ -46,8 +46,7 @@ export function CiteSheet(props: { title: string; sources: Source[]; onClose: ()
   };
   const copyBibtex = async (): Promise<void> => {
     try {
-      const e = await bus("publishing.export", { sources: props.sources, format: "bibtex" });
-      await navigator.clipboard.writeText(e.text);
+      await copyTextLater(bus("publishing.export", { sources: props.sources, format: "bibtex" }).then((e) => e.text));
       showToast(t("cite.copied"));
     } catch (e) {
       setFailure(why(e));

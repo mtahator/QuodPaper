@@ -238,9 +238,10 @@ await suite("annotations", async (t) => {
     const overlap = await s.js(`(() => { const r = [...document.querySelectorAll(".pane.focused .margin-card")].map((c) => c.getBoundingClientRect()).sort((a, b) => a.top - b.top); return r.some((x, i) => i > 0 && x.top < r[i - 1].bottom); })()`);
     await s.key("m", { ctrl: true, shift: true });
     check("margin_view", cards >= 2 && overlap === false, { cards, overlap });
-    await s.key("h", { ctrl: true });
+    const hide = { ctrl: true, shift: s.mac }; // Cmd+H hides the app on a Mac
+    await s.key("h", hide);
     const hidden = await s.until(`document.querySelectorAll(".pane.focused .annot-layer g[data-annotation]").length === 0 && document.querySelector(".ep-status").textContent.includes("Annotations hidden") ? true : null`);
-    await s.key("h", { ctrl: true });
+    await s.key("h", hide);
     const shownAgain = await s.until(`document.querySelectorAll(".pane.focused .annot-layer g[data-annotation]").length > 0 ? true : null`);
     check("hide_marks", !!hidden && !!shownAgain, { hidden, shownAgain });
     await s.key("F11");

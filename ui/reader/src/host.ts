@@ -70,6 +70,11 @@ export function openPaperExternally(hash: string): Promise<void> {
   return invoke("open_paper_externally", { hash });
 }
 
+/** Show the system's print dialog for a paper, or for a copy made by `document.print_copy`. */
+export function printPdf(hash: string, title: string): Promise<void> {
+  return invoke("print_paper", { hash, title });
+}
+
 /** Download a PDF from a web address; returns the temporary file to import. */
 export function downloadPdf(url: string): Promise<string> {
   return invoke("download_pdf", { url });
@@ -83,6 +88,11 @@ export function takePendingFiles(): Promise<string[]> {
 /** PDFs handed over by a second launch (e.g. double-click in Explorer). */
 export function onOpenFiles(f: (paths: string[]) => void): Promise<() => void> {
   return listen<string[]>("open-files", (e) => f(e.payload));
+}
+
+/** Why something was not printed, when that shows only after the print dialog has closed. */
+export function onPrintFailed(f: (why: string) => void): Promise<() => void> {
+  return listen<string>("print-failed", (e) => f(e.payload));
 }
 
 /** Files dropped on the window. `over` tells whether something is being dragged over it. */

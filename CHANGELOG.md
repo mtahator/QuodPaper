@@ -4,6 +4,12 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Unreleased
 
+### Fixed
+- Printing is quick and shows the paper: the print dialog gets the PDF itself, with the chosen pages and
+  annotations, instead of a picture of each page. Before, the dialog came after seconds, its preview
+  stayed empty for longer, and some sheets were blank. On Linux the desktop's print dialog opens.
+- Printing with annotations no longer marks changes as saved in the PDF when they are not.
+
 ## 0.2.0-alpha (2026-12-24)
 
 ### Added
@@ -21,6 +27,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   is connected or is not, with the reason. Settings the model does not take are left out by themselves.
 - The chat's model button lists the models of your servers (a cloud) beside those of this computer
   (a laptop). Picking one there moves the chat alone; other work stays where it goes.
+- macOS: the app for Macs with Apple Silicon (macOS 14 or later), with the same engines, local models
+  on Apple's graphics, keys in the Keychain and Mac shortcuts. Added to this release on the same day.
 - The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.

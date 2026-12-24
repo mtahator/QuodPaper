@@ -1,6 +1,6 @@
 # Builds the installers for a version tag (v*) and publishes them as a GitHub pre-release.
-# Windows: NSIS installer (unsigned). Linux: .deb and .AppImage. Each with an archive of `ep` and
-# `ep-mcp`. macOS waits for the port (ADR-002).
+# Windows: NSIS installer (unsigned). Linux: .deb and .AppImage. macOS (Apple Silicon): .dmg, signed
+# ad hoc. Each with an archive of `ep` and `ep-mcp`.
 name: release
 
 on:
@@ -92,9 +92,39 @@ jobs:
             target/tools/*.tar.gz
           if-no-files-found: error
 
+  macos:
+    name: macos package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: ui
+        run: pnpm install --frozen-lockfile && pnpm --filter @quodpaper/reader-ui build
+      - name: natives and models
+        run: cargo xtask fetch-natives pdfium onnxruntime llama-cpp-metal && cargo xtask fetch-models
+      # Tauri leaves out how the image looks in Finder when it sees CI.
+      - name: package (.dmg, signed ad hoc)
+        run: env -u CI pnpm --filter @quodpaper/reader-host bundle
+      - name: installed app
+        run: bash .github/scripts/check-dmg.sh target/release/bundle/dmg/*.dmg fixtures/documents/product-manual.pdf
+      - name: command line and MCP server
+        run: cargo xtask tools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            target/release/bundle/dmg/*.dmg
+            target/tools/*.tar.gz
+          if-no-files-found: error
+
   publish:
     name: publish pre-release
-    needs: [checks, windows, linux]
+    needs: [checks, windows, linux, macos]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

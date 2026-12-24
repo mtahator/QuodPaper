@@ -842,3 +842,79 @@ async fn an_older_history_becomes_a_line() {
         .unwrap();
     assert_eq!(ids(&set), ["ep-a", "ep-b", "ep-c"]);
 }
+
+/// What is printed (design language §17.9): the chosen pages of the PDF itself, with the marks as
+/// they are now or without any; printing changes neither the paper nor what is saved in it.
+#[tokio::test]
+async fn a_print_copy_holds_the_chosen_pages() {
+    let (Some(env), Some(src)) = (setup(), fixture("arxiv-2111.12066v2.pdf")) else {
+        return;
+    };
+    let doc = Document::new(env.lib.clone(), None, Some(&env.lib.dir.join("cache"))).unwrap();
+    let file = add(&src, &env.lib);
+    let paper = new_paper();
+    list(&env.bus, paper, &file).await;
+    let copy = async |file: &BlobRef, pages: &[u32], annotations: bool| -> BlobRef {
+        let ask =
+            json!({ "paper": paper, "file": file, "pages": pages, "annotations": annotations });
+        call(&env.bus, "document.print_copy", ask).await.unwrap()
+    };
+    let open = |b: &BlobRef| {
+        assert_eq!(b.media_type, MediaType::pdf());
+        let path = doc.render_path(&b.hash).expect("in the render cache");
+        let marks = ep_document_adapter_lopdf::read_annotations(&path).unwrap();
+        let (sizes, _) = pdfium().sizes(&path).unwrap();
+        let first: String = pdfium()
+            .chars(&path, 0)
+            .unwrap()
+            .iter()
+            .filter_map(|c| char::from_u32(c.unit))
+            .filter(|c| c.is_alphanumeric())
+            .take(200)
+            .collect();
+        let seen = |id: &str| marks.iter().any(|m| m.key == id);
+        (sizes.len(), first, seen("ep-one"), seen("ep-three"))
+    };
+    // Nothing to change: the file itself.
+    assert_eq!(copy(&file, &[], true).await, file);
+    assert_eq!(copy(&file, &[], false).await, file);
+
+    let set = apply(
+        &env.bus,
+        paper,
+        json!([
+            { "op": "add", "annotation": ann("ep-one", 1, AnnotationKind::Highlight) },
+            { "op": "add", "annotation": ann("ep-three", 3, AnnotationKind::Note) }
+        ]),
+    )
+    .await
+    .unwrap();
+    assert!(set.unsaved);
+    let started = Instant::now();
+    let all = open(&copy(&file, &[], true).await);
+    eprintln!("print copy: {} ms", started.elapsed().as_millis());
+    assert_eq!((all.0, all.2, all.3), (14, true, true));
+    let some = open(&copy(&file, &[3, 4], true).await);
+    assert_eq!((some.0, some.2, some.3), (2, false, true));
+    assert_ne!(some.1, all.1, "page 3 comes first");
+    // Still not saved into the PDF, and as it was.
+    let after = list(&env.bus, paper, &file).await;
+    assert!(after.unsaved);
+    assert_eq!(after.annotations, set.annotations);
+
+    // Marks that are in the file itself are left out too when not asked for.
+    let saved: Annotated = call(
+        &env.bus,
+        "document.annotate",
+        json!({ "paper": paper, "file": file }),
+    )
+    .await
+    .unwrap();
+    let plain = open(&copy(&saved.file, &[], false).await);
+    assert_eq!((plain.0, plain.2, plain.3), (14, false, false));
+    assert_eq!(plain.1, all.1);
+
+    let bad = json!({ "paper": paper, "file": file, "pages": [99], "annotations": false });
+    let e = call::<BlobRef>(&env.bus, "document.print_copy", bad).await;
+    assert!(e.is_err(), "{e:?}");
+}

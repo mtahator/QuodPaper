@@ -19,7 +19,7 @@ export async function settled(s, expression) {
 
 /** The session of one started app (`conn` of `startApp`); screenshots go to `out`. */
 export function driver(conn, out) {
-  const { app, ws, send } = conn;
+  const { app, ws, send, mac = false } = conn;
   /** The value of an expression in the page; `{ error }` when it throws. */
   const js = async (expr) => {
     const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
@@ -45,7 +45,7 @@ export function driver(conn, out) {
   // Keys. `key` and `scrollerKey` are events the app's handlers see; `press` is a real key of the
   // browser, so its own action (typing, moving the caret) follows.
   const keyOn = (target, k, mods = {}) =>
-    js(`${target}.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, ctrlKey: ${!!mods.ctrl}, altKey: ${!!mods.alt}, shiftKey: ${!!mods.shift}, bubbles: true }))`);
+    js(`${target}.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, ctrlKey: ${!!mods.ctrl && !mac}, metaKey: ${!!mods.ctrl && mac}, altKey: ${!!mods.alt}, shiftKey: ${!!mods.shift}, bubbles: true }))`);
   const key = (k, mods) => keyOn("window", k, mods);
   const scrollerKey = (k, mods) => keyOn(`document.querySelector(".pane.focused .scroller")`, k, mods);
   /** `modifiers`: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift. With `text` the key types it. */
@@ -108,5 +108,5 @@ export function driver(conn, out) {
     if (await until(`document.querySelector(${JSON.stringify(quick ? ".setup-skip, .topbar" : ".setup-skip")}) ? true : null`, 2000)) await js(`document.querySelector(".setup-skip")?.click()`);
   };
 
-  return { app, ws, send, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
+  return { app, ws, port: conn.port, send, mac, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
 }

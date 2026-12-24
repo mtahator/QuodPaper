@@ -93,6 +93,8 @@ export interface Commands {
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
   "document.prepare": { input: T.PrepareRequest; output: T.Preparation };
+  /** Chosen pages of a paper as a PDF to print, with its annotations or without them */
+  "document.print_copy": { input: T.PrintCopy; output: T.BlobRef };
   /** Fields of reference entries read by the language model */
   "document.reference_fixes": { input: T.FileOnly; output: T.ReferenceFix[] };
   /** The reference list */
