@@ -10,7 +10,9 @@ import { type ChatMode, mode, setMode } from "../assistant/chat";
 import { setUnderstandOn, understandOn } from "../assistant/understand";
 import { checkLinksOn, setCheckLinksOn } from "../intel/review";
 
-import { download, fetchModel, models, removeModel } from "../intel/state";
+import { DownloadList } from "../downloads/Downloads";
+import { downloads, fetchModel } from "../downloads/state";
+import { models, removeModel } from "../intel/state";
 import { KnowledgePacks } from "../connections/KnowledgePacks";
 import { ScholarlySources } from "../references/ScholarlySources";
 import { LanguageModels } from "./LanguageModels";
@@ -28,7 +30,7 @@ const shown = (ms: ModelInfo[]): ModelInfo[] =>
 export type Page = "appearance" | "assistant" | "llm" | "models" | "sources" | "packs";
 const PAGES: readonly (readonly [Page, Parameters<typeof Icon>[0]["name"]])[] = [
   ["appearance", "sun-moon"],
-  ["assistant", "message-circle"],
+  ["assistant", "bot-message-square"],
   ["llm", "cpu"],
   ["models", "scan-text"],
   ["sources", "globe"],
@@ -40,7 +42,7 @@ export function setSettingsPage(p: Page): void {
   lastPage = p;
 }
 
-export function Settings(props: { onClose: () => void; onModelReady: () => void }): JSX.Element {
+export function Settings(props: { onClose: () => void }): JSX.Element {
   const [page, setPageSignal] = createSignal<Page>(lastPage);
   const setPage = (p: Page): void => {
     lastPage = p;
@@ -59,11 +61,8 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
   const [error, setError] = createSignal<string | null>(null);
   const mb = (n: number): number => Math.max(1, Math.round(n / 1e6));
 
-  const get = async (id: string): Promise<void> => {
-    setError(null);
-    if (await fetchModel(id)) props.onModelReady();
-    else setError(download()?.error ?? t("intel.model_failed"));
-  };
+  /** Its download is in the list above, with its own buttons. */
+  const inList = (id: string): boolean => downloads().some((d) => d.id === id && d.state !== "done");
   const remove = async (id: string): Promise<void> => {
     setError(null);
     setBusy(id);
@@ -140,6 +139,7 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
           </div>
           <div class="settings-page" role="tabpanel" hidden={page() !== "models"}>
             <p class="muted settings-about">{t("settings.about.models")}</p>
+            <DownloadList title />
             <section>
               <h3>{t("settings.models")}</h3>
               <p class="muted">{t("settings.models_note")}</p>
@@ -161,8 +161,10 @@ export function Settings(props: { onClose: () => void; onModelReady: () => void 
                         <Show
                           when={m.present}
                           fallback={
-                            <Show when={download()?.id === m.id && !download()?.error} fallback={<Button icon="file-down" onClick={() => void get(m.id)}>{t("intel.download", { mb: mb(m.size) })}</Button>}>
-                              <span class="model-state">{t("intel.downloading", { percent: download()?.total ? Math.round((100 * (download()?.received ?? 0)) / (download()?.total ?? 1)) : 0 })}</span>
+                            <Show when={!inList(m.id)}>
+                              <Button icon="file-down" onClick={() => void fetchModel(m.id)}>
+                                {t("intel.download", { mb: mb(m.size) })}
+                              </Button>
                             </Show>
                           }
                         >

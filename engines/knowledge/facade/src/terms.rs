@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::SearchResult;
-use ep_knowledge_contract::{PageCount, TermRequest, TermUsage, Use};
-use ep_knowledge_core::passage::{abbreviations, defines_term};
+use ep_knowledge_contract::{MeaningsRequest, PageCount, TermRequest, TermUsage, Use};
+use ep_knowledge_core::passage::defines_term;
+use ep_text::abbreviations;
+use ep_text::meanings::long_key;
 use ep_types::PageQuad;
 use serde_json::json;
 
@@ -22,15 +24,16 @@ pub fn forms(term: &str, texts: &[String]) -> Vec<String> {
     let term = ep_knowledge_core::squash(term);
     let mut out = vec![term.clone()];
     let low = term.to_lowercase();
-    for t in texts {
-        for (long, short) in abbreviations(t) {
-            let other = if long.to_lowercase() == low {
-                short
-            } else if short.to_lowercase() == low {
-                long
-            } else {
-                continue;
-            };
+    for d in texts.iter().flat_map(|t| abbreviations::definitions(t)) {
+        let others = if d.long.to_lowercase() == low {
+            // "PINNs" too, where the paper writes it so: words are looked for whole.
+            vec![d.short, d.written]
+        } else if abbreviations::key(&d.short) == abbreviations::key(&term) {
+            vec![d.long]
+        } else {
+            continue;
+        };
+        for other in others {
             if !out.iter().any(|o| o.eq_ignore_ascii_case(&other)) {
                 out.push(other);
             }
@@ -77,7 +80,20 @@ impl Knowledge {
             .await
             .map(|ps| ps.into_iter().map(|p| p.text).collect())
             .unwrap_or_default();
-        let forms = forms(&i.term, &texts);
+        let mut forms = forms(&i.term, &texts);
+        if abbreviations::definable(i.term.trim()).is_some() {
+            let request = MeaningsRequest {
+                paper: Some(i.paper),
+                ..MeaningsRequest::default()
+            };
+            let short = abbreviations::key(i.term.trim());
+            for m in self.meanings(cx, request).await.unwrap_or_default() {
+                let new = !forms.iter().any(|f| long_key(f) == long_key(&m.long));
+                if abbreviations::key(&m.short) == short && new {
+                    forms.push(m.long);
+                }
+            }
+        }
         let terms: Vec<_> = forms.iter().map(|f| json!({ "text": f })).collect();
         let r: SearchResult = self
             .call(
@@ -164,6 +180,15 @@ mod tests {
             vec!["physics informed neural network", "PINN"]
         );
         assert_eq!(forms("heat", &texts), vec!["heat"]);
+        let many = vec!["Physics informed neural networks (PINNs) model heat.".to_string()];
+        assert_eq!(
+            forms("PINN", &many),
+            vec!["PINN", "Physics informed neural networks"]
+        );
+        assert_eq!(
+            forms("physics informed neural networks", &many),
+            vec!["physics informed neural networks", "PINN", "PINNs"]
+        );
     }
 
     #[test]

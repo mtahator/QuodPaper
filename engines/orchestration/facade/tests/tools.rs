@@ -369,8 +369,27 @@ async fn the_chat_answers_from_the_facts() {
     let Some((l, _)) = library(&[REPORT, MANUAL], model, &faked()).await else {
         return;
     };
-    let i = json!({ "question": LOWER, "scope": { "papers": [l.ids[0]] } });
+    let mut said = l.bus.events().subscribe("orchestration.looking");
+    let i =
+        json!({ "question": LOWER, "scope": { "papers": [l.ids[0]] }, "stream": { "id": "s" } });
     let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
+    // What the tools do is said, for this question.
+    for want in [
+        "Looking for tables that fit the question",
+        "Working out the value from Table 2",
+    ] {
+        // Each tool looks for the table itself, so a line may come again.
+        loop {
+            let next = tokio::time::timeout(std::time::Duration::from_secs(5), said.recv()).await;
+            let Ok(ep_bus::Recv::Event(e)) = next else {
+                panic!("{want}: {next:?}");
+            };
+            assert_eq!(e.data["id"], "s");
+            if e.data["detail"] == want {
+                break;
+            }
+        }
+    }
     assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
     assert_eq!(
         (t.cites[0].page, t.cites[0].paper.to_string()),

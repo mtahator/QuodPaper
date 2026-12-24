@@ -3,7 +3,7 @@
 
 import { For, type JSX, createSignal } from "solid-js";
 
-import { Banner, Button, Card, Dialog, EmptyState, IconButton, Kbd, Segmented, Skeleton, StatusItem, StatusLine, Swatches, openMenu, showToast } from "./components";
+import { Banner, Button, Card, Dialog, EmptyState, IconButton, Kbd, RunDot, Segmented, Skeleton, StatusItem, StatusLine, Swatches, openMenu, showToast } from "./components";
 import { ICONS, type IconName } from "./icons";
 import { THEMES, type Theme, setTheme, theme } from "./theme";
 
@@ -46,6 +46,13 @@ export function Gallery(): JSX.Element {
         <IconButton icon="undo-2" label="Undo" shortcut="Ctrl+Z" />
         <IconButton icon="redo-2" label="Redo" shortcut="Ctrl+Y" disabled />
         <IconButton icon="x" label="Close" size="sm" />
+        <For each={["gpu", "part", "cpu", "ok", "loading", "failed", "off"] as const}>
+          {(s) => (
+            <span>
+              <RunDot state={s} /> {s}
+            </span>
+          )}
+        </For>
         <IconButton icon="ellipsis" label="More" onClick={(e) => openMenu("More", [{ heading: "View" }, { label: "Focus mode", icon: "maximize-2", shortcut: "F11", run: () => {} }, { label: "Compact", checked: true, run: () => {} }, { separator: true }, { label: "Delete", icon: "trash", danger: true, run: () => {} }], e.currentTarget.getBoundingClientRect())} />
       </Section>
       <Section title="Choices">

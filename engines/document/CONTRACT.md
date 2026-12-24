@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.9.0      Stability: experimental      Tier: T1
+Version: 0.9.1      Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -173,6 +173,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.9.1 (2026-12-24): `document.references` reads each entry by the way its names are printed (`intel/entry.rs`), finds lists without a heading and labels such as "[Name et al., 2021]" and "(12)", and leaves running heads out of the list.
 - 0.9.0 (2026-12-22): `document.paper_text`; `document.search` knows the sections (its section filters did nothing before); corrections of links and reference fields moved from the result cache to `document.sqlite` (database version 3), writing them needs an open library or project; a scanned page is reported as scanned on every reading; objects and LaTeX are not served from before OCR or from a partly read formula; mentions of Roman and hyphenated numbers, none from running heads; the equations stage is `failed` when a formula could not be read.
 - 0.8.0 (2026-12-21): `PdfMetadata.arxiv`; `document.metadata` fills a missing title, DOI and arXiv id from page one (connections design §20.6, founder request 2026-12-21).
 - 0.7.1 (2026-12-17): `document.text` gives a line with right-to-left letters (Persian) in reading order, read from where its letters stand, with the pieces of a line broken around a raised citation joined again; a search hit is one box per line in either direction (ADR-003; spike S2, finding 3).

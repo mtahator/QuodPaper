@@ -52,7 +52,7 @@ async fn every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_
     let chat = chats[0]["id"].as_str();
     assert!(chat.is_some() && question.chat.as_deref() == chat && answer.chat.as_deref() == chat);
     assert_eq!(answer.model.as_deref(), Some("replay"));
-    assert!(answer.assets.iter().any(|a| a == "chat.answer@1"));
+    assert!(answer.assets.iter().any(|a| a == "chat.answer@2"));
     assert!(
         !answer.sources.is_empty()
             && answer

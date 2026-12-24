@@ -11,6 +11,7 @@ ep-understanding-contract = { path = "../contract" }
 ep-understanding-core = { path = "../core" }
 ep-document-contract = { path = "../../document/contract" }
 ep-inference-contract = { path = "../../inference/contract" }
+ep-knowledge-contract = { path = "../../knowledge/contract" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-text = { path = "../../../foundation/text" }
 ep-inference-client = { path = "../../inference/client" }

@@ -20,7 +20,12 @@ fn asked(turn: &ChatTurn) -> Vec<String> {
     let names: &[&str] = match turn.mode {
         ChatMode::QuickRead => &["quick_read"],
         ChatMode::Understanding => &["chat.step", "chat.understand", "chat.correct"],
-        ChatMode::Facts => &["chat.step", "chat.answer", "chat.correct"],
+        ChatMode::Facts => &[
+            "chat.step",
+            "chat.answer",
+            "chat.on_question",
+            "chat.correct",
+        ],
     };
     let mut names = names.to_vec();
     if !turn.web.is_empty() {
@@ -218,6 +223,11 @@ impl Knowledge {
                 )
                 .await;
             }
+            ep_document_contract::intel_events::PREPARED => {
+                if let Some(file) = data["file"]["hash"].as_str() {
+                    self.prepared(cx, file).await;
+                }
+            }
             ep_inference_contract::events::NETWORK_REQUEST => self.other_request(data, at_ms),
             ep_annotation_events::CHANGED => {
                 let Some(paper) = data["paper"].as_str().and_then(|p| p.parse().ok()) else {
@@ -260,6 +270,7 @@ impl Knowledge {
             ep_understanding_events::EXPLAINED,
             ep_annotation_events::CHANGED,
             ep_inference_contract::events::NETWORK_REQUEST,
+            ep_document_contract::intel_events::PREPARED,
         ]
         .map(|prefix| bus.events().subscribe(prefix));
         self.waiting.lock().extend(subs);

@@ -8,23 +8,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::PageText;
+use ep_document_contract::{ObjectKind, PageObjects, PageText, Preparation, Stage, StageStatus};
 use ep_knowledge_adapter_tantivy::Tantivy;
 use ep_knowledge_contract::{
     CHUNKER, IndexInfo, IndexRequest, LocateRequest, Located, PaperId, Passage, PassageHit,
     PassageResults, PassageSearch, Scope, errors, events,
 };
+use ep_knowledge_core::blocks::{self, Area, AreaKind};
 use ep_knowledge_core::fuse::{self, SHORT_LIST};
 use ep_knowledge_core::index::{Embedder, ExactVectors, TextDoc, TextIndex, VectorIndex};
 use ep_knowledge_core::locate::{self, PageChars};
 use ep_knowledge_core::passage::{self, Section};
-use ep_knowledge_core::split;
+use ep_knowledge_core::{pages, split};
+use ep_types::BlobRef;
 use ep_workspace_contract::{Paper, ProjectInfo};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::Knowledge;
+use super::meanings::{self, Group, KeptMeanings};
 
 /// How many each list gives to the fusion.
 const EACH: usize = 100;
@@ -38,6 +41,9 @@ struct Kept {
     /// Content hash of the file they were made from.
     file: String,
     info: IndexInfo,
+    /// Made with what Document knows of the pages once the paper is prepared.
+    #[serde(default)]
+    prepared: bool,
     passages: Vec<Passage>,
 }
 
@@ -49,6 +55,11 @@ pub(crate) struct Store {
     text: Tantivy,
     vectors: RwLock<ExactVectors>,
     kept: RwLock<HashMap<String, Kept>>,
+    /// What the abbreviations of each paper stand for, once found.
+    meanings: RwLock<HashMap<String, Arc<KeptMeanings>>>,
+    /// Which written-out forms stand in each paper, as far as it was asked: reading every paper
+    /// again for each search takes a second in a large library.
+    said: RwLock<HashMap<String, HashMap<String, bool>>>,
 }
 
 fn io(e: impl std::fmt::Display) -> CommandError {
@@ -100,6 +111,8 @@ impl Store {
             text,
             vectors: RwLock::new(vectors),
             kept: RwLock::new(kept),
+            meanings: RwLock::default(),
+            said: RwLock::default(),
         })
     }
 
@@ -123,8 +136,105 @@ impl Store {
             .map_err(io)?;
             std::fs::write(vd.join(format!("{p}.f16")), bytes).map_err(io)?;
         }
-        self.kept.write().insert(p, k);
+        // Both at once: what is read of the old text is never kept for the new one.
+        let mut kept = self.kept.write();
+        self.said.write().remove(&p);
+        kept.insert(p, k);
         Ok(())
+    }
+
+    /// The papers indexed.
+    pub(crate) fn papers(&self) -> Vec<String> {
+        let mut all: Vec<String> = self.kept.read().keys().cloned().collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// The passages of a paper that are there.
+    pub(crate) fn passages(&self, paper: &str) -> Vec<Passage> {
+        let kept = self.kept.read();
+        kept.get(paper)
+            .map(|k| k.passages.clone())
+            .unwrap_or_default()
+    }
+
+    /// What the abbreviations of an indexed paper stand for: found once per file, then kept.
+    pub(crate) fn meanings(&self, paper: &str) -> Option<Arc<KeptMeanings>> {
+        let file = self.kept.read().get(paper)?.file.clone();
+        if let Some(m) = self.meanings.read().get(paper)
+            && m.file == file
+        {
+            return Some(m.clone());
+        }
+        let dir = self.dir.join("meanings");
+        let at = dir.join(format!("{paper}.json"));
+        let kept = std::fs::read(&at)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<KeptMeanings>(&b).ok())
+            .filter(|m| m.version == meanings::VERSION && m.file == file);
+        let of = kept.unwrap_or_else(|| {
+            let of = meanings::found_in(&file, &self.passages(paper));
+            // Kept to be there at once next time; without it they are found again.
+            let written = std::fs::create_dir_all(&dir)
+                .map_err(io)
+                .and_then(|()| serde_json::to_vec(&of).map_err(io))
+                .and_then(|b| std::fs::write(&at, b).map_err(io));
+            if let Err(e) = written {
+                tracing::info!(%e, "meanings not kept");
+            }
+            of
+        });
+        let of = Arc::new(of);
+        self.meanings.write().insert(paper.to_string(), of.clone());
+        Some(of)
+    }
+
+    /// Which of the written-out forms stand in an indexed paper: looked for once, then known.
+    pub(crate) fn says(&self, paper: &str, longs: &[String]) -> Vec<bool> {
+        let known = |said: &HashMap<String, HashMap<String, bool>>| -> Option<Vec<bool>> {
+            let of = said.get(paper)?;
+            longs.iter().map(|l| of.get(l).copied()).collect()
+        };
+        if let Some(all) = known(&self.said.read()) {
+            return all;
+        }
+        let kept = self.kept.read();
+        let Some(k) = kept.get(paper) else {
+            return vec![false; longs.len()];
+        };
+        let all = meanings::said_in(&k.passages, longs);
+        let mut said = self.said.write();
+        let of = said.entry(paper.to_string()).or_default();
+        of.extend(longs.iter().cloned().zip(all.iter().copied()));
+        all
+    }
+
+    /// Those of every paper of the index.
+    pub(crate) fn all_meanings(&self) -> Vec<Arc<KeptMeanings>> {
+        self.papers()
+            .iter()
+            .filter_map(|p| self.meanings(p))
+            .collect()
+    }
+
+    /// The vectors a paper has of this model, by the text they were made of.
+    fn vectors_by_text(&self, paper: &str, model: &str) -> HashMap<String, Vec<f32>> {
+        let kept = self.kept.read();
+        let Some(k) = kept
+            .get(paper)
+            .filter(|k| k.info.embedder.as_deref() == Some(model))
+        else {
+            return HashMap::new();
+        };
+        let mut by_id = self.vectors.read().of(paper);
+        // Not of one making: which text a vector belongs to is not sure.
+        if by_id.len() != k.passages.len() {
+            return HashMap::new();
+        }
+        k.passages
+            .iter()
+            .filter_map(|p| Some((p.read(), by_id.remove(&p.id)?)))
+            .collect()
     }
 
     fn passage(&self, id: &str) -> Option<Passage> {
@@ -250,6 +360,29 @@ impl Knowledge {
         }
     }
 
+    /// Vectors of the passages of a paper. Cut again, most of them stay as they are: the vectors of
+    /// those are taken over.
+    async fn vectors_of(
+        &self,
+        cx: &Cx,
+        st: &Store,
+        from: &Vectors,
+        paper: &str,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f32>>, CommandError> {
+        let before = st.vectors_by_text(paper, &from.model());
+        let new: Vec<String> = texts
+            .iter()
+            .filter(|t| !before.contains_key(*t))
+            .cloned()
+            .collect();
+        let mut made = self.embed(cx, from, &new, false).await?.into_iter();
+        Ok(texts
+            .iter()
+            .filter_map(|t| before.get(t).cloned().or_else(|| made.next()))
+            .collect())
+    }
+
     /// The index of the library that is open.
     pub(crate) async fn store(&self, cx: &Cx) -> Result<Arc<Store>, CommandError> {
         let p: Option<ProjectInfo> = self.call(cx, "workspace.current", json!(null)).await?;
@@ -286,10 +419,21 @@ impl Knowledge {
         {
             return Ok(k.info.clone());
         }
-        let texts = self.page_texts(cx, &item.file).await?;
+        let mut texts = self.page_texts(cx, &item.file).await?;
         let heads = self.headings(cx, &item.file).await;
         let plain: Vec<String> = texts.iter().map(|t| t.text.clone()).collect();
-        let pieces = split::split(&split::without_running(&plain), &heads);
+        let plain = split::without_running(&plain);
+        let pieces = split::split(&pages::joined(&plain, &heads), &heads);
+        // Placed on the pages without what runs along them.
+        for (t, p) in texts.iter_mut().zip(plain) {
+            t.text = p;
+        }
+        let (areas, prepared) = self.areas(cx, &item.file).await;
+        let lines: Vec<_> = chars(&texts)
+            .iter()
+            .map(|p| blocks::lines(p, &areas))
+            .collect();
+        let mut read = vec![0; lines.len()];
         let roles = split::roles(&pieces);
         let sections: Vec<Section> = pieces
             .iter()
@@ -299,7 +443,7 @@ impl Knowledge {
                 id: format!("s{}", n + 1),
                 title: ep_knowledge_core::head(&p.title, 160).to_string(),
                 role: r.unwrap_or_default(),
-                sentences: p.sentences(),
+                units: blocks::units(&p.parts, &lines, &mut read),
             })
             .collect();
         let paper = i.paper;
@@ -315,15 +459,15 @@ impl Knowledge {
             .map(|p| TextDoc {
                 id: p.id.clone(),
                 paper: item.id.clone(),
-                text: p.text.clone(),
+                text: p.read(),
                 section: p.section_title.clone(),
             })
             .collect();
         st.text.put(&item.id, &docs).map_err(io)?;
         let mut vectors = 0;
         if let Some(from) = &from {
-            let texts: Vec<String> = passages.iter().map(|p| p.text.clone()).collect();
-            match self.embed(cx, from, &texts, false).await {
+            let texts: Vec<String> = passages.iter().map(Passage::read).collect();
+            match self.vectors_of(cx, &st, from, &item.id, &texts).await {
                 Ok(all) => {
                     let ids: Vec<String> = passages.iter().map(|p| p.id.clone()).collect();
                     let mut v = st.vectors.write();
@@ -349,15 +493,87 @@ impl Knowledge {
                 chunker: CHUNKER,
                 file: item.file.hash.to_string(),
                 info: info.clone(),
+                prepared,
                 passages,
             },
             model.as_deref(),
         )?;
+        // What its abbreviations stand for is ready when it is asked for.
+        st.meanings(&item.id);
         if let Ok(bus) = self.bus() {
             bus.events()
                 .publish(events::INDEXED, json!(info), cx.clock.now_ms());
         }
         Ok(info)
+    }
+
+    /// What Document knows of the pages, and whether it has looked at them: nothing is waited
+    /// for, a paper not prepared yet is cut by its text and where its lines stand.
+    async fn areas(&self, cx: &Cx, file: &BlobRef) -> (Vec<Area>, bool) {
+        let state: Result<Preparation, _> = self
+            .call(cx, "document.preparation", json!({ "file": file }))
+            .await;
+        let pages = state.ok().and_then(|p| {
+            p.stages
+                .into_iter()
+                .find(|s| s.stage == Stage::Objects && s.status == StageStatus::Done)
+                .map(|s| s.total)
+        });
+        let Some(pages) = pages else {
+            return (vec![], false);
+        };
+        let mut out = vec![];
+        for page in 1..=pages {
+            let on: Result<PageObjects, _> = self
+                .call(
+                    cx,
+                    "document.objects",
+                    json!({ "file": file, "page": page }),
+                )
+                .await;
+            let Ok(on) = on else { return (vec![], false) };
+            // From the text alone it knows no more than is found here.
+            if !on.detected {
+                continue;
+            }
+            out.extend(on.objects.iter().filter_map(|o| {
+                let kind = match o.kind {
+                    // Printed code stays in the text that explains it.
+                    ObjectKind::Table => AreaKind::Rows,
+                    ObjectKind::Equation => AreaKind::Equation,
+                    ObjectKind::Text | ObjectKind::ListItem | ObjectKind::Statement => {
+                        AreaKind::Paragraph
+                    }
+                    _ => return None,
+                };
+                let r = &o.rect;
+                Some(Area {
+                    page,
+                    kind,
+                    rect: [r.x0, r.y0, r.x1, r.y1],
+                })
+            }));
+        }
+        (out, true)
+    }
+
+    /// A file was prepared: its paper, when it is indexed without what is known now, is cut and
+    /// indexed again.
+    pub(crate) async fn prepared(&self, cx: &Cx, file: &str) {
+        let Ok(st) = self.store(cx).await else { return };
+        let papers: Vec<PaperId> = {
+            let kept = st.kept.read();
+            kept.values()
+                .filter(|k| k.file == file && k.chunker == CHUNKER && !k.prepared)
+                .map(|k| k.info.paper)
+                .collect()
+        };
+        for paper in papers {
+            let again = IndexRequest { paper, force: true };
+            if let Err(e) = self.index_paper(cx, again).await {
+                tracing::info!(%e, "a prepared paper was not indexed again");
+            }
+        }
     }
 
     /// What is indexed.
@@ -425,6 +641,20 @@ impl Knowledge {
         Ok(None)
     }
 
+    /// Index the papers that are not; one without text is simply not found.
+    async fn index_these(&self, cx: &Cx, papers: &[PaperId]) -> Result<(), CommandError> {
+        for paper in papers {
+            let ask = IndexRequest {
+                paper: *paper,
+                force: false,
+            };
+            if let Err(CommandError::Cancelled) = self.index_paper(cx, ask).await {
+                return Err(CommandError::Cancelled);
+            }
+        }
+        Ok(())
+    }
+
     /// Hybrid search over passages.
     ///
     /// # Errors
@@ -434,27 +664,24 @@ impl Knowledge {
         if let Some(ps) = &papers
             && ps.len() <= ON_THE_SPOT
         {
-            for p in ps {
-                // A paper without text is simply not found.
-                if let Err(CommandError::Cancelled) = self
-                    .index_paper(
-                        cx,
-                        IndexRequest {
-                            paper: *p,
-                            force: false,
-                        },
-                    )
-                    .await
-                {
-                    return Err(CommandError::Cancelled);
-                }
-            }
+            self.index_these(cx, ps).await?;
         }
         let st = self.store(cx).await?;
         let allow: Option<HashSet<String>> =
             papers.map(|p| p.iter().map(ToString::to_string).collect());
+        // An abbreviation is searched with the words it stands for, in the papers where it does.
+        let groups = self.groups(cx, &st, &i.query, allow.as_ref()).await?;
         let t0 = std::time::Instant::now();
-        let text = st.text.search(&i.query, allow.as_ref(), EACH).map_err(io)?;
+        let mut searches = by_meaning(&i.query, &groups, allow.as_ref(), || st.papers());
+        let mut texts = vec![];
+        for s in &searches {
+            texts.push(
+                st.text
+                    .search(&s.query, s.papers.as_ref(), EACH)
+                    .map_err(io)?,
+            );
+        }
+        let text = in_turn(texts);
         let text_us = elapsed(t0);
         let t1 = std::time::Instant::now();
         let from = self.vectors_from(cx).await;
@@ -463,15 +690,17 @@ impl Knowledge {
             Some(from)
                 if !st.vectors.read().is_empty() && st.model.as_deref() == Some(&from.model()) =>
             {
-                match self
-                    .embed(cx, &from, std::slice::from_ref(&i.query), true)
-                    .await
-                {
+                let queries: Vec<String> = searches.iter().map(|s| s.query.clone()).collect();
+                match self.embed(cx, &from, &queries, true).await {
                     Ok(q) => {
                         used_vectors = true;
-                        q.first()
-                            .map(|q| st.vectors.read().search(q, allow.as_ref(), EACH))
-                            .unwrap_or_default()
+                        let of = st.vectors.read();
+                        in_turn(
+                            q.iter()
+                                .zip(&searches)
+                                .map(|(q, s)| of.search(q, s.papers.as_ref(), EACH))
+                                .collect(),
+                        )
                     }
                     Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
                     Err(e) if matches!(from, Vectors::Given(_)) => return Err(e),
@@ -483,19 +712,33 @@ impl Knowledge {
         let vector_us = elapsed(t1);
         let fused = fuse::rrf(&text, &vectors);
         let top = fused.first().map_or(1.0, |f| f.rrf).max(f32::EPSILON);
+        for s in &mut searches {
+            s.words = fuse::query_words(&s.query);
+        }
         let words = fuse::query_words(&i.query);
+        let differ = meanings::differ(&groups);
         let mut hits: Vec<PassageHit> = fused
             .iter()
             .take(SHORT_LIST)
             .filter_map(|f| {
                 let p = st.passage(&f.id)?;
-                let (score, terms) = fuse::rerank_score(f.rrf / top, &words, &p, &i.kinds);
+                let paper = p.paper.to_string();
+                let (mut score, mut terms) = fuse::rerank_score(f.rrf / top, &words, &p, &i.kinds);
+                // Said with the written-out words it is found just as well.
+                for s in searches.iter().filter(|s| s.holds(&paper)) {
+                    let (long, met) = fuse::rerank_score(f.rrf / top, &s.words, &p, &i.kinds);
+                    if long > score {
+                        (score, terms) = (long, met);
+                    }
+                }
+                let of = groups.iter().find(|g| differ && g.papers.contains(&paper));
                 Some(PassageHit {
                     passage: p,
                     score,
                     text_rank: f.text_rank,
                     vector_rank: f.vector_rank,
                     terms,
+                    meaning: of.map(|g| g.said.clone()),
                 })
             })
             .filter(|h| i.kinds.is_empty() || i.kinds.contains(&h.passage.kind))
@@ -519,6 +762,68 @@ impl Knowledge {
         let texts = self.page_texts(cx, &item.file).await?;
         Ok(located(&texts, &i.quote, i.page))
     }
+}
+
+/// One search of several: its words, and the papers it is for.
+struct ByMeaning {
+    query: String,
+    words: Vec<String>,
+    /// All papers of the search when none are named.
+    papers: Option<HashSet<String>>,
+}
+
+impl ByMeaning {
+    fn holds(&self, paper: &str) -> bool {
+        self.papers.as_ref().is_none_or(|p| p.contains(paper))
+    }
+}
+
+/// The searches a question is: one for each meaning, in the papers with that meaning, and one with
+/// its own words in the rest. With one meaning in all it is one search with the words of it.
+fn by_meaning(
+    query: &str,
+    groups: &[Group],
+    allow: Option<&HashSet<String>>,
+    all: impl FnOnce() -> Vec<String>,
+) -> Vec<ByMeaning> {
+    let one = |query: &str, papers| ByMeaning {
+        query: query.to_string(),
+        words: vec![],
+        papers,
+    };
+    match groups {
+        [] => vec![one(query, allow.cloned())],
+        [g] => vec![one(&g.query, allow.cloned())],
+        _ => {
+            let mut out: Vec<ByMeaning> = groups
+                .iter()
+                .map(|g| one(&g.query, Some(g.papers.clone())))
+                .collect();
+            let rest: HashSet<String> = allow
+                .map_or_else(all, |a| a.iter().cloned().collect())
+                .into_iter()
+                .filter(|p| !groups.iter().any(|g| g.papers.contains(p)))
+                .collect();
+            if !rest.is_empty() {
+                out.push(one(query, Some(rest)));
+            }
+            out
+        }
+    }
+}
+
+/// The lists as one: the first of each, then the second of each; what stands in two counts once.
+fn in_turn(mut lists: Vec<Vec<(String, f32)>>) -> Vec<(String, f32)> {
+    if lists.len() == 1 {
+        return lists.pop().unwrap_or_default();
+    }
+    let mut seen = HashSet::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    (0..longest)
+        .flat_map(|n| lists.iter().filter_map(move |l| l.get(n)))
+        .filter(|(id, _)| seen.insert(id.clone()))
+        .cloned()
+        .collect()
 }
 
 /// Where `quote` stands in `texts`.
@@ -547,4 +852,69 @@ pub(crate) fn located(texts: &[PageText], quote: &str, near: Option<u32>) -> Opt
 
 fn elapsed(t: std::time::Instant) -> u64 {
     u64::try_from(t.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Looking for every abbreviation of every paper made a search in 200 papers take seconds.
+    #[test]
+    fn a_question_looks_only_for_its_own_abbreviations() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Store::open(dir.path(), None).unwrap();
+        let ids = [1, 2].map(|n| PaperId::from_uuid(uuid::Uuid::from_u128(n)));
+        let texts = [
+            "We use a rotating shear apparatus (RSA) and a folded tube heater (FTH).",
+            "The RSA and the FTH are old. A rotating shear apparatus is large, a folded tube heater is not.",
+        ];
+        let keep = |paper: PaperId, text: &str| {
+            let passage = Passage {
+                id: format!("{paper}/0"),
+                paper,
+                n: 0,
+                section: "s1".into(),
+                section_title: String::new(),
+                role: ep_knowledge_contract::Role::default(),
+                kind: ep_knowledge_contract::PassageKind::Text,
+                pages: [1, 1],
+                text: text.into(),
+                quads: vec![],
+                lead: None,
+                table: false,
+            };
+            let info = IndexInfo {
+                paper,
+                passages: 1,
+                vectors: 0,
+                chunker: CHUNKER,
+                embedder: None,
+                made_ms: 0,
+            };
+            let kept = Kept {
+                chunker: CHUNKER,
+                file: text.into(),
+                info,
+                prepared: false,
+                passages: vec![passage],
+            };
+            st.keep(kept, None).unwrap();
+        };
+        for (paper, text) in ids.iter().zip(texts) {
+            keep(*paper, text);
+        }
+        let of = |asked: &[&str]| -> Vec<String> {
+            let asked: Vec<String> = asked.iter().map(ToString::to_string).collect();
+            let elsewhere = meanings::defined(&st, &asked);
+            let all = Knowledge::meanings_in(&st, &ids[1].to_string(), &elsewhere);
+            all.into_iter().map(|m| m.short).collect()
+        };
+        assert_eq!(of(&["FTH", "RSA"]), ["FTH", "RSA"]);
+        assert_eq!(of(&["RSA"]), ["RSA"]);
+        assert_eq!(of(&["XYZ"]), [""; 0]);
+        // Asked again it is known, until the paper has another text.
+        assert_eq!(of(&["RSA"]), ["RSA"]);
+        keep(ids[1], "The RSA is old, and nothing tells what it is.");
+        assert_eq!(of(&["RSA"]), [""; 0]);
+    }
 }

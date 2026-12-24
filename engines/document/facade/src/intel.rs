@@ -22,7 +22,8 @@ use ep_document_contract::{
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
 use ep_document_core::intel::{
-    self as core, LayoutModel, Line, formula, furniture, layout, mentions, references, tables,
+    self as core, LayoutModel, Line, facing, formula, furniture, layout, mentions, references,
+    tables,
 };
 use ep_document_core::pdf::{Bitmap, PageGeom};
 use ep_types::{BlobRef, Hash, MediaType, PageRect};
@@ -561,9 +562,62 @@ impl Document {
             .and_then(|v| serde_json::from_value(v).ok())
     }
 
-    /// Objects of a page: cached, else computed (with the layout model when `use_model` and it
-    /// is loaded; from the text alone otherwise).
+    /// Objects of a page as the paper shows them: with the figure whose caption is on the page
+    /// beside it.
     fn page_objects(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        page: u32,
+        use_model: bool,
+    ) -> Result<PageObjects, CommandError> {
+        let own = self.found_objects(file, path, page, use_model)?;
+        let (g, _) = self.geoms(file.hash, path)?;
+        let last = u32::try_from(g.len()).unwrap_or(0);
+        let from = page.saturating_sub(facing::REACH).max(1);
+        let mut near = Vec::new();
+        for p in from..=(page + facing::REACH).min(last) {
+            near.push(if p == page {
+                own.clone()
+            } else {
+                self.found_objects(file, path, p, false)?
+            });
+        }
+        let joined = self.joined(file, path, near)?;
+        Ok(joined.into_iter().find(|p| p.page == page).unwrap_or(own))
+    }
+
+    /// Pages that follow one another, their captions joined with figures on the page beside them.
+    fn joined(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        pages: Vec<PageObjects>,
+    ) -> Result<Vec<PageObjects>, CommandError> {
+        let a = self.analysis(file, path)?;
+        let (g, _) = self.geoms(file.hash, path)?;
+        let mut out = pages.clone();
+        let mut views: Vec<facing::Page> = pages
+            .into_iter()
+            .map(|p| {
+                let i = p.page.saturating_sub(1) as usize;
+                facing::Page {
+                    size: g[i].size(),
+                    lines: &a.lines[i],
+                    objects: p.objects,
+                }
+            })
+            .collect();
+        facing::join(&mut views);
+        for (o, v) in out.iter_mut().zip(views) {
+            o.objects = v.objects;
+        }
+        Ok(out)
+    }
+
+    /// Objects found on a page by itself: cached, else computed (with the layout model when
+    /// `use_model` and it is loaded; from the text alone otherwise).
+    fn found_objects(
         &self,
         file: &BlobRef,
         path: &Path,
@@ -881,7 +935,7 @@ impl Document {
                 if self.cached_objects(&i.file, p, LAYOUT.id).is_some() {
                     continue;
                 }
-                if let Err(e) = self.page_objects(&i.file, path, p, true) {
+                if let Err(e) = self.found_objects(&i.file, path, p, true) {
                     tracing::warn!(page = p, error = %e, "layout failed on a page");
                 }
                 done += 1;
@@ -981,9 +1035,10 @@ impl Document {
     /// Objects of every page: what preparation stored, text alone for the rest (fast).
     fn all_objects(&self, file: &BlobRef, path: &Path) -> Result<Vec<PageObjects>, CommandError> {
         let (g, _) = self.geoms(file.hash, path)?;
-        (1..=u32::try_from(g.len()).unwrap_or(0))
-            .map(|p| self.page_objects(file, path, p, false))
-            .collect()
+        let found: Result<Vec<_>, _> = (1..=u32::try_from(g.len()).unwrap_or(0))
+            .map(|p| self.found_objects(file, path, p, false))
+            .collect();
+        self.joined(file, path, found?)
     }
 
     pub(crate) async fn contents(
@@ -1170,6 +1225,15 @@ impl Document {
             for m in &mut found {
                 let key = target_key(m.kind, &m.word);
                 for t in &mut m.targets {
+                    // Extended Data is printed in some PDFs and not in others.
+                    if let Some(key) = key
+                        && t.number.starts_with("ED")
+                        && let Some(o) = targets.get(&(key, t.number.clone()))
+                    {
+                        t.object = Some(o.clone());
+                        t.missing = None;
+                        continue;
+                    }
                     if t.missing.is_some() {
                         continue;
                     }
@@ -1606,6 +1670,18 @@ fn fixed(refs: &[Reference], fixes: &[ReferenceFix]) -> Vec<Reference> {
         let Some(r) = out.iter_mut().find(|r| r.index == f.index) else {
             continue;
         };
+        // Fixes are kept by number: one made when the list was read otherwise is another entry's.
+        let letters = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() };
+        let entry = letters(&r.text);
+        if !f
+            .title
+            .iter()
+            .chain(&f.authors)
+            .chain(&f.year)
+            .all(|x| entry.contains(&letters(x)))
+        {
+            continue;
+        }
         if r.authors.is_empty() && !f.authors.is_empty() {
             r.authors.clone_from(&f.authors);
         }

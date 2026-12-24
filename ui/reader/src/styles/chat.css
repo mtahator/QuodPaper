@@ -13,6 +13,32 @@
   gap: var(--space-1);
 }
 
+.chat-head > .grow {
+  flex: 1;
+}
+
+/* What the chat is about; a click offers other papers. */
+.chat-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 28px;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-scope:hover,
+.chat-scope[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+
 .chat-scope-label {
   min-width: 0;
   overflow: hidden;
@@ -174,6 +200,30 @@
   font-size: var(--text-sm);
 }
 
+.chat-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.chat-steps li {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: var(--space-1);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.chat-steps .icon,
+.chat-steps .spinner {
+  align-self: start;
+  margin-top: 3px;
+}
+
 .chat-actions {
   gap: 2px;
 }
@@ -264,7 +314,6 @@
   min-width: 0;
 }
 
-.chat-tool,
 .chat-send {
   display: inline-grid;
   flex: none;
@@ -280,20 +329,10 @@
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 
-.chat-tool:hover,
-.chat-tool[aria-expanded="true"] {
-  background: var(--bg-hover);
-  color: var(--fg);
-}
-
-/* The pill of toggles: one tinted track, the active toggle a raised chip. */
+/* Toggles: plain while off, a tinted chip while on, so on and off are told apart. */
 .chat-toggles {
   display: inline-flex;
   min-width: 0;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-sunken);
 }
 
 .chat-toggle {
@@ -357,59 +396,10 @@
   box-shadow: var(--shadow-raise);
 }
 
-/* Narrow panel: the icons alone (their tips say the rest). */
+/* Narrow panel: only the chosen one has its word (the others have their tips). */
 @container (max-width: 440px) {
-  .chat-mode-option > span {
+  .chat-mode-option:not([aria-checked="true"]) > span {
     display: none;
-  }
-}
-
-/* Where the model runs (design §17.19): green on the graphics card, amber on the processor,
-   blinking while it loads, hollow when it is not running. */
-.run-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--fg-muted);
-  border-radius: 50%;
-}
-
-.run-dot[data-run="gpu"] {
-  border-color: var(--success);
-  background: var(--success);
-}
-
-.run-dot[data-run="cpu"],
-.run-dot[data-run="part"] {
-  border-color: var(--warning);
-  background: var(--warning);
-}
-
-.run-dot[data-run="part"] {
-  background: linear-gradient(90deg, var(--success) 50%, var(--warning) 50%);
-}
-
-.run-dot[data-run="failed"] {
-  border-color: var(--danger);
-  background: var(--danger);
-}
-
-.run-dot[data-run="loading"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  animation: run-blink 1s ease-in-out infinite;
-}
-
-@keyframes run-blink {
-  50% {
-    opacity: 0.2;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .run-dot[data-run="loading"] {
-    animation: none;
-    background: none;
   }
 }
 
@@ -425,7 +415,25 @@
   min-width: 0;
 }
 
-.chat-models > button > span {
+.chat-models > button > .ep-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.chat-models > button[aria-checked="true"] > .ep-icon {
+  color: inherit;
+}
+
+.chat-models > button > .ep-run-dot {
+  margin-inline-start: auto;
+}
+
+.chat-models > button:disabled {
+  color: var(--fg-muted);
+  cursor: default;
+}
+
+.chat-models > button > span:not(.ep-run-dot) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

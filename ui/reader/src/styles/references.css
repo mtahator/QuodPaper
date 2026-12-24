@@ -81,6 +81,17 @@
   cursor: pointer;
 }
 
+.work-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.work-line > .work-row {
+  flex: 1;
+  min-width: 0;
+}
+
 .work-row:hover:not(:disabled) {
   background: var(--bg-hover);
 }

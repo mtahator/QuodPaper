@@ -63,26 +63,54 @@ pub struct Evidence {
     pub page: u32,
     /// The words.
     pub text: String,
+    /// The caption and header of the table they are a later part of.
+    pub lead: Option<String>,
+}
+
+impl Evidence {
+    /// What the model reads of it.
+    #[must_use]
+    pub fn read(&self) -> String {
+        match &self.lead {
+            Some(l) => format!("{l} {}", self.text),
+            None => self.text.clone(),
+        }
+    }
 }
 
 /// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
 /// the numbers that fitted. Only those may be cited: what was left out, the model never saw.
 ///
-/// Pieces from number `wanted` on (what the model asked for, a table the question names) go
-/// before the first ones when not all fit, up to two thirds of the room.
+/// When not all fit, those from number `named` on (tables the question names) come first, in up
+/// to half of the room; then the first pieces (what the tools gave, the best for the question),
+/// in up to two thirds of it; then those from `wanted` on (what the model asked for), and last
+/// the rest.
 #[must_use]
-pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (String, Vec<u32>) {
+pub fn evidence_block(
+    ev: &[Evidence],
+    several_papers: bool,
+    wanted: u32,
+    named: u32,
+) -> (String, Vec<u32>) {
     let line = |e: &Evidence| {
         if several_papers {
-            format!("[{}] ({}, p. {}) {}\n", e.n, e.paper_title, e.page, e.text)
+            format!(
+                "[{}] ({}, p. {}) {}\n",
+                e.n,
+                e.paper_title,
+                e.page,
+                e.read()
+            )
         } else {
-            format!("[{}] (p. {}) {}\n", e.n, e.page, e.text)
+            format!("[{}] (p. {}) {}\n", e.n, e.page, e.read())
         }
     };
     let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
     let mut used = 0;
     let mut shown: Vec<u32> = vec![];
-    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, room: usize| {
+    // At most `share` for these, and all of them within the room.
+    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, share: usize| {
+        let room = EVIDENCE_CHARS.min(used + share);
         for (n, l) in from {
             if !shown.contains(n) && used + l.len() <= room {
                 used += l.len();
@@ -91,8 +119,22 @@ pub fn evidence_block(ev: &[Evidence], several_papers: bool, wanted: u32) -> (St
         }
     };
     take(
+        &mut lines.iter().filter(|(n, _)| *n >= named),
+        EVIDENCE_CHARS / 2,
+    );
+    // Room is kept only for what was asked for: with nothing asked, the first have it all.
+    let asked: usize = lines
+        .iter()
+        .filter(|(n, _)| (wanted..named).contains(n))
+        .map(|(_, l)| l.len())
+        .sum();
+    take(
+        &mut lines.iter().filter(|(n, _)| *n < wanted),
+        EVIDENCE_CHARS - asked.min(EVIDENCE_CHARS / 3),
+    );
+    take(
         &mut lines.iter().filter(|(n, _)| *n >= wanted),
-        EVIDENCE_CHARS * 2 / 3,
+        EVIDENCE_CHARS,
     );
     take(&mut lines.iter(), EVIDENCE_CHARS);
     let kept = lines.iter().filter(|(n, _)| shown.contains(n));
@@ -160,6 +202,12 @@ pub fn check_answer(
             .collect::<Vec<_>>()
             .join(" ")
     };
+    let have = crate::check::numbers(&source_of(&all));
+    let given: Vec<f64> = crate::check::numbers(&prose(&without_cites(answer)))
+        .iter()
+        .filter(|n| have.contains(*n))
+        .filter_map(|n| n.parse().ok())
+        .collect();
     let mut out: Vec<String> = vec![];
     let mut wrong = BTreeSet::new();
     let mut uncited = 0;
@@ -212,18 +260,22 @@ pub fn check_answer(
         for s in sentences(body) {
             let own = cites(&s);
             let from = if own.is_empty() { all.clone() } else { own };
+            let said = prose(&without_cites(&s));
             if !is_refuted(at, &s)
-                && wrong_numbers(&prose(&without_cites(&s)), &source_of(&from)).is_empty()
+                && wrong_numbers(&said, &source_of(&from))
+                    .iter()
+                    .all(|n| !have.contains(n) && worked_out(n, &said, &given))
             {
                 kept.push(s);
             } else {
                 wrong.extend(from);
             }
         }
-        if kept.is_empty() {
+        let text = kept.join(" ");
+        // Nothing left, or only the cites of what was taken out.
+        if without_cites(&text).trim().is_empty() {
             continue;
         }
-        let text = kept.join(" ");
         let lead_in = text.trim_end().trim_end_matches(['*', '_']).ends_with(':');
         if cites(&text).is_empty() && !lead_in {
             uncited += 1;
@@ -237,14 +289,115 @@ pub fn check_answer(
     }
 }
 
+/// Whether half or more of what a question names stands nowhere in the papers: "How many patients took
+/// part in the clinical trial?" asked of a paper on flow. It may still be answered there in other
+/// words or another language, so this alone refuses nothing.
+#[must_use]
+pub fn unnamed(question: &str, papers: &str) -> bool {
+    let asked: BTreeSet<String> = crate::content(question).collect();
+    let have: std::collections::HashSet<String> = crate::content(papers).collect();
+    let missing = asked.iter().filter(|w| !have.contains(*w)).count();
+    missing >= 2 && missing * 2 >= asked.len()
+}
+
+/// The names a question asks about that the papers never use, written out or as their initials:
+/// "Vision Transformer" of a paper with other models. A name is two or more capitalised words
+/// together; the first word of the question is not one.
+#[must_use]
+pub fn absent_names(question: &str, papers: &str) -> Vec<String> {
+    let words = |t: &str| -> Vec<String> {
+        t.replace('\u{ad}', "")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (mut names, mut now): (Vec<Vec<&str>>, Vec<&str>) = (vec![], vec![]);
+    for w in question.split_whitespace().skip(1) {
+        let name = w.trim_matches(|c: char| !c.is_alphanumeric());
+        let capital = name.starts_with(char::is_uppercase);
+        if capital {
+            now.push(name);
+        }
+        // A small letter, or a mark after the word, ends the name.
+        if !capital || !w.ends_with(name) {
+            names.push(std::mem::take(&mut now));
+        }
+    }
+    names.push(now);
+    names.retain(|n| n.len() > 1);
+    if names.is_empty() {
+        return vec![];
+    }
+    let have = words(papers);
+    let text = format!(" {} ", have.join(" ").to_lowercase());
+    names
+        .into_iter()
+        .filter(|n| {
+            let initials: String = n.iter().filter_map(|w| w.chars().next()).collect();
+            let written = words(&n.join(" ")).join(" ").to_lowercase();
+            !text.contains(&format!(" {written}")) && !have.contains(&initials)
+        })
+        .map(|n| n.join(" "))
+        .collect()
+}
+
+/// Whether an answer says of something that the papers do not give it: "The error of a Vision
+/// Transformer is not stated. The FNO reaches 0.0128." It may be what was asked, or a detail. What
+/// a thing of the paper leaves out ("the model does not include policies") is an answer.
+#[must_use]
+pub fn says_lacking(answer: &str) -> bool {
+    let low = without_cites(answer).to_lowercase();
+    let near = |after: &str, of: &[&str]| {
+        let mut next = after.split_whitespace().take(4);
+        next.any(|w| of.iter().any(|g| w.starts_with(g)))
+    };
+    // "is not stated"; "the paper does not include".
+    let passive = [
+        "specified",
+        "stated",
+        "reported",
+        "mentioned",
+        "provided",
+        "given",
+        "listed",
+    ];
+    let active = [
+        "specif", "state", "report", "mention", "provide", "give", "say", "list", "include",
+        "contain",
+    ];
+    let sources = [
+        "paper", "source", "data", "text", "passage", "document", "table", "evidence", "excerpt",
+    ];
+    sentences(&low).iter().any(|s| {
+        [" not ", "n't ", " no "].iter().any(|n| {
+            s.split_once(n).is_some_and(|(before, after)| {
+                let by_source = before.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                    sources
+                        .iter()
+                        .any(|x| w.strip_suffix('s').unwrap_or(w) == *x)
+                });
+                near(after, &passive) || (by_source && near(after, &active))
+            })
+        })
+    })
+}
+
 /// An answer with what the papers say, without a closing "The paper does not say." the model
-/// added by habit (a small model often ends so even after answering).
+/// added by habit (a small model often ends so even after answering). Kept where the sentence
+/// before it concludes the same.
 #[must_use]
 pub fn without_closing_refusal(answer: &str) -> String {
     let t = answer.trim_end();
     for end in ["The paper does not say.", "The papers do not say."] {
         if let Some(head) = t.strip_suffix(end) {
+            // As a list item of its own too.
             let head = head.trim_end();
+            let head = head
+                .strip_suffix("\n-")
+                .or_else(|| head.strip_suffix("\n*"))
+                .unwrap_or(head)
+                .trim_end();
             if !head.is_empty()
                 && !refuses(head)
                 && (head.ends_with('\n')
@@ -259,12 +412,150 @@ pub fn without_closing_refusal(answer: &str) -> String {
     answer.to_string()
 }
 
+/// Words that say whether the papers tell something.
+const TOLD: [&str; 5] = ["given", "provided", "specified", "mentioned", "reported"];
+
+/// Whether the last sentence concludes that the answer is not in the papers, and says nothing else.
+fn concludes_not(low: &str) -> bool {
+    let last = low.trim().lines().last().unwrap_or_default();
+    sentences(last).last().is_some_and(|s| {
+        let s = s.trim_start_matches(['-', '*', ' ']);
+        let starts = ["therefore", "thus", "so ", "hence"];
+        let said_not = s
+            .match_indices(" not ")
+            .any(|(at, not)| !answers_first(&s[..at]) && is_left_out(&s[at + not.len()..]));
+        // One that gives a value answers something.
+        starts.iter().any(|w| s.starts_with(w))
+            && said_not
+            && !s.contains(|c: char| c.is_ascii_digit())
+    })
+}
+
+/// Whether what stands before "not" holds a statement of its own: "FNO has the lowest error, but
+/// the time is" does; "the optimizer is discussed but" and "while the paper describes it, the
+/// rate is" do not.
+fn answers_first(before: &str) -> bool {
+    const VERBS: [&str; 6] = ["is", "are", "was", "were", "has", "have"];
+    let joined = [
+        ";",
+        " but ",
+        ", while ",
+        ", whereas ",
+        ", although ",
+        ", though ",
+        " and the ",
+        " and its ",
+        " and their ",
+    ];
+    joined.iter().any(|j| {
+        before.match_indices(j).any(|(at, _)| {
+            let head: Vec<&str> = before[..at].split_whitespace().collect();
+            let rest: Vec<&str> = before[at + j.len()..].split_whitespace().collect();
+            // "It is not given" still speaks of the same thing.
+            let new = rest
+                .first()
+                .is_some_and(|w| !["it", "this", "that", "they"].contains(w));
+            // "The size and the rate are" is one statement about two things.
+            let one = j.starts_with(" and")
+                && !rest.last().is_some_and(|w| ["is", "was"].contains(w))
+                && !head.iter().any(|w| VERBS.contains(w));
+            head.len() >= 3 && new && !one
+        })
+    })
+}
+
+/// Whether what stands after "not" says that the papers leave it out: "provided in the data",
+/// "explicitly given", "mentioned at all". "Given any labelled data", "provided by hand" and
+/// "specified in advance but learned" tell of the thing itself.
+fn is_left_out(after_not: &str) -> bool {
+    let words: Vec<&str> = after_not
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some(at) = words.iter().take(2).position(|w| TOLD.contains(w)) else {
+        return false;
+    };
+    let rest = &words[at + 1..];
+    if rest.contains(&"but") {
+        return false;
+    }
+    let sources = [
+        "paper", "papers", "data", "text", "table", "tables", "figure", "figures", "passages",
+        "section", "sections", "detail",
+    ];
+    let next = rest.get(1).copied().unwrap_or_default();
+    match rest.first().copied() {
+        None => true,
+        Some("or" | "and") => TOLD.contains(&next),
+        Some("at") => next == "all",
+        Some("by") => rest
+            .iter()
+            .any(|w| ["author", "authors", "study"].contains(w) || sources.contains(w)),
+        // "Not provided for training" is what it is for, not where it is missing.
+        Some("for") => !next.ends_with("ing"),
+        Some("in" | "on" | "within" | "from" | "inside" | "throughout") => {
+            [
+                "the", "this", "these", "that", "any", "either", "our", "its",
+            ]
+            .contains(&next)
+                || sources.contains(&next)
+        }
+        Some(w) => [
+            "here",
+            "anywhere",
+            "explicitly",
+            "directly",
+            "because",
+            "since",
+            "as",
+            "so",
+        ]
+        .contains(&w),
+    }
+}
+
+/// Words of a sentence that compares two values.
+const COMPARES: [&str; 13] = [
+    "times", "ratio", "differ", "lower", "higher", "larger", "smaller", "greater", "longer",
+    "shorter", "less", "more", "factor",
+];
+
+/// Whether a number of a sentence that compares is the ratio or the difference of two numbers the
+/// answer takes from its sources, as exactly as it is written.
+fn worked_out(n: &str, sentence: &str, given: &[f64]) -> bool {
+    let low = sentence.to_lowercase();
+    let decimals = n.split_once('.').map_or(0, |(_, d)| d.len());
+    // "3" is the difference of too many numbers.
+    if (decimals == 0 && n.len() < 3) || !COMPARES.iter().any(|w| low.contains(w)) {
+        return false;
+    }
+    let Ok(v) = n.parse::<f64>() else {
+        return false;
+    };
+    let near = 0.501 * 10f64.powi(-i32::try_from(decimals).unwrap_or(0));
+    given.iter().any(|x| {
+        given.iter().any(|y| {
+            (x - y).abs() > f64::EPSILON * x.abs()
+                && ((x - y - v).abs() <= near || (*y != 0.0 && (x / y - v).abs() <= near))
+        })
+    })
+}
+
 /// Whether an answer is a refusal: it says the papers do not answer, and says little else. An
 /// answer that tells what the paper does say and then "it does not say how…" is kept.
 #[must_use]
 pub fn refuses(answer: &str) -> bool {
     let a = without_cites(answer).trim().to_lowercase();
     if a.is_empty() {
+        return true;
+    }
+    // "… so the answer must be: The paper does not say.", "Therefore it is not given in the data."
+    let closing = ["the paper does not say.", "the papers do not say."]
+        .iter()
+        .find_map(|end| a.strip_suffix(end));
+    if closing.is_some_and(|h| h.trim_end().ends_with(':')) || concludes_not(closing.unwrap_or(&a))
+    {
         return true;
     }
     let says_not = [
@@ -291,6 +582,67 @@ pub fn refuses(answer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_name_the_papers_never_use_is_known() {
+        let of = |q: &str| {
+            absent_names(
+                q,
+                "Finite elements (FEM) and the vision trans\u{ad}formers of PhysReg-MLP.",
+            )
+        };
+        assert_eq!(
+            of("What error does a Swin Transformer reach on the Burgers equation?"),
+            ["Swin Transformer"]
+        );
+        for q in [
+            "What error does a Vision Transformer reach?",
+            "What does the Finite Element Method give?",
+            "Compare PhysReg MLP, Heun and the plain MLP.",
+            "What does Table 2 say of Burgers?",
+        ] {
+            assert!(of(q).is_empty(), "{q}: {:?}", of(q));
+        }
+    }
+
+    #[test]
+    fn an_answer_that_says_something_is_lacking_is_known() {
+        for (a, lacking) in [
+            (
+                "The Vision Transformer does not reach a specified error [1]. PDEformer reaches 0.0128 [1].",
+                true,
+            ),
+            ("The memory of the U-Net is not specified.", true),
+            ("There is no reported value. The FNO needs 12 GB.", true),
+            ("It isn't explicitly stated which one is used.", true),
+            ("The error is 0.0295 [1].", false),
+            ("The method does not converge for sharp fronts.", false),
+            ("The paper does not report the memory [1].", true),
+            // Limits of what is studied are an answer.
+            (
+                "The baseline scenario does not include current policies [4]. The model does not list prices.",
+                false,
+            ),
+        ] {
+            assert_eq!(super::says_lacking(a), lacking, "{a}");
+        }
+    }
+
+    #[test]
+    fn what_a_question_names_is_looked_for_in_the_paper() {
+        let paper = "Water flows in many parts of a cylinder. The training used 25′000 points. A trial function \
+                     is chosen. Two optimizers minimise the loss.";
+        for (q, none) in [
+            ("How many patients took part in the clinical trial?", true),
+            ("How many GPUs were bought for the project?", true),
+            ("How many points did the training take?", false),
+            // One word of another kind is no reason.
+            ("Which optimizers are employed for the loss?", false),
+            ("What is the goal of this paper?", false),
+        ] {
+            assert_eq!(unnamed(q, paper), none, "{q}");
+        }
+    }
+
+    #[test]
     fn a_refusal_added_after_an_answer_is_dropped() {
         assert_eq!(
             without_closing_refusal("- They use PINNs [1].\n\nThe paper does not say."),
@@ -302,11 +654,74 @@ mod tests {
         );
     }
 
+    /// An answer of two lines whose second concludes this.
+    fn concluded(last: &str) -> String {
+        format!(
+            "- PINN reaches a low error on Burgers' equation with the setting of the first table [1].\n- {last}"
+        )
+    }
+
+    #[test]
+    fn a_conclusion_that_answers_is_no_refusal() {
+        for last in [
+            // It tells of the thing itself.
+            "Thus, the network is not given any labelled data [1].",
+            "Thus, the network is not provided with labelled data [1].",
+            "Thus, the labels are not provided by hand but come from the solver [1].",
+            "Thus, labels are not provided for training [1].",
+            "Hence, the boundary values are not specified in advance but learned [1].",
+            "Therefore, the pressure is not given explicitly but follows from the velocity [1].",
+            // It answers, and adds what is not reported.
+            "Therefore, FNO is the more accurate; the training time is not reported.",
+            "Therefore, FNO is the more accurate and the training time is not reported.",
+            "Therefore, FNO has the lowest error, but the training time is not reported.",
+            "Therefore, FNO has the lowest error, while its training time is not reported.",
+            "Thus, FNO performs best and the training time is not reported.",
+        ] {
+            assert!(!refuses(&concluded(last)), "{last}");
+        }
+    }
+
+    #[test]
+    fn a_conclusion_that_it_is_left_out_is_a_refusal() {
+        for last in [
+            "Therefore, the batch size is not reported.",
+            "Therefore, the batch size and the learning rate are not reported.",
+            "Therefore, the error of a Vision Transformer is not provided in the data.",
+            "Therefore, the error is not given for the cylinder.",
+            "Thus, the optimizer is not mentioned within the provided text.",
+            "Thus, the optimizer is not mentioned at all.",
+            "Thus, the optimizer is discussed but not specified.",
+            "Thus, while the paper describes the network, the learning rate is not given.",
+            "Therefore, the price is not specified on these pages.",
+            "Therefore, the price is not given or mentioned anywhere.",
+            "Therefore, the number of GPUs that were bought is not given.",
+            "Therefore, what the costs are is not reported in the paper.",
+            "So the learning rate is not explicitly given.",
+            "Hence it is not provided by the authors.",
+        ] {
+            assert!(refuses(&concluded(last)), "{last}");
+        }
+    }
+
     #[test]
     fn only_an_answer_that_is_a_refusal_refuses() {
         assert!(refuses("The paper does not say."));
         assert!(refuses("The papers do not say which dataset was used [1]."));
         assert!(refuses(""));
+        let guess = "- PDEformer reaches 0.0921 [2].\n- It is the only model discussed in the context of differential equations, not a Vision Transformer [1, 2].\n- Therefore, the error of a Vision Transformer is not provided in the data.";
+        assert!(refuses(guess));
+        assert!(refuses(&without_closing_refusal(&format!(
+            "{guess}\n\nThe paper does not say."
+        ))));
+        assert_eq!(
+            without_closing_refusal("- The error is 0.0155 [1].\n- The paper does not say."),
+            "- The error is 0.0155 [1]."
+        );
+        assert!(refuses(&format!(
+            "- {} [8]\n\nNo such model is described, so the answer must be: The paper does not say.",
+            "Physics-informed networks are used for the thermal model of the building".repeat(3)
+        )));
         assert!(!refuses(
             "The study assesses how forest biomass supply affects forest carbon and ecosystem services [1]. \
              It finds that plantations can grow without losing natural forest [2]. The paper does not say how costs are split."
@@ -346,19 +761,37 @@ mod tests {
             paper_title: String::new(),
             page: 1,
             text: "x".repeat(len),
+            lead: None,
         };
         let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
-        let (text, shown) = evidence_block(&first, false, 9);
+        let (text, shown) = evidence_block(&first, false, 9, u32::MAX);
         assert_eq!(shown, [1, 2, 3, 4, 5]);
         assert!(text.len() <= EVIDENCE_CHARS && text.starts_with("[1] (p. 1) "));
         // Found because the model asked: shown, in the order of the numbers.
         let mut more = first.clone();
         more.push(piece(9, 500));
-        let (text, shown) = evidence_block(&more, false, 9);
+        let (text, shown) = evidence_block(&more, false, 9, u32::MAX);
         assert_eq!(shown, [1, 2, 3, 4, 5, 9]);
         assert!(text.contains("\n[9] ("));
+        // Much found by asking does not push out the best of the first.
+        let mut more = first.clone();
+        more.extend((9..=14).map(|n| piece(n, 700)));
+        let (_, shown) = evidence_block(&more, false, 9, u32::MAX);
+        assert_eq!(shown, [1, 2, 3, 9, 10, 11, 12]);
+        // A long table the question names is shown, however much else was found.
+        more.push(piece(15, 1900));
+        let (_, shown) = evidence_block(&more, false, 9, u32::MAX);
+        assert!(!shown.contains(&15));
+        let (text, shown) = evidence_block(&more, false, 9, 15);
+        assert_eq!(shown, [1, 2, 3, 9, 15]);
+        assert!(text.len() <= EVIDENCE_CHARS);
+        // With nothing asked for, no room is left for it: in order, as many as fit.
+        let sizes = [743, 815, 837, 782, 863, 764, 855, 732];
+        let read: Vec<_> = (1..).zip(sizes).map(|(n, s)| piece(n, s)).collect();
+        let (_, shown) = evidence_block(&read, false, 9, 9);
+        assert_eq!(shown, [1, 2, 3, 4, 5, 6, 7]);
         // A long one does not hide the shorter ones after it.
-        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9);
+        let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9, u32::MAX);
         assert_eq!(shown, [2]);
     }
 
@@ -404,6 +837,25 @@ mod tests {
         assert_eq!(c.wrong.into_iter().collect::<Vec<_>>(), vec![2]);
         // The task line cites nothing; the line ending in a colon needs nothing.
         assert_eq!(c.uncited, 1);
+    }
+
+    #[test]
+    fn a_ratio_worked_out_right_is_kept() {
+        let src = "Advection: FNO = 0.0089; PDEformer-FT = 0.0043; U-Net = 0.0873";
+        let text_of = |n: u32| (n == 1).then(|| src.to_string());
+        let with = |end: &str| {
+            let a = format!("- FNO: 0.0089 [1]\n- PDEformer-FT: 0.0043 [1]\n\n{end}");
+            check_answer(&a, &text_of, &[]).answer.contains(end)
+        };
+        assert!(with("The error is 2.07 times larger [1]."));
+        assert!(with("The error is 0.0046 lower [1]."));
+        // Worked out wrong, no comparison, or too short to tell.
+        assert!(!with("The error is 2.17 times larger [1]."));
+        assert!(!with("The error is 2.07 [1]."));
+        assert!(!with("The error is 2 times larger [1]."));
+        // No line of cites alone is left.
+        let c = check_answer("FNO: 0.0089 [1]\n\nIt is 7.77. [1]", &text_of, &[]);
+        assert_eq!(c.answer, "FNO: 0.0089 [1]");
     }
 
     #[test]

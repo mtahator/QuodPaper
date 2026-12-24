@@ -51,7 +51,8 @@ export function PeekHost(props: { paper: string; goTo: (page: number, y: number)
     inside: (el) => !!box?.contains(el) || !!el.closest(".mention"),
     blocked: () => !!tableOpen(),
     // Scrolling or zooming the page closes a hover popover (design language §17.7).
-    scrolled: (e) => !!peek()?.hover && (e.type === "wheel" || (e.target instanceof HTMLElement && e.target.classList.contains("scroller"))),
+    // Scrolling what is in it does not.
+    scrolled: (e) => !!peek()?.hover && !(e.target instanceof Node && box?.contains(e.target)) && (e.type === "wheel" || (e.target instanceof HTMLElement && e.target.classList.contains("scroller"))),
   };
   return (
     <>

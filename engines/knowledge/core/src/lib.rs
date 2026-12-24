@@ -1,11 +1,13 @@
 //! Knowledge engine core (pure): cutting a document into sections, checking what a model wrote
 //! against its source, cleaning tags, and ranking papers and places by words.
 
+pub mod blocks;
 pub mod chat;
 pub mod check;
 pub mod fuse;
 pub mod index;
 pub mod locate;
+pub mod pages;
 pub mod passage;
 pub mod plan;
 pub mod rank;

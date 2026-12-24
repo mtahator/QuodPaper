@@ -100,12 +100,15 @@ fn kind_of(words: &str) -> Option<(MentionKind, bool)> {
 }
 
 /// Every number of a mention with its panel, ranges expanded ("4–7" → 4, 5, 6, 7; "S2–S4").
+/// `outside`: the letters put before the numbers of supplementary ("S") and Extended Data ("ED")
+/// figures and tables, `None` for the paper's own.
 fn targets(
     list: &str,
-    supplementary: bool,
+    outside: Option<&str>,
     kind: MentionKind,
     hyphenated: bool,
 ) -> Vec<MentionTarget> {
+    let supplementary = outside.is_some();
     let mut out: Vec<MentionTarget> = Vec::new();
     let piece = if hyphenated { &PIECE_HYPHEN } else { &PIECE };
     let mut prev_end = 0;
@@ -136,13 +139,14 @@ fn targets(
             let panel = c.get(3).or(c.get(4)).map(|p| p.as_str().to_string());
             (prefix, digits, panel)
         };
-        let prefix = if supplementary
-            && prefix.is_empty()
-            && matches!(kind, MentionKind::Figure | MentionKind::Table)
-        {
-            "S".to_string()
-        } else {
-            prefix
+        let prefix = match outside {
+            Some(p)
+                if prefix.is_empty()
+                    && matches!(kind, MentionKind::Figure | MentionKind::Table) =>
+            {
+                p.to_string()
+            }
+            _ => prefix,
         };
         // A range: fill the numbers between ("Figures 4–7", "Tables S2–S4").
         if RANGE.is_match(between)
@@ -280,7 +284,9 @@ pub fn mentions_numbered(pt: &PageText, hyphenated: &[MentionKind]) -> Vec<Menti
         let mut ts = if is_roman {
             roman_targets(list, supplementary, kind)
         } else {
-            targets(list, supplementary, kind, hyphenated.contains(&kind))
+            let extended = word.to_lowercase().starts_with("extended");
+            let outside = supplementary.then_some(if extended { "ED" } else { "S" });
+            targets(list, outside, kind, hyphenated.contains(&kind))
         };
         let one = ts.len() == 1 && !m.as_str().trim_end().ends_with(')');
         if at_line_start
@@ -941,6 +947,18 @@ mod tests {
                 v(&["9", "10", "11", "12"]),
                 v(&["23", "24", "25", "26", "27", "28"])
             ]
+        );
+    }
+
+    #[test]
+    fn extended_data_is_kept_apart_from_supplementary_figures() {
+        let m = mentions(&page(
+            3,
+            &[("in Extended Data Fig. 1 and there", 72.0, 100.0, 10.0)],
+        ));
+        assert_eq!(
+            nums(&m[0]),
+            vec![("ED1".into(), None, Some(Missing::Supplementary))]
         );
     }
 

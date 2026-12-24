@@ -3,7 +3,7 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
@@ -116,6 +116,23 @@ export async function modelsOfServer(id: string): Promise<string[]> {
 export async function offerServerModels(id: string, models: string[]): Promise<void> {
   await bus("inference.set_server_models", { id, models });
   await refreshLanguageModels();
+}
+
+/** The models being checked now, as `<server id>/<model>`. */
+const [checking, setChecking] = createSignal<ReadonlySet<string>>(new Set());
+export { checking };
+
+/** Check once that a model answers, and which settings it takes; false (with why, kept with the server) when it does not. */
+export async function checkServerModel(id: string, model: string): Promise<LlmModelCheck> {
+  const at = `${id}/${model}`;
+  setChecking(new Set([...checking(), at]));
+  try {
+    const s = await bus("inference.check_server_model", { id, model });
+    await refreshLanguageModels();
+    return s.checks?.[model] ?? { ok: false };
+  } finally {
+    setChecking(new Set([...checking()].filter((x) => x !== at)));
+  }
 }
 
 /** The last answer came from a server (status line): its name, or null when it came from here. */

@@ -17,7 +17,7 @@ use ep_knowledge_contract::{
 use ep_knowledge_core::chat::{
     Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
 };
-use ep_knowledge_core::tables::{CellTable, faults as table_faults};
+use ep_knowledge_core::tables::faults as table_faults;
 use ep_knowledge_core::{content, head};
 use ep_types::PageQuad;
 use ep_workspace_contract::KeptChat;
@@ -25,6 +25,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::digest::Item;
+use super::meanings::text_of;
 use super::tables;
 use super::{Knowledge, PROMPTS};
 
@@ -143,8 +144,15 @@ pub(super) struct Found {
     pub(super) paper: PaperId,
     pub(super) passage: Option<String>,
     pub(super) quads: Vec<PageQuad>,
+    /// It is a table, or a part of one, as lines of text.
+    pub(super) table: bool,
     /// The tables it lies on, read cell by cell.
-    pub(super) tables: Vec<Arc<CellTable>>,
+    pub(super) tables: Vec<Arc<tables::TableRead>>,
+}
+
+/// "1 passage", "7 passages".
+fn passages_said(n: usize) -> String {
+    format!("{n} passage{}", if n == 1 { "" } else { "s" })
 }
 
 fn step_schema() -> Value {
@@ -376,9 +384,11 @@ impl Knowledge {
                             "{}{}{}",
                             h.before, h.matched, h.after
                         )),
+                        lead: None,
                     },
                     paper,
                     passage: None,
+                    table: false,
                     quads: h.rects.iter().map(PageQuad::from_rect).collect(),
                     tables: vec![],
                 })
@@ -436,9 +446,11 @@ impl Knowledge {
                         paper_title: title.clone(),
                         page: page.max(1),
                         text,
+                        lead: None,
                     },
                     paper,
                     passage: None,
+                    table: false,
                     quads: vec![],
                     tables: vec![],
                 });
@@ -535,9 +547,11 @@ impl Knowledge {
                         },
                         page: p.pages[0],
                         text: p.text.clone(),
+                        lead: p.lead.clone(),
                     },
                     paper,
                     passage: Some(p.id.clone()),
+                    table: p.table,
                     quads: p.quads.clone(),
                     tables: vec![],
                 });
@@ -592,9 +606,11 @@ impl Knowledge {
                         paper_title: if several { title } else { String::new() },
                         page: h.passage.pages[0],
                         text: h.passage.text.clone(),
+                        lead: h.passage.lead.clone(),
                     },
                     paper: h.passage.paper,
                     passage: Some(h.passage.id.clone()),
+                    table: h.passage.table,
                     quads: h.passage.quads.clone(),
                     tables: vec![],
                 }
@@ -876,7 +892,7 @@ impl Knowledge {
         // without looking further (each look reads every passage again).
         let rounds = if read_sections { 0 } else { TOOLS };
         let step = PROMPTS.get("chat.step")?;
-        // What is found from here on was asked for: it is shown before the first passages.
+        // What is found from here on was asked for: it is shown after the best of the first.
         let wanted = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
         for _ in 0..rounds {
             // Nothing in the papers, only web texts: straight to the answer.
@@ -886,7 +902,17 @@ impl Knowledge {
             let mut msgs = vec![Message::system(step.system.as_str())];
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
-            let (data, _) = evidence_block(&evs(&found), several, wanted);
+            let (data, read) = evidence_block(&evs(&found), several, wanted, u32::MAX);
+            self.say_detail(
+                cx,
+                sid,
+                &chat.id,
+                ChatStep::Reading,
+                Some(format!(
+                    "Reading {} to see if they are enough",
+                    passages_said(read.len())
+                )),
+            );
             let ask = Ask::messages("chat.step", msgs)
                 .data(data)
                 .schema(step_schema())
@@ -901,6 +927,12 @@ impl Knowledge {
                     kept.store(true, Ordering::Relaxed);
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
+                }
+                // The model did not say in a usable way whether this is enough: it answers from
+                // what was found.
+                Err(e) if ep_inference_client::unreadable(&e) => {
+                    tracing::info!(%e, "the look for more was not usable");
+                    break;
                 }
                 // Without a model: the passages found, unsupported.
                 Err(e) => {
@@ -979,16 +1011,29 @@ impl Knowledge {
             }
         }
         // 3. The tables the passages lie on, and those the question names, cell by cell.
-        self.with_tables(cx, &question, &items, &mut found).await;
+        // One the question names and no passage lies on is added after all others.
+        let named = found.iter().map(|f| f.ev.n).max().unwrap_or(0) + 1;
+        let say = |detail: String| {
+            self.say_detail(cx, sid, &chat.id, ChatStep::Reading, Some(detail));
+        };
+        let mut reading = tables::Reading::new(&question, &say);
+        self.with_tables(cx, &mut reading, &items, &mut found).await;
+        turn.looked.append(&mut reading.looked);
         let has_tables = found.iter().any(|f| !f.tables.is_empty());
+        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted, named);
+        let table_names = tables::names(&found);
         // 4. The answer, streamed.
-        self.say_chat(
+        let from = match (seen.len(), table_names.as_str()) {
+            (0, _) => "the web".to_string(),
+            (n, "") => passages_said(n),
+            (n, t) => format!("{}, with {t}", passages_said(n)),
+        };
+        self.say_detail(
             cx,
             sid,
             &chat.id,
             ChatStep::Answering,
-            Some(String::new()),
-            None,
+            Some(format!("Writing the answer from {from}")),
         );
         let text = Arc::new(Mutex::new(String::new()));
         let _forward = self.forward_tokens(cx, sid, &chat.id, &text);
@@ -1008,12 +1053,19 @@ impl Knowledge {
         if !web.is_empty() {
             system.push_str(&PROMPTS.get("chat.web_note")?.system);
         }
+        // An abbreviation stands for what each paper says, not for what the model thinks of first.
+        let (meanings, differ) = self.told_meanings(cx, &question, &items).await;
+        if !meanings.is_empty() {
+            system.push_str(&PROMPTS.get("chat.meaning_note")?.system);
+        }
+        if differ {
+            system.push_str(&PROMPTS.get("chat.meanings_note")?.system);
+        }
         let mut msgs = vec![Message::system(&system)];
         msgs.extend(history);
         msgs.push(Message::user(format!("Question: {question}")));
-        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted);
         let ask = Ask::messages("chat.answer", msgs)
-            .data(format!("{data}{}", web_block(&web)))
+            .data(format!("{data}{}\n{meanings}", web_block(&web)))
             .tokens(base.tokens.unwrap_or(600))
             .temperature(0.1)
             .stream(sid.map(|s| format!("{s}:answer")));
@@ -1040,9 +1092,34 @@ impl Knowledge {
         };
         turn.model = Some(out.model);
         // 5. Checked by code.
-        self.say_chat(cx, sid, &chat.id, ChatStep::Checking, None, None);
+        let against = if table_names.is_empty() {
+            "the passages".to_string()
+        } else {
+            format!("the passages and {table_names}")
+        };
+        self.say_detail(
+            cx,
+            sid,
+            &chat.id,
+            ChatStep::Checking,
+            Some(format!("Checking every number against {against}")),
+        );
         let answer = without_closing_refusal(out.content.trim());
-        if refuses(&answer) {
+        let refused = refuses(&answer)
+            // The web, or the paper as a whole, may answer in words of its own.
+            || web.is_empty() && !understand && {
+                match self.misses_question(cx, &question, &answer, &items).await {
+                    Ok(misses) => misses,
+                    Err(e) => {
+                        turn.answer = answer;
+                        turn.status = TurnStatus::Stopped;
+                        kept.store(true, Ordering::Relaxed);
+                        let _ = self.finish(cx, sid, chat, turn, papers).await;
+                        return Err(e);
+                    }
+                }
+            };
+        if refused {
             turn.answer = NOT_SAID.into();
             turn.status = TurnStatus::CannotAnswer;
             if i.outside {
@@ -1064,7 +1141,7 @@ impl Knowledge {
                 .iter()
                 .filter(|e| seen.contains(&e.n))
                 .find(|e| e.n == n)
-                .map(|e| e.text.clone())
+                .map(Evidence::read)
                 .or_else(|| web_n(n).map(|w| w.text.clone()))
         };
         let source = |ns: &[u32]| {
@@ -1072,8 +1149,8 @@ impl Knowledge {
                 .iter()
                 .filter(|f| ns.is_empty() || ns.contains(&f.ev.n))
                 .collect();
-            let texts: Vec<&str> = from.iter().map(|f| f.ev.text.as_str()).collect();
-            let tables = from.iter().flat_map(|f| f.tables.iter().map(Arc::as_ref));
+            let texts: Vec<String> = from.iter().map(|f| f.ev.read()).collect();
+            let tables = from.iter().flat_map(|f| f.tables.iter().map(|t| &t.cells));
             (texts.join("\n"), tables.collect())
         };
         // What the cells contradict goes back to the model once, with what they say.
@@ -1137,6 +1214,102 @@ impl Knowledge {
         };
         turn.answer = if kept.is_empty() { answer } else { kept };
         self.finish(cx, sid, chat, turn, papers).await
+    }
+
+    /// Whether an answer tells of something else than what was asked. Looked at only when half of
+    /// what the question names stands nowhere in its papers, or the answer says that something is
+    /// not given; the model then says so, and without its word the answer stays. An error only when the person stopped it.
+    async fn misses_question(
+        &self,
+        cx: &Cx,
+        question: &str,
+        answer: &str,
+        items: &[Item],
+    ) -> Result<bool, CommandError> {
+        let Ok(store) = self.store(cx).await else {
+            return Ok(false);
+        };
+        let papers: String = items
+            .iter()
+            .map(|i| text_of(&store.passages(&i.id)).0)
+            .collect();
+        let said = ep_knowledge_core::chat::without_cites(answer);
+        let data = format!("Question: {question}\nAnswer: {said}");
+        if !papers.is_empty()
+            && ep_knowledge_core::chat::unnamed(question, &papers)
+            && self
+                .answers_not(
+                    cx,
+                    "chat.on_question",
+                    &data,
+                    json!({ "answers": { "type": "boolean" } }),
+                )
+                .await?
+        {
+            return Ok(true);
+        }
+        // A name of the question stands nowhere in the papers, or the answer says itself that
+        // something is not given: what was asked, or only a detail?
+        let absent = ep_knowledge_core::chat::absent_names(question, &papers);
+        if (!papers.is_empty() && !absent.is_empty())
+            || ep_knowledge_core::chat::says_lacking(answer)
+        {
+            let data = if papers.is_empty() || absent.is_empty() {
+                data
+            } else {
+                format!(
+                    "{data}\nChecked: the source never uses the name {}.",
+                    absent.join(" or ")
+                )
+            };
+            let fields = json!({
+                "gives": { "type": "string", "maxLength": 160 },
+                "is_given": { "type": "boolean" }
+            });
+            return self.answers_not(cx, "chat.answered", &data, fields).await;
+        }
+        Ok(false)
+    }
+
+    /// Whether the model says an answer does not give what was asked, in the `fields` it fills. A
+    /// model that fails refuses nothing.
+    async fn answers_not(
+        &self,
+        cx: &Cx,
+        prompt: &str,
+        data: &str,
+        fields: Value,
+    ) -> Result<bool, CommandError> {
+        let p = PROMPTS.get(prompt)?;
+        let names: Vec<&String> = fields
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.keys())
+            .collect();
+        let schema = json!({
+            "type": "object",
+            "properties": fields,
+            "required": names,
+            "additionalProperties": false
+        });
+        let ask = Ask::new(prompt, p.system.as_str(), "Does it answer?")
+            .data(data.to_string())
+            .schema(schema)
+            .tokens(p.tokens.unwrap_or(20));
+        match self.model.text(cx, ask).await {
+            Ok(r) => {
+                let v: Value = serde_json::from_str(&r.content).unwrap_or_default();
+                // The words that give it may say themselves that it is not given.
+                let gives = v["gives"].as_str();
+                Ok(v["answers"] == false
+                    || v["is_given"] == false
+                    || gives.is_some_and(|g| {
+                        g.trim().is_empty() || ep_knowledge_core::chat::says_lacking(g)
+                    }))
+            }
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            Err(_) => Ok(false),
+        }
     }
 
     /// The papers do not say: ask trusted outside sources (only when the person allowed the
@@ -1372,9 +1545,11 @@ fn given(facts: &[ChatFact], papers: Option<&[PaperId]>) -> Vec<Found> {
                     Some(s) => format!("{} {}", f.quote, s),
                     None => f.quote.clone(),
                 },
+                lead: None,
             },
             paper: f.paper,
             passage: None,
+            table: false,
             quads: f.quads.clone(),
             tables: vec![],
         })

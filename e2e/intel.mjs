@@ -208,7 +208,7 @@ await suite("intel", async (t) => {
         const g = await bus("understanding.glossary", { file: paper.file });
         const squash = (x) => x.split(/\\s+/).filter(Boolean).join(" ");
         const bad = [];
-        for (const e of g.entries.filter((e) => e.kind === "abbreviation")) {
+        for (const e of g.entries.filter((e) => e.kind === "abbreviation" && e.from === "paper")) {
           const text = squash((await bus("document.text", { file: paper.file, page: e.page })).text);
           if (!text.includes(squash(e.meaning)) || !text.includes(e.term)) bad.push(e.term);
         }

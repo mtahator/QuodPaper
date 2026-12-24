@@ -108,9 +108,13 @@ fn holds(text: &str, expect: &[String]) -> bool {
             _ => {}
         }
     }
-    expect
-        .iter()
-        .all(|e| e.split('|').any(|w| stands_in(&plain, w)))
+    let said = |text: &str, e: &String| e.split('|').any(|w| stands_in(text, w));
+    // An answer that ends in another value is wrong, also when the right one stands before it.
+    let last = plain
+        .to_lowercase()
+        .rfind("answer:")
+        .and_then(|at| plain.get(at..));
+    expect.iter().all(|e| said(&plain, e)) && last.is_none_or(|l| expect.iter().any(|e| said(l, e)))
 }
 
 #[test]
@@ -120,6 +124,11 @@ fn a_number_is_only_found_by_itself() {
     assert!(stands_in("It is 4.", "4") && stands_in("the 30,000 epochs", "30,000"));
     assert!(stands_in("It took 20309.8s.", "20309.8") && !stands_in("It is 0.0043.", "0.004"));
     assert!(!holds("The error is small [4].", &["4".into()]));
+    assert!(!holds(
+        "It is 6.0 in 2055. Final answer: 5.0",
+        &["6.0".into()]
+    ));
+    assert!(holds("Answer: 6.0 [1]", &["6.0".into()]));
 }
 
 #[test]
@@ -129,6 +138,41 @@ fn the_set_is_big_enough_and_well_formed() {
     for c in all.iter().filter(|c| c.answerable) {
         assert!(c.page > 0 && !c.expect.is_empty(), "{}", c.q);
     }
+}
+
+/// The model that answers. With `EP_API_BASE`, `EP_API_KEY` and `EP_API_MODEL` set it is *Hybrid*, as
+/// in the app: chat and reading go to that server, the rest stays here. Only published papers.
+async fn model() -> Option<Arc<Inference>> {
+    let m = common::real_model()?;
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let (Some(address), Some(key), Some(model)) =
+        (set("EP_API_BASE"), set("EP_API_KEY"), set("EP_API_MODEL"))
+    else {
+        return Some(m);
+    };
+    m.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
+    let bus = Arc::new(ep_bus::Bus::default());
+    m.register(&bus).unwrap();
+    let call =
+        async |c: &str, i: serde_json::Value| bus.call(ep_bus::Envelope::new(c, i)).await.unwrap();
+    let s = call(
+        "inference.add_server",
+        json!({ "kind": "openai", "name": "api", "address": address, "key": key }),
+    )
+    .await;
+    call(
+        "inference.set_server_models",
+        json!({ "id": s["id"], "models": [model] }),
+    )
+    .await;
+    let c = call(
+        "inference.check_server_model",
+        json!({ "id": s["id"], "model": model }),
+    )
+    .await;
+    println!("check: {}", c["checks"]);
+    call("inference.choose", json!({ "runs": "hybrid" })).await;
+    Some(m)
 }
 
 async fn library(
@@ -225,7 +269,14 @@ async fn reading_the_right_table() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn answers_with_the_real_model() {
-    let all = cases();
+    // `EP_ASK="Transformer|largest"` keeps the questions that hold one of these; `EP_TIMES=4` asks each so often.
+    let ask = std::env::var("EP_ASK").unwrap_or_default();
+    let times = std::env::var("EP_TIMES").map_or(1, |t| t.parse().unwrap());
+    let all: Vec<Case> = cases()
+        .into_iter()
+        .filter(|c| ask.split('|').any(|a| c.q.contains(a)))
+        .flat_map(|c| vec![c; times])
+        .collect();
     let how = std::env::var("EP_NUMBERS").unwrap_or_else(|_| "tools".into());
     // Before the table check: no table is seen on a page.
     let instead: Instead = if how == "before" {
@@ -236,7 +287,7 @@ async fn answers_with_the_real_model() {
     } else {
         vec![]
     };
-    let Some(model) = common::real_model() else {
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &instead).await else {
@@ -250,10 +301,31 @@ async fn answers_with_the_real_model() {
     let (mut right, mut wrong, mut n, mut refused, mut not, mut ms) = (0, 0, 0, 0, 0, 0);
     for c in &all {
         let t0 = Instant::now();
-        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] } });
+        let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "stream": { "id": "s" } });
+        let mut said = l.bus.events().subscribe("");
+        let steps = tokio::spawn(async move {
+            let mut out = vec![];
+            loop {
+                match said.recv().await {
+                    ep_bus::Recv::Event(e) => {
+                        if let Some(d) = e.data["detail"].as_str() {
+                            out.push(format!("{:>6} ms  {d}", t0.elapsed().as_millis()));
+                        }
+                        if e.kind == "knowledge.chatting" && e.data["step"] == "done" {
+                            return out;
+                        }
+                    }
+                    ep_bus::Recv::Missed(_) => {}
+                    ep_bus::Recv::Closed => return out,
+                }
+            }
+        });
         let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
         let took = t0.elapsed().as_millis();
         ms += took;
+        for s in steps.await.unwrap() {
+            println!("     {s}");
+        }
         let declined = t.status == TurnStatus::CannotAnswer;
         let ok = if c.answerable {
             n += 1;
@@ -286,7 +358,7 @@ async fn answers_with_the_real_model() {
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn gathering_the_facts() {
     let all = cases();
-    let Some(model) = common::real_model() else {
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &vec![]).await else {
@@ -323,11 +395,16 @@ async fn gathering_the_facts() {
 
 /// The golden questions of the chat, not on numbers: where the tools add something, the answer with
 /// it beside the answer without. Where they add nothing both ask the same.
+/// `EP_ONLY="inverse problem|Markov"` keeps the questions that hold one of these, with their
+/// answers in full; `EP_TIMES=5` asks each so often.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn ordinary_questions_are_answered_as_well() {
-    let all = cases_of("questions.toml");
-    let Some(model) = common::real_model() else {
+    let only = std::env::var("EP_ONLY").unwrap_or_default();
+    let mut all = cases_of("questions.toml");
+    all.retain(|c| only.split('|').any(|o| c.q.contains(o)));
+    let times = std::env::var("EP_TIMES").map_or(1, |t| t.parse().unwrap());
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &vec![]).await else {
@@ -337,7 +414,7 @@ async fn ordinary_questions_are_answered_as_well() {
     // [without, with]: the page is cited, the words are there, or it is refused as it should.
     let (mut pages, mut words, mut refused, mut ms) = ([0; 2], [0; 2], [0; 2], [0; 2]);
     let (mut answerable, mut not) = (0, 0);
-    for c in &all {
+    for c in all.iter().flat_map(|c| std::iter::repeat_n(c, times)) {
         let paper = id(&l, &files, c);
         let i = json!({ "question": c.q, "papers": [paper] });
         let g: Gathered = serde_json::from_value(l.ok("orchestration.gather", i).await).unwrap();
@@ -360,15 +437,16 @@ async fn ordinary_questions_are_answered_as_well() {
                             "mode": c.mode.as_deref().unwrap_or("facts") });
             let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
             ms[k] += t0.elapsed().as_millis();
-            let low = t.answer.to_lowercase();
+            // "feature-engineered" is "feature engineered".
+            let low = t.answer.to_lowercase().replace('-', " ");
             let page = t
                 .cites
                 .iter()
                 .any(|x| x.page == c.page || c.also.contains(&x.page));
-            let said = c
-                .expect
-                .iter()
-                .all(|e| e.split('|').any(|a| low.contains(&a.to_lowercase())));
+            let said = c.expect.iter().all(|e| {
+                e.split('|')
+                    .any(|a| low.contains(&a.to_lowercase().replace('-', " ")))
+            });
             let no = t.status == TurnStatus::CannotAnswer;
             if c.answerable {
                 pages[k] += usize::from(page);
@@ -378,6 +456,17 @@ async fn ordinary_questions_are_answered_as_well() {
             } else {
                 refused[k] += usize::from(no);
                 line += if no { "no " } else { "?? " };
+            }
+            if !only.is_empty() {
+                let steps: Vec<_> = t.steps.iter().map(|s| (&s.input, s.hits)).collect();
+                println!(
+                    "  {command} {:?} {steps:?}\n    {}",
+                    t.status,
+                    t.answer.replace('\n', " / ")
+                );
+                for x in &t.cites {
+                    println!("    [{}] p{} {}", x.n, x.page, x.quote.replace('\n', " "));
+                }
             }
         }
         let tools: Vec<_> = g.facts.iter().map(|f| f.page).collect();
