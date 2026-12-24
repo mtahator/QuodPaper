@@ -114,6 +114,14 @@ await suite("references", async (t) => {
     await give("http://127.0.0.1:9/a.pdf");
     const silent = await said(/did not answer/);
     check("what_goes_wrong_is_said_in_the_dialog", !!closed && !!nowhere && !!silent, { closed, nowhere, silent });
+    // Air-gapped: an address is not asked either, and the log has nothing new.
+    const asked = (await log())?.length;
+    await s.call("knowledge.set_network", { allowed: true, air_gapped: true });
+    await give("http://127.0.0.1:9/b.pdf");
+    const gapped = await said(/air-gapped/);
+    const still = (await log())?.length;
+    await s.call("knowledge.set_network", { allowed: true, air_gapped: false });
+    check("air_gapped_downloads_nothing", !!gapped && still === asked, { gapped, asked, still });
     const papers = () => s.call("workspace.list_papers", { offset: 0, sort: "added" });
     const tab = (words) => s.until(`(() => { const x = document.querySelector('.tab-strip [aria-selected="true"]')?.textContent ?? ""; return !document.querySelector(".ep-dialog") && ${words}.test(x) ? x : null; })()`, 15000);
     const before = (await papers())?.length;

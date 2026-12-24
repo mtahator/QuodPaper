@@ -60,7 +60,8 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
       const file = await downloadPdf(url);
       return left ? null : await importPdf(file, url);
     } catch (e) {
-      const nowhere = whyOf(e) === "bad_address";
+      const why = whyOf(e);
+      const nowhere = why === "bad_address" || why === "air_gapped";
       setFailed({ why: words(e), page: nowhere ? null : url });
       return null;
     }
