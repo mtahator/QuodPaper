@@ -961,6 +961,14 @@ mod tests {
     }
 
     #[test]
+    fn values_written_as_formulas_belong_to_their_own_names() {
+        let right = r"- **Room temperature ($T_r$):** MLP = $0.209^\circ\mathrm{C}$, PhysReg MLP = $0.197^\circ\mathrm{C}$, PhysNet = $0.226^\circ\mathrm{C}$. [1]";
+        assert_eq!(refuted(right), Vec::<String>::new());
+        let wrong = right.replace("0.226", "0.197");
+        assert_eq!(refuted(&wrong).len(), 1);
+    }
+
+    #[test]
     fn a_table_is_shown_with_the_column_at_every_value() {
         let s = table().shown();
         assert!(

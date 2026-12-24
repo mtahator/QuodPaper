@@ -33,6 +33,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- An answer whose values are written as formulas, as many models on a server do, is checked value by
+  value. A right answer from a table was marked "Not supported by the passages".
 - A click on "Fig. 1" finds the figure when its caption is printed on the page before it or after it,
   as Nature does with a full-page figure. "Extended Data Fig. 1" is found when it is in the PDF.
 - Tables: an entry printed over several lines is one row, not a row for each line, also when its
