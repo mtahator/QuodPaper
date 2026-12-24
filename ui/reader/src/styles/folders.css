@@ -467,9 +467,12 @@
     display: none !important;
   }
 
+  /* On screen the page is held still (tokens.css); on paper it runs over as many sheets as it needs. */
   html,
   body {
     background: none !important;
+    height: auto;
+    overflow: visible;
   }
 
   .print-root {

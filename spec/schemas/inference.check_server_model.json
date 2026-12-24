@@ -1,0 +1,149 @@
+{
+  "command": "inference.check_server_model",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.check_server_model`.",
+    "properties": {
+      "id": {
+        "description": "Server.",
+        "type": "string"
+      },
+      "model": {
+        "description": "One of the models it offers.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "model"
+    ],
+    "title": "LlmCheckServerModel",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "LlmModelCheck": {
+        "description": "What the check of a server's model found, when it was set up.",
+        "properties": {
+          "error": {
+            "description": "Why it did not answer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaves_out": {
+            "default": [],
+            "description": "Settings it does not take (`temperature`, …): they are not sent to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ms": {
+            "default": 0,
+            "description": "How long the answer took.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "description": "It answered.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "LlmServerKind": {
+        "description": "What a server speaks.",
+        "oneOf": [
+          {
+            "const": "openai",
+            "description": "chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).",
+            "type": "string"
+          },
+          {
+            "const": "anthropic",
+            "description": "Anthropic's Messages API.",
+            "type": "string"
+          },
+          {
+            "const": "ollama",
+            "description": "Ollama (its OpenAI-compatible API; models from `/api/tags`).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A server that runs models.",
+    "properties": {
+      "address": {
+        "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+        "type": "string"
+      },
+      "checks": {
+        "additionalProperties": {
+          "$ref": "#/$defs/LlmModelCheck"
+        },
+        "default": {},
+        "description": "What the last check of each model found; none for a model not checked yet.",
+        "type": "object"
+      },
+      "has_key": {
+        "default": false,
+        "description": "A key is kept for it in the key store (the key itself is never shown).",
+        "type": "boolean"
+      },
+      "id": {
+        "description": "Id.",
+        "type": "string"
+      },
+      "key_until_closed": {
+        "default": false,
+        "description": "The system has no key store: the key was held in memory only, until the app closed.",
+        "type": "boolean"
+      },
+      "kind": {
+        "$ref": "#/$defs/LlmServerKind",
+        "description": "What it speaks."
+      },
+      "models": {
+        "default": [],
+        "description": "Models offered beside the local ones.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "description": "Name shown.",
+        "type": "string"
+      },
+      "on_this_computer": {
+        "default": false,
+        "description": "It runs on this computer (`localhost`).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "name",
+      "address"
+    ],
+    "title": "LlmServer",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "external",
+    "operation": "external_api"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Check once that a model of a server answers, and which settings it takes"
+}

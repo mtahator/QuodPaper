@@ -6,7 +6,8 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  overflow: hidden;
+  position: relative; /* holds what is placed inside it, so nothing outside can be scrolled to */
+  overflow: clip;
   background: var(--bg-panel);
 }
 
@@ -29,12 +30,23 @@
   min-width: 0;
 }
 
+/* The Library's button, on while the Library is shown. */
+.to-library[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .bar-sep {
   flex: none;
   width: 1px;
   height: 20px;
   margin: 0 var(--space-1);
   background: var(--border);
+}
+
+/* The groups of the bar keep apart; when they cannot, one folds (§17.21). */
+.topbar > .ep-spacer {
+  min-width: var(--space-3);
 }
 
 .page-field {
@@ -51,6 +63,10 @@
 }
 
 .zoom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   min-width: 4.2em;
   height: var(--control-h);
   padding: 0 var(--space-1);
@@ -84,7 +100,7 @@
   border-inline-end: 1px solid var(--border);
   background: var(--bg-panel);
 
-  /* Scrolls in low windows; the strip has no room for a scroll bar (design language §5.4). */
+  /* Its groups fold in low windows (§17.21); it scrolls only if even that is too much. The strip has no room for a scroll bar (design language §5.4). */
   overflow: hidden auto;
   scrollbar-width: none;
 }
@@ -105,7 +121,7 @@
   position: fixed;
   z-index: 30;
   left: calc(var(--rail-w) + 6px);
-  width: 232px;
+  width: max(232px, 14.5rem);
 }
 
 .tool-flyout strong {

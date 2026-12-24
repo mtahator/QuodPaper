@@ -9,7 +9,7 @@ import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount }
 import { attachmentsOf, supplements } from "./attachments";
 import { attachmentFor } from "./sheet";
 import { type Peek, objectsOf, setPeek } from "./state";
-import { stepIndex, targetName } from "./targets";
+import { isExtended, stepIndex, targetName } from "./targets";
 
 type MentionPeekProps = {
   p: Extract<Peek, { kind: "mention" }>;
@@ -57,7 +57,7 @@ export function MentionPeek(props: MentionPeekProps): JSX.Element {
     () => current()?.object ?? null,
     async (ref) => (await objectsOf(props.p.file, ref.page).catch(() => [])).find((o) => o.id === ref.id) ?? null,
   );
-  const name = (x: MentionTarget): string => `${wordOf(m.kind, m.word ?? "")} ${targetName(x)}`;
+  const name = (x: MentionTarget): string => `${isExtended(x) ? "Extended Data " : ""}${wordOf(m.kind, m.word ?? "")} ${targetName(x)}`;
 
   return (
     <div class="mention-peek">

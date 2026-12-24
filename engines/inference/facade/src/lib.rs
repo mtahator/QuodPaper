@@ -26,10 +26,10 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
-    AddServer, Backend, Choose, EmbedRequest, Fallback, Folder, FolderPath, LlmRequest,
-    LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place, RunState,
-    Runtime, Sensitivity, ServerRef, SetServerModels, Status, Usage, VisionRead, commands as cmd,
-    errors, events,
+    AddServer, Backend, CheckServerModel, Choose, EmbedRequest, Fallback, Folder, FolderPath,
+    LlmRequest, LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place,
+    RunState, Runtime, Sensitivity, ServerRef, SetServerModels, Status, Usage, VisionRead,
+    commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -1287,6 +1287,24 @@ impl Inference {
             move |_cx, i: ServerRef| {
                 let me = me.clone();
                 async move { me.server_models(&i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::CHECK_SERVER_MODEL,
+                summary: "Check once that a model of a server answers, and which settings it takes",
+                stability: Stability::Experimental,
+                // Only the key and a fixed question leave this computer.
+                permission: Permission {
+                    operation: ep_policy::Operation::ExternalApi,
+                    data: std::collections::BTreeSet::new(),
+                    destination: ep_policy::Destination::External,
+                },
+            },
+            move |_cx, i: CheckServerModel| {
+                let me = me.clone();
+                async move { me.check_server_model(&i).await }
             },
         )?;
         let me = self.clone();

@@ -56,6 +56,24 @@ await suite("references", async (t) => {
     const card = await s.until(`document.querySelector(".peek .work .work-title, .peek .ref-choices .work-row-title")?.textContent ?? null`, 10000);
     await s.shot("references-card.png");
     check("citation_marker_shows_the_card", !!markers && !!card, { markers, card });
+
+    // A long list in the card (papers citing it, related papers) scrolls inside the window; the head stays.
+    const long = await s.js(`(() => {
+      const work = document.querySelector(".peek .work");
+      if (!work) return null;
+      const list = document.createElement("div");
+      list.className = "work-list";
+      list.innerHTML = "<ul>" + Array.from({ length: 40 }, (_, i) => '<li><button type="button" class="work-row"><span class="work-row-title">A long list of papers, number ' + i + '</span><span class="muted small">Someone, 2020</span></button></li>').join("") + "</ul>";
+      work.append(list);
+      const card = document.querySelector(".peek .ep-card").getBoundingClientRect();
+      const body = document.querySelector(".peek .ep-card-body");
+      body.scrollTop = body.scrollHeight;
+      const last = list.querySelector("li:last-child").getBoundingClientRect();
+      const head = document.querySelector(".peek .ep-card-head")?.getBoundingClientRect();
+      return { top: card.top, bottom: card.bottom, window: innerHeight, scrolled: body.scrollTop, last: last.bottom, head: head?.top };
+    })()`);
+    await s.shot("references-long-list.png");
+    check("a_long_list_scrolls_inside_the_card", !!long && long.top >= 0 && long.bottom <= long.window && long.scrolled > 0 && long.last <= long.bottom + 1 && long.head >= long.top - 1, { long });
     await s.key("Escape");
 
     // Where a term is used (KNO.9): a selected abbreviation, its written-out form, pages, definitions first.

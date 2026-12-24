@@ -10,16 +10,44 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
 - MCP: an agent can search the whole library and gets the paper and page of everything it finds:
   passages, exact words, tables cell by cell, definitions.
+- A model on a server is tested once, when you add it: a dot beside it shows that it is being tested,
+  is connected or is not, with the reason. Settings the model does not take are left out by themselves.
+- The chat's model button lists the models of your servers (a cloud) beside those of this computer
+  (a laptop). Picking one there moves the chat alone; other work stays where it goes.
 - The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.
 
 ### Changed
+- Chat has its own button beside Notes at the top of the window; Notes holds only notes.
+- The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
+  from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
+  add papers (Ctrl+O and Ctrl+Shift+O still do). Ctrl+F in the Library goes to its search.
+- Undo, Redo and History are together at the top of the window with a paper open.
+- In a small window the tools fold into groups instead of being cut off: one button with an arrow
+  opens drawing, marking text, notes, undo and history, or find and split view.
+- Settings has a button at the top. The list of commands is in the ⋯ menu (Ctrl+K as before).
+- What a chat is about is chosen at its top; the way to answer that is on shows its name.
 - Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an
   equation stays with the sentences that explain it, and a table is cut between its rows with its
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- A click on "Fig. 1" finds the figure when its caption is printed on the page before it or after it,
+  as Nature does with a full-page figure. "Extended Data Fig. 1" is found when it is in the PDF.
+- Tables: an entry printed over several lines is one row, not a row for each line, also when its
+  neighbours stand beside its middle. A table printed sideways on the page is read. Numbers printed
+  under each other stay rows of their own.
+- A long list in a card on the page (related papers, papers citing it) scrolls inside the card
+  instead of running out of the window.
+- A pinch on the touchpad zooms the paper and the maps, as far as the fingers spread.
+- The whole app no longer moves up and down when a list or a paper is scrolled past its end with a
+  touchpad or a finger.
+- A server's model has room for the app's short questions to itself, which it often answered too long
+  and so lost the whole answer; and when such a question goes wrong, the model still answers from
+  what was found.
+- When a server fails before the first word of its answer, it is asked once more; a question no
+  longer ends without an answer because of one failure.
 - Tables whose heading lies over two columns of numbers ("Average annual mitigation" over 2035 and
   2055) are read as two columns, and a row of years names its columns.
 - When the rows a question asks about are shown to the model cell by cell, the same table is no

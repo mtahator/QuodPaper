@@ -54,6 +54,11 @@ export function setRightPanel(tab: RightTab | null): void {
   makeRoom("right");
 }
 
+/** The button of a right panel: opens it, takes the place of the other one, or closes it. */
+export function toggleRightPanel(tab: RightTab): void {
+  setRightPanel(rightPanel() === tab ? null : tab);
+}
+
 export function setLeftWidth(w: number): void {
   setLeftW(w);
   LEFT_WIDTH.write(w);

@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.10.3";
+pub const VERSION: &str = "0.11.0";
 
 /// Command names.
 pub mod commands {
@@ -46,6 +46,8 @@ pub mod commands {
     pub const REMOVE_SERVER: &str = "inference.remove_server";
     /// Ask a server which models it has.
     pub const SERVER_MODELS: &str = "inference.server_models";
+    /// Ask a model of a server one short question: does it answer, and which settings does it take.
+    pub const CHECK_SERVER_MODEL: &str = "inference.check_server_model";
     /// Choose the models of a server that are offered.
     pub const SET_SERVER_MODELS: &str = "inference.set_server_models";
 }
@@ -438,6 +440,9 @@ pub struct Server {
     /// Models offered beside the local ones.
     #[serde(default)]
     pub models: Vec<String>,
+    /// What the last check of each model found; none for a model not checked yet.
+    #[serde(default)]
+    pub checks: BTreeMap<String, ModelCheck>,
     /// A key is kept for it in the key store (the key itself is never shown).
     #[serde(default)]
     pub has_key: bool,
@@ -447,6 +452,33 @@ pub struct Server {
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,
+}
+
+/// What the check of a server's model found, when it was set up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmModelCheck")]
+pub struct ModelCheck {
+    /// It answered.
+    pub ok: bool,
+    /// Settings it does not take (`temperature`, …): they are not sent to it.
+    #[serde(default)]
+    pub leaves_out: Vec<String>,
+    /// Why it did not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// How long the answer took.
+    #[serde(default)]
+    pub ms: u32,
+}
+
+/// Input of `inference.check_server_model`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmCheckServerModel")]
+pub struct CheckServerModel {
+    /// Server.
+    pub id: String,
+    /// One of the models it offers.
+    pub model: String,
 }
 
 /// Input of `inference.add_server`.

@@ -25,7 +25,10 @@ export function Popover(props: PopoverProps): JSX.Element {
   });
   const style = (): JSX.CSSProperties => {
     const p = place(own.anchor, own.size, { w: window.innerWidth, h: window.innerHeight, ...own.bars }, own.where);
-    return { left: `${p.left}px`, top: `${p.top}px`, ...(own.sized ? { width: `${own.size.w}px` } : {}), ...(own.sized === "both" ? { height: `${own.size.h}px` } : {}) };
+    // What is in it may grow (a list that opens): it keeps the side towards its anchor, and "--room"
+    // is the height it can take there before it has to scroll.
+    const upright: JSX.CSSProperties = p.side === "above" ? { bottom: `${window.innerHeight - p.top - own.size.h}px` } : { top: `${p.top}px` };
+    return { left: `${p.left}px`, ...upright, "--room": `${p.room}px`, ...(own.sized ? { width: `${own.size.w}px` } : {}), ...(own.sized === "both" ? { height: `${own.size.h}px` } : {}) };
   };
   return (
     <div {...rest} style={style()} ref={(el) => own.ref?.(el)}>

@@ -1,6 +1,6 @@
 # QuodPaper design language and UX guideline
 
-Version 1.8 · 2026-12-17 · applies to **every QuodPaper and QuodLab app**: the Reader, the QuodLab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
+Version 1.9 · 2026-12-23 · applies to **every QuodPaper and QuodLab app**: the Reader, the QuodLab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
 
 > **In one sentence:** the paper is the hero; the app is a quiet, well-made desk around it that shows tools when you reach for them and puts them away when you don't.
 
@@ -49,13 +49,13 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────┐
-│ Top bar (40 px): library · panels · add ─── back · page / zoom ─── find · notes · ⋯ │
+│ Top bar (40 px): library · panels · add ─── back · page / zoom ─── notes · chat · ⋯ │
 ├──┬──────────────┬───────────────────────────────────────────┬──────────────────┤
 │T │ Left panel   │                                           │ Right panel      │
 │o │ (navigation) │            Canvas (the document)          │ (work on it)     │
 │o │ Contents     │                                           │ Notes            │
 │l │ Pages        │       ┌───────────────────────────┐       │ Card of a mark   │
-│  │ Find         │       │                           │       │ Assistant (AI)   │
+│  │ Find         │       │                           │       │ or Chat (AI)     │
 │r │ Bookmarks    │       │          page             │  ◦ ◦  │                  │
 │a │ Annotations  │       │                           │ margin│                  │
 │i │              │       └───────────────────────────┘ notes │                  │
@@ -67,18 +67,18 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 | Region | Holds | Rules |
 |---|---|---|
-| **Top bar** | Library, panel switches, add PDF, back/forward, page and zoom, find, split, notes, theme, command palette, overflow menu `⋯` | One row, 40 px. Never wraps: items that do not fit go into `⋯`. No more than two text buttons; the rest are icons. Document tabs sit at the top of each pane, so split view keeps one tab strip per pane. |
+| **Top bar** | With a paper: Library, side panel, undo, redo and history, back/forward, page and zoom, find, split, notes, chat, theme, settings, overflow menu `⋯` (which holds the command palette). In the Library: only the Library's own tools (§17.20) | One row, 40 px. Never wraps: items that do not fit go into `⋯`. No more than two text buttons with a paper; the rest are icons. The Library's few tools have their words (§17.20). Document tabs sit at the top of each pane, so split view keeps one tab strip per pane. |
 | **Tool rail** | Annotation and page tools (Reader); mode tools (Lab) | Vertical, 44 px wide, icons only (20 px) with tooltips and shortcuts. Grouped with 8 px gaps, no labels. The active tool has a filled background in the accent tint. Tool options (colour, width, category) appear in a small flyout next to the rail when a tool is chosen, not as a permanent bar. |
 | **Left panel** | Navigation: contents, page thumbnails, find results, bookmarks, the list of annotations | 240–480 px, resizable, remembers its width. Chosen with a vertical icon strip at its edge. Closes with the same icon or `Ctrl+B`. |
 | **Canvas** | The document | Neutral surround (`--viewer-bg`). Pages have a soft shadow and no border. Nothing is drawn on the canvas except the document, its annotations, the selection bar and cards the user opened. |
-| **Right panel** | Work on the document: the paper's notes, the card of the selected mark, the assistant | Closed by default. Opens when the user asks (a click, a shortcut, or "Open in notes" from a card). 320–560 px. One right panel at a time; it switches content with tabs at its top. |
+| **Right panel** | Work on the document: the paper's notes, or the chat about it | Closed by default. Opens when the user asks (a click, a shortcut, or "Open in notes" from a card). 320–560 px. One right panel at a time. Notes and Chat each have their own button in the top bar, which opens it, brings it in place of the other, and closes it; the panel itself has its name and a close button, no tabs. |
 | **Status line** | Saved state, background work, model state, page position | 24 px, small muted text, no colour except for problems. The only place for "working…" messages that are not tied to a spot on the page. |
 
 **Focus mode** (`F11` or `Ctrl+.`): hides everything except the canvas and a thin page indicator; moving the pointer to the top edge shows the top bar for that moment. Every app with a canvas offers it.
 
 **Density.** Two densities: *comfortable* (default) and *compact* (−4 px row height, for small screens). No other variation.
 
-**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
+**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
 
 ---
 
@@ -171,7 +171,7 @@ A 4 px grid: tokens `--space-1` (4) `--space-2` (8) `--space-3` (12) `--space-4`
 ### 5.4 Boxes and their contents (binding, added 2026-11-24)
 1. **The container owns the width; its content never does.** Fixed and minimum widths belong to surfaces of the kit (dialog, sheet, menu, card, panel, palette). Content inside fills the width it is given (`flex`, `min-width: 0`) and wraps. No `min-width`, and no `vw`, on content.
 2. **Every surface has a limit in both directions** and says what happens at it: wrap, shorten with an ellipsis and a tooltip, or scroll. Nothing spills, nothing is cut off without one of the three.
-3. **A scroll bar takes its own room.** A strip too narrow for one (the tool rail) hides it and still scrolls.
+3. **A scroll bar takes its own room.** A strip too narrow for one (the tool rail) hides it and still scrolls; its tools fold first (§17.21).
 4. **Sizes to hold:** 800 × 500, 1024 × 640 and a large window, each at 90, 100 and 150 % text, with the longest text the app has.
 5. **Checked by machine, not by eye:** `e2e/layout.mjs` opens every part of the interface at all of these sizes; the style check refuses widths outside surfaces. A new part is added to `e2e/layout.mjs` in the same change.
 
@@ -208,18 +208,18 @@ Rules:
 | Undo / redo | `undo-2` / `redo-2` | Ctrl+Z / Ctrl+Y |
 | Save into PDF | `file-down` | Ctrl+S |
 | Comment | `message-circle-plus` | — |
-| Notes in the margin | `messages-square` | Ctrl+Shift+M |
+| Notes in the margin | `panel-right` | Ctrl+Shift+M |
 | Copy | `copy` | Ctrl+C |
 | Cite | `quote` | Ctrl+Shift+C |
 | Explain (AI) | `sparkles` | double-click a term |
-| Assistant tab (chat with papers, AI) | `sparkles` | Ctrl+Shift+A |
+| Chat (chat with papers, AI); its page in Settings | `bot-message-square` | Ctrl+Shift+A |
 | Send a question | `send` | Enter |
 | Chats; rename a chat | `messages-square`; `pencil` | — |
 | Leaves the device (outside sources, network log) | `cloud` | — |
-| Web beside the papers (Assistant's Web toggle, web cites) | `globe` | — |
+| Web beside the papers (the chat's Web toggle, web cites) | `globe` | — |
 | Help on what can be written (Notes tab) | `circle-help` | F1 |
-| Answer from paper facts only (Assistant) | `quote` | — |
-| Answer from the paper and its understanding (Assistant) | `brain` | — |
+| Answer from paper facts only (Chat) | `quote` | — |
+| Answer from the paper and its understanding (Chat) | `brain` | — |
 | Graphics card (Settings) | `cpu` | — |
 | Send a message | `arrow-up` | Enter or Ctrl+Enter (Settings) |
 | References panel; copy citation | `quote` | — |
@@ -234,9 +234,12 @@ Rules:
 | History of a paper (left panel) | `history` | — |
 | Bookmarks | `bookmark` | Ctrl+D (add) |
 | Annotations list | `list-checks` | — |
+| List / covers (Library) | `list` / `layout-grid` | — |
 | Library | `library` | Ctrl+L |
 | Add PDF | `file-plus` | Ctrl+O |
-| Open URL | `link` | Ctrl+Shift+O |
+| Open from a web address | `link` | Ctrl+Shift+O |
+| Import from Zotero | `book-down` | — |
+| Export papers to a folder | `folder-output` | — |
 | Split view | `columns-2` | Ctrl+\ |
 | Back / forward | `arrow-left` / `arrow-right` | Alt+← / Alt+→ |
 | Zoom out / in | `zoom-out` / `zoom-in` | Ctrl+− / Ctrl+= |
@@ -403,7 +406,7 @@ AI helps when asked and then gets out of the way. These rules apply to every AI 
 1. **On request only.** No AI result appears unless the user asked (a click, a shortcut, a question). Background preparation may run, but its results stay hidden until requested. No "Did you know…?" suggestions over the page.
 2. **Two places only:**
    - **Inline card** for things about a spot (Explain a term, a figure, an equation): opens next to the selection like an annotation card, with *Pin to notes*, *Copy*, *Ask more* and Close.
-   - **Assistant tab** in the right panel for conversations (ask the paper, ask several papers). One assistant per window.
+   - **Chat** in the right panel for conversations (ask the paper, ask several papers). One assistant per window.
    Nothing else in the frame is AI-specific; no floating chat bubbles, no AI side bars that open by themselves.
 3. **Marked, once.** AI actions use the `sparkles` icon and the word *AI* in their tooltip; AI text has a thin left rule in `--fg-muted` and a "Generated · model name" line. Nothing else is decorated (no gradients, no glow, no rainbow text).
 4. **Evidence first.** Every claim that comes from the paper carries a location chip (`p. 7, Eq. 3`); clicking it goes there and highlights the passage. Answers that the checker could not verify say so in words ("Not found in the paper"), not just with colour.
@@ -497,7 +500,7 @@ The page in view, its text and links, a search being typed and a click come befo
 ### 17.8 Touch screens, touchpads and pens (binding, added 2026-11-15)
 Every app works fully on touch laptops and with precision touchpads, not only with a mouse.
 - **Gestures:**
-  - two-finger pinch on a touchpad or a touch screen zooms the page around the fingers, never the whole interface;
+  - two-finger pinch on a touchpad or a touch screen zooms the page around the fingers and as far as they spread, never the whole interface (Ctrl with +, - or 0 does not zoom the interface either);
   - one finger (touch) or two fingers (touchpad) scroll;
   - double-tap zooms in to fit width, or back.
 - **Taps:**
@@ -573,8 +576,8 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 
 ### 17.14 Chatting with papers (M6, added 2026-12-08)
 
-1. **Where:** the **Assistant** tab of the right panel (`sparkles`, Ctrl+Shift+A), beside Notes. It opens only when asked and never changes the page's zoom or scroll (§11.8).
-2. **What it is about** is one line at the top: "This paper", "2 papers" or a folder's name, with a quiet *Change* that offers this paper, all open papers, a folder, or the whole library. A chat keeps the papers it was started with; changing them starts a new chat.
+1. **Where:** **Chat** in the right panel (`bot-message-square` in the top bar beside Notes, Ctrl+Shift+A). It opens only when asked and never changes the page's zoom or scroll (§11.8).
+2. **What it is about** is one line at the top: "This paper", "2 papers" or a folder's name, which is a button (`chevron-down`): its menu offers this paper, all open papers, or the whole library. A chat keeps the papers it was started with; changing them starts a new chat.
 3. **Chats:** a quiet list button shows the chats about this paper, newest first (title, number of questions, when); *New chat*; rename and remove from a row's menu (remove asks, as removing a paper does).
 4. **Asking:** one box at the bottom, Enter sends, Shift+Enter makes a line. While answering, a list over the answer says what has been done, each with a check ("Looking for tables that fit the question", "Using 8 of 26 rows of Table 1"), and last, with the spinner, what is being done; it goes when the answer is there. *Stop* replaces Send. The answer streams at reading pace; nothing above it moves.
 5. **Evidence first (§11.4):** every `[n]` in the answer is a location chip (`p. 7`, with the paper's short title when the chat has several papers); hovering shows the passage, a click opens the paper (in a new tab when it is not open), goes to the passage and marks it with the find marks until the next click. Under the answer, the chips of all cited passages in page order.
@@ -600,7 +603,7 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 
 ### 17.17 History of a paper (M6, added 2026-12-08)
 
-1. **Where:** the **History** tab of the left panel (`history`), after References. It lists, newest first, the questions asked about the paper, the answers, the explanations and the annotation changes, each with its kind (strong), when (muted) and its text.
+1. **Where:** the left panel, opened by **History** (`history`) in the top bar beside undo and redo (not a tab of its strip). It lists, newest first, the questions asked about the paper, the answers, the explanations and the annotation changes, each with its kind (strong), when (muted) and its text.
 2. **Where it came from:** an AI entry shows the page chips of the places it stands on (a click goes there), and in muted text *Generated · model* and the prompts used (`chat.answer@1`). An answer from outside sources lists the works' titles instead of chips.
 3. **Filter:** a Segmented row *All*, *Question*, *Answer*, *Explanation*, *Summary* (only the kinds there are; shown once there are two kinds, and wrapping in a narrow panel).
 4. **Correct** (`pencil`, not for annotation changes): the text opens in place; *Save* keeps the person's words above the original, which stays visible, struck through, under *Your correction:*. Saving an empty text takes the correction back.
@@ -609,14 +612,14 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 
 ### 17.18 Writing to the assistant, formatted answers and web sources (added 2026-12-08)
 
-**The composer** (the way chat assistants look today). One large card at the foot of the Assistant tab: `--bg-raised`, 1 px `--border`, radius 20 px, a soft shadow, and a focus ring around the whole card when the text has focus. The text sits on top, without a border of its own, and grows with what is written up to 8 lines, then scrolls; there is no resize corner. Under it, one row of round tools, 32 px, inside the card:
+**The composer** (the way chat assistants look today). One large card at the foot of the chat: `--bg-raised`, 1 px `--border`, radius 20 px, a soft shadow, and a focus ring around the whole card when the text has focus. The text sits on top, without a border of its own, and grows with what is written up to 8 lines, then scrolls; there is no resize corner. Under it, one row of round tools, 32 px, inside the card:
 
-- left: **`+`** (*What to ask about*) opens a small menu: *This paper*, *Open papers (n)*, *Whole library*; the choice starts a new chat with that scope (it replaces the scope menu of the header, whose label stays as the chat's title line);
-- next to it, a **pill of toggles** (one tinted track, the active one a raised chip): **Web** (globe). Off: muted text. On: the web colour, raised. Its tip says what is sent: only the question's words, to OpenAlex, Semantic Scholar and Wikipedia;
+- at the chat's top, not in the card (until 2026-12-23 a `+` here, §17.20): *What to ask about*, a small menu with *This paper*, *Open papers (n)*, *Whole library*; the choice starts a new chat with that scope;
+- left: the way to answer (§17.19), then **Web** (globe), a toggle. Off: muted text on the card itself. On: the web colour, raised. Its tip says what is sent: only the question's words, to OpenAlex, Semantic Scholar and Wikipedia;
 - right: the **model's name** in muted text with a small chevron (opens Settings → Models; *No model* when there is none), then the round **Send** button: a light disc with a dark arrow-up in Dark, a dark disc with a light arrow in Light (`--fg` on `--bg`), faded and inert while the text is empty. While an answer is being written it becomes a round **Stop** button (a square) in the same place, so the hand does not move.
 - Under the card, one line of small muted text: *Enter to send · Shift+Enter for a new line* (or the other way round, following the setting); it hides when the panel is narrower than 320 px.
 
-Keys follow **Settings → Assistant → Send with**: *Enter* (default: Enter sends, Shift+Enter or Ctrl+Enter adds a line) or *Ctrl+Enter* (Ctrl+Enter sends, Enter adds a line). An input method that is composing (`isComposing`) never sends.
+Keys follow **Settings → Chat → Send with**: *Enter* (default: Enter sends, Shift+Enter or Ctrl+Enter adds a line) or *Ctrl+Enter* (Ctrl+Enter sends, Enter adds a line). An input method that is composing (`isComposing`) never sends.
 
 **Formatted text, one engine for chat and notes.** Answers and notes use the same Markdown (CommonMark with GitHub tables, task lists and strikethrough), drawn by one module (`ui/reader/src/text/`):
 
@@ -648,12 +651,12 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 - **Understanding** (`brain` icon): the answer stands on the paper as a whole — its passages, and the app's understanding of it (the summary of the paper and of each section, made in the background, §17.12). Questions such as *What was the goal?*, *What is new here?* or *Is the method sound?* are answered even when the paper never uses the question's words; the model may draw a conclusion the paper supports, and says so (*The paper suggests…*). Each statement still has its numbers; a summary is cited with the page of its section. The answer is labelled **From the paper and its understanding**, so it is never taken for a quote. Without an understanding yet, the paper's first passages (title, abstract, introduction) stand in.
 - The choice is kept between questions and windows (it is a way of working, not a one-off); its tip says what each does.
 
-**The model button** (founder report, 2026-12-11: in a narrow panel Web ran into the model's long name). It reads **Model** with a dot before it: green — on the graphics card; amber — on the processor; half green, half amber — partly on each; blinking accent — loading; red — did not start; hollow — not running. Its tip gives the model's name and where it runs. A click opens a list of the models (the one in use ticked; picking another puts it first and starts it) and *Language model settings…*. In a narrow composer (under 440 px) Web is its globe alone, and Facts | Understanding their icons alone.
+**The model button** (founder report, 2026-12-11: in a narrow panel Web ran into the model's long name). It reads **Model** with a dot before it: green — on the graphics card; amber — on the processor; half green, half amber — partly on each; blinking accent — loading; red — did not start; hollow — not running. The models of a server in Settings have the same dot: blinking accent — being tested, once, when the model is set up; green — it answered; red — it did not, with the reason below; hollow — not tested yet. When the chat goes to a server, its button shows that model and its state. It is one part of the kit (`RunDot`), used wherever a model's state is shown — chat, Settings, first-run setup — and never drawn another way. Its tip gives the model's name and where it runs. A click opens a list of all models that can answer: those of this computer with a `laptop` icon, those of a server with a `cloud` icon and their dot; the one in use is in the accent colour. Picking one makes it answer the chat and leaves every other kind of work where it goes; a server's model that failed its test, or any while air-gapped, cannot be picked. Settings marks the models with the same two icons. The list ends with *Language model settings…*. In a narrow composer (under 440 px) Web is its globe alone, and of the ways to answer only the chosen one has its word.
 
 **Settings in pages.** The Settings sheet was one long scroll mixing looks, keys, downloads and model order. It is now a sheet with a list of pages on the left (on narrow windows a row of tabs on top), each page one subject with one sentence that says what it is for:
 
 1. **Appearance** — app theme, paper colours, text size, compact layout.
-2. **Assistant** — send with, the default way to answer (Facts / Understanding), understanding papers in the background.
+2. **Chat** — send with, the default way to answer (Facts / Understanding), understanding papers in the background.
 3. **Language model** — the graphics card (below), which model answers (order, keep ready), the model folders and every model found.
 4. **Page models** — figures/tables, scanned pages, equations as LaTeX.
 5. **Sources** — the network and scholarly sources.
@@ -664,11 +667,40 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 - A switch **Use the graphics card** (on by default). Off: the model runs on the processor only (for a card that is busy or unstable); turning it on or off starts the model again.
 - Only when the whole model fits the free memory is it put entirely on the card; otherwise llama.cpp places as much as fits (never all of it forced into a card that is too small, which makes the driver spill into the computer's memory and slows everything down).
 
+### 17.20 Tools where they belong, and a window that stays still (founder request, 2026-12-23)
+
+The founder's report: the chat was hidden inside Notes, the Library showed the tools of a PDF, and the whole app moved up and down when scrolling.
+
+1. **Chat has its own button** (`bot-message-square`) beside Notes in the top bar. A press opens the chat, another closes it; with the notes open it takes their place, and the other way round. Notes holds only notes. The same word everywhere: *Chat*, in the top bar, the panel, the command palette and Settings.
+2. **The Library shows only what works on the Library.** Its top bar holds the Library button and, in this order: *Add PDF* (primary), *From the web*, *From Zotero*, and apart from them *Export*, each with its word: a first-time user could not tell the bare icons apart; on the right the theme, the settings and `⋯`. The side panel, page, zoom, find, split, notes, chat and pin buttons belong to a paper: they are not there, rather than there and grey, and come back with the paper. Their commands are not offered by the palette either, and their keys do nothing. The other way round, *Add PDF* and *From the web* are not in a paper's bar, where they were taken for adding to that paper (founder decision, 2026-12-23); `Ctrl+O`, `Ctrl+Shift+O` and the palette still do them. In their place stand *Undo*, *Redo* and *History*: the three say what was done to this paper, so they are together, and they are no longer at the foot of the tool rail and in the panel's strip. `Ctrl+F` puts the caret in the Library's own search.
+   - The list at the side: *Ask the library*, then the lists of papers (*Home*, *All papers*, *Recently opened*), then *Map* and *Highlights*, then folders and tags.
+   - The row over the list keeps what changes the list: search, sort, list or covers. No tool is in both rows.
+3. **The window never moves; only what is inside it scrolls.** A page of the web gives a little at its ends (elastic overscroll) with a touchpad or a finger, and the page here is the whole app. So the page itself never scrolls (`html, body`: `overflow: hidden; overscroll-behavior: none`), and the frame clips what is placed outside it. A list or a paper stops at its own end.
+4. **From three user tests** with someone who saw only pictures of the screens (2026-12-23):
+   - *Settings* is a gear in the top bar; the command palette (`Ctrl+K`), whose sign said nothing to them, is in `⋯`.
+   - The *Library* button has its word (while there is room, §17.21): with a paper open it is the way back, and the arrow was tried first.
+   - Back and forward stand apart from the page number, so they are not taken for the previous and next page.
+   - Undo and redo at the top are known at once; the clock beside them is read as history, and its tip says of what.
+   - The chat's composer has no `+`: it was taken for attaching a file. What the chat is about is chosen at its top.
+   - In a narrow chat the chosen way to answer keeps its word beside its icon; *Web* has a tint only while it is on.
+
+### 17.21 Groups that fold in a small window (founder request, 2026-12-23)
+
+The founder's report: in a small window the tools at the foot of the rail could not be seen, and the top bar was crammed. As in the ribbon of Excel, a group that has no room becomes one button.
+
+1. **No tool ever disappears.** A row or a column of tools is never cut and does not have to be scrolled. When it has no room, its groups fold one after the other, only as many as it takes, and unfold when there is room again. What counts is the room there is, not a width of the window: a larger text or one more button folds a group too (`foldToFit` in the kit).
+2. **One look for a folded group** (`FoldButton`): the sign of the group and a small arrow. A press opens the group as a menu: sign, word and key of each tool. The button is lit while something of the group is on.
+3. **The tool rail** folds *Draw and shapes*, then *Mark text*, then *Notes and text*; last go the two buttons at its foot, which are in `⋯` as well. A folded group shows the tool used last, with its colour, and its menu opens to the right; choosing a tool opens its options as always. *Select* and *Eraser* stay.
+4. **The top bar** folds, in this order: theme and settings into `⋯`; undo, redo and History; zoom in and out into the menu of the zoom number; back and forward; the word *Library* (its sign stays); find and split view. What moved into a menu comes first in it. The page number, Notes and Chat stay. In the Library only the theme with the settings, and the word, fold.
+5. **Menus grow with the text.** A row is as high as its words and the menu as wide as its longest row (up to 440 px), so nothing overlaps at 150 %.
+
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:
 - the pointer leaves both the trigger and the popover (after 300 ms);
 - the view scrolls or zooms;
 - Esc is pressed, or the user clicks outside.
+
+A card whose content grows (a list of related papers) keeps the side towards its anchor and stays inside the window: its head and foot stay, what is between them scrolls. Scrolling inside it does not close it.
 
 ---
 
