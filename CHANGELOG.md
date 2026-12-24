@@ -4,7 +4,12 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Unreleased
 
+## 0.2.0-alpha (2026-12-24)
+
 ### Added
+- From the web (Ctrl+Shift+O) takes a DOI as well as a web address. The paper is found through the
+  scholarly sources, its free legal PDF is downloaded and added with its title and authors. When no
+  free PDF is known, the app says so and offers the paper's page in the browser.
 - First-run setup: theme, AI model, page models and online sources, step by step. It says what a
   small local model can get wrong, and how fast each one would run on this computer.
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
@@ -20,7 +25,21 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.
 
+- The menu of *Understanding papers* in the status line lists the models, as the chat does: pick which
+  one reads your papers. Other work stays where it goes.
+
 ### Changed
+- Understanding papers in the background now really uses your server when you chose one; before, it
+  stayed with the local model. All sections of all waiting papers go there together, at most 60 at a
+  time and fewer when the server is busy. Papers kept offline are still read on this computer.
+- The map is made while your papers are being understood, so it is there when you open it. With a
+  server, papers are prepared together instead of one after the other, and the strongest links of
+  each paper are explained ahead (at most three short requests a paper, once). Papers still missing
+  are read by themselves when the map opens, and it fills up as they come.
+- Choosing another model while a paper is being understood takes effect at once: the part that is
+  being written is begun again with the new model, and what is done stays. When all work goes to a
+  server, the local model leaves the memory. In Hybrid, connections between papers now go to the
+  model chosen for understanding papers; before, they always stayed on this computer.
 - When online sources are allowed, the references of the paper you open are found and linked by
   themselves: by the most similar title, and only when author and year agree. You can stop it. Each
   reference has a button that opens its page, or a Google Scholar search when none is known.
@@ -38,6 +57,11 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- From the web: the link of a paper's page, such as arxiv.org/abs/…, now downloads its PDF. Before,
+  the web page itself was saved as the PDF and could not be opened. When a download fails, the window
+  stays open and says why in plain words.
+- Downloading the free copy of a reference tries the other free copies when the first is refused.
+- Without a graphics card, choosing another local model takes effect at once, not at the next start.
 - Reference lists are read far better: many more ways of printing names, titles in quotation marks,
   organisations as authors, lists without a heading and entries with a DOI on a line of its own.
 - Related papers are shown for every reference: one that no scholarly source knows, such as a web page,

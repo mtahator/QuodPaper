@@ -65,6 +65,11 @@ struct World {
     went: Vec<Value>,
     /// What `document.paper_text` was asked.
     read: Vec<Value>,
+    /// The models are on a server on another computer.
+    far: bool,
+    /// Model requests out now, and the most there were at the same time.
+    out: usize,
+    most: usize,
 }
 
 fn reg(
@@ -89,6 +94,10 @@ fn reg(
 }
 
 fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
+    engines(world, packs).0
+}
+
+fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<Connections>) {
     let bus = Arc::new(Bus::default());
     reg(&bus, "workspace.get_paper", |i| {
         let p = i["id"].as_str().unwrap().to_owned();
@@ -193,7 +202,12 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         Err(CommandError::failed("no_embedding_model", "none"))
     });
     let w = Arc::clone(&world);
-    reg(&bus, "inference.complete", move |i| {
+    reg(&bus, "inference.at_once", move |i| {
+        let far = w.lock().far && i["sensitivity"] == json!("any");
+        Ok(json!({ "most": if far { 60 } else { 1 } }))
+    });
+    let w = Arc::clone(&world);
+    let answer = move |i: Value| -> Result<Value, CommandError> {
         let data = i["data"].as_str().unwrap_or("").to_owned();
         w.lock().asked.push(data.clone());
         w.lock().went.push(i["sensitivity"].clone());
@@ -220,7 +234,31 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",
             "usage": { "prompt_tokens": 1, "completion_tokens": 1, "first_token_ms": 1, "total_ms": 1 } }),
         )
-    });
+    };
+    let answer = Arc::new(answer);
+    let w = Arc::clone(&world);
+    bus.register(
+        Spec {
+            name: "inference.complete",
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let (answer, w) = (Arc::clone(&answer), Arc::clone(&w));
+            async move {
+                {
+                    let mut w = w.lock();
+                    w.out += 1;
+                    w.most = w.most.max(w.out);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                w.lock().out -= 1;
+                answer(i)
+            }
+        },
+    )
+    .unwrap();
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.network_setting", move |_| {
         Ok(json!({ "allowed": w.lock().network, "air_gapped": false }))
@@ -280,10 +318,9 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         )
     });
     let tables = Arc::new(MemoryTables::default());
-    Connections::new(tables, Arc::new(Library::new(packs)))
-        .register(&bus)
-        .unwrap();
-    bus
+    let connections = Connections::new(tables, Arc::new(Library::new(packs)));
+    connections.register(&bus).unwrap();
+    (bus, connections)
 }
 
 async fn call<T: serde::de::DeserializeOwned>(
@@ -850,4 +887,137 @@ async fn a_paper_s_pages_are_read_in_one_call_and_it_is_profiled_without_them() 
             .all(|i| i["text_only"] == true && i["background"] == true),
         "{read:?}"
     );
+}
+
+/// Wait until this holds, for two seconds at most.
+async fn until(mut holds: impl AsyncFnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if holds().await {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    false
+}
+
+async fn profiled(bus: &Bus) -> u64 {
+    let s: Value = call(bus, cmd::STATUS, json!({})).await.unwrap();
+    s["profiled"].as_u64().unwrap()
+}
+
+#[tokio::test]
+async fn a_server_is_asked_about_all_papers_at_once_and_this_computer_about_one() {
+    for (far, open, most) in [(true, true, 2), (true, false, 1), (false, true, 1)] {
+        let d = tempfile::tempdir().unwrap();
+        let world = Arc::new(Mutex::new(World {
+            open,
+            far,
+            ..World::default()
+        }));
+        let bus = engine(Arc::clone(&world), d.path());
+        let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+        assert_eq!(
+            infos.iter().map(|i| i.paper).collect::<Vec<_>>(),
+            [id(BEM), id(HEAT)]
+        );
+        assert_eq!(world.lock().most, most, "far {far}, open {open}");
+    }
+}
+
+#[tokio::test]
+async fn links_are_explained_ahead_by_a_server_only_and_once() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        far: true,
+        open: true,
+        ..World::default()
+    }));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let explained = until(async || {
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        g.edges[0].explanation.is_some()
+    })
+    .await;
+    assert!(explained, "nobody asked for it");
+    let asked = world.lock().asked.len();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let _: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(world.lock().asked.len(), asked, "choosing it asks nothing");
+
+    // On this computer nothing is explained before it is asked for.
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let asked = world.lock().asked.len();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(world.lock().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn papers_are_prepared_for_the_map_while_they_are_read() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        far: true,
+        open: true,
+        ..World::default()
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    let reading = |papers: &[&str], more: Value| {
+        let mut s = json!({ "running": true, "full": true, "done": 0, "total": 2,
+            "at_work": papers.iter().map(|p| json!({ "paper": p, "title": "t", "section": 1, "sections": 9 })).collect::<Vec<_>>() });
+        s.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        bus.events().publish("knowledge.digesting", s, 0);
+    };
+
+    // A server reads it: it is prepared at the same time.
+    reading(&[BEM], json!({}));
+    assert!(until(async || profiled(&bus).await == 1).await);
+
+    // The local model reads the next one: nothing until it is read.
+    world.lock().far = false;
+    reading(&[HEAT], json!({}));
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(profiled(&bus).await, 1);
+    // Paused: the papers left are not prepared either.
+    reading(
+        &[],
+        json!({ "running": false, "full": false, "stopped": true }),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(profiled(&bus).await, 1);
+    bus.events().publish(
+        "knowledge.digested",
+        json!({ "paper": HEAT, "level": "full" }),
+        0,
+    );
+    assert!(until(async || profiled(&bus).await == 2).await);
+    let linked = until(async || {
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        g.edges.len() == 1
+    })
+    .await;
+    assert!(linked, "the links are there before the map is opened");
+}
+
+#[tokio::test]
+async fn papers_read_earlier_are_prepared_when_a_round_of_reading_ends() {
+    let d = tempfile::tempdir().unwrap();
+    let (bus, connections) = engines(Arc::new(Mutex::new(World::default())), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    for running in [true, false] {
+        bus.events().publish(
+            "knowledge.digesting",
+            json!({ "running": running, "full": running, "done": 2, "total": 2 }),
+            0,
+        );
+    }
+    assert!(until(async || profiled(&bus).await == 2).await);
 }

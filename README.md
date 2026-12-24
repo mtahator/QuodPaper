@@ -94,9 +94,15 @@ The library map places your papers by topic and links papers that share a method
 
 ![Library map: research papers grouped by topic and linked by shared methods and equations](docs/images/readme/library-map.png)
 
+Click a link to see what two papers share and why they connect, with the sentences it rests on. The map is prepared while your papers are read, so it is usually there when you open it.
+
+![A link of the library map: the methods two papers share, and a short explanation with quotes and page numbers](docs/images/readme/library-map-link.png)
+
 ## Light, sepia, dark and night themes
 
 Read in the light that suits you, with the option to keep the paper's own colours. Focus mode hides everything but the page.
+
+![One page in the light, sepia, night and dark themes, side by side](docs/images/readme/themes.png)
 
 <table>
   <tr>
@@ -118,6 +124,7 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 ## Also inside
 
 - **Figures, tables and equations** recognised on the page, equations as LaTeX, and offline OCR for scanned PDFs (English, about 11 seconds a page).
+- **Adding papers:** a PDF, a DOI, a paper's web page, or your Zotero library.
 - **References:** a card for every citation, plus papers that cite this one.
 - **Terms:** see where a term is used across the paper, with its definition first.
 - **Annotations:** highlight, underline, comment and draw, with undo and redo.
@@ -128,7 +135,7 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 - **`ep`**, a command-line tool to import, search and query your papers from scripts.
 - **An MCP server** (`ep-mcp`), so AI agents and assistants can search your whole library: passages, exact words, tables and definitions, each with its paper and page.
 
-They are not part of the installer. From the release after 0.1.0-alpha, get `QuodPaper-tools_…` beside the installers; until then, build them with `cargo xtask tools`.
+They are not part of the installer: get `QuodPaper-tools_…` beside the installers in [Releases](https://github.com/mtahator/QuodPaper/releases).
 
 ## Download and install
 
@@ -181,6 +188,6 @@ Design records are in [docs/adr](docs/adr); the map of the code is in [docs/proj
 
 - **Code:** Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). The QuodPaper and QuodLab names and logos are not covered by the licence.
 - **Fixtures** keep their own licences ([fixtures/README.md](fixtures/README.md)).
-- **Screenshots** show open-access papers from arXiv, each under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by its authors: [2111.12066](https://arxiv.org/abs/2111.12066), [2609.35538](https://arxiv.org/abs/2609.35538), [2207.11567](https://arxiv.org/abs/2207.11567), [2304.11247](https://arxiv.org/abs/2304.11247), [2311.07440](https://arxiv.org/abs/2311.07440) and [2401.11616](https://arxiv.org/abs/2401.11616).
+- **Screenshots:** the pages shown are from open-access papers from arXiv, each under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by its authors: [2111.12066](https://arxiv.org/abs/2111.12066), [2609.35538](https://arxiv.org/abs/2609.35538), [2207.11567](https://arxiv.org/abs/2207.11567), [2304.11247](https://arxiv.org/abs/2304.11247), [2311.07440](https://arxiv.org/abs/2311.07440) and [2401.11616](https://arxiv.org/abs/2401.11616). The library map also names other papers; one picture quotes [2010.08895](https://arxiv.org/abs/2010.08895) and [2111.03794](https://arxiv.org/abs/2111.03794).
 
 <p align="center"><sub>∎</sub></p>

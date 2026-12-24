@@ -17,7 +17,7 @@ use std::time::Duration;
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_inference::Inference;
 use ep_inference::contract::{
-    Backend, Fallback, LlmResponse, Models, Place, RunState, Status, VisionAnswer,
+    Backend, Fallback, LlmResponse, Models, Place, RunState, Server, Status, VisionAnswer,
 };
 use ep_os::{ChildProcess, ProcessSpawner, ProcessSpec};
 use serde_json::{Value, json};
@@ -30,6 +30,8 @@ struct Servers {
     free: AtomicU64,
     /// How long an answer takes.
     slow_ms: AtomicU64,
+    /// How long it reads the question before it says anything.
+    reads_ms: AtomicU64,
     answers: Arc<AtomicUsize>,
     /// Answers begun (warm-ups left out).
     begun: Arc<AtomicUsize>,
@@ -99,6 +101,7 @@ impl ProcessSpawner for Servers {
         }
         let listener = std::net::TcpListener::bind(format!("127.0.0.1:{}", arg(spec, "--port")))?;
         let (slow, stop) = (self.slow_ms.load(Ordering::SeqCst), dead.clone());
+        let reads = self.reads_ms.load(Ordering::SeqCst);
         let (answers, begun) = (self.answers.clone(), self.begun.clone());
         std::thread::spawn(move || {
             for s in listener.incoming() {
@@ -116,6 +119,7 @@ impl ProcessSpawner for Servers {
                     let warmup = head.contains("Say OK.");
                     if !warmup {
                         begun.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(reads));
                     }
                     let _ = s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
                     let mut piece = |t: &str| {
@@ -447,6 +451,286 @@ async fn a_background_answer_gives_way_to_a_person_and_is_begun_again() {
     assert!(background.await.unwrap().is_ok(), "and nothing was lost");
     // Warm, the person, the background: the one that was stopped did not end.
     assert_eq!(a.servers.answers.load(Ordering::SeqCst), 3);
+}
+
+/// A model on a server, that answers at once.
+struct OnServer;
+impl ep_inference::InferenceBackend for OnServer {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        _: &'a ep_inference::Prepared,
+        _: ep_inference::OnToken<'a>,
+        _: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        Box::pin(async {
+            Ok(ep_inference::Completion {
+                text: "from the server".into(),
+                ..Default::default()
+            })
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_answer_moves_to_another_local_model() {
+    let a = app(&[("first", 900), ("second", 500)]);
+    a.order(&["first", "second"]).await;
+    a.servers.reads_ms.store(30_000, Ordering::SeqCst);
+    let bus = a.bus.clone();
+    let input = json!({ "task": "digest.section", "background": true, "messages": [{ "role": "user", "content": "q" }] });
+    let reading =
+        tokio::spawn(async move { bus.call(Envelope::new("inference.complete", input)).await });
+    let t = std::time::Instant::now();
+    while a.servers.begun.load(Ordering::SeqCst) == 0 {
+        assert!(t.elapsed() < Duration::from_secs(20), "it never began");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    a.servers.reads_ms.store(0, Ordering::SeqCst);
+    a.order(&["second", "first"]).await;
+    let r = tokio::time::timeout(Duration::from_secs(10), reading)
+        .await
+        .expect("it moved at once")
+        .unwrap()
+        .unwrap();
+    assert_eq!(r["model"], "second");
+}
+
+/// Work begun on the local model goes on where the person now wants it: the answer that is being
+/// written is not waited for, and the local model does not stay loaded for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_answer_moves_when_the_switch_does() {
+    let a = app(&[("first", 900)]);
+    a.engine
+        .use_server_backends(Arc::new(|_: &Server, _: &str| {
+            Arc::new(OnServer) as Arc<dyn ep_inference::InferenceBackend>
+        }));
+    let s: Server = a
+        .call(
+            "inference.add_server",
+            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+        )
+        .await
+        .unwrap();
+    let _: Server = a
+        .call(
+            "inference.set_server_models",
+            json!({ "id": s.id, "models": ["big-model"] }),
+        )
+        .await
+        .unwrap();
+    a.ask("warm").await;
+    // Longer than the test may take: only an answer that was left can end in time.
+    a.servers.reads_ms.store(30_000, Ordering::SeqCst);
+    let _: Status = a.call("inference.unload", Value::Null).await.unwrap();
+    let before = a.servers.begun.load(Ordering::SeqCst);
+    let ask = |sensitivity: &str| {
+        let bus = a.bus.clone();
+        let input = json!({ "task": "digest.section", "background": true, "sensitivity": sensitivity,
+                            "messages": [{ "role": "user", "content": "q" }] });
+        tokio::spawn(async move { bus.call(Envelope::new("inference.complete", input)).await })
+    };
+    let reading = ask("any");
+    let t = std::time::Instant::now();
+    while a.servers.begun.load(Ordering::SeqCst) == before {
+        assert!(t.elapsed() < Duration::from_secs(20), "it never began");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _: Models = a
+        .call("inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(10), reading)
+        .await
+        .expect("it moved to the server at once")
+        .unwrap()
+        .unwrap();
+    assert_eq!(r["content"], "from the server");
+    let t = std::time::Instant::now();
+    while a.status().await.state != RunState::Stopped {
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "the local model stayed loaded"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Nor is it made ready again at the next start of the app.
+    let started = a.started().len();
+    let _: Status = a.call("inference.warm", Value::Null).await.unwrap();
+    assert_eq!(a.started().len(), started);
+
+    // Text that must stay here stays here, and is not begun again by a change that is not its own.
+    let before = a.servers.begun.load(Ordering::SeqCst);
+    let kept = ask("local_only");
+    let t = std::time::Instant::now();
+    while a.servers.begun.load(Ordering::SeqCst) == before {
+        assert!(t.elapsed() < Duration::from_secs(20), "it never began");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _: Models = a
+        .call("inference.choose", json!({ "runs": "hybrid" }))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(!kept.is_finished());
+    assert_eq!(a.servers.begun.load(Ordering::SeqCst), before + 1);
+    kept.abort();
+}
+
+/// A server elsewhere: how many questions it has at the same time; it refuses above `takes`.
+#[derive(Clone, Default)]
+struct Busy {
+    now: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+    takes: usize,
+    asked: Arc<AtomicUsize>,
+    /// The number of the question it never answers.
+    loses: Option<usize>,
+}
+impl ep_inference::InferenceBackend for Busy {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        _: &'a ep_inference::Prepared,
+        _: ep_inference::OnToken<'a>,
+        _: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        Box::pin(async {
+            let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(n, Ordering::SeqCst);
+            if Some(self.asked.fetch_add(1, Ordering::SeqCst) + 1) == self.loses {
+                tokio::time::sleep(Duration::from_secs(80)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            if n > self.takes {
+                return Err(ep_inference::BackendError::Busy("slow down".into()));
+            }
+            Ok(ep_inference::Completion {
+                text: "from the server".into(),
+                ..Default::default()
+            })
+        })
+    }
+}
+
+/// An app whose work goes to a server at `address`.
+async fn served(server: &Busy, address: &str) -> App {
+    let a = app(&[("first", 900)]);
+    let b = server.clone();
+    a.engine
+        .use_server_backends(Arc::new(move |_: &Server, _: &str| {
+            Arc::new(b.clone()) as Arc<dyn ep_inference::InferenceBackend>
+        }));
+    let s: Server = a
+        .call(
+            "inference.add_server",
+            json!({ "kind": "openai", "name": "University", "address": address }),
+        )
+        .await
+        .unwrap();
+    let _: Server = a
+        .call(
+            "inference.set_server_models",
+            json!({ "id": s.id, "models": ["big-model"] }),
+        )
+        .await
+        .unwrap();
+    let _: Models = a
+        .call("inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    a
+}
+
+/// One question that a server took and never answers does not hold up the others: it is asked again.
+#[tokio::test(start_paused = true)]
+async fn a_question_that_a_server_lost_is_asked_once_more() {
+    let server = Busy {
+        takes: 1000,
+        loses: Some(1),
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    let t0 = tokio::time::Instant::now();
+    many(&a, 20).await; // sent together, as a library is
+    let took = t0.elapsed().as_secs();
+    assert!((20..25).contains(&took), "{took} s");
+    assert_eq!(server.asked.load(Ordering::SeqCst), 20 + 1);
+}
+
+async fn many(a: &App, n: usize) {
+    let input = json!({ "task": "digest.section", "background": true, "sensitivity": "any",
+                        "messages": [{ "role": "user", "content": "q" }] });
+    let asked = (0..n).map(|_| {
+        a.bus
+            .call(Envelope::new("inference.complete", input.clone()))
+    });
+    for r in futures::future::join_all(asked).await {
+        assert_eq!(r.unwrap()["content"], "from the server");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_elsewhere_gets_background_work_all_at_once() {
+    let server = Busy {
+        takes: 1000,
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    let most = async |sensitivity: &str| {
+        let v: Value = a
+            .call(
+                "inference.at_once",
+                json!({ "task": "digest.section", "sensitivity": sensitivity }),
+            )
+            .await
+            .unwrap();
+        v["most"].as_u64().unwrap()
+    };
+    assert_eq!((most("any").await, most("local_only").await), (60, 1));
+    many(&a, 90).await;
+    // Together, and never more than the limit.
+    let peak = server.peak.load(Ordering::SeqCst);
+    assert!((40..=60).contains(&peak), "{peak}");
+
+    // A server on this computer has one graphics card: one after the other.
+    let near = Busy {
+        takes: 1000,
+        ..Busy::default()
+    };
+    let b = served(&near, "http://localhost:11434").await;
+    many(&b, 4).await;
+    assert_eq!(near.peak.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_too_busy_gets_fewer_and_nothing_is_lost() {
+    let server = Busy {
+        takes: 20,
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    many(&a, 60).await;
+    assert!(server.peak.load(Ordering::SeqCst) > 20);
 }
 
 /// A picture in a folder of the test, and how the engine finds it.

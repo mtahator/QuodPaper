@@ -90,6 +90,17 @@
   width: 100%;
 }
 
+/* From the web: what is found, what is under way or what went wrong, under the field. */
+.from-web {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.from-web p {
+  margin: 0;
+}
+
 /* Document intelligence (P1.M4) ------------------------------------------------------------- */
 /* Mentions and citation markers: a faint dotted underline, nothing more until asked. */
 .link-marks {

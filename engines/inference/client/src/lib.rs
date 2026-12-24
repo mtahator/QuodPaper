@@ -16,7 +16,7 @@ mod prompt;
 use ep_bus::{CommandError, Cx, Link, Recv, Task};
 pub use ep_inference_contract::Sensitivity;
 use ep_inference_contract::{
-    LlmRequest, LlmResponse, Message, Role, Stream, commands, errors, events,
+    AtOnce, AtOnceRequest, LlmRequest, LlmResponse, Message, Role, Stream, commands, errors, events,
 };
 pub use marks::Marked;
 use marks::Marks;
@@ -190,6 +190,17 @@ impl Model {
     #[must_use]
     pub fn sensitivity(&self, cx: &Cx) -> Sensitivity {
         self.marks.of(cx)
+    }
+
+    /// How many questions of this task are worth asking at the same time during the call of `cx`:
+    /// one when a model on this computer answers them, many when a server elsewhere does.
+    pub async fn at_once(&self, cx: &Cx, task: &str) -> usize {
+        let ask = AtOnceRequest {
+            task: task.into(),
+            sensitivity: self.sensitivity(cx),
+        };
+        let said: Result<AtOnce, CommandError> = self.link.call(cx, commands::AT_ONCE, ask).await;
+        said.map_or(1, |a| usize::try_from(a.most).unwrap_or(1).max(1))
     }
 
     /// Ask, and get the answer as it was written.

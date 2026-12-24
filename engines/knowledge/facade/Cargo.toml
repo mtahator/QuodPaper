@@ -20,6 +20,7 @@ ep-workspace-contract = { path = "../../workspace/contract" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-types = { path = "../../../foundation/types" }
 blake3.workspace = true
+futures.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true

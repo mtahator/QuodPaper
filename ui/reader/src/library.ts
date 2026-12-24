@@ -61,19 +61,25 @@ export async function refresh(): Promise<void> {
 /** Papers already asked for their first page in this session. */
 const asked = new Set<string>();
 
+/** Its details came from the person or from a scholarly source. */
+const settled = (p: Paper): boolean => p.metadata_source === "user" || p.metadata_source === "scholar";
+
 /** Papers whose file names no title or DOI (most arXiv files carry none) get them from their
- *  first page, one at a time in the background (connections design §20.6); a title the person
- *  gave is never touched. */
+ *  first page, one at a time in the background (connections design §20.6); what the person gave
+ *  or a scholarly source knows is never touched. */
 async function fillFromFirstPages(list: Paper[]): Promise<void> {
-  const missing = list.filter((p) => (!p.title || !p.doi) && p.metadata_source !== "user" && (p.metadata_source !== "pdf-page" || !p.title) && !asked.has(p.id));
+  const missing = list.filter((p) => (!p.title || !p.doi) && !settled(p) && (p.metadata_source !== "pdf-page" || !p.title) && !asked.has(p.id));
   if (missing.length === 0) return;
   let changed = false;
   for (const p of missing) {
     asked.add(p.id);
     try {
       const meta = await bus("document.metadata", { file: p.file });
-      const title = p.title ? null : (meta.title ?? null);
-      const doi = p.doi ? null : (meta.doi ?? null);
+      // Its details may have come while the page was read, from the person or with a DOI.
+      const now = await bus("workspace.get_paper", { id: p.id });
+      if (settled(now)) continue;
+      const title = now.title ? null : (meta.title ?? null);
+      const doi = now.doi ? null : (meta.doi ?? null);
       if (title === null && doi === null) continue;
       await bus("workspace.set_paper_metadata", { id: p.id, title, authors: null, doi, pages: null, source: "pdf-page" });
       changed = true;

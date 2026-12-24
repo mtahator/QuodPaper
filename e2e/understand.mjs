@@ -89,6 +89,12 @@ await suite("understand", async (t) => {
       const ready = await s.until(`document.querySelector(".understanding") ? true : null`, 60000);
       const low = await anyway();
       await s.shot("understand-reading.png");
+      // Which model reads them is picked in the same menu, as in the chat.
+      await s.click(q(".understanding"), { settle: 150 });
+      const models = await s.until(`(() => { const all = [...document.querySelectorAll(".ep-menu [data-choice]")]; return all.length ? { all: all.length, chosen: all.filter((e) => e.getAttribute("aria-checked") === "true").length } : null; })()`, 5000);
+      await s.shot("understand-models.png");
+      check("the_model_that_reads_is_picked_in_the_menu", models?.all > 0 && models.chosen === 1, models);
+      await s.press("Escape", "Escape", 27);
       await library();
       const working = await s.until(`document.querySelector(".brain-mark.working") ? true : null`, 20000);
       const m = await marks();
