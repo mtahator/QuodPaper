@@ -223,7 +223,7 @@ impl Scholar {
     /// A work by DOI: Crossref, enriched by OpenAlex.
     ///
     /// # Errors
-    /// Every source failed.
+    /// None knows it and one could not be asked.
     pub async fn by_doi(&self, doi: &str) -> Result<Option<Work>, String> {
         let Some(doi) = ids::doi(doi) else {
             return Ok(None);
@@ -234,9 +234,7 @@ impl Scholar {
         let b = self
             .get(ScholarName::OpenAlex, &url::openalex_doi(&doi))
             .await;
-        if let (Err(e), Err(_)) = (&a, &b) {
-            return Err(e.clone());
-        }
+        let failed = a.as_ref().err().or(b.as_ref().err()).cloned();
         let a = a
             .ok()
             .flatten()
@@ -248,7 +246,11 @@ impl Scholar {
             .and_then(|x| parse::openalex(&json(Some(x))));
         Ok(match (a, b) {
             (Some(a), Some(b)) => Some(parse::merge(a, b)),
-            (a, b) => a.or(b),
+            (a, b) => match (a.or(b), failed) {
+                // The source that did not answer may know it.
+                (None, Some(e)) => return Err(e),
+                (found, _) => found,
+            },
         })
     }
 

@@ -1370,7 +1370,7 @@ export type Fact = {
 
 /** Input of `knowledge.fetch_fulltext`. */
 export interface FetchFulltext {
-  /** The work; its open-access PDF is fetched. */
+  /** The work; its open-access PDF is fetched, from the first place that gives it. */
   work: Work;
 }
 
@@ -1480,6 +1480,12 @@ export interface FindStream {
   id: string;
 }
 
+/** Input of `knowledge.find_work`. */
+export interface FindWork {
+  /** A DOI: `10.…/…`, `doi:…` or `https://doi.org/…`. */
+  doi: string;
+}
+
 /** Papers that go together into one folder. */
 export type FolderGroup = {
   /** An existing folder. */
@@ -1510,6 +1516,14 @@ export interface ForgetProvenance {
 
 /** A reference file format. */
 export type Format = "bibtex" | "ris" | "csl_json" | "endnote_xml";
+
+/** Output of `knowledge.find_work`. */
+export type FoundWork = {
+  /** The paper of the library with this DOI. */
+  in_library?: PaperId | null;
+  /** What the sources know of it. */
+  work: Work;
+};
 
 /** Input of `realization.from_selection`. */
 export type FromSelection = {
@@ -4843,6 +4857,8 @@ export type WorkKind = "simulation" | "experimental" | "theoretical" | "review" 
 
 /** Where a work can be read. */
 export type WorkLinks = {
+  /** Other open-access PDFs of it, tried in turn when `pdf` cannot be had. */
+  copies?: string[];
   /** `https://doi.org/…`. */
   doi?: string | null;
   /** The work's page at its source. */

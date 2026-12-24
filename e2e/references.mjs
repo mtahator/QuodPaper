@@ -95,6 +95,39 @@ await suite("references", async (t) => {
     await s.key("Escape");
     await s.js("getSelection().removeAllRanges()");
 
+    // From the web (§17.22): a DOI. One without a free copy says so and offers its page; one with a
+    // copy downloads it, keeps its details and opens it.
+    const give = async (text) => {
+      if (!(await s.js(`!!document.querySelector(".ep-dialog .prompt-input")`))) {
+        await s.key("O", { ctrl: true, shift: true });
+        await s.until(`document.querySelector(".ep-dialog .prompt-input") ? true : null`, 4000);
+      }
+      await s.js(`(() => { const e = document.querySelector(".ep-dialog .prompt-input"); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+      await click(".ep-dialog .ep-dialog-actions button", "Download");
+    };
+    const said = (words) => s.until(`(() => { const w = document.querySelector(".ep-dialog .from-web")?.textContent ?? ""; return ${words}.test(w) ? w : null; })()`, 10000);
+    await give("https://doi.org/10.1016/j.jcp.2018.10.045");
+    const closed = await said(/No free PDF.*Open the page in the browser/);
+    await s.shot("from-web-no-free-copy.png");
+    await give("not an address");
+    const nowhere = await said(/not a web address or a DOI/);
+    await give("http://127.0.0.1:9/a.pdf");
+    const silent = await said(/did not answer/);
+    check("what_goes_wrong_is_said_in_the_dialog", !!closed && !!nowhere && !!silent, { closed, nowhere, silent });
+    const papers = () => s.call("workspace.list_papers", { offset: 0, sort: "added" });
+    const tab = (words) => s.until(`(() => { const x = document.querySelector('.tab-strip [aria-selected="true"]')?.textContent ?? ""; return !document.querySelector(".ep-dialog") && ${words}.test(x) ? x : null; })()`, 15000);
+    const before = (await papers())?.length;
+    await give("doi:10.48550/arXiv.1706.03762");
+    const opened = await tab(/Attention Is All You Need/);
+    const added = (await papers())?.find((p) => p.metadata_source === "scholar");
+    await s.shot("from-web-doi.png");
+    check("a_doi_is_given_and_the_paper_opens", !!opened && added?.title === "Attention Is All You Need" && added?.authors?.length === 2, { opened, added });
+    // The paper this began with has its DOI from its first page: it is opened, not added again.
+    await give("10.48550/arXiv.2111.12066");
+    const again = await tab(/Thermal Modeling of Buildings/);
+    const after = (await papers())?.length;
+    check("a_paper_of_the_library_is_opened_by_its_doi", !!again && after === before + 1, { again, before, after });
+
     // A download that finds nobody (an address of this computer where nothing listens) is logged too,
     // without what follows the "?".
     await s.js(`window.__TAURI_INTERNALS__.invoke("download_pdf", { url: "http://127.0.0.1:9/a.pdf?key=secret" }).then(() => true, () => false)`);

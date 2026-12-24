@@ -659,7 +659,7 @@ practice: command engine ai page
 check: `cargo test -p ep-knowledge --test chat --test golden_chat --test outside --test web` · `EP_LLM_DIR=… cargo test -p ep-knowledge --test golden_chat -- --ignored --nocapture` · `node e2e/chat.mjs <reader.exe> <scratch> <out>`
 
 ## #references References and scholarly sources (M6)
-tags: references, bibliography, citation card, cite, doi, arxiv, openalex, semantic scholar, crossref, europe pmc, scholar, citing papers, related papers, open access, free copy, network, network log, replay
+tags: references, bibliography, citation card, cite, doi, arxiv, openalex, semantic scholar, crossref, europe pmc, scholar, citing papers, related papers, open access, free copy, download, web address, from the web, network, network log, replay
 connects: #knowledge #objects #models
 practice: command engine data page
 - Contract `engines/knowledge/CONTRACT.md` (*References*). Sources: `engines/knowledge/adapters/scholar` (`parse.rs` reads each source into one `Work`, `client.rs` the one client — rate limits, 7-day cache under `index/scholar/`, retries, log — `sources.rs` what is asked in which order, `http.rs` HTTPS with rustls). Engine: `engines/knowledge/facade/src/references.rs`. Kept with the paper as `references/<paper>.json` (`workspace.save_references`).
@@ -672,6 +672,9 @@ practice: command engine data page
 - best: one client: cache, rate limits, retries, a log of every request — `test:answers_are_cached_and_sources_asked_no_faster_than_they_allow` `test:a_failing_source_is_tried_again_then_given_up`
 - best: nothing is asked online until the person allows it — `test:references_are_known_offline_and_looked_up_only_when_allowed` `test:references_listed_offline_and_nothing_asked`
 - best: a copy is downloaded only by the person and only when it is open access — `test:a_copy_is_fetched_only_when_it_is_open_access`
+- From the web (Ctrl+Shift+O; design §17.22): `ui/reader/src/shell/FromWeb.tsx`, `from-web.ts` (address or DOI, which words for which failure). A DOI goes to `knowledge.find_work` and `knowledge.fetch_fulltext`; an address to the host's `download_pdf` (`hosts/reader/src-tauri/src/shell.rs`). What is a PDF and which PDF a page names: `foundation/text/src/webpage.rs`.
+- best: a paper is had by its DOI, with its details, from whichever open copy answers — `test:a_doi_is_found_and_its_open_copy_added_with_its_details` `test:a_doi_is_given_and_the_paper_opens` `test:a_paper_of_the_library_is_opened_by_its_doi`
+- best: the link of a paper's page leads to its PDF, a web page is never kept as one, and a failure says which — `test:a_paper_s_page_leads_to_its_pdf_and_a_failure_says_which` `test:a_page_names_its_pdf` `test:what_goes_wrong_is_said_in_the_dialog`
 - best: every request is visible in Settings — `test:settings_lists_every_request`
 - best: every request of the app is in the network log, also to remote models and downloads, also when it fails, and without a key — `test:requests_made_elsewhere_are_in_the_log_newest_first` `test:only_requests_to_other_computers_are_reported_also_when_they_fail` `test:a_download_that_fails_is_reported_too` `test:an_address_is_kept_without_what_could_be_a_secret`
 check: `cargo test -p ep-knowledge-adapter-scholar` · `cargo test -p ep-knowledge --test references` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
