@@ -13,7 +13,11 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::downloads::{STOPPED, link_of, part_of};
 use crate::{AppState, curl};
+
+/// What the id of a download from a link begins with; the file name follows.
+pub const LINK: &str = "link:";
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
     let mut f = std::fs::File::open(path)?;
@@ -52,15 +56,20 @@ async fn fetch_file(
     before: u64,
     total: u64,
 ) -> Result<(), String> {
-    let part = d.dest.with_extension("part");
+    let part = part_of(&d.dest);
     if let Some(parent) = d.dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let bus = app.state::<AppState>().bus.clone();
+    let state = app.state::<AppState>();
+    if state.downloads.is_stopped(d.id) {
+        return Err(STOPPED.into());
+    }
+    let bus = state.bus.clone();
     let mut download = curl::start(bus, "=https", d.url, |cmd| {
         cmd.args(["--retry", "3", "--continue-at", "-", "--output"])
             .arg(&part);
     })?;
+    state.downloads.runs(d.id, download.handle());
     // Progress from the size of the partial file.
     while !download.ended()? {
         let received = std::fs::metadata(&part).map_or(0, |m| m.len());
@@ -70,7 +79,12 @@ async fn fetch_file(
         );
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
-    let out = download.finish()?;
+    let out = download.finish();
+    state.downloads.ended(d.id);
+    let out = out?;
+    if state.downloads.is_stopped(d.id) {
+        return Err(STOPPED.into());
+    }
     if !out.status.success() {
         return Err(curl::why(&out));
     }
@@ -103,6 +117,7 @@ pub async fn fetch_model(
     if files.is_empty() {
         return Err(format!("unknown model {id}"));
     }
+    state.downloads.begin(&id);
     let dir = state.models_dir.clone();
     let missing: Vec<ModelSpec> = files
         .iter()
@@ -263,6 +278,32 @@ const OFFERS: [Offer; 7] = [
     ),
 ];
 
+/// The files of a model the app offers, a page model or a language model; none for another id.
+pub fn files_of(id: &str) -> Vec<ModelSpec> {
+    match OFFERS.iter().find(|o| o.spec.id == id) {
+        Some(o) => vec![o.spec],
+        None => ep_document::group_of(id)
+            .into_iter()
+            .filter(|f| !f.bundled)
+            .collect(),
+    }
+}
+
+/// Every model the app can download: its id, its name (page models are named by the window) and
+/// its files.
+pub fn known() -> Vec<(&'static str, Option<&'static str>, Vec<ModelSpec>)> {
+    let pages = ["egret-medium", "latex-ocr"];
+    pages
+        .iter()
+        .map(|id| (*id, None, files_of(id)))
+        .chain(
+            OFFERS
+                .iter()
+                .map(|o| (o.spec.id, Some(o.name), vec![o.spec])),
+        )
+        .collect()
+}
+
 const GIB: u64 = 1 << 30;
 
 /// How a model of `size` bytes would run on a computer with `ram` and a graphics card with `gpu`
@@ -360,6 +401,7 @@ pub async fn fetch_llm(
         .iter()
         .find(|o| o.spec.id == id)
         .ok_or_else(|| format!("unknown model {id}"))?;
+    state.downloads.begin(&id);
     let dir = state.models_dir.clone();
     if !o.spec.present(std::slice::from_ref(&dir)) {
         let d = Download {
@@ -380,7 +422,7 @@ pub async fn fetch_llm(
 
 /// The file name of a link to a GGUF model: an `https` address whose path ends in `.gguf`; only
 /// letters, digits, `.`, `-` and `_` are kept.
-fn gguf_name(url: &str) -> Option<String> {
+pub fn gguf_name(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let path = rest.split(['?', '#']).next()?;
     let last = path.rsplit('/').next()?;
@@ -422,6 +464,8 @@ pub async fn fetch_llm_url(
         gguf_name(&url).ok_or("the link must be an https address of a .gguf file".to_string())?;
     let dir = state.models_dir.join("llm");
     let dest = dir.join(&name);
+    let id = format!("{LINK}{name}");
+    state.downloads.begin(&id);
     let (u, bus) = (url.clone(), state.bus.clone());
     let total = tauri::async_runtime::spawn_blocking(move || remote_size(bus, &u))
         .await
@@ -429,13 +473,22 @@ pub async fn fetch_llm_url(
         .flatten()
         .unwrap_or(0);
     if !dest.exists() {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // What another link of the same file name left is of another file.
+        let link = link_of(&dest);
+        let before = std::fs::read_to_string(&link).unwrap_or_default();
+        if before.lines().next().is_some_and(|l| l != url) {
+            let _ = std::fs::remove_file(part_of(&dest));
+        }
+        std::fs::write(&link, format!("{url}\n{total}")).map_err(|e| e.to_string())?;
         let d = Download {
-            id: "custom",
+            id: &id,
             url: &url,
             dest: dest.clone(),
             sha256: None,
         };
         fetch_file(&app, &d, 0, total).await?;
+        let _ = std::fs::remove_file(&link);
         let mut magic = [0u8; 4];
         let ok = std::fs::File::open(&dest)
             .and_then(|mut f| f.read_exact(&mut magic))
@@ -449,7 +502,7 @@ pub async fn fetch_llm_url(
     let size = std::fs::metadata(&dest).map_or(total, |m| m.len());
     let _ = app.emit(
         "model-progress",
-        json!({ "id": "custom", "received": size, "total": size, "done": true }),
+        json!({ "id": id, "received": size, "total": size, "done": true }),
     );
     Ok(dir.to_string_lossy().into_owned())
 }

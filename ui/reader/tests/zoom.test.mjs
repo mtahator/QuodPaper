@@ -36,5 +36,5 @@ test("the_window_lets_pinches_through", () => {
   // Without it WebView2 keeps a touchpad's pinch from the page, and no code of the page can zoom.
   const host = readFileSync(new URL("../../../hosts/reader/src-tauri/src/main.rs", import.meta.url), "utf8");
   assert.match(host, /zoom_hotkeys_enabled = true/);
-  assert.match(host, /\.run\(context\(\)\)/);
+  assert.match(host, /\.build\(context\(\)\)/);
 });

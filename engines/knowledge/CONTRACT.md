@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.20.0      Stability: experimental      Tier: T1
+Version: 0.21.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -36,7 +36,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.scholar_search` | `{ query, sources?, limit? }` → `[Work]` | read · network |
 | `knowledge.citing` | `{ work, limit? }` → `[Work]` (papers citing it) | read · network |
 | `knowledge.work_references` | `{ work, limit? }` → `[Work]` (the works it cites, most cited first: OpenAlex, else Semantic Scholar) | read · network |
-| `knowledge.related` | `{ work, limit? }` → `[Work]` | read · network |
+| `knowledge.related` | `{ work, limit? }` → `[Work]` (as the sources relate them; for a work in no source, papers on the subject its title names) | read · network |
 | `knowledge.fetch_fulltext` | `{ work }` → `{ paper }` (a user action: open access only; the file is added to the library and recorded) | create · network |
 | `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, purpose: source \| model \| download, source, name?, url, status, ms, cached }]` (newest first) | read |
 | `knowledge.network_setting` | `null` → `NetworkSetting { allowed, air_gapped }` | read |
@@ -178,6 +178,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.21.0 (2026-12-24): `related` answers for a work no source knows, by the words of its title.
 - 0.20.0 (2026-12-23): passages end with a paragraph where they can, equations stay with their sentences, tables are cut between rows and keep caption and header (`Passage.lead`, `Passage.table`), and none is longer than the search model reads (*Passages*; `CHUNKER = 5`, every paper is indexed again once); a paper is cut again when it is prepared; an answer that gives the value of another thing and says that what was asked is not given is a refusal (*Chatting* 4, `chat.answered@1`).
 - 0.19.3 (2026-12-23): sentences that run over the end of a page stay whole and page numbers are left out of them (*Passages*); an answer that tells of something else than what was asked is a refusal (*Chatting* 4, `chat.on_question@1`); "25′000" is one number (`ep_text::numbers`).
 - 0.19.2 (2026-12-23): a search reads the text of a paper for the written-out forms of an abbreviation once, so it stays fast too when many papers define it; an answer that concludes something ("FNO has the lowest error, but the time is not reported") is kept, and "it is not mentioned at all" is a refusal again (*Chatting* 4); "in this case NO 2 is formed" is the gas, "PHASE NO 2" and "CASES NO 2 AND 3" are numbers (`ep_text::formulas`).

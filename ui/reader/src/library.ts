@@ -65,7 +65,7 @@ const asked = new Set<string>();
  *  first page, one at a time in the background (connections design §20.6); a title the person
  *  gave is never touched. */
 async function fillFromFirstPages(list: Paper[]): Promise<void> {
-  const missing = list.filter((p) => (!p.title || !p.doi) && p.metadata_source !== "user" && p.metadata_source !== "pdf-page" && !asked.has(p.id));
+  const missing = list.filter((p) => (!p.title || !p.doi) && p.metadata_source !== "user" && (p.metadata_source !== "pdf-page" || !p.title) && !asked.has(p.id));
   if (missing.length === 0) return;
   let changed = false;
   for (const p of missing) {

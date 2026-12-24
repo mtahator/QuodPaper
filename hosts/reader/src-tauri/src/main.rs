@@ -7,6 +7,7 @@
 
 mod blob;
 mod curl;
+mod downloads;
 mod models;
 mod self_test;
 mod shell;
@@ -33,6 +34,8 @@ struct AppState {
     allowed: HashSet<String>,
     workspace: Arc<Workspace>,
     shell: Arc<dyn ep_os::ShellOpen>,
+    /// Model downloads under way.
+    downloads: downloads::Downloads,
     /// PDFs given on the command line, until the window takes them.
     pending: parking_lot::Mutex<Vec<String>>,
 }
@@ -185,6 +188,7 @@ fn main() -> anyhow::Result<()> {
             allowed: allowed_commands()?,
             workspace: workspace.clone(),
             shell: os_shell,
+            downloads: downloads::Downloads::default(),
             pending: parking_lot::Mutex::new(startup_files),
         })
         .register_asynchronous_uri_scheme_protocol("ep", move |_ctx, request, responder| {
@@ -204,6 +208,10 @@ fn main() -> anyhow::Result<()> {
             models::llm_offer,
             models::fetch_llm,
             models::fetch_llm_url,
+            downloads::stop_download,
+            downloads::discard_download,
+            downloads::unfinished_downloads,
+            downloads::remove_llm,
             shell::save_text_file,
             shell::save_paper_copy,
             host_bridges
@@ -247,7 +255,13 @@ fn main() -> anyhow::Result<()> {
             }
             Ok(())
         })
-        .run(context())?;
+        .build(context())?
+        .run(|app, event| {
+            // A download does not go on without the app; the next one starts where it stopped.
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<AppState>().downloads.stop_all();
+            }
+        });
     Ok(())
 }
 

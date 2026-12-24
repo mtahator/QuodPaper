@@ -9,7 +9,7 @@ import type { Source } from "@quodpaper/bindings";
 
 import { itemOfWork } from "./cite";
 import { CiteSheet } from "./CiteSheet";
-import { type Entry, type Work, byline, citing, fetchCopy, network, related, resolve, setNetwork } from "./state";
+import { type Entry, type Work, byline, citing, fetchCopy, googleScholar, network, related, resolve, setNetwork } from "./state";
 
 export interface WorkViewProps {
   /** The citing paper. */
@@ -36,6 +36,8 @@ export function WorkView(props: WorkViewProps): JSX.Element {
   const [list, setList] = createSignal<Shown>(null);
   const [listing, setListing] = createSignal<"citing" | "related" | null>(null);
   const [fetching, setFetching] = createSignal(false);
+  /** It was looked up and no source knows it. */
+  const [unknown, setUnknown] = createSignal(false);
   const [more, setMore] = createSignal(false);
 
   const lookUp = async (): Promise<void> => {
@@ -43,6 +45,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
     setFailure(null);
     try {
       setWork(await resolve(props.paper, props.entry.index));
+      setUnknown(network().allowed && !resolved());
     } catch (e) {
       setFailure((e as Error).message ?? String(e));
     } finally {
@@ -120,6 +123,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
             {t("refs.free_copy")}
           </span>
         </Show>
+        <Show when={work()}>{(w) => <Button variant="quiet" icon="search" onClick={() => void openExternal(googleScholar(w().title))} data-tip={t("refs.google_scholar_tip")}>Google Scholar</Button>}</Show>
       </div>
       <div class="work-actions row">
         <Button icon={props.entry.in_library ? "book-open" : "file-down"} disabled={!canOpen() || fetching()} onClick={() => void open()} data-tip={props.entry.in_library ? t("refs.open_tip") : t("refs.add_tip")}>
@@ -127,7 +131,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
         </Button>
         <IconButton icon="quote" size="sm" label={t("refs.cite")} onClick={() => setCiting(true)} />
         <IconButton icon="arrow-up-right" size="sm" label={t("refs.citing")} pressed={list()?.kind === "citing"} disabled={!network().allowed || !resolved()} onClick={() => void show("citing")} />
-        <IconButton icon="network" size="sm" label={t("refs.related")} pressed={list()?.kind === "related"} disabled={!network().allowed || !resolved()} onClick={() => void show("related")} />
+        <IconButton icon="network" size="sm" label={t("refs.related")} pressed={list()?.kind === "related"} disabled={!network().allowed || !work()} onClick={() => void show("related")} />
         <span class="ep-spacer" />
         <Show when={looking() || listing()}>
           <span class="spinner" aria-hidden="true" />
@@ -145,16 +149,18 @@ export function WorkView(props: WorkViewProps): JSX.Element {
             </p>
           }
         >
-          <button type="button" class="link-button small" onClick={() => void lookUp()}>
-            {t("refs.look_up")}
-          </button>
+          <Show when={!unknown()} fallback={<p class="muted small">{t("refs.unknown")}</p>}>
+            <button type="button" class="link-button small" onClick={() => void lookUp()}>
+              {t("refs.look_up")}
+            </button>
+          </Show>
         </Show>
       </Show>
       <Show when={failure()}>{(f) => <p class="error small">{t("refs.failed", { reason: f() })}</p>}</Show>
       <Show when={list()}>
         {(l) => (
           <div class="work-list" ref={(el) => queueMicrotask(() => el.querySelector("li")?.scrollIntoView({ block: "nearest" }))}>
-            <p class="muted small">{l().kind === "citing" ? t("refs.citing_title", { n: l().works.length }) : t("refs.related_title", { n: l().works.length })}</p>
+            <p class="muted small">{l().kind === "citing" ? t("refs.citing_title", { n: l().works.length }) : t(resolved() ? "refs.related_title" : "refs.subject_title", { n: l().works.length })}</p>
             <ul>
               <For each={l().works} fallback={<li class="muted small">{t("refs.none")}</li>}>
                 {(x) => (
