@@ -557,7 +557,7 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 
 ### 17.12 Understood by AI (founder request, 2026-11-24)
 - **Brain mark** (`brain`): a paper the app has understood shows it, in the list, on its cover, in the accent colour. While a paper is being read its mark pulses (not with reduced motion) and says the section in its tooltip. A paper whose turn has not come shows nothing. A click opens the summary.
-- **By itself and out of the way:** papers are understood in the background, the one opened last first. Nothing opens, nothing is asked, no message for what simply works; the status line says *Understanding papers: n of m* with a menu (pause, go on, settings). When all is done it disappears.
+- **By itself and out of the way:** papers are understood in the background, the one opened last first. Nothing opens, nothing is asked, no message for what simply works; the status line says *Understanding papers: n of m* with a menu (pause, go on, the models that can do it, model settings). The models are listed as in the chat (§17.19: `laptop` or `cloud`, the dot, the chosen one in the accent); picking one moves this work alone, and what is being read goes on with it at once. When all is done it disappears.
 - **Never in the way:** reading, scrolling, explaining and asking come first; on a low battery it waits and says so (*Go on anyway* in its menu).
 - **Closed too early?** It goes on the next time, where it stopped.
 - **One model:** Settings show the order of the models (first choice, if that does not work, …) with what each needs. When another than the first choice answers, the app says so once, with the reason, and offers the order.

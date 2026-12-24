@@ -374,9 +374,18 @@ impl LlamaCppSidecar {
         };
         let body =
             serde_json::to_vec(&self.body(req)).map_err(|e| BackendError::Failed(e.to_string()))?;
-        let mut resp = http::request(port, "POST", "/v1/chat/completions", &key, Some(&body))
-            .await
-            .map_err(|e| BackendError::Failed(e.to_string()))?;
+        // The server answers only once it has read the question, which takes long without a graphics
+        // card: the answer can be given up while it reads, too.
+        let asked = http::request(port, "POST", "/v1/chat/completions", &key, Some(&body));
+        tokio::pin!(asked);
+        let mut resp = loop {
+            if cancelled() {
+                return Err(BackendError::Cancelled);
+            }
+            if let Ok(r) = tokio::time::timeout(Duration::from_millis(100), &mut asked).await {
+                break r.map_err(|e| BackendError::Failed(e.to_string()))?;
+            }
+        };
         if resp.status != 200 {
             let status = resp.status;
             let text = resp.text().await.unwrap_or_default();

@@ -138,7 +138,7 @@ impl Connections {
                 .servers
                 .iter()
                 .find_map(|s| s.models.first().map(|x| format!("{}/{x}", s.id)));
-            (m.routes.get("connections"), offered)
+            (m.routes.get("digest"), offered)
         });
         if first.is_none()
             && server

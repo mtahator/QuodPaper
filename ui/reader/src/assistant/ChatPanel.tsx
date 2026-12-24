@@ -31,8 +31,9 @@ import {
   stopAnswer,
   web,
 } from "./chat";
-import { checking, chooseModels, languageModels, refreshLanguageModels } from "./explain";
-import { chatWith, lightOf, serverModels, servedNow } from "../shell/where-models";
+import { checking, languageModels, refreshLanguageModels } from "./explain";
+import { modelChoices } from "../shell/model-choice";
+import { lightOf, servedNow } from "../shell/where-models";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
 
@@ -147,34 +148,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     return t(w === "loading" ? "chat.run.testing" : w === "failed" ? "chat.run.unreached" : "chat.run.untested");
   };
   const [modelsOpen, setModelsOpen] = createSignal(false);
-  const chatModels = () => {
-    const m = languageModels();
-    if (!m) return [];
-    const chat = m.models.filter((x) => x.kind === "chat");
-    const first = m.order.filter((id) => chat.some((x) => x.id === id));
-    return [...first.map((id) => chat.find((x) => x.id === id)!), ...chat.filter((x) => !first.includes(x.id))];
-  };
-  /** Make this model answer the chat (`local`, or `<server>/<model>`); other work stays where it goes. */
-  const moved = (to: string) => {
-    const m = languageModels();
-    return chatWith(to, m?.runs ?? "local", (m?.routes ?? {}) as Record<string, string>, m?.servers ?? []);
-  };
-  const chosen = async (choice: Parameters<typeof chooseModels>[0]): Promise<void> => {
-    setModelsOpen(false);
-    try {
-      await chooseModels(choice);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : String(e));
-    }
-  };
-  const useModel = (id: string): void => {
-    const order = (languageModels()?.order ?? []).filter((x) => x !== id);
-    void chosen({ order: [id, ...order], ...(served() ? moved("local") : {}) });
-  };
-  /** The servers' models: `[server, model]`, in the order Settings shows them. */
-  const apiModels = () => (languageModels()?.servers ?? []).flatMap((s) => (s.models ?? []).map((m) => ({ server: s, model: m, to: serverModels([{ ...s, models: [m] }])[0]![0] })));
-  const isServed = (server: string, model: string): boolean => served()?.server.id === server && served()?.model === model;
-
   const send = (): void => {
     const q = question();
     if (!q.trim() || asking()) return;
@@ -523,33 +496,24 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
                 <RunDot state={where()} />
                 {whereText()}
               </p>
-              <For each={chatModels()} fallback={<Show when={apiModels().length === 0}><p class="muted chat-models-run">{t("chat.no_model_short")}</p></Show>}>
-                {(m, i) => (
-                  <button type="button" role="menuitemradio" aria-checked={!served() && i() === 0} data-tip={t("runs.here")} onClick={() => useModel(m.id)}>
-                    <Icon name="laptop" size={14} />
+              <For each={modelChoices("chat")} fallback={<p class="muted chat-models-run">{t("chat.no_model_short")}</p>}>
+                {(m) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={m.chosen}
+                    disabled={m.disabled}
+                    data-tip={m.tip}
+                    onClick={() => {
+                      setModelsOpen(false);
+                      m.pick();
+                    }}
+                  >
+                    <Icon name={m.icon} size={14} />
                     <span>{m.name}</span>
+                    <Show when={m.light}>{(light) => <RunDot state={light()} />}</Show>
                   </button>
                 )}
-              </For>
-              <For each={apiModels()}>
-                {(m) => {
-                  const light = (): RunState => lightOf(m.server, m.model, checking());
-                  const cut = (): boolean => network().air_gapped && !m.server.on_this_computer;
-                  return (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={isServed(m.server.id, m.model)}
-                      disabled={cut() || light() === "failed"}
-                      data-tip={cut() ? t("chat.model_cut_off") : light() === "failed" ? t("chat.run.unreached") : t("chat.model_on_server", { server: m.server.name })}
-                      onClick={() => void chosen(moved(m.to))}
-                    >
-                      <Icon name={m.server.on_this_computer ? "laptop" : "cloud"} size={14} />
-                      <span>{m.model}</span>
-                      <RunDot state={light()} />
-                    </button>
-                  );
-                }}
               </For>
               <button
                 type="button"
