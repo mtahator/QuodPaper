@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{lib, no_model, root};
-use ep_knowledge_adapter_scholar::Recorded;
+use ep_knowledge_adapter_scholar::{Recorded, url};
 use ep_knowledge_contract::{NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work};
 use serde_json::{Value, json};
 
@@ -248,4 +248,100 @@ async fn requests_made_elsewhere_are_in_the_log_newest_first() {
     )
     .unwrap();
     assert_eq!(old.purpose, NetworkPurpose::Source);
+}
+
+/// The works a source says the paper cites are matched with the printed list in one go: the right
+/// one is linked, one of the same authors and year is not.
+#[tokio::test]
+async fn a_whole_list_is_matched_with_what_the_paper_is_known_to_cite() {
+    let Some(l) = lib(&[PAPER], no_model()).await else {
+        return;
+    };
+    let paper = &l.ids[0];
+    let title =
+        "Physics Informed Neural Networks for Control Oriented Thermal Modeling of Buildings";
+    let family = "Gokhale";
+    l.ok(
+        "workspace.set_paper_metadata",
+        json!({ "id": paper, "title": title, "authors": ["Gargya Gokhale"], "source": "test" }),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let doi = "10.1016/j.apenergy.2022.118852";
+    let raissi = |id: &str, title: &str| {
+        json!({
+            "id": format!("https://openalex.org/{id}"),
+            "title": title,
+            "doi": format!("https://doi.org/10.1000/{id}"),
+            "publication_year": 2019,
+            "authorships": [
+                { "author": { "display_name": "Maziar Raissi" } },
+                { "author": { "display_name": "Paris Perdikaris" } },
+            ],
+        })
+    };
+    let answers = [
+        (
+            url::crossref_search(format!("{family} {title}").trim(), 5),
+            json!({ "message": { "items": [{ "title": [title], "DOI": doi, "author": [{ "family": family }] }] } }),
+        ),
+        (
+            url::openalex_doi(doi),
+            json!({ "id": "https://openalex.org/W9", "title": title }),
+        ),
+        (
+            url::openalex_cited_by("W9", 200),
+            json!({ "results": [
+                raissi("W1", "Hidden physics models: machine learning of nonlinear partial differential equations of another kind"),
+                raissi("W2", "Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations"),
+            ] }),
+        ),
+    ];
+    for (i, (url, body)) in answers.iter().enumerate() {
+        std::fs::write(
+            dir.path().join(format!("{i}.json")),
+            json!({ "url": url, "body": body }).to_string(),
+        )
+        .unwrap();
+    }
+    let recorded = Arc::new(Recorded::new(dir.path()));
+    l.knowledge
+        .use_scholar(recorded, Some(l.dir.path().join("knowledge.json")));
+    let refused = l
+        .call("knowledge.match_references", json!({ "paper": paper }))
+        .await;
+    assert!(
+        format!("{refused:?}").contains("network_off"),
+        "{refused:?}"
+    );
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let n = l
+        .ok("knowledge.match_references", json!({ "paper": paper }))
+        .await;
+    assert_eq!(n, 1);
+    let refs = entries(
+        l.ok("knowledge.references", json!({ "paper": paper }))
+            .await,
+    );
+    let linked: Vec<_> = refs.iter().filter(|r| r.resolved).collect();
+    assert_eq!(linked.len(), 1);
+    assert!(linked[0].text.contains("Raissi"), "{}", linked[0].text);
+    assert_eq!(
+        linked[0].work.as_ref().unwrap().ids.openalex.as_deref(),
+        Some("W2")
+    );
+
+    // One no source knows is remembered as such.
+    let other = refs.iter().find(|r| !r.resolved).unwrap();
+    l.ok(
+        "knowledge.resolve_reference",
+        json!({ "paper": paper, "index": other.index, "network": true }),
+    )
+    .await;
+    let refs = entries(
+        l.ok("knowledge.references", json!({ "paper": paper }))
+            .await,
+    );
+    assert!(refs[other.index as usize].unknown && !refs[other.index as usize].resolved);
 }

@@ -5,17 +5,18 @@ import type { NetworkEntry, NetworkSetting, ReferenceEntry, ScholarName, Work as
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
+import { type Progress, createFinding } from "./find";
 
 /** A work with every list and group present (the engine leaves empty ones out). */
 export type Work = WorkData & { ids: WorkIds; links: WorkLinks; authors: string[]; sources: ScholarName[]; open_access: boolean };
 /** A reference entry with its work made whole. */
-export type Entry = Omit<ReferenceEntry, "work"> & { work: Work | null; resolved: boolean };
+export type Entry = Omit<ReferenceEntry, "work"> & { work: Work | null; resolved: boolean; unknown: boolean };
 
 /** Fill in what the engine left out. */
 export function whole(w: WorkData): Work {
   return { ...w, ids: w.ids ?? {}, links: w.links ?? {}, authors: w.authors ?? [], sources: w.sources ?? [], open_access: w.open_access ?? false };
 }
-const entry = (r: ReferenceEntry): Entry => ({ ...r, work: r.work ? whole(r.work) : null, resolved: r.resolved ?? false });
+const entry = (r: ReferenceEntry): Entry => ({ ...r, work: r.work ? whole(r.work) : null, resolved: r.resolved ?? false, unknown: r.unknown ?? false });
 
 const [network, setNetworkSignal] = createSignal<{ allowed: boolean; air_gapped: boolean }>({ allowed: false, air_gapped: false });
 const setting = (s: NetworkSetting): { allowed: boolean; air_gapped: boolean } => ({ allowed: s.allowed ?? false, air_gapped: s.air_gapped ?? false });
@@ -78,6 +79,47 @@ export async function resolve(paper: string, index: number): Promise<Work> {
   if (network().allowed) refs.delete(paper);
   return whole(w);
 }
+
+/** How far the finding of a paper's references is; null when none are being found. */
+const [finding, setFinding] = createSignal<Progress | null>(null);
+/** What was found since the list was read, by paper and entry (null: no source knows it). */
+const [found, setFound] = createSignal<ReadonlyMap<string, Work | null>>(new Map());
+/** Counts the lists matched as a whole: a list on screen is read again. */
+const [matched, setMatched] = createSignal(0);
+export { finding, matched };
+
+/** An entry as it is known now. */
+export function known(paper: string, r: Entry): Entry {
+  const w = found().get(`${paper}:${r.index}`);
+  if (w === undefined || r.resolved) return r;
+  return w ? { ...r, work: w, resolved: true, unknown: false } : { ...r, unknown: true };
+}
+
+const finder = createFinding({
+  waiting: async (paper) => {
+    // The whole list at once first, from what the sources say the paper cites.
+    const matched = await bus("knowledge.match_references", { paper }).catch(() => 0);
+    if (matched > 0) {
+      refs.delete(paper);
+      setMatched((n) => n + 1);
+    }
+    return (await referencesOf(paper)).filter((r) => !r.resolved && !r.unknown).map((r) => r.index);
+  },
+  one: async (paper, index) => {
+    const w = await resolve(paper, index);
+    setFound((m) => new Map(m).set(`${paper}:${index}`, w.sources.some((s) => s !== "entry") ? w : null));
+  },
+  progress: setFinding,
+});
+
+/** Find every reference of a paper; `asked` when the person pressed the button. */
+export function findReferences(paper: string, asked = false): void {
+  if (network().allowed && !network().air_gapped) void finder.start(paper, asked);
+}
+/** The person's stop. */
+export const stopFinding = finder.stop;
+/** End it for now (no paper is open, or the network was turned off). */
+export const leaveFinding = finder.leave;
 
 /** Papers citing a work, or related to it. */
 export async function citing(work: Work): Promise<Work[]> {

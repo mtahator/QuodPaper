@@ -3,11 +3,11 @@
 // network is allowed); papers citing this one and related papers.
 
 import type { Paper } from "@quodpaper/bindings";
-import { Button, Icon, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal } from "solid-js";
+import { Button, Icon, IconButton, t } from "@quodpaper/kit";
+import { For, Index, type JSX, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Entry, type Work, byline, citing, fetchCopy, network, openPaper, referencesOf, related, resolve, search, setNetwork, whole } from "./state";
+import { type Entry, type Work, byline, citing, fetchCopy, findReferences, finding, googleScholar, known, matched, network, openPaper, referencesOf, related, search, setNetwork, stopFinding, whole } from "./state";
 import { WorkView } from "./WorkView";
 
 /** The open paper as sources know it: found by DOI or by its exact title. */
@@ -22,15 +22,23 @@ async function thisWork(p: Paper): Promise<Work | null> {
 export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
   const [refs] = createResource(
-    () => [props.paper.id, version()] as const,
+    () => [props.paper.id, version(), matched()] as const,
     ([id]) => referencesOf(id),
   );
   const [open, setOpen] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal<number | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [lookingAll, setLookingAll] = createSignal<{ done: number; of: number } | null>(null);
   const [others, setOthers] = createSignal<{ kind: "citing" | "related"; works: Work[] } | null>(null);
   const [othersBusy, setOthersBusy] = createSignal(false);
+
+  /** This paper's references are being found. */
+  const lookingAll = createMemo(() => (finding()?.paper === props.paper.id ? finding() : null));
+  const linked = (): number => (refs() ?? []).filter((r) => r.in_library || known(props.paper.id, r).resolved).length;
+  const left = (): boolean => (refs() ?? []).some((r) => !known(props.paper.id, r).resolved && !known(props.paper.id, r).unknown);
+  // At the end the list is read again: a paper found may be in the library.
+  createEffect(on(() => !!lookingAll(), (now, before) => before && !now && setVersion(version() + 1), { defer: true }));
+
+  createEffect(on(() => props.paper.id, () => setOpen(null), { defer: true }));
 
   const openOne = async (r: Entry): Promise<void> => {
     if (r.in_library) return openPaper(r.in_library);
@@ -49,18 +57,6 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
       return;
     }
     setOpen(open() === r.index ? null : r.index);
-  };
-
-  const lookUpAll = async (): Promise<void> => {
-    const list = (refs() ?? []).filter((r) => !r.resolved);
-    setLookingAll({ done: 0, of: list.length });
-    for (const [i, r] of list.entries()) {
-      if (!lookingAll()) break;
-      await resolve(props.paper.id, r.index).catch(() => null);
-      setLookingAll({ done: i + 1, of: list.length });
-    }
-    setLookingAll(null);
-    setVersion(version() + 1);
   };
 
   const showOthers = async (kind: "citing" | "related"): Promise<void> => {
@@ -90,12 +86,12 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
   return (
     <div class="refs-panel">
       <div class="refs-head row">
-        <span class="muted small">{t("refs.count", { n: refs()?.length ?? 0 })}</span>
+        <span class="muted small">{linked() > 0 ? t("refs.count_linked", { n: refs()?.length ?? 0, linked: linked() }) : t("refs.count", { n: refs()?.length ?? 0 })}</span>
         <span class="grow" />
-        <Show when={network().allowed} fallback={<Button variant="quiet" icon="cloud" onClick={() => void setNetwork({ allowed: true }).then(() => setVersion(version() + 1))} data-tip={t("refs.allow_tip")}>{t("refs.allow")}</Button>}>
-          <Show when={lookingAll()} fallback={<Button variant="quiet" icon="cloud" disabled={!(refs() ?? []).some((r) => !r.resolved)} onClick={() => void lookUpAll()}>{t("refs.look_up_all")}</Button>}>
+        <Show when={network().allowed} fallback={<Button variant="quiet" icon="cloud" onClick={() => void setNetwork({ allowed: true }).then(() => findReferences(props.paper.id, true))} data-tip={t("refs.allow_tip")}>{t("refs.allow")}</Button>}>
+          <Show when={lookingAll()} fallback={<Button variant="quiet" icon="cloud" disabled={!left()} onClick={() => findReferences(props.paper.id, true)} data-tip={t("refs.look_up_all_tip")}>{t("refs.look_up_all")}</Button>}>
             {(l) => (
-              <Button variant="quiet" icon="x" onClick={() => setLookingAll(null)}>
+              <Button variant="quiet" icon="x" onClick={stopFinding}>
                 {t("refs.looking_up", { done: l().done, of: l().of })}
               </Button>
             )}
@@ -132,37 +128,46 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
       </Show>
       <Show when={refs()} fallback={<span class="spinner" aria-hidden="true" />}>
         <ul class="refs-list">
-          <For each={refs()} fallback={<li class="muted">{t("refs.no_list")}</li>}>
-            {(r) => (
-              <li classList={{ open: open() === r.index }}>
-                <button type="button" class="work-row" aria-expanded={open() === r.index} onClick={() => void openOne(r)} data-tip={r.in_library ? t("refs.open_tip") : r.work?.open_access && network().allowed ? t("refs.add_tip") : undefined}>
-                  <span class="work-row-title">
-                    <Show when={r.label}>{(l) => <span class="muted">[{l()}] </span>}</Show>
-                    {r.resolved ? r.work?.title : (r.work?.title ?? r.text)}
-                  </span>
-                  <span class="muted small">
-                    <Show when={r.work}>{(w) => byline(w())}</Show>
-                  </span>
-                  <span class="refs-badges">
-                    <Show when={r.in_library}>
-                      <span class="chip ok">
-                        <Icon name="book-open" size={12} /> {t("refs.in_library")}
+          <Index each={refs()} fallback={<li class="muted">{t("refs.no_list")}</li>}>
+            {(entry) => {
+              const r = (): Entry => known(props.paper.id, entry());
+              const link = (): string | null => r().work?.links.doi ?? r().work?.links.page ?? null;
+              return (
+                <li classList={{ open: open() === entry().index }}>
+                  <div class="work-line">
+                    <button type="button" class="work-row" aria-expanded={open() === entry().index} onClick={() => void openOne(r())} data-tip={r().in_library ? t("refs.open_tip") : r().work?.open_access && network().allowed ? t("refs.add_tip") : undefined}>
+                      <span class="work-row-title">
+                        <Show when={entry().label}>{(l) => <span class="muted">[{l()}] </span>}</Show>
+                        {r().work?.title ?? entry().text}
                       </span>
+                      <span class="muted small">
+                        <Show when={r().work}>{(w) => byline(w())}</Show>
+                      </span>
+                      <span class="refs-badges">
+                        <Show when={r().in_library}>
+                          <span class="chip ok">
+                            <Icon name="book-open" size={12} /> {t("refs.in_library")}
+                          </span>
+                        </Show>
+                        <Show when={!r().in_library && r().work?.open_access}>
+                          <span class="chip">{t("refs.free_copy")}</span>
+                        </Show>
+                        <Show when={busy() === entry().index}>
+                          <span class="spinner" aria-hidden="true" />
+                        </Show>
+                      </span>
+                    </button>
+                    <Show when={link()} fallback={<IconButton icon="search" size="sm" label={t("refs.google_scholar_tip")} onClick={() => void openExternal(googleScholar(r().work?.title ?? entry().text))} />}>
+                      {(u) => <IconButton icon="external-link" size="sm" label={t("refs.open_link")} onClick={() => void openExternal(u())} />}
                     </Show>
-                    <Show when={!r.in_library && r.work?.open_access}>
-                      <span class="chip">{t("refs.free_copy")}</span>
-                    </Show>
-                    <Show when={busy() === r.index}>
-                      <span class="spinner" aria-hidden="true" />
-                    </Show>
-                  </span>
-                </button>
-                <Show when={open() === r.index}>
-                  <WorkView paper={props.paper.id} entry={r} onOpenPaper={openPaper} onGoTo={(page, y) => props.onGoTo(page, y)} />
-                </Show>
-              </li>
-            )}
-          </For>
+                  </div>
+                  <Show when={open() === entry().index}>
+                    <WorkView paper={props.paper.id} entry={r()} onOpenPaper={openPaper} onGoTo={(page, y) => props.onGoTo(page, y)} />
+                  </Show>
+                </li>
+              );
+            }}
+          </Index>
         </ul>
       </Show>
     </div>

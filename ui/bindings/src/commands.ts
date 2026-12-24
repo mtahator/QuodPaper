@@ -187,6 +187,8 @@ export interface Commands {
   "knowledge.kept_outline": { input: T.KeptOutlineRequest; output: T.AiOutline | null };
   /** The exact place of a quote on the page */
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
+  /** Match a paper's whole reference list with the works the sources say it cites */
+  "knowledge.match_references": { input: T.PaperRequest; output: number };
   /** One cell of the cross-paper matrix, from its paper, with a located quote */
   "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
   /** What the abbreviations of a paper stand for in it */

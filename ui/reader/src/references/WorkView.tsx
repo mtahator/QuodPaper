@@ -2,7 +2,7 @@
 // when scholarly sources may be asked — its links, and what can be done with it.
 
 import { Button, IconButton, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal, onMount } from "solid-js";
+import { For, type JSX, Show, createEffect, createSignal, on, onMount } from "solid-js";
 
 import { openExternal } from "../host";
 import type { Source } from "@quodpaper/bindings";
@@ -37,7 +37,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
   const [listing, setListing] = createSignal<"citing" | "related" | null>(null);
   const [fetching, setFetching] = createSignal(false);
   /** It was looked up and no source knows it. */
-  const [unknown, setUnknown] = createSignal(false);
+  const [unknown, setUnknown] = createSignal(props.entry.unknown);
   const [more, setMore] = createSignal(false);
 
   const lookUp = async (): Promise<void> => {
@@ -53,8 +53,10 @@ export function WorkView(props: WorkViewProps): JSX.Element {
     }
   };
   onMount(() => {
-    if (props.eager && network().allowed && !props.entry.resolved) void lookUp();
+    if (props.eager && network().allowed && !props.entry.resolved && !props.entry.unknown) void lookUp();
   });
+  // Found meanwhile by the search for every reference.
+  createEffect(on(() => props.entry.resolved, (is) => is && props.entry.work && setWork(props.entry.work), { defer: true }));
   const resolved = (): boolean => props.entry.resolved || (work()?.sources ?? []).some((s) => s !== "entry");
 
   const show = async (kind: "citing" | "related"): Promise<void> => {

@@ -86,25 +86,22 @@ async fn an_arxiv_id_is_read_from_the_atom_feed() {
 #[tokio::test(start_paused = true)]
 async fn a_title_is_taken_only_when_it_matches() {
     let (s, r) = scholar();
-    // OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
+    let vaswani = |year| Lookup {
+        title: Some("Attention is all you need".into()),
+        author: Some("Vaswani".into()),
+        year: Some(year),
+        ..Lookup::default()
+    };
+    // Crossref and arXiv know none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
     // Semantic Scholar's is the one.
-    let w = s
-        .by_title("Attention is all you need", Some("Vaswani"), Some(2017))
-        .await
-        .unwrap()
-        .unwrap();
+    let w = s.find(&vaswani(2017)).await.unwrap().unwrap();
     assert_eq!(w.title, "Attention is All you Need");
     assert_eq!(w.ids.arxiv.as_deref(), Some("1706.03762"));
     assert_eq!(w.sources, vec![ScholarName::SemanticScholar]);
-    assert_eq!(r.asked().len(), 2);
-    // A year two off is not the same work.
+    assert_eq!(r.asked().len(), 4);
+    // Another year is not the same work.
     let (s, _) = scholar();
-    assert!(
-        s.by_title("Attention is all you need", Some("Vaswani"), Some(2020))
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(s.find(&vaswani(2024)).await.unwrap().is_none());
 }
 
 #[tokio::test(start_paused = true)]

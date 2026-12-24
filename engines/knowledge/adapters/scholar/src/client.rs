@@ -120,7 +120,9 @@ pub fn spacing(s: ScholarName) -> u64 {
     match s {
         ScholarName::Arxiv => 3000,
         ScholarName::SemanticScholar => 1100,
-        ScholarName::OpenAlex | ScholarName::Crossref | ScholarName::EuropePmc => 120,
+        // Crossref lets a caller without a key ask once a second.
+        ScholarName::Crossref => 1050,
+        ScholarName::OpenAlex | ScholarName::EuropePmc => 120,
         ScholarName::Wikipedia => 200,
         ScholarName::Entry => 0,
     }
@@ -130,8 +132,19 @@ pub fn spacing(s: ScholarName) -> u64 {
 pub const CACHE_FOR: Duration = Duration::from_hours(7 * 24);
 /// Tries of one request.
 pub const TRIES: u32 = 3;
+/// How long a source that said "too many requests" is left alone.
+pub const REST: Duration = Duration::from_mins(5);
 /// Longest wait for one answer.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Longest wait for a source: a search in Crossref may take its time.
+fn patience(s: ScholarName) -> Duration {
+    if s == ScholarName::Crossref {
+        TIMEOUT * 3
+    } else {
+        TIMEOUT
+    }
+}
 
 /// Told of each request.
 pub type OnEntry = Arc<dyn Fn(&NetworkEntry) + Send + Sync>;
@@ -141,6 +154,8 @@ pub struct Scholar {
     fetch: Arc<dyn Fetch>,
     cache: Option<PathBuf>,
     last: Mutex<HashMap<ScholarName, Instant>>,
+    /// Addresses that said "too many requests" after every try, and when.
+    resting: Mutex<HashMap<String, Instant>>,
     log: Mutex<Vec<NetworkEntry>>,
     on_entry: Option<OnEntry>,
     /// Base wait between tries (tests make it short).
@@ -155,6 +170,7 @@ impl Scholar {
             fetch,
             cache,
             last: Mutex::new(HashMap::new()),
+            resting: Mutex::new(HashMap::new()),
             log: Mutex::new(vec![]),
             on_entry: None,
             backoff: Duration::from_millis(500),
@@ -234,6 +250,10 @@ impl Scholar {
             });
             return Ok(Some(body));
         }
+        let place = url.split('?').next().unwrap_or(url);
+        if self.rests(place) {
+            return Err("HTTP 429".to_string());
+        }
         let mut last_err = String::new();
         for attempt in 0..TRIES {
             if attempt > 0 {
@@ -243,7 +263,7 @@ impl Scholar {
             }
             self.wait_turn(source).await;
             let t0 = Instant::now();
-            let reply = tokio::time::timeout(TIMEOUT, self.fetch.get(url)).await;
+            let reply = tokio::time::timeout(patience(source), self.fetch.get(url)).await;
             let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
             let (status, result) = match reply {
                 Ok(Ok(r)) => (r.status, Ok(r)),
@@ -275,7 +295,19 @@ impl Scholar {
                 Err(e) => last_err = e,
             }
         }
+        if last_err == "HTTP 429"
+            && let Ok(mut r) = self.resting.lock()
+        {
+            r.insert(place.to_string(), Instant::now());
+        }
         Err(last_err)
+    }
+
+    /// Whether an address is left alone for now: it said "too many requests" a moment ago.
+    fn rests(&self, place: &str) -> bool {
+        self.resting
+            .lock()
+            .is_ok_and(|r| r.get(place).is_some_and(|t| t.elapsed() < REST))
     }
 
     /// A file (an open-access PDF): rate-limited, tried again and logged, never cached.
