@@ -38,13 +38,22 @@ pub fn line_mark(line: &str) -> (&str, &str) {
 }
 
 /// What a sentence says in words: formulas and inline code taken out (their digits are not
-/// claims taken from a source).
+/// claims taken from a source). A value written as a formula, `$0.209^\circ$`, is a claim: it
+/// stays, without its dollar signs.
 #[must_use]
 pub fn prose(s: &str) -> String {
     let mut out = String::new();
     let mut skip: Option<char> = None;
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
+        if skip.is_none() && c == '$' {
+            let rest: String = chars.clone().collect();
+            if let Some(value) = value_formula(&rest) {
+                out.push_str(value);
+                chars.nth(value.chars().count());
+                continue;
+            }
+        }
         match skip {
             Some(end) => {
                 if c == end {
@@ -69,4 +78,35 @@ pub fn prose(s: &str) -> String {
         }
     }
     out
+}
+
+/// The inside of a formula that starts with a digit, given what follows its first dollar sign.
+/// "$5 and $6" are prices: a formula's last sign follows no space and stands before no digit.
+fn value_formula(rest: &str) -> Option<&str> {
+    if !rest.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let (inside, after) = rest.split_once('$')?;
+    let closes = !inside.ends_with(char::is_whitespace)
+        && !after.starts_with(|c: char| c.is_ascii_digit() || c == '$');
+    closes.then_some(inside)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_written_as_formulas_are_claims() {
+        assert_eq!(
+            prose(r"MLP = $0.209^\circ$, PhysNet = $0.226$ for $T_r$."),
+            r"MLP = 0.209^\circ, PhysNet = 0.226 for ."
+        );
+        assert_eq!(
+            prose(r"about $6.99 \times 10^{-3}$."),
+            r"about 6.99 \times 10^{-3}."
+        );
+        assert_eq!(prose("It is $5 and $6 a day."), "It is $5 and $6 a day.");
+        assert_eq!(prose("From $5-$6 to `x1`."), "From $5-$6 to .");
+    }
 }
