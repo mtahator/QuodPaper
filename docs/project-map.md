@@ -712,6 +712,7 @@ practice: engine ai file setting
 - `Replay` answers recorded tasks in tests and fails on unknown ones. Live test: set `EP_LLM_DIR` to a folder with a known GGUF.
 - Embeddings: `inference.embed` runs an embedding GGUF from the model folders on its own CPU `llama-server` (`--embeddings`), stopped when unused (`engines/inference/facade/src/embed.rs`; family words in `engines/inference/core/src/embed.rs`). The app's model: e5-small-v2 Q8_0 (English).
 - best: each embedding family gets its own words; long texts are cut — `test:each_family_gets_its_own_words_and_long_texts_are_cut`
+- best: a text of more tokens than the model reads is cut by the model's own count and costs no other text its vector; a larger batch does not help beyond the model's 512 — `test:a_text_too_long_for_the_model_costs_no_text_its_vector` `test:live_a_text_too_long_for_the_model_is_read_as_far_as_it_goes`
 - best: the smallest embedding model is used, never a chat model — `test:the_smallest_embedding_model_is_used_never_a_chat_model`
 - best: embeddings go through the bus; no model is said plainly — `test:embeddings_go_through_the_bus_with_their_family_words` `test:embedding_answers_are_unit_vectors_in_the_order_of_the_texts`
 - best: the real embedding model puts a paraphrase nearest — `test:live_embeddings_put_a_paraphrase_nearest`
