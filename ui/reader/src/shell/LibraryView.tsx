@@ -3,7 +3,7 @@
 // or by dragging, remove with Undo, and suggested sorting (design language §17.10).
 
 import type { Paper, PaperSort } from "@quodpaper/bindings";
-import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, tip, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, renderUrl } from "../host";
@@ -307,7 +307,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     <div class="library-view">
       <nav class="library-nav">
         <h2>{project()?.name ?? t("library.title")}</h2>
-        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => (setMarksOpen(false), setMapOf(null), setAskOpen(true))}>
+        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={tip(t("ask.title"), "Ctrl+Shift+L")} onClick={() => (setMarksOpen(false), setMapOf(null), setAskOpen(true))}>
           <span class="nav-name">{t("ask.title")}</span>
           <Icon name="sparkles" size={16} />
         </button>

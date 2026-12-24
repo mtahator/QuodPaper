@@ -1,6 +1,8 @@
 // UI strings. The app is English-only until Phase 3, which adds other languages.
 // All visible text still goes through `t()` so that adding a language later is a data change.
 
+import { IS_MAC, wording } from "./platform.ts";
+
 /** Every UI string. */
 const en = {
   "library.title": "Library",
@@ -1344,7 +1346,10 @@ const en = {
 
 export type MessageKey = keyof typeof en;
 
+/** The table in this system's words. */
+const words: Record<MessageKey, string> = IS_MAC ? (Object.fromEntries(Object.entries(en).map(([k, v]) => [k, wording(v)])) as Record<MessageKey, string>) : en;
+
 /** Text for a key, filling `{name}` placeholders. */
 export function t(key: MessageKey, vars: Record<string, string | number> = {}): string {
-  return en[key].replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
+  return words[key].replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
 }

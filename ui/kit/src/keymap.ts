@@ -1,14 +1,16 @@
 // One keymap for the whole UI: actions are named, keys are data (user-remappable later).
 
+import { IS_MAC, keysHere } from "./platform.ts";
+
 export type Action = () => void;
 /** What a shortcut needs to know of a key press (a KeyboardEvent, or a plain object in tests). */
 export type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
 
 const bindings = new Map<string, Action>();
 
-/** The shortcut key held: Ctrl on Windows and Linux, Cmd on a Mac. Every shortcut asks this, so
- *  one place maps the two (plan C11). */
-export const primary = (e: { ctrlKey: boolean; metaKey: boolean }): boolean => e.ctrlKey || e.metaKey;
+/** The shortcut key held: Ctrl on Windows and Linux, Cmd on a Mac (where Ctrl moves the caret in a
+ *  field, and with a click opens the menu). Every shortcut asks this, so one place maps the two. */
+export const primary = (e: { ctrlKey: boolean; metaKey: boolean }, mac = IS_MAC): boolean => (mac ? e.metaKey : e.ctrlKey || e.metaKey);
 
 /** Whether an element takes typed text; typing, moving the caret and the editing shortcuts then
  *  belong to it. */
@@ -16,8 +18,9 @@ export function isTextField(el: { tagName: string; isContentEditable?: boolean }
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true);
 }
 
-/** Normalise "Ctrl+Shift+O" / KeyboardEvent into one form. */
-export function chord(e: KeyLike | string): string {
+/** Normalise "Ctrl+Shift+O" / KeyboardEvent into one form, the same on every system: a Mac's Cmd is
+ *  its "ctrl", also for Ctrl+Tab, which is Ctrl there too since Cmd+Tab changes the app. */
+export function chord(e: KeyLike | string, mac = IS_MAC): string {
   if (typeof e === "string") {
     return e
       .split("+")
@@ -26,7 +29,8 @@ export function chord(e: KeyLike | string): string {
       .join("+");
   }
   const parts: string[] = [];
-  if (primary(e)) parts.push("ctrl");
+  if (primary(e, mac) || (mac && e.ctrlKey && e.key === "Tab")) parts.push("ctrl");
+  else if (e.ctrlKey) parts.push("control");
   if (e.altKey) parts.push("alt");
   if (e.shiftKey) parts.push("shift");
   parts.push(e.key.toLowerCase());
@@ -34,12 +38,13 @@ export function chord(e: KeyLike | string): string {
 }
 
 function order(p: string): number {
-  return ["ctrl", "alt", "shift"].indexOf(p) === -1 ? 9 : ["ctrl", "alt", "shift"].indexOf(p);
+  const at = ["control", "ctrl", "alt", "shift"].indexOf(p);
+  return at === -1 ? 9 : at;
 }
 
 /** Bind a key chord to an action; returns a function that removes the binding. */
 export function bind(keys: string, action: Action): () => void {
-  const k = chord(keys);
+  const k = chord(keysHere(keys));
   bindings.set(k, action);
   return () => bindings.delete(k);
 }

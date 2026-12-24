@@ -3,7 +3,7 @@
 
 import type { Cite, Hit, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Banner, Button, Dialog, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
+import { Banner, Button, Dialog, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer, tip } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 
@@ -576,6 +576,9 @@ export function App(): JSX.Element {
     startUnderstanding();
     void refreshLanguageModels();
     void refreshModels();
+    // Before the waiting files are taken: from then on they come as events.
+    const opened = await onOpenFiles((paths) => void importAndOpen(paths));
+    onCleanup(opened);
     try {
       await openDefaultLibrary();
       await restore(async (id) => bus("workspace.get_paper", { id }).catch(() => null));
@@ -588,7 +591,6 @@ export function App(): JSX.Element {
         if (e.kind === "workspace.paper_changed") updatePaper(e.data as Paper);
         void refresh();
       }),
-      onOpenFiles((paths) => void importAndOpen(paths)),
       onDropFiles((paths) => void importAndOpen(paths), setDragging),
     ]);
     onCleanup(() => offs.forEach((off) => off()));
@@ -713,7 +715,7 @@ export function App(): JSX.Element {
       <header class="topbar" ref={barFold.ref} onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
           {/* The one way back from a paper, so it has its word (§17.20). */}
-          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={`${t("library.title")} (Ctrl+L)`} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
+          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={tip(t("library.title"), "Ctrl+L")} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
             <Show when={!folded("word")}>
               <span>{t("library.title")}</span>
             </Show>
@@ -752,10 +754,10 @@ export function App(): JSX.Element {
           <Show when={session.showLibrary}>
             <span class="bar-sep" />
             <div class="bar-group library-bar">
-              <Button variant="primary" icon="file-plus" data-tip={`${t("library.add")} (Ctrl+O)`} disabled={busy()} onClick={() => void addPdfs()}>
+              <Button variant="primary" icon="file-plus" data-tip={tip(t("library.add"), "Ctrl+O")} disabled={busy()} onClick={() => void addPdfs()}>
                 {busy() ? t("library.adding") : t("library.add")}
               </Button>
-              <Button variant="quiet" icon="link" data-tip={`${t("library.open_url")} (Ctrl+Shift+O)`} disabled={busy()} onClick={() => setUrlPrompt(true)}>
+              <Button variant="quiet" icon="link" data-tip={tip(t("library.open_url"), "Ctrl+Shift+O")} disabled={busy()} onClick={() => setUrlPrompt(true)}>
                 {t("library.from_web")}
               </Button>
               <Button variant="quiet" icon="book-down" data-tip={t("zotero.import")} onClick={() => setZoteroOpen(true)}>
