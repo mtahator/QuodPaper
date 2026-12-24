@@ -215,6 +215,11 @@ jobs:
         run: bash .github/scripts/check-dmg.sh target/release/bundle/dmg/*.dmg fixtures/documents/product-manual.pdf
       - name: command line and MCP server
         run: cargo xtask tools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools-macos
+          path: target/tools/*.tar.gz
+          if-no-files-found: error
       - uses: actions/cache@v4
         with:
           path: .fixtures/papers
