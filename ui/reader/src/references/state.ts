@@ -75,9 +75,12 @@ export function referencesOf(paper: string): Promise<Entry[]> {
 
 /** One entry as a work: looked up when the network is allowed, else from the entry. */
 export async function resolve(paper: string, index: number): Promise<Work> {
-  const w = await bus("knowledge.resolve_reference", { paper, index, network: network().allowed });
-  if (network().allowed) refs.delete(paper);
-  return whole(w);
+  const w = whole(await bus("knowledge.resolve_reference", { paper, index, network: network().allowed }));
+  if (network().allowed) {
+    refs.delete(paper);
+    setFound((m) => new Map(m).set(`${paper}:${index}`, w.sources.some((s) => s !== "entry") ? w : null));
+  }
+  return w;
 }
 
 /** How far the finding of a paper's references is; null when none are being found. */
@@ -106,8 +109,7 @@ const finder = createFinding({
     return (await referencesOf(paper)).filter((r) => !r.resolved && !r.unknown).map((r) => r.index);
   },
   one: async (paper, index) => {
-    const w = await resolve(paper, index);
-    setFound((m) => new Map(m).set(`${paper}:${index}`, w.sources.some((s) => s !== "entry") ? w : null));
+    await resolve(paper, index);
   },
   progress: setFinding,
 });
