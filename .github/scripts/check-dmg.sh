@@ -43,7 +43,7 @@ while IFS= read -r f; do
       @rpath/* | @loader_path/* | @executable_path/*) [ -e "$(dirname "$f")/${lib##*/}" ] || { echo "$f: $lib is not there"; bad=1; } ;;
       *) echo "$f: $lib is outside the app"; bad=1 ;;
     esac
-  done < <(otool -L "$f" | tail -n +2 | awk '{ print $1 }' | grep -v "/$(basename "$f")\$" || true)
+  done < <(otool -L "$f" | tail -n +2 | awk '{ print $1 }' | grep -vxF "$(otool -D "$f" | tail -n +2 | grep . || echo -)" || true)
 done < <(find "$app" -type f)
 [ "$bad" = 0 ]
 
