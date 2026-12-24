@@ -84,17 +84,16 @@ fn library(dir: &Path) {
 }
 
 fn engine(choices: Option<&Path>) -> Arc<Bus> {
+    engine_with(vec![], choices)
+}
+
+/// An engine that always searches `base`.
+fn engine_with(base: Vec<std::path::PathBuf>, choices: Option<&Path>) -> Arc<Bus> {
     let bus = Arc::new(Bus::default());
     let spawner = Arc::new(ep_os::fake::FakeSpawner::default());
-    Inference::new(
-        vec![],
-        vec![],
-        spawner,
-        None,
-        choices.map(Path::to_path_buf),
-    )
-    .register(&bus)
-    .unwrap();
+    Inference::new(base, vec![], spawner, None, choices.map(Path::to_path_buf))
+        .register(&bus)
+        .unwrap();
     bus
 }
 
@@ -239,4 +238,18 @@ async fn a_folder_that_went_away_is_said_so() {
         .await
         .unwrap();
     assert!(m.folders[0].missing && m.models.is_empty());
+}
+
+#[tokio::test]
+async fn the_apps_own_folder_that_was_also_chosen_is_listed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    gguf(&dir.path().join("tiny.gguf"), "llama", "Tiny", true);
+    let bus = engine_with(vec![dir.path().to_path_buf()], None);
+    let m = call(&bus, "inference.add_folder", json!({ "path": dir.path() }))
+        .await
+        .unwrap();
+    assert_eq!(m.folders.len(), 1);
+    assert_eq!(m.folders[0].models, 1);
+    // Where the file is, for deleting it; `file` is its name alone.
+    assert_eq!(Path::new(&m.models[0].path), dir.path().join("tiny.gguf"));
 }

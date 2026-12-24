@@ -1670,6 +1670,18 @@ fn fixed(refs: &[Reference], fixes: &[ReferenceFix]) -> Vec<Reference> {
         let Some(r) = out.iter_mut().find(|r| r.index == f.index) else {
             continue;
         };
+        // Fixes are kept by number: one made when the list was read otherwise is another entry's.
+        let letters = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() };
+        let entry = letters(&r.text);
+        if !f
+            .title
+            .iter()
+            .chain(&f.authors)
+            .chain(&f.year)
+            .all(|x| entry.contains(&letters(x)))
+        {
+            continue;
+        }
         if r.authors.is_empty() && !f.authors.is_empty() {
             r.authors.clone_from(&f.authors);
         }

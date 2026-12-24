@@ -12,7 +12,7 @@
 import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
-import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, showToast, t, theme, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
@@ -213,6 +213,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const [showJournals, setShowJournals] = createSignal(false);
   const [journal, setJournal] = createSignal<string | null>(null);
   const journals = createMemo((): Journal[] => {
+    theme(); // the colours of journals follow it
     const d = found();
     return d && showJournals() ? journalsOf(d, isDark(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim())) : [];
   });

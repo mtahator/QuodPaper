@@ -1689,6 +1689,7 @@ dependencies = [
 name = "ep-knowledge"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "ep-bus",
  "ep-document",
  "ep-document-contract",
@@ -1734,6 +1735,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1937,6 +1939,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "tracing",
  "uuid",

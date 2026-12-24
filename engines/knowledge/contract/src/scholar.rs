@@ -117,6 +117,9 @@ pub struct ReferenceEntry {
     /// The work was looked up in scholarly sources.
     #[serde(default)]
     pub resolved: bool,
+    /// It was looked up and no source knows it.
+    #[serde(default)]
+    pub unknown: bool,
     /// The paper is in the library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_library: Option<PaperId>,

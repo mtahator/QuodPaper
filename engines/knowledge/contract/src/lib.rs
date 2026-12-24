@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.20.0";
+pub const VERSION: &str = "0.21.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -85,6 +85,8 @@ pub mod commands {
     pub const REFERENCES: &str = "knowledge.references";
     /// A bibliography entry as a work.
     pub const RESOLVE_REFERENCE: &str = "knowledge.resolve_reference";
+    /// Match a paper's whole reference list with what the sources say it cites.
+    pub const MATCH_REFERENCES: &str = "knowledge.match_references";
     /// Search scholarly sources.
     pub const SCHOLAR_SEARCH: &str = "knowledge.scholar_search";
     /// Papers citing a work.

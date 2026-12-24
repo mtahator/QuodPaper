@@ -58,8 +58,11 @@ pub fn clean_title(raw: &str) -> Option<String> {
     ];
     let too_short = t.chars().filter(|c| c.is_alphabetic()).count() < 4;
     let looks_like_id = !t.contains(' ') && t.chars().any(|c| c.is_ascii_digit());
+    // The heading of a page inside, left in the field by the program that made the file.
+    let heading = ["contents", "table of contents", "abstract", "introduction"];
     if t.is_empty()
         || too_short
+        || heading.contains(&lower.as_str())
         || looks_like_id
         || junk_prefix.iter().any(|p| lower.starts_with(p))
         || junk_suffix.iter().any(|s| lower.ends_with(s))
@@ -220,9 +223,83 @@ pub fn first_lines(pt: &ep_document_contract::PageText) -> Vec<FirstLine> {
 
 /// The title of a paper from its first page (design connections §20.6): the largest lines of
 /// the page's top half, read together, when they are larger than the text around them and read
-/// as a title (two to forty words, not a stamp, a journal line or an address).
+/// as a title (two to forty words, not a stamp, a journal line or an address). When no letters are
+/// larger, the lines themselves are compared (some fonts give boxes that hug the letters), then
+/// the capitals a page begins with.
 #[must_use]
 pub fn title_from_page_one(lines: &[FirstLine], page_height: f32) -> Option<String> {
+    // A line much taller than its letters runs up the margin: arXiv's stamp, in large letters.
+    let upright: Vec<FirstLine> = lines
+        .iter()
+        .filter(|l| l.bottom - l.top <= l.height * 3.0)
+        .cloned()
+        .collect();
+    largest_lines(&upright, page_height)
+        .or_else(|| {
+            let by_line: Vec<FirstLine> = upright
+                .iter()
+                .map(|l| FirstLine {
+                    height: l.bottom - l.top,
+                    ..l.clone()
+                })
+                .collect();
+            largest_lines(&by_line, page_height)
+        })
+        .or_else(|| capitals_at_the_top(&upright, page_height))
+}
+
+/// Lines of a title as one text; a word cut at the end of a line is put together again.
+fn joined(parts: &[&str]) -> String {
+    let mut out = String::new();
+    for p in parts {
+        if out.ends_with(['\u{ad}', '\u{2}']) {
+            out.pop();
+        } else if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(p);
+    }
+    out
+}
+
+fn as_title(parts: &[&str]) -> Option<String> {
+    let title = clean_title(&joined(parts))?;
+    let words = title.split_whitespace().count();
+    (2..=40).contains(&words).then_some(title)
+}
+
+/// The capitals a paper begins with, no larger than its text (as `amsart` sets a title), when an
+/// abstract follows them or a thesis names itself.
+fn capitals_at_the_top(lines: &[FirstLine], page_height: f32) -> Option<String> {
+    let capitals = |t: &str| {
+        t.chars().filter(|c| c.is_alphabetic()).count() >= 6 && !t.chars().any(char::is_lowercase)
+    };
+    let mut by_place: Vec<&FirstLine> = lines.iter().collect();
+    by_place.sort_by(|a, b| a.top.total_cmp(&b.top));
+    let first = by_place.iter().position(|l| capitals(&l.text))?;
+    let start = by_place[first];
+    // An abstract, or the word a thesis names itself with on its title page.
+    let paper_below = by_place[first + 1..].iter().any(|l| {
+        let t = l.text.trim().to_lowercase();
+        t.starts_with("abstract") || t == "dissertation" || t == "thesis"
+    });
+    if start.top > page_height * 0.35 || !paper_below {
+        return None;
+    }
+    let mut parts: Vec<&str> = vec![&start.text];
+    let mut last = start;
+    for &l in &by_place[first + 1..] {
+        let same = (l.height - start.height).abs() <= start.height * 0.08;
+        if !same || !capitals(&l.text) || l.top - last.bottom > start.height {
+            break;
+        }
+        parts.push(&l.text);
+        last = l;
+    }
+    as_title(&parts).filter(|t| t.split_whitespace().count() >= 4)
+}
+
+fn largest_lines(lines: &[FirstLine], page_height: f32) -> Option<String> {
     let skip = |t: &str| {
         let l = t.to_lowercase();
         [
@@ -272,9 +349,7 @@ pub fn title_from_page_one(lines: &[FirstLine], page_height: f32) -> Option<Stri
         parts.push(&l.text);
         last = Some(l);
     }
-    let title = clean_title(&parts.join(" "))?;
-    let words = title.split_whitespace().count();
-    (2..=40).contains(&words).then_some(title)
+    as_title(&parts)
 }
 
 /// Fill what the Info dictionary lacks from the first page (design connections §20.6): the
@@ -472,6 +547,57 @@ mod tests {
             line("More text there", 10.0, 102.0),
         ];
         assert_eq!(title_from_page_one(&flat, 792.0), None);
+    }
+
+    #[test]
+    fn a_stamp_up_the_margin_is_not_the_title() {
+        let mut stamp = line("[math.NA]", 14.4, 336.0);
+        stamp.bottom = 423.0;
+        let lines = [
+            stamp,
+            line("Mesh-Informed Neural Networks for Opera\u{ad}", 11.5, 125.0),
+            line("tors in Finite Element Spaces", 11.5, 140.0),
+            line("Nicola Franco, Andrea Manzoni", 8.8, 171.0),
+            line("Abstract Thanks to their universal", 8.8, 248.0),
+            line("approximation properties and new", 8.8, 260.0),
+            line("cient training strategies, networks", 8.8, 272.0),
+        ];
+        assert_eq!(
+            title_from_page_one(&lines, 792.0).as_deref(),
+            Some("Mesh-Informed Neural Networks for Operators in Finite Element Spaces")
+        );
+    }
+
+    #[test]
+    fn a_title_in_capitals_may_be_as_large_as_the_text() {
+        let mut lines = vec![
+            line("ERROR ESTIMATES FOR PHYSICS-INFORMED NEURAL", 8.8, 152.0),
+            line("NETWORKS APPROXIMATING THE NAVIER-STOKES", 8.8, 166.0),
+            line("EQUATIONS", 8.8, 180.0),
+            line("TIM DE RYCK, AMEYA D. JAGTAP", 7.1, 211.0),
+            line("Abstract. We prove rigorous bounds", 7.1, 262.0),
+            line("Deep learning has been very", 8.8, 363.0),
+            line("successfully deployed in a variety", 8.8, 375.0),
+            line("of fields including computer vision", 8.8, 386.0),
+        ];
+        assert_eq!(
+            title_from_page_one(&lines, 792.0).as_deref(),
+            Some(
+                "ERROR ESTIMATES FOR PHYSICS-INFORMED NEURAL NETWORKS APPROXIMATING THE NAVIER-STOKES EQUATIONS"
+            )
+        );
+        // Without an abstract below, capitals may be anything (a running head, a form).
+        lines.remove(4);
+        assert_eq!(title_from_page_one(&lines, 792.0), None);
+    }
+
+    #[test]
+    fn a_page_heading_is_no_title() {
+        assert_eq!(clean_title("TABLE OF CONTENTS"), None);
+        assert_eq!(
+            clean_title("Contents of a library").as_deref(),
+            Some("Contents of a library")
+        );
     }
 
     #[test]
