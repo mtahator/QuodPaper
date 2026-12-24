@@ -928,6 +928,12 @@ impl Knowledge {
                     let _ = self.finish(cx, sid, chat, turn, papers).await;
                     return Err(CommandError::Cancelled);
                 }
+                // The model did not say in a usable way whether this is enough: it answers from
+                // what was found.
+                Err(e) if ep_inference_client::unreadable(&e) => {
+                    tracing::info!(%e, "the look for more was not usable");
+                    break;
+                }
                 // Without a model: the passages found, unsupported.
                 Err(e) => {
                     tracing::info!(%e, "chat without a model");

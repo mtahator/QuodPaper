@@ -94,20 +94,12 @@
   align-items: flex-start;
   gap: var(--space-2);
   margin: 0;
+  color: var(--fg-muted);
   font-size: var(--text-sm);
 }
 
-.gpu-place > svg {
-  flex: none;
-  margin-top: 2px;
-}
-
-.gpu-place[data-tone="ok"] {
-  color: var(--success);
-}
-
-.gpu-place[data-tone="warn"] {
-  color: var(--warning);
+.gpu-place > .ep-run-dot {
+  margin-top: 0.4em;
 }
 
 .settings section > .ep-button {

@@ -1,12 +1,12 @@
 // Kit components (guideline §8). Every app builds its interface from these; styles in kit.css.
 
 import { Dynamic } from "solid-js/web";
-import { For, type JSX, Show, createSignal, onCleanup, onMount, splitProps } from "solid-js";
+import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount, splitProps } from "solid-js";
 
 import { type Countdown, countdown } from "./countdown";
 import { dismissable } from "./dismiss";
 import { ICONS, type IconName } from "./icons";
-import { type Anchor, place } from "./place";
+import { type Anchor, type Side, place } from "./place";
 
 // ---------------------------------------------------------------------------------- Icon -----
 
@@ -77,6 +77,45 @@ export function IconButton(props: IconButtonProps): JSX.Element {
       </Show>
     </button>
   );
+}
+
+/** A group of tools folded into one button for want of room (§17.21): its sign and an arrow; a
+ *  press opens the group as a menu, with words. */
+export function FoldButton(props: { icon: IconName; label: string; pressed?: boolean; dot?: boolean; swatch?: string; group: string; side?: Side; items: (button: HTMLElement) => MenuItem[] }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="ep-icon-button ep-fold"
+      aria-label={props.label}
+      aria-haspopup="menu"
+      data-on={props.pressed ? "" : undefined}
+      data-fold={props.group}
+      data-tip={props.label}
+      onClick={(e) => openMenu(props.label, props.items(e.currentTarget), e.currentTarget.getBoundingClientRect(), props.side)}
+    >
+      <Icon name={props.icon} size={20} />
+      <Icon name="chevron-down" size={12} />
+      <Show when={props.dot}>
+        <span class="ep-dot" aria-hidden="true" />
+      </Show>
+      <Show when={props.swatch}>
+        <span class="ep-swatch-bar" style={{ background: props.swatch }} aria-hidden="true" />
+      </Show>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------------- State of a model ------
+
+/**
+ * Where a model stands (design §17.19). On this computer: `gpu`, `part`, `cpu`; on a server: `ok`.
+ * `loading`: starting or being tested; `off`: not running or not tested yet.
+ */
+export type RunState = "gpu" | "part" | "cpu" | "ok" | "loading" | "failed" | "off";
+
+/** The dot of a model's state: the one way it is shown, with its words beside it. */
+export function RunDot(props: { state: RunState }): JSX.Element {
+  return <span class="ep-run-dot" data-run={props.state} aria-hidden="true" />;
 }
 
 // ------------------------------------------------------------------------------ Choices ------
@@ -174,20 +213,24 @@ export interface PanelTab {
   shortcut?: string;
 }
 
-/** A side panel with icon tabs at its top. */
-export function Panel(props: { label: string; tabs: PanelTab[]; active: string; onTab: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
+/** A side panel: its name and a close button; icon tabs over them when it holds more than one.
+ *  `title` names what is shown when it has no tab of its own (opened from elsewhere). */
+export function Panel(props: { label: string; title?: string; tabs: PanelTab[]; active: string; onTab?: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
   return (
     <aside class="ep-panel" data-side={props.side} aria-label={props.label}>
-      <div class="ep-panel-tabs" role="tablist">
-        <For each={props.tabs}>
-          {(tb) => (
-            <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab(tb.id)} />
-          )}
-        </For>
-        <span class="ep-spacer" />
+      <Show when={props.tabs.length > 1}>
+        <div class="ep-panel-tabs" role="tablist">
+          <For each={props.tabs}>
+            {(tb) => (
+              <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab?.(tb.id)} />
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="ep-panel-title">
+        <span>{props.tabs.find((tb) => tb.id === props.active)?.label ?? props.title ?? ""}</span>
         <IconButton icon="x" size="sm" label={props.closeLabel} onClick={props.onClose} />
       </div>
-      <div class="ep-panel-title">{props.tabs.find((tb) => tb.id === props.active)?.label ?? ""}</div>
       <div class="ep-panel-body">{props.children}</div>
     </aside>
   );
@@ -314,12 +357,12 @@ export type MenuItem =
   | { separator: true }
   | { heading: string };
 
-const [menu, setMenu] = createSignal<{ items: MenuItem[]; at: Anchor; gap: number; label: string } | null>(null);
+const [menu, setMenu] = createSignal<{ items: MenuItem[]; at: Anchor; gap: number; label: string; side: Side } | null>(null);
 
-/** Open a menu at a point or under an element. */
-export function openMenu(label: string, items: MenuItem[], at: { x: number; y: number } | DOMRect): void {
+/** Open a menu at a point, or under an element (or on another side of it). */
+export function openMenu(label: string, items: MenuItem[], at: { x: number; y: number } | DOMRect, side: Side = "below"): void {
   const under = "width" in at;
-  setMenu({ items, at: under ? at : { left: at.x, top: at.y, right: at.x, bottom: at.y }, gap: under ? 4 : 0, label });
+  setMenu({ items, at: under ? at : { left: at.x, top: at.y, right: at.x, bottom: at.y }, gap: under ? 4 : 0, label, side });
 }
 
 export function closeMenu(): void {
@@ -343,15 +386,16 @@ export function MenuHost(): JSX.Element {
   return (
     <Show when={menu()} keyed>
       {(m) => {
-        // Width and row height of `.ep-menu`, to know which way it opens.
-        const size = { w: 256, h: 36 + m.items.length * 30 };
-        const p = place(m.at, size, { w: window.innerWidth, h: window.innerHeight, top: 4, bottom: 4 }, { prefer: ["below", "above"], align: "start", gap: m.gap, margin: 4 });
+        // Placed once its size is known: the words set the width, the text size the height.
+        const [size, setSize] = createSignal({ w: 220, h: 0 });
+        const p = createMemo(() => place(m.at, size(), { w: window.innerWidth, h: window.innerHeight, top: 4, bottom: 4 }, { prefer: m.side === "below" ? ["below", "above"] : [m.side, "below", "above"], align: "start", gap: m.gap, margin: 4 }));
         onMount(() => {
+          if (box) setSize({ w: box.offsetWidth, h: box.offsetHeight });
           onCleanup(dismissable({ close: closeMenu, inside: (el) => !!box?.contains(el), escape: "take" }));
           box?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
         });
         return (
-          <div class="ep-menu" role="menu" aria-label={m.label} ref={box} style={{ left: `${p.left}px`, top: `${p.top}px` }}>
+          <div class="ep-menu" role="menu" aria-label={m.label} ref={box} style={{ left: `${p().left}px`, top: `${p().top}px` }}>
             <For each={m.items}>
               {(it) => {
                 if ("separator" in it) return <div class="ep-menu-sep" role="separator" />;

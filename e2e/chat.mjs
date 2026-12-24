@@ -2,7 +2,7 @@
 //
 //   node e2e/chat.mjs <reader.exe> <scratch-dir> <out-dir>
 //
-// Without a model: a question in the Assistant tab ends in "not checked" with the passages found as
+// Without a model: a question in the chat ends in "not checked" with the passages found as
 // page chips; a chip opens its page and marks the passage; the chat is kept, listed and renamed; a
 // chat over all open papers keeps both.
 // The composer (§17.18): Enter sends and Ctrl+Enter adds a line, swapped by Settings → Send with; it
@@ -31,7 +31,7 @@ await suite("chat", async (t) => {
   }
   const click = (s, sel, text) =>
     s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text ? `x.textContent.trim().startsWith(${JSON.stringify(text)})` : "true"}); e?.click(); return !!e; })()`);
-  /** Open the Assistant tab and wait until the paper is indexed. */
+  /** Open the chat and wait until the paper is indexed. */
   async function assistant(s, n = 1) {
     await s.key("a", { ctrl: true, shift: true });
     const shown = await s.until(`document.querySelector(".chat-panel .chat-ask textarea") ? true : null`, 4000);
@@ -57,7 +57,7 @@ await suite("chat", async (t) => {
     const code = key === "Enter" ? { code: "Enter", windowsVirtualKeyCode: 13 } : { code: key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) };
     await s.press(key, code.code, code.windowsVirtualKeyCode, modifiers, text);
   }
-  /** Settings → Assistant → Send with. */
+  /** Settings → Chat → Send with. */
   async function sendWith(s, value) {
     await s.key(",", { ctrl: true });
     await s.until(`document.querySelector(".ep-dialog .settings") ? true : null`, 5000);
@@ -101,8 +101,8 @@ await suite("chat", async (t) => {
       check("chat_is_renamed", renamed?.title === "Savings", { title: renamed?.title });
       // Several papers: a new chat over all open papers.
       await click(s, '.chat-head [aria-label^="Chats"]');
-      await click(s, '.chat-ask .chat-tool[aria-label="What to ask about"]');
-      await click(s, '.chat-ask .chat-menu [role="menuitem"]', "All open papers");
+      await click(s, '.chat-head .chat-scope');
+      await click(s, '.chat-about [role="menuitemradio"]', "All open papers");
       await ask(s, "Which methods are compared in these papers?");
       const several = await lastTurn(s, 15000);
       const all = await s.call("knowledge.chats", { scope: null });
@@ -125,7 +125,7 @@ await suite("chat", async (t) => {
       await press(s, "Enter");
       const n2 = await s.until(`document.querySelectorAll(".chat-turns .chat-turn").length > ${n1} ? document.querySelectorAll(".chat-turns .chat-turn").length : null`, 5000);
       await lastTurn(s, 15000);
-      check("composer_ctrl_enter_new_line_enter_sends", two.value === "first line\nsecond line" && two.height > one.height && n1 === n0 && n2 === n0 + 1 && look.inside && look.send === "Send" && look.tools.includes("What to ask about") && look.tools.includes("Web"),
+      check("composer_ctrl_enter_new_line_enter_sends", two.value === "first line\nsecond line" && two.height > one.height && n1 === n0 && n2 === n0 + 1 && look.inside && look.send === "Send" && look.tools.includes("Web"),
         { one, two, n0, n1, n2, look },
       );
 
@@ -238,7 +238,7 @@ await suite("chat", async (t) => {
       await click(s, '.chat-mode-option:nth-child(1)');
       // The model button: "Model" with a dot for where it runs; a click lists the models.
       await click(s, ".chat-ask .chat-model");
-      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
+      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .ep-run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
       await s.shot("chat-models.png");
       await click(s, ".chat-ask .chat-model");
       check("model_button_shows_where_it_runs_and_lists_models", menu?.label === "Model" && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.models[0][1] === "true" && menu.settings, { menu });

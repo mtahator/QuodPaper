@@ -140,6 +140,41 @@ fn the_set_is_big_enough_and_well_formed() {
     }
 }
 
+/// The model that answers. With `EP_API_BASE`, `EP_API_KEY` and `EP_API_MODEL` set it is *Hybrid*, as
+/// in the app: chat and reading go to that server, the rest stays here. Only published papers.
+async fn model() -> Option<Arc<Inference>> {
+    let m = common::real_model()?;
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let (Some(address), Some(key), Some(model)) =
+        (set("EP_API_BASE"), set("EP_API_KEY"), set("EP_API_MODEL"))
+    else {
+        return Some(m);
+    };
+    m.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
+    let bus = Arc::new(ep_bus::Bus::default());
+    m.register(&bus).unwrap();
+    let call =
+        async |c: &str, i: serde_json::Value| bus.call(ep_bus::Envelope::new(c, i)).await.unwrap();
+    let s = call(
+        "inference.add_server",
+        json!({ "kind": "openai", "name": "api", "address": address, "key": key }),
+    )
+    .await;
+    call(
+        "inference.set_server_models",
+        json!({ "id": s["id"], "models": [model] }),
+    )
+    .await;
+    let c = call(
+        "inference.check_server_model",
+        json!({ "id": s["id"], "model": model }),
+    )
+    .await;
+    println!("check: {}", c["checks"]);
+    call("inference.choose", json!({ "runs": "hybrid" })).await;
+    Some(m)
+}
+
 async fn library(
     all: &[Case],
     model: Arc<Inference>,
@@ -252,7 +287,7 @@ async fn answers_with_the_real_model() {
     } else {
         vec![]
     };
-    let Some(model) = common::real_model() else {
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &instead).await else {
@@ -323,7 +358,7 @@ async fn answers_with_the_real_model() {
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn gathering_the_facts() {
     let all = cases();
-    let Some(model) = common::real_model() else {
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &vec![]).await else {
@@ -369,7 +404,7 @@ async fn ordinary_questions_are_answered_as_well() {
     let mut all = cases_of("questions.toml");
     all.retain(|c| only.split('|').any(|o| c.q.contains(o)));
     let times = std::env::var("EP_TIMES").map_or(1, |t| t.parse().unwrap());
-    let Some(model) = common::real_model() else {
+    let Some(model) = model().await else {
         return;
     };
     let Some((l, files)) = library(&all, model, &vec![]).await else {

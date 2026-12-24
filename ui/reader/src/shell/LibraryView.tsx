@@ -6,7 +6,7 @@ import type { Paper, PaperSort } from "@quodpaper/bindings";
 import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
-import { bus, pickFolder, renderUrl } from "../host";
+import { bus, renderUrl } from "../host";
 
 import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
@@ -25,6 +25,7 @@ import { MatrixSheet } from "./MatrixSheet";
 import { HighlightsView } from "./HighlightsView";
 import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
+import { exportLibrary, setZoteroOpen, zoteroOpen } from "./library-actions";
 import { libraryUndo } from "./undo-slot";
 
 // The library map shown (design connections §17, §17.5, §18.7): kept outside the view, so going
@@ -48,7 +49,6 @@ export interface LibraryViewProps {
   onOpen: (p: Paper) => void;
   /** Open a paper at a place. */
   onOpenAt: (p: Paper, page: number, y: number) => void;
-  onAdd: () => void;
   confirm: (message: string) => Promise<boolean>;
   onError: (e: unknown) => void;
   /** A paper left the library (its open tabs close). */
@@ -152,16 +152,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
   const [matrixOf, setMatrixOf] = createSignal<Paper[] | null>(null);
   const [projectOf, setProjectOf] = createSignal<string[] | null>(null);
-  const [zoteroOpen, setZoteroOpen] = createSignal(false);
-  /** The library, or the papers chosen, written to a folder as files (plan C10). */
-  const exportFiles = (ids?: string[]): void =>
-    safe(async () => {
-      const folder = await pickFolder(t("export_files.choose"));
-      if (!folder) return;
-      showToast(t("export_files.writing"));
-      const r = await bus("publishing.export_library", ids ? { folder, papers: ids } : { folder });
-      showToast(t("export_files.done", { n: r.papers, folder: r.folder }));
-    });
+  onCleanup(() => setZoteroOpen(false));
   /** Summaries of the selected papers, in the background. */
   const summarise = (): void =>
     safe(async () => {
@@ -320,14 +311,6 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
           <span class="nav-name">{t("ask.title")}</span>
           <Icon name="sparkles" size={16} />
         </button>
-        <button type="button" class="nav-item nav-map" classList={{ active: mapOf() !== null && !askOpen() }} title={t("map.nav_hint")} onClick={() => openMap(false)}>
-          <span class="nav-name">{t("map.title")}</span>
-          <Icon name="network" size={16} />
-        </button>
-        <button type="button" class="nav-item nav-highlights" classList={{ active: marksOpen() && !askOpen() }} onClick={() => (setAskOpen(false), setMapOf(null), setMarksOpen(true))}>
-          <span class="nav-name">{t("highlights.title")}</span>
-          <Icon name="highlighter" size={16} />
-        </button>
         <button type="button" class="nav-item" data-folder="" classList={{ active: !askOpen() && homeSelected(), drop: dropOn() === "" }} onClick={() => show({ collection: null, unfiled: true, tag: null })}>
           {t("library.home")}
         </button>
@@ -336,6 +319,14 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         </button>
         <button type="button" class="nav-item" classList={{ active: !askOpen() && recentSelected() }} onClick={() => show({ collection: null, unfiled: false, tag: null, sort: "opened" })}>
           {t("library.recent")}
+        </button>
+        <button type="button" class="nav-item nav-map" classList={{ active: mapOf() !== null && !askOpen() }} title={t("map.nav_hint")} onClick={() => openMap(false)}>
+          <span class="nav-name">{t("map.title")}</span>
+          <Icon name="network" size={16} />
+        </button>
+        <button type="button" class="nav-item nav-highlights" classList={{ active: marksOpen() && !askOpen() }} onClick={() => (setAskOpen(false), setMapOf(null), setMarksOpen(true))}>
+          <span class="nav-name">{t("highlights.title")}</span>
+          <Icon name="highlighter" size={16} />
         </button>
         <h3>{t("library.folders")}</h3>
         <FolderTree {...act} />
@@ -380,7 +371,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             <Button icon="network" onClick={() => openMap(true)}>
               {t("map.title")}
             </Button>
-            <Button icon="file-down" onClick={() => exportFiles([...selected()])}>
+            <Button icon="folder-output" onClick={() => safe(() => exportLibrary([...selected()]))}>
               {t("export_files.short")}
             </Button>
             <Button icon="list-tree" onClick={summarise}>
@@ -411,16 +402,11 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
             label={t("library.view")}
             value={view()}
             options={[
-              { value: "list", label: t("library.view_list"), icon: "list-checks" },
+              { value: "list", label: t("library.view_list"), icon: "list" },
               { value: "covers", label: t("library.view_covers"), icon: "layout-grid" },
             ]}
             onChange={setView}
           />
-          <IconButton icon="library" label={t("zotero.import")} onClick={() => setZoteroOpen(true)} />
-          <IconButton icon="file-down" label={t("export_files.action")} onClick={() => exportFiles()} />
-          <Button variant="primary" icon="file-plus" onClick={props.onAdd}>
-            {t("library.add")}
-          </Button>
         </div>
         <FolderPath />
         <FolderTiles {...act} />
@@ -449,9 +435,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                               </span>
                             </Show>
                             <span class="muted">
-                              {(p.authors ?? []).slice(0, 4).join(", ")}
-                              {p.pages ? ` · ${t("library.pages", { n: p.pages })}` : ""}
-                              {p.doi ? ` · ${p.doi}` : ""}
+                              {[(p.authors ?? []).slice(0, 4).join(", "), p.pages ? t("library.pages", { n: p.pages }) : "", p.doi ?? ""].filter(Boolean).join(" · ")}
                             </span>
                           </button>
                         }

@@ -2,7 +2,7 @@
 // models are tried, and every model found (engines/inference/CONTRACT.md, automatic model search).
 
 import type { LlmFolder, LlmModel, LlmModels, LlmStatus } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type MessageKey, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { addModelFolder, chooseModels, languageModels, removeModelFolder, searchModels } from "../assistant/explain";
@@ -123,7 +123,7 @@ export function LanguageModels(): JSX.Element {
           <For each={[...chat(), ...others()]}>
             {(m) => (
               <li class="model-row" classList={{ unusable: m.kind !== "chat" }}>
-                <Icon name={m.kind === "chat" ? "circle-check" : "circle"} size={16} />
+                <Icon name="laptop" size={16} />
                 <div class="model-text">
                   <strong>{m.name}</strong>
                   <span class="muted">{[size(m.size), m.architecture, m.licence].filter(Boolean).join(" · ")}</span>
@@ -203,16 +203,16 @@ function GraphicsCard(p: { all: LlmModels | null; status: LlmStatus | null; busy
     return p.all?.runtime.backend === "cpu" ? t("gpu.none") : t("gpu.unknown");
   };
   const running = (): boolean => p.status?.state === "ready" || p.status?.state === "starting";
-  const place = (): { text: string; tone: "ok" | "warn" } | null => {
+  const place = (): { text: string; run: RunState } | null => {
     const s = p.status;
     if (!running() || !s?.place) return null;
-    if (s.place === "all") return { text: t("gpu.all"), tone: "ok" };
+    if (s.place === "all") return { text: t("gpu.all"), run: "gpu" };
     if (s.place === "part") {
       const free = p.all?.memory?.free;
       const why = s.need && free !== undefined ? ` ${t("gpu.part_why", { need: size(s.need), free: size(free) })}` : "";
-      return { text: `${t("gpu.part")}${why}`, tone: "warn" };
+      return { text: `${t("gpu.part")}${why}`, run: "part" };
     }
-    return { text: t("gpu.cpu"), tone: "warn" };
+    return { text: t("gpu.cpu"), run: "cpu" };
   };
   return (
     <div class="gpu-card">
@@ -223,10 +223,10 @@ function GraphicsCard(p: { all: LlmModels | null; status: LlmStatus | null; busy
           <span class="muted">{card()}</span>
         </div>
       </div>
-      <Show when={place()} fallback={<p class="muted gpu-place">{t("gpu.idle")}</p>}>
+      <Show when={place()} fallback={<p class="muted gpu-place"><RunDot state="off" /><span>{t("gpu.idle")}</span></p>}>
         {(pl) => (
-          <p class="gpu-place" data-tone={pl().tone} role="status">
-            <Icon name={pl().tone === "ok" ? "circle-check" : "circle-alert"} size={15} />
+          <p class="gpu-place" role="status">
+            <RunDot state={pl().run} />
             <span>{pl().text}</span>
           </p>
         )}

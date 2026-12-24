@@ -3,9 +3,11 @@ export {
   Button,
   Card,
   Dialog,
+  FoldButton,
   EmptyState,
   Icon,
   IconButton,
+  RunDot,
   Kbd,
   MenuHost,
   Panel,
@@ -20,7 +22,7 @@ export {
   hideToast,
   showToast,
 } from "./components";
-export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, SegmentedProps } from "./components";
+export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, RunState, SegmentedProps } from "./components";
 export { ICONS } from "./icons";
 export type { IconName } from "./icons";
 export { t } from "./i18n";
@@ -30,6 +32,7 @@ export type { KeyLike } from "./keymap";
 export { AS_TEXT, kept, oneOf } from "./kept";
 export type { Codec, Kept } from "./kept";
 export { followPointer } from "./drag";
+export { firstFit, foldToFit } from "./fold";
 export { place } from "./place";
 export type { Anchor, PlaceOptions, Placement, Side, View } from "./place";
 export { dismissable } from "./dismiss";

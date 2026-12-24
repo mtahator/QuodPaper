@@ -247,6 +247,19 @@ fn main() -> anyhow::Result<()> {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .run(context())?;
     Ok(())
+}
+
+/// The app's configuration. On Windows the window lets a touchpad's pinch through to the page, which
+/// zooms the paper with it; without this `WebView2` drops the gesture. It is not in `tauri.conf.json`:
+/// elsewhere Tauri answers it with a script that zooms the whole interface.
+fn context() -> tauri::Context {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(windows)]
+    for window in &mut context.config_mut().app.windows {
+        window.zoom_hotkeys_enabled = true;
+    }
+    context
 }

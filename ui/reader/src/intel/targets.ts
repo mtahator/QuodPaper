@@ -3,9 +3,14 @@
 
 import type { MentionTarget } from "@quodpaper/bindings";
 
-/** "2B", "S3", "4". */
+/** "2B", "S3", "4"; of "Extended Data Fig. 1" (number "ED1") the number as printed. */
 export function targetName(x: MentionTarget): string {
-  return `${x.number}${x.panel ?? ""}`;
+  return `${x.number.replace(/^ED(?=\d)/, "")}${x.panel ?? ""}`;
+}
+
+/** Whether it is Extended Data, which some journals print at the end of the PDF. */
+export function isExtended(x: MentionTarget): boolean {
+  return /^ED\d/.test(x.number);
 }
 
 /** The next index after a step, going round at either end. */

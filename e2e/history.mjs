@@ -40,8 +40,8 @@ await suite("history", async (t) => {
 
     // The History panel: Edits, oldest first, the last step the state.
     await s.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`);
-    await s.until(`document.querySelector('.side.left [role="tab"][aria-label^="History"]') ? true : null`, 4000);
-    await click('.side.left [role="tab"][aria-label^="History"]');
+    await s.until(`document.querySelector('.topbar [aria-label^="History"]') ? true : null`, 4000);
+    await click('.topbar [aria-label^="History"]');
     const rows = `[...document.querySelectorAll(".history-step")].map((e) => ({ state: e.dataset.state, title: e.querySelector(".history-step-title")?.textContent ?? "", meta: e.querySelector(".history-step-text > .muted:last-child")?.textContent ?? "" }))`;
     const listed = await s.until(`(() => { const r = ${rows}; return r.length >= 3 ? r : null; })()`, 15000);
     await s.shot("history-steps.png");
