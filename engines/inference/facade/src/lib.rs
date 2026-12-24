@@ -312,8 +312,14 @@ impl Inference {
     }
 
     fn dirs(&self) -> Vec<PathBuf> {
-        let own = self.choices.read().folders.clone();
-        self.base_dirs.iter().cloned().chain(own).collect()
+        let mut dirs = self.base_dirs.clone();
+        // One of the app's own folders that was also chosen is searched and listed once.
+        for d in &self.choices.read().folders {
+            if !dirs.contains(d) {
+                dirs.push(d.clone());
+            }
+        }
+        dirs
     }
 
     /// The models found; the folders are searched when that was not done yet (blocking).

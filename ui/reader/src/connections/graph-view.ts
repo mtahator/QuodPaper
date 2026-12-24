@@ -2,6 +2,7 @@
 // size, when it is drawn, the flat and the turning 3D view, pointer, wheel and keys, and names.
 // Each view says where its things are, what is under the pointer, and draws them.
 
+import { theme } from "@quodpaper/kit";
 import { type Accessor, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { drawLoop } from "./loop";
@@ -124,6 +125,8 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
     });
   });
   createEffect(() => {
+    // The colours are read from the page when it is drawn, so another theme is another drawing.
+    theme();
     o.watch();
     o.mode();
     view();

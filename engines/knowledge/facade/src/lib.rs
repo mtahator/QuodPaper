@@ -742,6 +742,12 @@ impl Knowledge {
             |me, cx, i: ResolveReference| me.resolve_reference(&cx, i).await
         );
         reg!(
+            cmd::MATCH_REFERENCES,
+            "Match a paper's whole reference list with the works the sources say it cites",
+            Permission::scholarly(),
+            |me, cx, i: PaperRequest| me.match_references(&cx, i.paper).await
+        );
+        reg!(
             cmd::SCHOLAR_SEARCH,
             "Search scholarly sources",
             Permission::scholarly(),

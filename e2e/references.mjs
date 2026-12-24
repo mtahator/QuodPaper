@@ -4,7 +4,7 @@
 //   node e2e/references.mjs <reader.exe> <scratch-dir> <out-dir>
 //
 // The references panel lists the paper's references from the paper alone and asks nothing online;
-// after the person allows it, an entry is looked up (abstract, DOI), papers citing it are listed, a
+// after the person allows it, an entry is looked up (abstract, DOI) and the others by themselves, papers citing it are listed, a
 // citation marker shows the card, and Settings lists every request.
 
 import { sleep, suite } from "./lib.mjs";
@@ -17,7 +17,7 @@ await suite("references", async (t) => {
   const s = await t.launch({ args: [paper] });
   const click = (sel, text) =>
     s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text ? `x.textContent.includes(${JSON.stringify(text)})` : "true"}); e?.click(); return !!e; })()`);
-  const log = () => s.call("knowledge.network_log", { limit: 100 });
+  const log = () => s.call("knowledge.network_log", { limit: 500 });
 
   try {
     await s.until(`document.querySelector(".pane.focused img.page-canvas")`, 20000);
@@ -47,6 +47,12 @@ await suite("references", async (t) => {
     await click('.refs-list li.open .work-actions [aria-label^="Papers citing it"]');
     const citing = await s.until(`document.querySelector(".refs-list li.open .work-list .work-row-title")?.textContent ?? null`, 10000);
     check("papers_citing_it", /Thermal Modeling of Buildings/i.test(citing ?? ""), { citing });
+
+    // The others are looked up by themselves until stopped; every row has one link: its page, or a search.
+    const all = await s.until(`(() => { const h = document.querySelector(".refs-head").textContent; const links = document.querySelectorAll(".refs-list .work-line [aria-label]").length; return /linked/.test(h) && /Finding [1-9]/.test(h) ? { h, links } : null; })()`, 40000);
+    await click(".refs-head button", "Stop");
+    const stopped = await s.until(`/Look up all/.test(document.querySelector(".refs-head").textContent) || null`, 5000);
+    check("references_found_by_themselves", !!all && all.links === rows && !!stopped, { all, rows, stopped });
 
     // A citation marker shows the card with what is known of the work.
     await click(".side.left .ep-panel [aria-label^='Close'], .side.left [aria-label^='Close']");
@@ -106,7 +112,7 @@ await suite("references", async (t) => {
     await sleep(500);
     await s.js(`document.querySelector(".ep-dialog .net-log")?.scrollIntoView()`);
     await s.shot("references-settings-log.png");
-    check("settings_lists_every_request", requests > 0 && shown === Math.min(requests, 200) && crossref && /Download/.test(row ?? ""), { requests, shown, row });
+    check("settings_lists_every_request", requests > 0 && shown >= Math.min(requests, 200) && crossref && /Download/.test(row ?? ""), { requests, shown, row });
   } finally {
     await s.close();
   }

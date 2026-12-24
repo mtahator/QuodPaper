@@ -8,6 +8,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - First-run setup: theme, AI model, page models and online sources, step by step. It says what a
   small local model can get wrong, and how fast each one would run on this computer.
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
+- Stop a model download, go on with it later (also after closing the app) or delete it, and delete
+  models you no longer want (Settings, or the download in the status line).
 - MCP: an agent can search the whole library and gets the paper and page of everything it finds:
   passages, exact words, tables cell by cell, definitions.
 - A model on a server is tested once, when you add it: a dot beside it shows that it is being tested,
@@ -19,6 +21,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Changed
+- When online sources are allowed, the references of the paper you open are found and linked by
+  themselves: by the most similar title, and only when author and year agree. You can stop it. Each
+  reference has a button that opens its page, or a Google Scholar search when none is known.
 - Chat has its own button beside Notes at the top of the window; Notes holds only notes.
 - The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
   from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
@@ -33,6 +38,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- Reference lists are read far better: many more ways of printing names, titles in quotation marks,
+  organisations as authors, lists without a heading and entries with a DOI on a line of its own.
+- Related papers are shown for every reference: one that no scholarly source knows, such as a web page,
+  gets papers on the subject of its title. A reference can also be searched for in Google Scholar.
+- The library map and Discover take the colours of a new theme at once.
+- More papers get their title from their first page: arXiv's stamp in the margin is no longer taken
+  for it, titles in capitals are read, and "Table of contents" is not a title.
+- A model download no longer goes on after the app is closed.
 - An answer whose values are written as formulas, as many models on a server do, is checked value by
   value. A right answer from a table was marked "Not supported by the passages".
 - A click on "Fig. 1" finds the figure when its caption is printed on the page before it or after it,

@@ -3865,6 +3865,8 @@ export type ReferenceEntry = {
   resolved?: boolean;
   /** The entry as printed. */
   text: string;
+  /** It was looked up and no source knows it. */
+  unknown?: boolean;
   /** What is known of it: from the entry alone, or resolved. */
   work?: Work | null;
 };

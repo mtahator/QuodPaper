@@ -6,6 +6,9 @@ import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } f
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { addModelFolder, chooseModels, languageModels, removeModelFolder, searchModels } from "../assistant/explain";
+import { DownloadList } from "../downloads/Downloads";
+import { isIn } from "../downloads/queue";
+import { ownFolder, removeLlm } from "../downloads/state";
 import { bus, pickFolder } from "../host";
 import { Choice } from "./Settings";
 import { WhereModelsRun } from "./WhereModelsRun";
@@ -29,6 +32,8 @@ export function LanguageModels(): JSX.Element {
     }
   };
   onMount(() => void run(searchModels));
+  /** The model whose deletion is asked about. */
+  const [deleting, setDeleting] = createSignal<string | null>(null);
 
   const all = (): LlmModels | null => languageModels();
   const chat = (): LlmModel[] => (all()?.models ?? []).filter((m) => m.kind === "chat");
@@ -74,6 +79,7 @@ export function LanguageModels(): JSX.Element {
       <h3>{t("settings.llm")}</h3>
       <p class="muted">{t("settings.llm_note")}</p>
       <LocalWarning />
+      <DownloadList title />
 
       <GraphicsCard all={all()} status={status()} busy={searching()} onUse={(on) => void run(async () => {
         await chooseModels({ use_gpu: on });
@@ -135,6 +141,20 @@ export function LanguageModels(): JSX.Element {
                 <span class="muted model-state">
                   {m.kind !== "chat" ? t(`llm.kind.${m.kind}` as MessageKey) : m.state === "loaded" ? t("settings.llm_loaded") : m.recommended ? t("llm.suggested") : t("settings.llm_ready")}
                 </span>
+                <Show when={isIn(m.path, ownFolder())}>
+                  <Show
+                    when={deleting() === m.id}
+                    fallback={<IconButton icon="trash" size="sm" label={t("llm.delete", { model: m.name })} disabled={searching()} onClick={() => setDeleting(m.id)} />}
+                  >
+                    <div class="row llm-delete" role="group" aria-label={t("llm.delete", { model: m.name })}>
+                      <span class="muted">{t("llm.delete_note", { size: size(m.size) })}</span>
+                      <Button onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>
+                      <Button variant="danger" disabled={searching()} onClick={() => void run(() => removeLlm(m.path)).then(() => setDeleting(null))}>
+                        {t("common.delete")}
+                      </Button>
+                    </div>
+                  </Show>
+                </Show>
               </li>
             )}
           </For>

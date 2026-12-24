@@ -9,6 +9,7 @@ use std::sync::Arc;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::Reference;
 use ep_inference_contract::Sensitivity;
+use ep_knowledge_adapter_scholar::matching::{self, Printed};
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, parse};
 use ep_knowledge_contract::{
     FetchFulltext, Fetched, NetworkEntry, NetworkSetting, PaperId, ReferenceEntry,
@@ -25,7 +26,9 @@ use crate::Knowledge;
 /// Most entries kept in the network log.
 const LOG: usize = 1000;
 /// Version of what is kept with a paper.
-const KEPT: u32 = 1;
+const KEPT: u32 = 2;
+/// After this long, an entry no source knew is looked up again.
+const ASK_AGAIN_MS: u64 = 30 * 24 * 3600 * 1000;
 
 /// What the network side holds.
 #[derive(Default)]
@@ -42,7 +45,11 @@ pub(crate) struct Net {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Kept {
     version: u32,
-    works: BTreeMap<u32, Work>,
+    /// What was found, by the entry's text: a list read anew may number its entries otherwise.
+    works: BTreeMap<String, Work>,
+    /// Entries no source knew, and when they were asked for.
+    #[serde(default)]
+    unknown: BTreeMap<String, u64>,
 }
 
 /// A work from the entry alone (no network).
@@ -139,24 +146,45 @@ fn entry_work(r: &Reference) -> Work {
 
 /// What to look an entry up by.
 fn lookup(r: &Reference) -> Lookup {
-    let family = r.authors.first().map(|a| {
-        let a = a.trim();
-        // "Raissi, M." or "M. Raissi".
-        a.split_once(',').map_or_else(
-            || a.split_whitespace().last().unwrap_or(a).to_string(),
-            |(f, _)| f.trim().to_string(),
-        )
-    });
     Lookup {
+        entry: Some(r.text.clone()),
         doi: r.doi.clone(),
         arxiv: r.arxiv.clone(),
         title: r
             .title
             .clone()
             .filter(|t| t.split_whitespace().count() >= 3),
-        author: family,
+        author: r.authors.first().map(|a| family(a)),
         year: r.year.as_deref().and_then(|y| y.get(..4)?.parse().ok()),
     }
+}
+
+/// The family name in "Raissi, M.", "M. Raissi" or "Raissi M".
+fn family(author: &str) -> String {
+    let a = author.trim();
+    if let Some((f, _)) = a.split_once(',') {
+        return f.trim().to_string();
+    }
+    let initials =
+        |w: &str| w.chars().count() <= 3 && w.chars().all(|c| c.is_uppercase() || c == '.');
+    let words: Vec<&str> = a.split_whitespace().collect();
+    let names: Vec<&str> = words.iter().copied().filter(|w| !initials(w)).collect();
+    if words.last().is_some_and(|w| initials(w)) && !names.is_empty() {
+        return names.join(" ");
+    }
+    words.last().copied().unwrap_or(a).to_string()
+}
+
+/// What an entry's findings are kept under: its letters and digits.
+fn key(r: &Reference) -> String {
+    let letters: String = r.text.chars().filter(|c| c.is_alphanumeric()).collect();
+    blake3::hash(letters.to_lowercase().as_bytes()).to_hex()[..16].to_string()
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The paper in the library that is this work, by DOI or title.
@@ -379,7 +407,13 @@ impl Knowledge {
         Ok(refs
             .iter()
             .map(|r| {
-                let looked = kept.works.get(&r.index).cloned();
+                let k = key(r);
+                let looked = kept.works.get(&k).cloned();
+                let unknown = looked.is_none()
+                    && kept
+                        .unknown
+                        .get(&k)
+                        .is_some_and(|t| now_ms().saturating_sub(*t) < ASK_AGAIN_MS);
                 let resolved = looked.is_some();
                 let work = looked.unwrap_or_else(|| entry_work(r));
                 ReferenceEntry {
@@ -391,6 +425,7 @@ impl Knowledge {
                     in_library: in_library(&work, &papers).filter(|p| *p != paper),
                     work: Some(work),
                     resolved,
+                    unknown,
                 }
             })
             .collect())
@@ -412,8 +447,8 @@ impl Knowledge {
                 format!("the paper has no reference {}", i.index),
             )
         })?;
-        let mut kept = self.kept_works(cx, i.paper).await?;
-        if let Some(w) = kept.works.get(&i.index) {
+        let k = key(r);
+        if let Some(w) = self.kept_works(cx, i.paper).await?.works.get(&k) {
             return Ok(w.clone());
         }
         let offline = entry_work(r);
@@ -432,13 +467,19 @@ impl Knowledge {
             .resolve(&lookup(r))
             .await
             .map_err(|e| network_failed(&e))?;
-        let Some(found) = found else {
-            return Ok(offline);
-        };
-        let mut w = parse::merge(found, offline);
-        w.sources.retain(|s| *s != ScholarName::Entry);
+        // Read again: another entry may have been kept while this one was looked up.
+        let mut kept = self.kept_works(cx, i.paper).await?;
         kept.version = KEPT;
-        kept.works.insert(i.index, w.clone());
+        let w = if let Some(found) = found {
+            let mut w = parse::merge(found, offline);
+            w.sources.retain(|s| *s != ScholarName::Entry);
+            kept.unknown.remove(&k);
+            kept.works.insert(k, w.clone());
+            w
+        } else {
+            kept.unknown.insert(k, now_ms());
+            offline
+        };
         let _: Option<()> = self
             .call(
                 cx,
@@ -447,6 +488,95 @@ impl Knowledge {
             )
             .await?;
         Ok(w)
+    }
+
+    /// The whole reference list matched with the works the sources say the paper cites: a request
+    /// or two for all of it, where looking entries up takes some for each. How many were found;
+    /// the others are left to `resolve_reference`.
+    ///
+    /// # Errors
+    /// The network is not allowed; every source failed.
+    pub async fn match_references(&self, cx: &Cx, paper: PaperId) -> Result<u32, CommandError> {
+        let refs = self.reference_list(cx, paper).await?;
+        let kept = self.kept_works(cx, paper).await?;
+        let open: Vec<&Reference> = refs
+            .iter()
+            .filter(|r| !kept.works.contains_key(&key(r)))
+            .collect();
+        if open.is_empty() {
+            return Ok(0);
+        }
+        let p: Paper = self
+            .call(cx, "workspace.get_paper", json!({ "id": paper }))
+            .await?;
+        let _mark = self.mark(cx, Some(vec![paper]), vec![]).await;
+        if self.model.sensitivity(cx) != Sensitivity::Any {
+            return Err(CommandError::failed(
+                errors::NETWORK_OFF,
+                "this paper is kept offline: its references are not looked up",
+            ));
+        }
+        let scholar = self.scholar(cx).await?;
+        let doi = p.doi.as_deref().and_then(ids::doi);
+        let this = if doi.is_some() {
+            Some(Work {
+                ids: WorkIds {
+                    doi,
+                    ..WorkIds::default()
+                },
+                ..Work::default()
+            })
+        } else {
+            let l = Lookup {
+                title: p.title.filter(|t| t.split_whitespace().count() >= 3),
+                author: p.authors.first().map(|a| family(a)),
+                ..Lookup::default()
+            };
+            scholar.find(&l).await.map_err(|e| network_failed(&e))?
+        };
+        let Some(this) = this else {
+            return Ok(0);
+        };
+        let cited = scholar
+            .references(&this, 200)
+            .await
+            .map_err(|e| network_failed(&e))?;
+        let mut found = BTreeMap::new();
+        for r in open {
+            let l = lookup(r);
+            let by_id = cited.iter().find(|w| {
+                let doi = l.doi.as_deref().and_then(ids::doi);
+                doi.is_some() && doi == w.ids.doi
+            });
+            let work = by_id.cloned().or_else(|| {
+                let printed = Printed {
+                    entry: &r.text,
+                    title: l.title.as_deref(),
+                    year: l.year,
+                };
+                matching::best(printed, cited.iter().cloned().map(Into::into).collect())
+            });
+            if let Some(w) = work {
+                let mut w = parse::merge(w, entry_work(r));
+                w.sources.retain(|s| *s != ScholarName::Entry);
+                found.insert(key(r), w);
+            }
+        }
+        let n = u32::try_from(found.len()).unwrap_or(u32::MAX);
+        if n > 0 {
+            let mut kept = self.kept_works(cx, paper).await?;
+            kept.version = KEPT;
+            kept.unknown.retain(|k, _| !found.contains_key(k));
+            kept.works.extend(found);
+            let _: Option<()> = self
+                .call(
+                    cx,
+                    "workspace.save_references",
+                    json!({ "paper": paper, "data": kept }),
+                )
+                .await?;
+        }
+        Ok(n)
     }
 
     /// Works matching words.
