@@ -592,6 +592,9 @@ struct Busy {
     now: Arc<AtomicUsize>,
     peak: Arc<AtomicUsize>,
     takes: usize,
+    asked: Arc<AtomicUsize>,
+    /// The number of the question it never answers.
+    loses: Option<usize>,
 }
 impl ep_inference::InferenceBackend for Busy {
     fn name(&self) -> String {
@@ -613,6 +616,9 @@ impl ep_inference::InferenceBackend for Busy {
         Box::pin(async {
             let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
             self.peak.fetch_max(n, Ordering::SeqCst);
+            if Some(self.asked.fetch_add(1, Ordering::SeqCst) + 1) == self.loses {
+                tokio::time::sleep(Duration::from_secs(80)).await;
+            }
             tokio::time::sleep(Duration::from_millis(300)).await;
             self.now.fetch_sub(1, Ordering::SeqCst);
             if n > self.takes {
@@ -653,6 +659,22 @@ async fn served(server: &Busy, address: &str) -> App {
         .await
         .unwrap();
     a
+}
+
+/// One question that a server took and never answers does not hold up the others: it is asked again.
+#[tokio::test(start_paused = true)]
+async fn a_question_that_a_server_lost_is_asked_once_more() {
+    let server = Busy {
+        takes: 1000,
+        loses: Some(1),
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    let t0 = tokio::time::Instant::now();
+    many(&a, 20).await; // sent together, as a library is
+    let took = t0.elapsed().as_secs();
+    assert!((20..25).contains(&took), "{took} s");
+    assert_eq!(server.asked.load(Ordering::SeqCst), 20 + 1);
 }
 
 async fn many(a: &App, n: usize) {

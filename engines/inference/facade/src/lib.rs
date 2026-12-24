@@ -994,7 +994,7 @@ impl Inference {
         }
         // A background answer gives way when a person asks or sends its work to another model, and
         // is begun again afterwards.
-        let mut busy = 0;
+        let (mut busy, mut lost) = (0, false);
         loop {
             let to = self.goes_to(&req);
             let r = if self.apart(to.as_deref()) {
@@ -1007,13 +1007,22 @@ impl Inference {
                 } else {
                     None
                 };
-                let r = self.answer(cx, &req, to).await;
+                let server = to.clone().unwrap_or_default();
+                let begun = Instant::now();
+                let r = tokio::select! {
+                    r = self.answer(cx, &req, to) => r,
+                    () = self.lane.lost(&server), if req.background && !lost => {
+                        tracing::info!(task = %req.task, "no answer from the server; asking once more");
+                        lost = true;
+                        continue;
+                    }
+                };
                 if place.is_some() {
                     let refused = matches!(&r, Err(CommandError::Failed { kind, .. }) if kind == errors::SERVER_BUSY);
                     if refused {
                         self.lane.busy();
                     } else if r.is_ok() {
-                        self.lane.answered();
+                        self.lane.answered(&server, begun.elapsed());
                     }
                     drop(place);
                     if refused && busy < lane::BUSY_TRIES {
