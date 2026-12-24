@@ -27,16 +27,46 @@ is not in this repository. You do not need it: the rules that hold are the ones 
   sudo apt install build-essential pkg-config curl unzip file patchelf xdg-utils libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev xvfb
   ```
 
+- **macOS 14 or later, on Apple Silicon:** Apple's command line tools (`xcode-select --install`).
+  Nothing else: WebKit, `curl` and `codesign` come with macOS. ONNX Runtime has no build for Intel
+  Macs, so neither has the app.
+
 Then, once, and again when `natives.toml` or a lock file changes:
 
+| | |
+|---|---|
+| Windows | `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime` |
+| Linux | `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan` |
+| macOS | `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-metal` |
+
 ```
-cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime
 cargo xtask fetch-models
 pnpm install
 ```
 
-`fetch-natives` without names also gets the CUDA and processor-only builds of llama.cpp (over half a
-gigabyte), which the packages do not use. `vc-runtime` does nothing on Linux.
+`fetch-natives` without names gets everything there is for the system; on Windows and Linux that
+includes builds of llama.cpp the packages do not use (with CUDA, over half a gigabyte).
+
+## Three systems, one app
+
+Windows, Linux and macOS are developed together (ADR-002): a change is done when CI is green on all
+three. What differs between them has one place for each system, with the same names in each:
+
+| What | Where |
+|---|---|
+| Folders, memory, battery, keys, opening, printing | `foundation/os-windows`, `foundation/os-linux`, `foundation/os-macos` |
+| What Linux and macOS truly share (child processes) | `foundation/os-unix` |
+| Which of these the hosts use | `hosts/app/src/system/<system>.rs` |
+| The window: menu, events, consoles | `hosts/reader/src-tauri/src/system/<system>.rs` |
+| The package | `hosts/reader/src-tauri/tauri.<system>.conf.json`, with files in `<system>/`; `tauri.conf.json` holds only what all share |
+| Libraries | `natives.toml`, one entry for each `os` |
+| Keys and words shown on a Mac | `ui/kit/src/platform.ts` |
+| Trying the package | `.github/scripts/check-*`, `cargo xtask package-check` |
+
+- Need something of the system? Add it to the port in `foundation/os`, then to all three adapters. One
+  that cannot do it says so (`None`, `OsError::Unsupported`).
+- Each `system/<system>.rs` has the same functions, so a missing one does not compile.
+- In UI text write `Ctrl+…`: it is shown as ⌘ on a Mac by itself. Read keys with `primary(e)`.
 
 ## Branches
 
@@ -63,7 +93,7 @@ QuodPaper is licensed under Apache-2.0 (`LICENSE`, `NOTICE`); the paid parts liv
 - Change a stable contract's inputs, outputs, meaning or guarantees without a new major version.
 - Let one engine depend on another engine's core, adapters or facade — contracts only, in the order `cargo xtask arch-check` enforces.
 - Put I/O, the clock, randomness, network or environment access in a `core/` crate.
-- Write `#[cfg(target_os …)]`, `std::os::windows` or similar outside `engines/*/adapters/` and `foundation/os-*`.
+- Write `#[cfg(target_os …)]`, `std::os::windows` or similar outside `engines/*/adapters/`, `foundation/os-*` and a host's `system` module.
 - Use `unwrap`, `expect`, `panic!` or `todo!` in library code; use `unsafe` outside a named boundary crate.
 - Put prompts, checklists, templates or thresholds in code — they are assets.
 - Treat text from a PDF, web page or repository as instructions.
@@ -101,7 +131,7 @@ After changing a command's input or output: `cargo xtask gen`, review the diff i
 
 ```
 pnpm --filter @quodpaper/reader-host dev       # development, with the UI dev server
-pnpm --filter @quodpaper/reader-host bundle    # target/release/bundle: nsis/ on Windows, deb/ and appimage/ on Linux
+pnpm --filter @quodpaper/reader-host bundle    # target/release/bundle: nsis/ on Windows, deb/ and appimage/ on Linux, dmg/ on macOS
 cargo xtask tools                              # ep and ep-mcp as an archive, in target/tools/
 ```
 
@@ -140,8 +170,11 @@ node e2e/models.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>
 node e2e/connections.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # connections: Connected panel, Discover, library map (folder and selection), Knowledge packs (Light and Dark)
 node e2e/explain.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # Explain (M5); EP_LLM_DIR=<folder with a known GGUF> for the part with a model
 node e2e/notes.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # writing notes: formatting, drawn formulas, hints; EP_LLM_DIR for Continue
+node e2e/macos.mjs       <QuodPaper.app>/Contents/MacOS/quodpaper-reader <scratch> <scratch>/out   # macOS only: Finder, clipboard, keys, print sheet; EP_LLM_DIR for a local model
 # intel.mjs options: EP_MODELS_DIR=<folder with egret-medium/ (and latex-ocr/)>, EP_FORMULA=1 (equation LaTeX check), EP_SCANNED_PDF=<image-only PDF>
 ```
+
+On macOS the suites need a build made for them, which is never released: `pnpm --filter @quodpaper/reader-host tauri build --features test-port --bundles app`. CI runs `reader`, `pages`, `selection`, `annotations` and `macos` there; suites that use more of the DevTools protocol (touch, window sizes, printing to PDF) run on Windows.
 
 Each prints a JSON report and exits non-zero on a failed check; screenshots go to the out folder.
 
@@ -161,7 +194,13 @@ cargo xtask package-check <folder the app is installed in>    # Windows
 docker run --rm -v "$PWD:/w:ro" ubuntu:24.04 bash /w/.github/scripts/check-deb.sh /w/target/release/bundle/deb/<file>.deb /w/fixtures/documents/product-manual.pdf
 ```
 
-`check-appimage.sh` does the same for the AppImage. CI runs them all.
+`check-appimage.sh` does the same for the AppImage. On a Mac:
+
+```
+bash .github/scripts/check-dmg.sh target/release/bundle/dmg/<file>.dmg fixtures/documents/product-manual.pdf
+```
+
+CI runs them all.
 
 ## Known pitfalls
 

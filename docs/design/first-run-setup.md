@@ -22,7 +22,7 @@ app, with the app's own theme.
 | Installing | Progress, with the header image (mark and name) |
 | Finish | Same side image; "Create desktop shortcut", "Run QuodPaper" |
 
-Images are generated from the brand marks (`hosts/reader/src-tauri/windows/make-images.py`):
+Images are generated from the brand marks (`hosts/reader/src-tauri/windows/make-images.py`, with `images/brand.py`):
 `sidebar.bmp` 164×314 and `header.bmp` 150×57, 24-bit, colours from `docs/brand/README.md` and the
 dark theme tokens. The installer no longer asks about the layout model in a message box; the
 first-run setup asks instead. The old flag
