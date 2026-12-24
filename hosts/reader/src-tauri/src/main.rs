@@ -135,6 +135,7 @@ fn main() -> anyhow::Result<()> {
         document,
         inference,
         knowledge,
+        connections,
         models_dir,
         model_dirs,
     } = engines.build()?;
@@ -219,6 +220,10 @@ fn main() -> anyhow::Result<()> {
         .setup(move |app| {
             // Explanations and annotation edits are kept as provenance (M6 PRV.1), from the runtime.
             tauri::async_runtime::spawn(async move { listening.listen() });
+            // Papers are prepared for the map while they are read for understanding.
+            if let Some(c) = connections {
+                tauri::async_runtime::spawn(c.prepare_ahead());
+            }
             // Hub events go to the window; the publisher never waits for the UI.
             let handle = app.handle().clone();
             let mut sub = events_bus.events().subscribe("");

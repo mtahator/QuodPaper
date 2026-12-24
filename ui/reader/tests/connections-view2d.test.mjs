@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FITTED, fitTo, hull, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "../src/connections/view2d.ts";
+import { FITTED, fitTo, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "../src/connections/view2d.ts";
 
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
@@ -140,4 +140,18 @@ test("paper A and paper B in a sentence become the papers' names", () => {
     ["a", "b"],
   );
   assert.deepEqual(nameSides("No sides here.", "A", "B"), [{ text: "No sides here." }]);
+});
+
+test("a choice stays on the same paper, link and topic when papers are added to the map", () => {
+  const was = { papers: [{ paper: "a", field: 0 }, { paper: "b", field: 0 }], edges: [{ id: "ab" }], marks: [{ id: "m" }], fields: [{ papers: [0, 1] }] };
+  const now = {
+    papers: [{ paper: "c", field: 0 }, { paper: "a", field: 1 }, { paper: "d", field: 0 }, { paper: "b", field: 1 }],
+    edges: [{ id: "cd" }, { id: "ab" }],
+    marks: [{ id: "other" }],
+    fields: [{ papers: [0, 2] }, { papers: [1, 3] }],
+  };
+  assert.deepEqual(keptChoice(was, now, { kind: "paper", index: 1 }), { kind: "paper", index: 3 });
+  assert.deepEqual(keptChoice(was, now, { kind: "edge", index: 0 }), { kind: "edge", index: 1 });
+  assert.deepEqual(keptChoice(was, now, { kind: "field", index: 0 }), { kind: "field", index: 1 });
+  assert.equal(keptChoice(was, now, { kind: "mark", index: 0 }), null);
 });

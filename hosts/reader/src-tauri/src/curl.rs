@@ -128,7 +128,7 @@ impl Started {
 }
 
 /// The HTTP status `curl` ends its output with (0: no answer).
-fn status(stdout: &[u8]) -> u16 {
+pub fn status(stdout: &[u8]) -> u16 {
     String::from_utf8_lossy(stdout)
         .lines()
         .next_back()

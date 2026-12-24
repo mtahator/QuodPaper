@@ -14,6 +14,7 @@ use ep_connections_core::ports::Tables;
 use ep_connections_core::{card, explain, own};
 use ep_inference_client::{Ask, PromptAsset};
 use ep_inference_contract::{Models, Runs, Sensitivity};
+use futures::{StreamExt, TryStreamExt};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -138,7 +139,7 @@ impl Connections {
                 .servers
                 .iter()
                 .find_map(|s| s.models.first().map(|x| format!("{}/{x}", s.id)));
-            (m.routes.get("connections"), offered)
+            (m.routes.get("digest"), offered)
         });
         if first.is_none()
             && server
@@ -350,23 +351,36 @@ impl Connections {
         let mut parts = Vec::new();
         let mut dropped = 0;
         let mut model = String::new();
+        let mut windows = Vec::new();
         for (title, text) in &sections {
             for w in card::windows(text) {
                 let question = ask("card", card::user(title), w.to_owned(), card::SCHEMA)?;
-                let r = self.model.text(cx, question).await?;
-                model.clone_from(&r.model);
-                let a: CardAnswer =
-                    serde_json::from_str(&r.content).unwrap_or(CardAnswer { lines: vec![] });
-                let (kept, d) = card::check(
-                    a.lines
-                        .into_iter()
-                        .map(|l| (l.field, l.value, l.quote))
-                        .collect(),
-                    w,
-                );
-                dropped += d;
-                parts.push(kept);
+                windows.push((w.to_owned(), question));
             }
+        }
+        // All at once on a server elsewhere, one after the other on this computer.
+        let most = self.model.at_once(cx, "connections").await;
+        let answers: Vec<_> = futures::stream::iter(windows)
+            .map(|(w, question)| async move {
+                let r = self.model.text(cx, question).await?;
+                Ok::<_, CommandError>((w, r))
+            })
+            .buffered(most)
+            .try_collect()
+            .await?;
+        for (w, r) in answers {
+            model.clone_from(&r.model);
+            let a: CardAnswer =
+                serde_json::from_str(&r.content).unwrap_or(CardAnswer { lines: vec![] });
+            let (kept, d) = card::check(
+                a.lines
+                    .into_iter()
+                    .map(|l| (l.field, l.value, l.quote))
+                    .collect(),
+                &w,
+            );
+            dropped += d;
+            parts.push(kept);
         }
         let c = MethodCard {
             of: i.of.clone(),
@@ -380,9 +394,15 @@ impl Connections {
         Ok(c)
     }
 
-    /// Check an edge against its quotes and explain it (design §10.4, §16.8).
+    /// Check an edge against its quotes and explain it (design §10.4, §16.8). `ahead`: nobody
+    /// waits for it, so what a person asks goes first.
     #[allow(clippy::many_single_char_names)] // i, t, e, s, m: input, tables, edge, section, model
-    pub(crate) async fn explain(&self, cx: &Cx, i: &ExplainRequest) -> Result<Edge, CommandError> {
+    pub(crate) async fn explain(
+        &self,
+        cx: &Cx,
+        i: &ExplainRequest,
+        ahead: bool,
+    ) -> Result<Edge, CommandError> {
         let t = self.tables(cx).await?;
         let mut e = t.edge(&i.id).map_err(store_failed)?.ok_or_else(|| {
             CommandError::failed(errors::NOT_FOUND, format!("no connection {}", i.id))
@@ -410,7 +430,7 @@ impl Connections {
         }
         let sensitivity = self.model.of_papers(cx, &[e.a, e.b], &[], None).await;
         let _mark = self.model.mark(cx, sensitivity);
-        let question = ask("explain", user, data, explain::SCHEMA)?;
+        let question = ask("explain", user, data, explain::SCHEMA)?.background(ahead);
         let r = self.model.text(cx, question).await?;
         let verdict = match serde_json::from_str::<ExplainAnswer>(&r.content) {
             Ok(a) => explain::checked(&e, a.related, &a.sentence, &a.quotes),
@@ -435,7 +455,16 @@ impl Connections {
             }
         };
         keep_answer(&t, "explanation", &key, models, &kept)?;
-        t.put_edge(&e).map_err(store_failed)?;
+        // The links may have been made again meanwhile: only the same one takes the sentence.
+        let _one = self.work.lock().await;
+        if let Some(mut now) = t.edge(&e.id).map_err(store_failed)?
+            && now.kind == e.kind
+            && now.evidence == e.evidence
+        {
+            now.explanation.clone_from(&e.explanation);
+            now.explanation_dropped = e.explanation_dropped;
+            t.put_edge(&now).map_err(store_failed)?;
+        }
         Ok(e)
     }
 }

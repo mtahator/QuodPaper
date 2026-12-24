@@ -117,6 +117,8 @@ export interface Commands {
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Add a server that runs models; its key goes to the key store */
   "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
+  /** How many questions of a kind are worth asking at the same time */
+  "inference.at_once": { input: T.LlmAtOnceRequest; output: T.LlmAtOnce };
   /** Check once that a model of a server answers, and which settings it takes */
   "inference.check_server_model": { input: T.LlmCheckServerModel; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */
@@ -171,6 +173,8 @@ export interface Commands {
   "knowledge.fetch_fulltext": { input: T.FetchFulltext; output: T.Fetched };
   /** Ask the library: papers it can be in, and the nearest places */
   "knowledge.find": { input: T.FindRequest; output: T.FindResult };
+  /** Look a work up by its DOI in scholarly sources */
+  "knowledge.find_work": { input: T.FindWork; output: T.FoundWork };
   /** Delete entries of what AI said or what changed */
   "knowledge.forget": { input: T.ForgetProvenance; output: null };
   /** The digest of a paper */

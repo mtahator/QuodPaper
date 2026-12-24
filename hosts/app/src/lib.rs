@@ -270,10 +270,13 @@ impl Builder {
         );
         knowledge.register(&bus)?;
 
+        let mut connections = None;
         if !self.library_only {
             ep_understanding::Understanding::new().register(&bus)?;
             // Knowledge packs live in the app's data folder, shared by all projects.
-            ep_connections::Connections::for_projects(dirs.data().join("packs")).register(&bus)?;
+            let c = ep_connections::Connections::for_projects(dirs.data().join("packs"));
+            c.register(&bus)?;
+            connections = Some(c);
             // Tools over papers, above the other engines (docs/design/harness-2026-12-22.md).
             ep_orchestration::Orchestration::new().register(&bus)?;
             let publishing = ep_publishing::Publishing::new();
@@ -290,6 +293,7 @@ impl Builder {
             document,
             inference,
             knowledge,
+            connections,
             models_dir,
             model_dirs,
         })
@@ -370,6 +374,9 @@ pub struct App {
     pub inference: Option<Arc<Inference>>,
     /// Passages, chat and summaries (a host that lives on calls `listen`).
     pub knowledge: Arc<Knowledge>,
+    /// The map and the links between papers; none with [`Builder::library_only`] (a host that lives
+    /// on runs `prepare_ahead`).
+    pub connections: Option<Arc<ep_connections::Connections>>,
     /// Where downloaded models are kept.
     pub models_dir: PathBuf,
     /// Every folder with page models (bundled first).

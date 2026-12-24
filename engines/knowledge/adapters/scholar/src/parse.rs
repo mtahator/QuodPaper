@@ -63,6 +63,20 @@ pub fn openalex(v: &Value) -> Option<Work> {
                 .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
         })
     });
+    let mut copies = vec![];
+    for u in v["locations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["is_oa"].as_bool() == Some(true))
+        .filter_map(|l| s(&l["pdf_url"]))
+    {
+        if !copies.contains(&u) {
+            copies.push(u);
+        }
+    }
+    let pdf = pdf.or_else(|| copies.first().cloned());
+    copies.retain(|c| Some(c) != pdf.as_ref());
     Some(with_doi(Work {
         ids,
         title,
@@ -72,6 +86,7 @@ pub fn openalex(v: &Value) -> Option<Work> {
         r#abstract: inverted_abstract(&v["abstract_inverted_index"]),
         links: WorkLinks {
             pdf,
+            copies,
             doi: None,
             page: s(&v["primary_location"]["landing_page_url"]).or_else(|| s(&v["id"])),
         },
@@ -160,8 +175,8 @@ pub fn s2(v: &Value) -> Option<Work> {
         open_access: pdf.is_some() || v["isOpenAccess"].as_bool().unwrap_or(false),
         links: WorkLinks {
             pdf,
-            doi: None,
             page: s(&v["url"]),
+            ..WorkLinks::default()
         },
         cited_by: count(&v["citationCount"]),
         sources: vec![ScholarName::SemanticScholar],
@@ -232,8 +247,8 @@ pub fn crossref(v: &Value) -> Option<Work> {
         open_access: open,
         links: WorkLinks {
             pdf: if open { pdf } else { None },
-            doi: None,
             page: s(&v["URL"]),
+            ..WorkLinks::default()
         },
         cited_by: count(&v["is-referenced-by-count"]),
         sources: vec![ScholarName::Crossref],
@@ -297,6 +312,7 @@ pub fn europepmc(v: &Value) -> Option<Work> {
         open_access: v["isOpenAccess"].as_str() == Some("Y"),
         links: WorkLinks {
             pdf,
+            copies: vec![],
             doi: None,
             page: s(&v["pmid"]).map(|p| format!("https://europepmc.org/article/MED/{p}")),
         },
@@ -480,7 +496,14 @@ pub fn merge(mut first: Work, second: Work) -> Work {
     first.venue = first.venue.or(second.venue);
     first.year = first.year.or(second.year);
     first.r#abstract = first.r#abstract.or(second.r#abstract);
-    first.links.pdf = first.links.pdf.or(second.links.pdf);
+    let more = second.links.pdf.into_iter().chain(second.links.copies);
+    for copy in more {
+        if first.links.pdf.is_none() {
+            first.links.pdf = Some(copy);
+        } else if first.links.pdf.as_ref() != Some(&copy) && !first.links.copies.contains(&copy) {
+            first.links.copies.push(copy);
+        }
+    }
     first.links.doi = first.links.doi.or(second.links.doi);
     first.links.page = first.links.page.or(second.links.page);
     first.open_access |= second.open_access;

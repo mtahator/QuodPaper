@@ -9,7 +9,7 @@ import { createStore } from "solid-js/store";
 
 import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
-import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { bus, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
 import { type Download, percent } from "./downloads/queue";
@@ -47,7 +47,8 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { exportLibrary, focusLibrarySearch, setZoteroOpen } from "./shell/library-actions";
-import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
+import { FromWeb } from "./shell/FromWeb";
+import { KeymapSettings, Palette } from "./shell/Overlays";
 import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
@@ -56,7 +57,8 @@ import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
-import { Settings } from "./shell/Settings";
+import { Settings, setSettingsPage } from "./shell/Settings";
+import { modelChoices } from "./shell/model-choice";
 import { Setup, setupDone } from "./shell/Setup";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
@@ -269,22 +271,6 @@ export function App(): JSX.Element {
     }
   }
   const addPdfs = async (): Promise<void> => importAndOpen(await pickPdfs(t("library.add")));
-
-  // Open a PDF from a web address (P1.M2.SH.7): download, add with the address kept, open.
-  async function openUrl(url: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      const path = await downloadPdf(url);
-      const paper = await importPdf(path, url);
-      await refresh();
-      openTab(paper);
-    } catch (e) {
-      report(e);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   // Find hits: give each open tab the hits in its paper; bring the active hit's tab forward.
   const showHits = (hits: Hit[], active: number | null): void => {
@@ -576,7 +562,11 @@ export function App(): JSX.Element {
         ...(s?.waiting === "battery" ? [{ label: t("brain.anyway"), icon: "sparkles" as const, run: () => void makeDigests({ full: true, papers: [...digests().values()].filter((d) => !d.ready && !d.problem).map((d) => d.paper) }).catch(report) }] : []),
         { label: s?.running ? t("brain.pause") : t("summary.go_on"), icon: "brain", run: () => void (s?.running ? stopDigests() : setUnderstandOn(true)) },
         { label: t("ask.title"), icon: "sparkles", run: () => (setAskOpen(true), setShowLibrary(true)) },
-        { label: t("settings.title"), icon: "settings", run: () => setSettings(true) },
+        // Which model reads the papers, as in the chat: what is being read goes on with it at once.
+        { separator: true },
+        { heading: t("brain.model") },
+        ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
+        { label: t("chat.model_settings"), icon: "settings", run: () => (setSettingsPage("llm"), setSettings(true)) },
       ],
       at,
     );
@@ -1082,7 +1072,7 @@ export function App(): JSX.Element {
               {(s) => (
                 <button type="button" class="ep-status-item understanding" data-tone="muted" aria-label={t("brain.menu")} onClick={(e) => understandMenu(e.currentTarget.getBoundingClientRect())}>
                   <Icon name="brain" size={14} />
-                  <span>{s().waiting === "battery" ? t("brain.battery") : t("brain.status", { n: s().done, total: s().total })}</span>
+                  <span>{s().waiting === "battery" ? t("brain.battery") : `${t("brain.status", { n: s().done, total: s().total })}${s().step ? ` · ${t("brain.sections", { step: s().step ?? "" })}` : ""}`}</span>
                 </button>
               )}
             </Show>
@@ -1172,12 +1162,12 @@ export function App(): JSX.Element {
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>
       <Show when={urlPrompt()}>
-        <Prompt
-          message={t("library.open_url")}
-          placeholder="https://"
-          onAnswer={(url) => {
+        <FromWeb
+          onClose={() => setUrlPrompt(false)}
+          onPaper={(p) => {
             setUrlPrompt(false);
-            if (url) void openUrl(url);
+            openTab(p);
+            void refresh();
           }}
         />
       </Show>

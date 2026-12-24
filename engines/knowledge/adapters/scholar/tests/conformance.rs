@@ -380,8 +380,9 @@ async fn answers_are_cached_and_sources_asked_no_faster_than_they_allow() {
     let u = url::arxiv_id("2111.12066");
     let t0 = tokio::time::Instant::now();
     assert!(s.get(ScholarName::Arxiv, &u).await.unwrap().is_some());
+    // No answer is recorded for this one.
     assert!(
-        s.get(ScholarName::Arxiv, &url::arxiv_id("1706.03762"))
+        s.get(ScholarName::Arxiv, &url::arxiv_id("0000.00000"))
             .await
             .unwrap()
             .is_none()

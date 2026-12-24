@@ -2,9 +2,15 @@
 //! open a link in the browser, open or print a paper with the user's usual app, and PDFs given
 //! to the app on the command line or by a second launch (double-click in Explorer).
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use ep_bus::{Bus, Envelope};
+use ep_text::{ids, webpage};
 use ep_types::Hash;
+use serde::Serialize;
+use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
 use crate::{AppState, curl};
@@ -90,46 +96,131 @@ pub fn downloads_dir() -> PathBuf {
     std::env::temp_dir().join("quodpaper-downloads")
 }
 
+/// Why nothing was downloaded: `kind` is what the window has words for.
+#[derive(Debug, Serialize)]
+pub struct NoDownload {
+    /// `air_gapped`, `bad_address`, `not_pdf`, `refused`, `missing`, `no_answer`, `too_large` or `failed`.
+    kind: &'static str,
+    /// The same with its details.
+    message: String,
+}
+
+impl NoDownload {
+    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+
+    /// From how `curl` ended.
+    fn from_curl(out: &std::process::Output) -> Self {
+        let kind = match (curl::status(&out.stdout), out.status.code()) {
+            (_, Some(63)) => "too_large",
+            (_, Some(28)) | (0, _) => "no_answer",
+            (401 | 402 | 403 | 429, _) => "refused",
+            (404 | 410, _) => "missing",
+            _ => "failed",
+        };
+        Self::new(kind, curl::why(out))
+    }
+}
+
+impl From<String> for NoDownload {
+    fn from(why: String) -> Self {
+        Self::new("failed", why)
+    }
+}
+
+/// Most of a page that is read for the PDF it names.
+const PAGE: u64 = 4 << 20;
+
 /// Download a PDF from a web address the user gave (P1.M2.SH.7) with the system `curl`
-/// (http and https only, at most 200 MB, 2 minutes). Returns the downloaded file's path; the
-/// window then adds it to the library with the address kept as its source.
+/// (http and https only, at most 200 MB, 2 minutes). An address of a paper's page leads to the
+/// PDF that page names. Returns the downloaded file's path; the window then adds it to the library
+/// with the address kept as its source. While the app is air-gapped nothing is asked.
 #[tauri::command]
-pub async fn download_pdf(state: State<'_, AppState>, url: String) -> Result<String, String> {
-    let url = url.trim().to_string();
+pub async fn download_pdf(state: State<'_, AppState>, url: String) -> Result<String, NoDownload> {
+    let bus = state.bus.clone();
+    if air_gapped(&bus).await {
+        return Err(NoDownload::new(
+            "air_gapped",
+            "the app is air-gapped: nothing is downloaded",
+        ));
+    }
+    tauri::async_runtime::spawn_blocking(move || pdf_from(&bus, url.trim(), "=https,http"))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|file| file.display().to_string())
+}
+
+/// The person keeps the whole app off the network. Not known counts as yes.
+async fn air_gapped(bus: &Bus) -> bool {
+    bus.call(Envelope::new("knowledge.network_setting", Value::Null))
+        .await
+        .ok()
+        .and_then(|v| v.get("air_gapped").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+fn pdf_from(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDownload> {
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("https://") || lower.starts_with("http://"))
         || url.contains(char::is_whitespace)
     {
-        return Err("only http and https addresses can be opened".into());
+        return Err(NoDownload::new(
+            "bad_address",
+            "only http and https addresses can be opened",
+        ));
     }
+    let first = ids::arxiv_pdf(url).unwrap_or_else(|| url.to_string());
+    let file = download(bus, &first, protocols)?;
+    if webpage::is_pdf(&beginning(&file, 1024)) {
+        return Ok(file);
+    }
+    let page = beginning(&file, PAGE);
+    let _ = std::fs::remove_file(&file);
+    let not_pdf = || NoDownload::new("not_pdf", "the address leads to a page, not to a PDF");
+    let named = webpage::pdf_of(&String::from_utf8_lossy(&page), &first).ok_or_else(not_pdf)?;
+    let file = download(bus, &named, protocols)?;
+    if webpage::is_pdf(&beginning(&file, 1024)) {
+        return Ok(file);
+    }
+    let _ = std::fs::remove_file(&file);
+    Err(not_pdf())
+}
+
+/// The first `most` bytes of a file.
+fn beginning(file: &Path, most: u64) -> Vec<u8> {
+    let mut out = vec![];
+    if let Ok(f) = std::fs::File::open(file) {
+        let _ = f.take(most).read_to_end(&mut out);
+    }
+    out
+}
+
+/// Download `url` to a new file of the downloads folder.
+fn download(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDownload> {
     let dir = downloads_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let file = dir.join(format!("{nanos}.pdf"));
-    let target = file.clone();
-    let bus = state.bus.clone();
-    let out = tauri::async_runtime::spawn_blocking(move || {
-        curl::start(bus, "=https,http", &url, |cmd| {
-            cmd.args([
-                "--max-filesize",
-                "209715200",
-                "--max-time",
-                "120",
-                "--output",
-            ])
-            .arg(&target);
-        })?
-        .finish()
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    if !out.status.success() {
+    let file = dir.join(format!("{}.pdf", uuid::Uuid::new_v4()));
+    let out = curl::start(bus.clone(), protocols, url, |cmd| {
+        cmd.args([
+            "--max-filesize",
+            "209715200",
+            "--max-time",
+            "120",
+            "--output",
+        ])
+        .arg(&file);
+    })?
+    .finish()?;
+    if out.status.success() {
+        Ok(file)
+    } else {
         let _ = std::fs::remove_file(&file);
-        return Err(curl::why(&out));
+        Err(NoDownload::from_curl(&out))
     }
-    Ok(file.display().to_string())
 }
 
 /// Remove downloads left from an earlier run.
@@ -183,4 +274,78 @@ pub fn save_paper_copy(
     std::fs::copy(from, to)
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// A web server of this computer: `/paper` is a page that names `/file`, a PDF.
+    fn site() -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut ask = [0; 2048];
+                let n = c.read(&mut ask).unwrap_or(0);
+                let ask = String::from_utf8_lossy(&ask[..n]).to_string();
+                let (status, body) = match ask.split(' ').nth(1).unwrap_or_default() {
+                    "/file" => ("200 OK", "%PDF-1.4 a paper"),
+                    "/paper" => (
+                        "200 OK",
+                        "<html><meta name=\"citation_pdf_url\" content=\"/file\"></html>",
+                    ),
+                    "/login" => (
+                        "200 OK",
+                        "<html><meta name=\"citation_pdf_url\" content=\"/plain\"></html>",
+                    ),
+                    "/plain" => ("200 OK", "<html>A page</html>"),
+                    "/closed" => ("403 Forbidden", ""),
+                    _ => ("404 Not Found", ""),
+                };
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        at
+    }
+
+    #[test]
+    fn not_knowing_whether_the_app_is_air_gapped_counts_as_yes() {
+        let bus = Bus::default();
+        assert!(tauri::async_runtime::block_on(air_gapped(&bus)));
+    }
+
+    #[test]
+    fn a_paper_s_page_leads_to_its_pdf_and_a_failure_says_which() {
+        let bus = Arc::new(Bus::default());
+        let site = site();
+        let from = |path: &str| pdf_from(&bus, &format!("{site}{path}"), "=http");
+        if from("/file").is_err_and(|e| e.kind == "failed") {
+            return; // no curl here
+        }
+        for good in ["/file", "/paper"] {
+            let file = from(good).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), b"%PDF-1.4 a paper", "{good}");
+            std::fs::remove_file(file).unwrap();
+        }
+        for (path, kind) in [
+            ("/plain", "not_pdf"),
+            ("/login", "not_pdf"),
+            ("/closed", "refused"),
+            ("/gone", "missing"),
+        ] {
+            assert_eq!(from(path).unwrap_err().kind, kind, "{path}");
+        }
+        let bad = |url: &str| pdf_from(&bus, url, "=http").unwrap_err().kind;
+        assert_eq!(bad("file:///c:/a.pdf"), "bad_address");
+        assert_eq!(bad("https://a b"), "bad_address");
+        assert_eq!(bad("http://127.0.0.1:9/a.pdf"), "no_answer");
+    }
 }

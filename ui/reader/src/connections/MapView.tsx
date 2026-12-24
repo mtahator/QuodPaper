@@ -9,14 +9,14 @@
 import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import { AS_TEXT, Button, Icon, IconButton, Segmented, kept, oneOf, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
+import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
-import { bus } from "../host";
+import { bus, onBusEvent } from "../host";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
 import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { explain, kindLabel, strength } from "./state";
-import { FITTED, type Pt, hull, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
+import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
 import { failureOf, needsModel } from "../shell/engine-call";
 import { why } from "../shell/NoModel";
 
@@ -69,17 +69,46 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   };
   const [reading, setReading] = createSignal(false);
   const [readFailed, setReadFailed] = createSignal("");
+  const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
+  /** Papers that belong on this map and are not on it. */
+  const missing = createMemo((): string[] => {
+    const m = map();
+    if (!m) return [];
+    if (props.all !== true && props.ids.length > 0) return m.not_profiled;
+    const on = new Set(m.papers.map((p) => p.paper));
+    return (library() ?? []).map((p) => p.id).filter((id) => !on.has(id));
+  });
   const readMissing = async (): Promise<void> => {
     setReading(true);
+    setProgress(null);
     setReadFailed("");
     try {
-      await bus("connections.profile_library", { papers: map()?.not_profiled ?? [], force: false });
-      setVersion((v) => v + 1);
+      await bus("connections.profile_library", { papers: missing(), force: false });
     } catch (e) {
       setReadFailed(why(failureOf(e)));
     } finally {
       setReading(false);
     }
+  };
+
+  // What the map lacks is read by itself, once for each paper (one without text stays out), and the
+  // map fills up as the engine makes the links again.
+  const tried = new Set<string>();
+  createEffect(() => {
+    if (reading() || !missing().some((id) => !tried.has(id))) return;
+    for (const id of missing()) tried.add(id);
+    void readMissing();
+  });
+  onMount(async () => {
+    const off = await onBusEvent("connections.", (e) => {
+      if (e.kind === "connections.changed") setVersion((v) => v + 1);
+      else if (e.kind === "connections.profiling" && reading()) setProgress(e.data as { done: number; total: number });
+    });
+    onCleanup(off);
+  });
+  const readingNote = (): string => {
+    const p = progress();
+    return p ? t("map.reading", { n: p.done, m: p.total }) : t("connections.finding");
   };
 
   const [mode, setModeSignal] = createSignal<Mode>(MODE.read());
@@ -366,11 +395,20 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     ctx.textBaseline = "alphabetic";
   };
 
-  // A new map starts fitted, with nothing chosen.
+  // A new map starts fitted, with nothing chosen. The same papers with more of them read keep the
+  // view and the choice.
+  let last: { ids: string; map: LibraryMap } | null = null;
   createEffect(() => {
-    map();
-    graph.setView(FITTED);
-    setPicked(null);
+    const m = map();
+    const ids = props.ids.join(" ");
+    if (m && last && last.ids === ids && last.map.papers.length > 0) {
+      const was = last.map;
+      setPicked((p) => p && keptChoice(was, m, p));
+    } else {
+      graph.setView(FITTED);
+      setPicked(null);
+    }
+    last = m ? { ids, map: m } : null;
   });
 
   const under = (x: number, y: number): Picked => {
@@ -433,9 +471,14 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
           </Show>
           <Segmented label={t("map.links")} value={links()} onChange={setLinks} options={[{ value: "strong", label: t("map.links_strong") }, { value: "all", label: t("map.links_all") }]} />
           <Segmented label={t("map.view")} value={mode()} onChange={setMode} options={[{ value: "flat", label: t("map.flat") }, { value: "depth", label: t("map.depth") }]} />
-          <Show when={(map()?.not_profiled.length ?? 0) > 0}>
-            <Button icon="network" disabled={reading()} onClick={() => void readMissing()}>
-              {reading() ? t("connections.finding") : (map()?.not_profiled.length ?? 0) === 1 ? t("map.read_missing_one") : t("map.read_missing", { n: map()?.not_profiled.length ?? 0 })}
+          <Show when={reading()}>
+            <span class="muted small" role="status">
+              {readingNote()}
+            </span>
+          </Show>
+          <Show when={!reading() && missing().length > 0}>
+            <Button icon="network" onClick={() => void readMissing()}>
+              {missing().length === 1 ? t("map.read_missing_one") : t("map.read_missing", { n: missing().length })}
             </Button>
           </Show>
         </div>
@@ -449,7 +492,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
             <p class="error map-empty" role="alert">{readFailed()}</p>
           </Show>
           <Show when={map() && map()?.papers.length === 0}>
-            <p class="muted map-empty">{t("map.empty")}</p>
+            <p class="muted map-empty">{reading() ? readingNote() : t("map.empty")}</p>
           </Show>
           <canvas
             ref={graph.ref}

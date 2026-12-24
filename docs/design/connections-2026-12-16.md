@@ -1597,3 +1597,32 @@ arXiv ids for all twenty; Discover finds citing works of the PINN paper. Core te
 "m.m" and "Estimated" are no names; a formula page is no method node; a method half the library
 uses links no pair by itself; a bibliography paragraph gives no mention; a lost ligature is made
 whole; inflected names are one name; the arXiv id, DOI and title of page 1 are read.
+
+## 21. The map made ahead, and in parallel (founder request, 2026-12-24)
+
+What was wrong: papers were profiled one after the other, also when the questions went to a
+server; nothing was read for the map before a person asked for it; and each link was explained
+only when it was chosen.
+
+1. **At the same time on a server.** `connections.profile_library` profiles up to 60 papers
+   together when their questions go to a server on another computer (`inference.at_once`). A paper
+   whose questions are answered on this computer (a local model, or a paper kept offline) is
+   profiled alone, as before. Two papers' text is read at a time and one paper's vectors are made
+   at a time, so this computer is not overrun. A paper's vectors are made while its question is out.
+   The windows of a method card go out together too.
+2. **Ahead, while papers are read.** The app's Connections engine listens to Knowledge
+   (`knowledge.digesting`, `knowledge.digested`). A paper read by a server is profiled at the same
+   time; one read by the local model, when its reading is done, so that the two never wait for each
+   other. When a full round of reading ends cleanly, papers read earlier but not yet profiled follow.
+   Pausing the reading, or waiting on battery, starts nothing new here. Knowledge still knows
+   nothing of Connections.
+3. **Links as papers arrive.** The links are made again while papers are still coming, at most every
+   five seconds and never more than about a tenth of the time, so an open map fills up.
+4. **Explanations ahead, on a server only.** When no paper is left, the three strongest links of each
+   paper are explained: one short request each, kept, never asked twice. A choice made by a person
+   is answered before these.
+5. **The map reads what it lacks by itself** when it opens, and says how far it is. A choice made on the
+   map stays chosen when papers are added.
+
+Never twice: one paper is profiled by one task at a time, and what is kept is used. An explanation
+is stored only on a link whose evidence is still the same.

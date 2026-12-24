@@ -17,7 +17,9 @@ ep-inference-contract = { path = "../../inference/contract" }
 ep-knowledge-contract = { path = "../../knowledge/contract" }
 ep-workspace-contract = { path = "../../workspace/contract" }
 ep-bus = { path = "../../../foundation/bus" }
+ep-types = { path = "../../../foundation/types" }
 ep-text = { path = "../../../foundation/text" }
+futures.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
