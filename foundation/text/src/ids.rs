@@ -63,6 +63,24 @@ pub fn arxiv(raw: &str) -> Option<String> {
     (new || old).then(|| a.to_owned())
 }
 
+/// The PDF of an address of arXiv that shows a paper's page (`/abs/`, `/html/`), of the same
+/// version; `None` for any other address.
+#[must_use]
+pub fn arxiv_pdf(address: &str) -> Option<String> {
+    let rest = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    if !matches!(host, "arxiv.org" | "www.arxiv.org" | "export.arxiv.org") {
+        return None;
+    }
+    let id = path
+        .strip_prefix("abs/")
+        .or_else(|| path.strip_prefix("html/"))?;
+    let id = id.split(['?', '#']).next()?.trim_end_matches('/');
+    arxiv(id).map(|_| format!("https://arxiv.org/pdf/{id}"))
+}
+
 /// `1711.10561v2` → `1711.10561`; a `v` inside a name (`solv-int/…`) is no version.
 fn without_version(a: &str) -> &str {
     match a.rsplit_once('v') {
@@ -119,6 +137,21 @@ mod tests {
             arxiv("https://arxiv.org/abs/math.GT/0309136").as_deref(),
             Some("math.gt/0309136")
         );
+        for (page, pdf) in [
+            ("https://arxiv.org/abs/1711.10561v1", "1711.10561v1"),
+            ("http://www.arxiv.org/html/1711.10561?x=1#S2", "1711.10561"),
+            ("https://arxiv.org/abs/solv-int/9901001", "solv-int/9901001"),
+        ] {
+            let pdf = format!("https://arxiv.org/pdf/{pdf}");
+            assert_eq!(arxiv_pdf(page), Some(pdf), "{page}");
+        }
+        for a in [
+            "https://arxiv.org/pdf/1711.10561",
+            "https://arxiv.org/list/cs/new",
+            "https://example.org/abs/1711.10561",
+        ] {
+            assert_eq!(arxiv_pdf(a), None, "{a}");
+        }
         for a in ["", "v2", "1711", "hep-th/1", "10.1000/abc"] {
             assert_eq!(arxiv(a), None, "{a}");
         }

@@ -24,7 +24,7 @@ use ep_inference_client::{Ask, Model, PromptAsset};
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, AtWork, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
-    DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest,
+    DigestRequest, DigestStatus, FetchFulltext, FindRequest, FindWork, IndexRequest, JudgeRequest,
     KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MeaningsRequest,
     NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest, Papers,
     PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch, ScopeRequest,
@@ -908,6 +908,12 @@ impl Knowledge {
             "Papers related to a work",
             Permission::scholarly(),
             |me, cx, i: WorkRequest| me.related(&cx, i).await
+        );
+        reg!(
+            cmd::FIND_WORK,
+            "Look a work up by its DOI in scholarly sources",
+            Permission::scholarly(),
+            |me, cx, i: FindWork| me.find_work(&cx, i).await
         );
         reg!(
             cmd::FETCH_FULLTEXT,

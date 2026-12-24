@@ -6,8 +6,11 @@ mod common;
 use std::sync::Arc;
 
 use common::{lib, no_model, root};
-use ep_knowledge_adapter_scholar::{Recorded, url};
-use ep_knowledge_contract::{NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work};
+use ep_knowledge_adapter_scholar::{Fetch, Recorded, Reply, url};
+use ep_knowledge_contract::{
+    FoundWork, NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work,
+};
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
@@ -150,6 +153,124 @@ async fn a_copy_is_fetched_only_when_it_is_open_access() {
     assert!(format!("{e:?}").contains("not_open_access"), "{e:?}");
     let missing = json!({ "work": { "title": "Gone", "links": { "pdf": "https://example.org/missing.pdf" }, "open_access": true } });
     assert!(l.call("knowledge.fetch_fulltext", missing).await.is_err());
+}
+
+/// A stand-in network: addresses and what they answer; anything else is not there.
+struct Web(Vec<(String, u16, Vec<u8>)>);
+impl Fetch for Web {
+    fn get<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Reply, String>> {
+        let (status, body) = self
+            .0
+            .iter()
+            .find(|(u, ..)| u == url)
+            .map_or((404, vec![]), |(_, s, b)| (*s, b.clone()));
+        Box::pin(async move { Ok(Reply { status, body }) })
+    }
+}
+
+#[tokio::test]
+async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
+    let Some(l) = lib(&[], no_model()).await else {
+        return;
+    };
+    let json = |url: String, v: Value| (url, 200, v.to_string().into_bytes());
+    let open = "10.1000/open.1";
+    let closed = "10.1000/closed.1";
+    let arxiv = "10.48550/arxiv.1706.03762";
+    let pdf = std::fs::read(root().join(common::REPORT)).unwrap();
+    let page = r#"<html><meta name="citation_pdf_url" content="/paper.pdf"></html>"#;
+    l.knowledge.use_scholar(
+        Arc::new(Web(vec![
+            json(
+                url::openalex_doi(open),
+                json!({
+                    "id": "https://openalex.org/W1", "title": "An open paper", "doi": open,
+                    "publication_year": 2020,
+                    "authorships": [{ "author": { "display_name": "Ada Writer" } }],
+                    "open_access": { "is_oa": true },
+                    "best_oa_location": { "pdf_url": "https://closed.example/a.pdf" },
+                    "locations": [
+                        { "is_oa": true, "pdf_url": "https://closed.example/a.pdf" },
+                        { "is_oa": false, "pdf_url": "https://paid.example/a.pdf" },
+                        { "is_oa": true, "pdf_url": "https://archive.example/paper" },
+                    ],
+                }),
+            ),
+            json(
+                url::openalex_doi(closed),
+                json!({ "id": "https://openalex.org/W2", "title": "A closed paper", "doi": closed, "open_access": { "is_oa": false } }),
+            ),
+            json(
+                url::openalex_doi(arxiv),
+                json!({ "id": "https://openalex.org/W3", "title": "Attention Is All You Need", "doi": arxiv,
+                    "locations": [{ "is_oa": true, "landing_page_url": "https://arxiv.org/abs/1706.03762" }] }),
+            ),
+            (url::crossref_doi("10.1000/down"), 500, vec![]),
+            // The publisher refuses programs; the archive's address is a page that names the PDF.
+            ("https://closed.example/a.pdf".into(), 403, vec![]),
+            ("https://archive.example/paper".into(), 200, page.into()),
+            ("https://archive.example/paper.pdf".into(), 200, pdf),
+        ])),
+        None,
+    );
+    let find = |doi: &str| {
+        let doi = doi.to_string();
+        l.call("knowledge.find_work", json!({ "doi": doi }))
+    };
+    let refused = format!("{:?}", find(open).await.unwrap_err());
+    assert!(refused.contains("network_off"), "{refused}");
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+
+    for spelled in [
+        "10.1000/OPEN.1",
+        "doi:10.1000/open.1",
+        "https://doi.org/10.1000/open.1",
+    ] {
+        let found: FoundWork = serde_json::from_value(find(spelled).await.unwrap()).unwrap();
+        assert_eq!(found.work.ids.doi.as_deref(), Some(open), "{spelled}");
+        assert_eq!(found.work.links.copies, ["https://archive.example/paper"]);
+        assert_eq!(found.in_library, None);
+    }
+    let found = find(open).await.unwrap();
+    let paper = l
+        .ok("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
+        .await["paper"]
+        .clone();
+    let kept = l.ok("workspace.get_paper", json!({ "id": paper })).await;
+    assert_eq!(kept["title"], "An open paper");
+    assert_eq!(kept["authors"], json!(["Ada Writer"]));
+    assert_eq!(kept["doi"], open);
+    assert!(kept["pages"].as_u64().is_some_and(|n| n > 0), "{kept}");
+    // Now it is known to be here.
+    assert_eq!(find(open).await.unwrap()["in_library"], paper);
+
+    // Closed: found, without a copy.
+    let found = find(closed).await.unwrap();
+    assert_eq!(found["work"]["title"], "A closed paper");
+    assert!(found["work"]["links"].get("pdf").is_none());
+    let e = l
+        .call("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
+        .await;
+    assert!(format!("{e:?}").contains("not_open_access"), "{e:?}");
+
+    // A preprint: arXiv's own copy.
+    let found = find(arxiv).await.unwrap();
+    assert_eq!(
+        found["work"]["links"]["pdf"],
+        "https://arxiv.org/pdf/1706.03762"
+    );
+    assert_eq!(found["work"]["open_access"], true);
+
+    for (doi, kind) in [
+        ("10.1000/nobody", "unknown_work"),
+        ("no doi", "unknown_work"),
+        // A source that did not answer may know it.
+        ("10.1000/down", "source_failed"),
+    ] {
+        let e = format!("{:?}", find(doi).await.unwrap_err());
+        assert!(e.contains(kind), "{doi}: {e}");
+    }
 }
 
 /// KNO.8: how many references of the fixture papers are known from the entry alone (offline), with

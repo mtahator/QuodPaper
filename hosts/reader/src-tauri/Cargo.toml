@@ -17,6 +17,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 ep-app = { path = "../../app" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-os = { path = "../../../foundation/os" }
+ep-text = { path = "../../../foundation/text" }
 ep-telemetry = { path = "../../../foundation/telemetry" }
 ep-types = { path = "../../../foundation/types" }
 ep-workspace = { path = "../../../engines/workspace/facade" }
@@ -27,6 +28,7 @@ tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-single-instance = "=2.5.5"
 parking_lot.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 anyhow.workspace = true

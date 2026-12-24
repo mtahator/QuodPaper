@@ -12,12 +12,12 @@ use ep_inference_contract::Sensitivity;
 use ep_knowledge_adapter_scholar::matching::{self, Printed};
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, parse};
 use ep_knowledge_contract::{
-    FetchFulltext, Fetched, NetworkEntry, NetworkSetting, PaperId, ReferenceEntry,
-    ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer, SensitivityRequest, Work,
-    WorkIds, WorkLinks, WorkRequest, errors, events,
+    FetchFulltext, Fetched, FindWork, FoundWork, NetworkEntry, NetworkSetting, PaperId,
+    ReferenceEntry, ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer,
+    SensitivityRequest, Work, WorkIds, WorkLinks, WorkRequest, errors, events,
 };
-use ep_text::ids;
-use ep_workspace_contract::{Paper, PaperDigest};
+use ep_text::{ids, webpage};
+use ep_workspace_contract::{Added, Paper, PaperDigest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -129,6 +129,7 @@ fn entry_work(r: &Reference) -> Work {
                 .url
                 .clone()
                 .or_else(|| arxiv.as_ref().map(|a| format!("https://arxiv.org/abs/{a}"))),
+            copies: vec![],
         },
         open_access: arxiv.is_some(),
         ids: WorkIds {
@@ -635,42 +636,103 @@ impl Knowledge {
             .map_err(|e| network_failed(&e))
     }
 
-    /// The open-access copy of a work, added to the library (a person's action).
+    /// A work by its DOI, with the paper of the library that has it.
     ///
     /// # Errors
-    /// No free copy; the network is not allowed; it could not be had or is not a PDF.
+    /// The network is not allowed; no source knows it; one could not be asked.
+    pub async fn find_work(&self, cx: &Cx, i: FindWork) -> Result<FoundWork, CommandError> {
+        let unknown = |why: String| CommandError::failed(errors::UNKNOWN_WORK, why);
+        let doi =
+            ids::doi(&i.doi).ok_or_else(|| unknown(format!("{} is not a DOI", i.doi.trim())))?;
+        let s = self.scholar(cx).await?;
+        // The DOI arXiv gives a preprint holds its id: Crossref does not know these.
+        let arxiv = doi.strip_prefix("10.48550/arxiv.").and_then(ids::arxiv);
+        let l = Lookup {
+            doi: Some(doi.clone()),
+            arxiv,
+            ..Lookup::default()
+        };
+        let mut work = s
+            .resolve(&l)
+            .await
+            .map_err(|e| network_failed(&e))?
+            .ok_or_else(|| unknown(format!("no source knows {doi}")))?;
+        // arXiv gives every paper it has to everyone.
+        if let Some(a) = &work.ids.arxiv {
+            let copy = format!("https://arxiv.org/pdf/{a}");
+            let links = &mut work.links;
+            if links.pdf.is_none() {
+                links.pdf = Some(copy);
+            } else if links.pdf.as_ref() != Some(&copy) && !links.copies.contains(&copy) {
+                links.copies.push(copy);
+            }
+            work.open_access = true;
+        }
+        let in_library = self
+            .all_papers(cx)
+            .await
+            .iter()
+            .find(|p| p.doi.as_deref().and_then(ids::doi).as_ref() == Some(&doi))
+            .map(|p| p.id);
+        Ok(FoundWork { work, in_library })
+    }
+
+    /// The open-access copy of a work, added to the library (a person's action) with what the
+    /// sources know of it. The copies known are tried in turn.
+    ///
+    /// # Errors
+    /// No free copy; the network is not allowed; none could be had or is a PDF.
     pub async fn fetch_fulltext(&self, cx: &Cx, i: FetchFulltext) -> Result<Fetched, CommandError> {
         let w = &i.work;
-        let Some(url) = w.links.pdf.clone().filter(|_| w.open_access) else {
+        let known: Vec<&String> = w
+            .links
+            .pdf
+            .iter()
+            .chain(&w.links.copies)
+            .filter(|_| w.open_access)
+            .collect();
+        if known.is_empty() {
             return Err(CommandError::failed(
                 errors::NOT_OPEN_ACCESS,
                 "no open-access copy is known",
             ));
-        };
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
+        }
+        let web: Vec<&String> = known
+            .into_iter()
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .collect();
+        if web.is_empty() {
             return Err(CommandError::failed(
                 errors::NOT_OPEN_ACCESS,
                 "the copy's address is not on the web",
             ));
         }
         let s = self.scholar(cx).await?;
-        let source = if url.contains("arxiv.org") {
-            ScholarName::Arxiv
-        } else if url.contains("europepmc.org") {
-            ScholarName::EuropePmc
-        } else {
-            *w.sources.first().unwrap_or(&ScholarName::OpenAlex)
-        };
-        let bytes = s
-            .download(source, &url)
-            .await
-            .map_err(|e| network_failed(&e))?;
-        if !bytes.starts_with(b"%PDF") {
-            return Err(CommandError::failed(
-                errors::NOT_OPEN_ACCESS,
-                "the copy is not a PDF",
-            ));
+        let mut why: Option<String> = None;
+        for url in web {
+            match download_pdf(&s, w, url).await {
+                Ok(bytes) => {
+                    let paper = self.add_copy(cx, w, url, &bytes).await?;
+                    return Ok(Fetched { paper });
+                }
+                // A place that refused may give it another time: said rather than "no PDF".
+                Err(e) => why = why.or(e),
+            }
         }
+        Err(match why {
+            Some(e) => network_failed(&e),
+            None => CommandError::failed(errors::NOT_OPEN_ACCESS, "the copy is not a PDF"),
+        })
+    }
+
+    /// Put a downloaded copy into the library with the details of its work.
+    async fn add_copy(
+        &self,
+        cx: &Cx,
+        w: &Work,
+        url: &str,
+        bytes: &[u8],
+    ) -> Result<PaperId, CommandError> {
         let dir = std::env::temp_dir().join("quodpaper-fetched");
         tokio::fs::create_dir_all(&dir)
             .await
@@ -688,10 +750,10 @@ impl Knowledge {
             .take(80)
             .collect();
         let path = dir.join(format!("{}.pdf", name.trim()));
-        tokio::fs::write(&path, &bytes)
+        tokio::fs::write(&path, bytes)
             .await
             .map_err(|e| CommandError::failed("io", e.to_string()))?;
-        let added: Result<serde_json::Value, _> = self
+        let added: Result<Added, _> = self
             .call(
                 cx,
                 "workspace.add_file",
@@ -700,9 +762,56 @@ impl Knowledge {
             .await;
         let _ = tokio::fs::remove_file(&path).await;
         let added = added?;
-        let paper: PaperId = serde_json::from_value(added["paper"]["id"].clone())
-            .map_err(|e| CommandError::failed("io", e.to_string()))?;
-        Ok(Fetched { paper })
+        let paper = added.paper.id;
+        // A paper that was here keeps its details: the person may have corrected them.
+        if !(added.already_present && added.paper.metadata_source.is_some()) {
+            // The number of pages, and what the sources left out, from the file itself.
+            let file: Value = self
+                .call(cx, "document.metadata", json!({ "file": added.paper.file }))
+                .await
+                .unwrap_or_default();
+            let title = (!w.title.trim().is_empty()).then(|| json!(w.title));
+            let authors = (!w.authors.is_empty()).then(|| json!(w.authors));
+            let doi = w.ids.doi.as_ref().map(|d| json!(d));
+            let or_file = |known: Option<Value>, key: &str| known.unwrap_or(file[key].clone());
+            let _: Paper = self
+                .call(
+                    cx,
+                    "workspace.set_paper_metadata",
+                    json!({
+                        "id": paper,
+                        "title": or_file(title, "title"),
+                        "authors": or_file(authors, "authors"),
+                        "doi": or_file(doi, "doi"),
+                        "pages": file["pages"],
+                        "source": "scholar",
+                    }),
+                )
+                .await?;
+        }
+        Ok(paper)
+    }
+}
+
+/// The PDF at `url`, or the one a paper's page there names. `Err(None)`: there is no PDF.
+async fn download_pdf(s: &Scholar, w: &Work, url: &str) -> Result<Vec<u8>, Option<String>> {
+    let source = if url.contains("arxiv.org") {
+        ScholarName::Arxiv
+    } else if url.contains("europepmc.org") {
+        ScholarName::EuropePmc
+    } else {
+        *w.sources.first().unwrap_or(&ScholarName::OpenAlex)
+    };
+    let bytes = s.download(source, url).await.map_err(Some)?;
+    if webpage::is_pdf(&bytes) {
+        return Ok(bytes);
+    }
+    let named = webpage::pdf_of(&String::from_utf8_lossy(&bytes), url).ok_or(None)?;
+    let bytes = s.download(source, &named).await.map_err(Some)?;
+    if webpage::is_pdf(&bytes) {
+        Ok(bytes)
+    } else {
+        Err(None)
     }
 }
 

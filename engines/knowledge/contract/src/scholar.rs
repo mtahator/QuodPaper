@@ -55,6 +55,9 @@ pub struct WorkLinks {
     /// An open-access PDF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<String>,
+    /// Other open-access PDFs of it, tried in turn when `pdf` cannot be had.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
     /// `https://doi.org/…`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doi: Option<String>,
@@ -160,10 +163,27 @@ pub struct WorkRequest {
     pub limit: Option<u32>,
 }
 
+/// Input of `knowledge.find_work`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindWork {
+    /// A DOI: `10.…/…`, `doi:…` or `https://doi.org/…`.
+    pub doi: String,
+}
+
+/// Output of `knowledge.find_work`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FoundWork {
+    /// What the sources know of it.
+    pub work: Work,
+    /// The paper of the library with this DOI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_library: Option<PaperId>,
+}
+
 /// Input of `knowledge.fetch_fulltext`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FetchFulltext {
-    /// The work; its open-access PDF is fetched.
+    /// The work; its open-access PDF is fetched, from the first place that gives it.
     pub work: Work,
 }
 
