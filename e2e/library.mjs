@@ -7,6 +7,7 @@
 // Zotero (plan C2): a collection of a sample Zotero data folder is imported through the sheet.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -93,6 +94,8 @@ await suite("library", async (t) => {
 
     // Remove with the Delete key, then Undo from the toast.
     await s.js(`[...document.querySelectorAll(".paper-cover")].find((c) => c.textContent.includes("Grinder manual")).focus()`);
+    // The rename lists the papers again, which can take the focus with it.
+    await s.until(`(() => { const c = [...document.querySelectorAll(".paper-cover")].find((x) => x.textContent.includes("Grinder manual")); if (c && c === document.activeElement) return true; c?.focus(); return null; })()`, 3000).catch(() => null);
     await key("Delete", "Delete", 46);
     const gone = await s.until(`document.querySelectorAll(".paper-cover").length === 1 ? true : null`, 5000).catch(() => null);
     const tabsAfter = await s.js(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((p) => p.length)`);
@@ -146,7 +149,16 @@ await suite("library", async (t) => {
     const typeInto = (label, text) =>
       s.js(`(() => { const r = [...document.querySelectorAll(".server-add label")].find((l) => l.textContent.startsWith(${JSON.stringify(label)})); const i = r.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
     await typeInto("Name", "University");
-    await typeInto("Address", "https://gpu.example.org");
+    // A server that answers: work goes only to a model that passed its check.
+    const gpu = createHttpServer((q, r) => {
+      q.resume();
+      q.on("end", () => {
+        r.writeHead(200, { "content-type": "text/event-stream" });
+        r.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "Hello" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((done) => gpu.listen(0, "127.0.0.1", done));
+    await typeInto("Address", `http://127.0.0.1:${gpu.address().port}`);
     await typeInto("Key", "e2e-secret-key");
     // The models to use, each with its work: one reads and chats, the other explains.
     const model = (i, text) =>
@@ -161,7 +173,9 @@ await suite("library", async (t) => {
     await work(1, "Explanations");
     await s.js(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).click()`);
     const added = await s.until(`document.querySelector(".server-row")?.textContent ?? null`, 5000).catch(() => null);
-    const routed = await s.until(`document.querySelector(".runs-routes") ? true : null`, 5000).catch(() => null);
+    const routed = await s.until(`document.querySelector(".runs-routes") ? true : null`, 10000).catch(() => null);
+    gpu.closeAllConnections();
+    gpu.close();
     const first = await call("inference.models", null);
     const sid = first.servers?.[0]?.id;
     check("server_models_and_their_work", !!routed && first.runs === "hybrid" && JSON.stringify(first.servers?.[0]?.models) === JSON.stringify(["moonshotai/kimi-k2", "anthropic/claude-opus-5.5"]) && first.routes?.reading === `${sid}/moonshotai/kimi-k2` && first.routes?.chat === `${sid}/moonshotai/kimi-k2` && first.routes?.explain === `${sid}/anthropic/claude-opus-5.5` && !first.routes?.notes, {

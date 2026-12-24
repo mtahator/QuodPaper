@@ -4,6 +4,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Unreleased
 
+## 0.2.0-alpha (2026-12-24)
+
 ### Added
 - From the web (Ctrl+Shift+O) takes a DOI as well as a web address. The paper is found through the
   scholarly sources, its free legal PDF is downloaded and added with its title and authors. When no
