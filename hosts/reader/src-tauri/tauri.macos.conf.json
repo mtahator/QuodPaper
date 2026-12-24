@@ -10,7 +10,9 @@
       "icons/128x128.png"
     ],
     "category": "Education",
+    "licenseFile": null,
     "resources": {
+      "../../../LICENSE": "licenses/QuodPaper-LICENSE.txt",
       "../../../.natives/llama-cpp-metal/llama-server": "llama-cpp-metal/llama-server",
       "../../../.natives/llama-cpp-metal/libllama-server-impl.dylib": "llama-cpp-metal/libllama-server-impl.dylib",
       "../../../.natives/llama-cpp-metal/libllama.0.dylib": "llama-cpp-metal/libllama.0.dylib",
