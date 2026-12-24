@@ -2,13 +2,15 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
-## Unreleased
+## 0.2.1-alpha (2026-12-24)
 
 ### Fixed
 - Printing is quick and shows the paper: the print dialog gets the PDF itself, with the chosen pages and
   annotations, instead of a picture of each page. Before, the dialog came after seconds, its preview
   stayed empty for longer, and some sheets were blank. On Linux the desktop's print dialog opens.
 - Printing with annotations no longer marks changes as saved in the PDF when they are not.
+- Linux: copying something the app has to prepare first (a reference, a figure) starts in the click, as
+  the system's web view asks; before, it could be refused.
 
 ## 0.2.0-alpha (2026-12-24)
 
