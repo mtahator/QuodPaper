@@ -91,7 +91,7 @@ static EQ_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// A caption label in text: (is a table, "Table 2", "2").
-fn caption_label(text: &str) -> Option<(bool, String, String)> {
+pub(super) fn caption_label(text: &str) -> Option<(bool, String, String)> {
     let c = CAPTION.captures(text.trim())?;
     // A caption is a label followed by caption text ("Table 1.1 Comparison of …", "Figure 2:
     // …"), not a sentence that starts with a label ("Table 1.1 provides …", "… see" / "Table
@@ -296,7 +296,7 @@ pub fn clean_math_text(t: &str) -> String {
             }
         })
         .collect();
-    let out = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let out = ep_text::squash(&kept);
     if out.chars().any(char::is_alphanumeric) {
         out
     } else {
@@ -734,26 +734,7 @@ fn merge_panels(objs: &mut Vec<DocObject>, lines: &[Line]) {
             o.parts = parts;
         }
         if is_figure {
-            o.panels = lines
-                .iter()
-                .filter(|l| {
-                    l.rect.x0 >= whole.x0 - 2.0
-                        && l.rect.x1 <= whole.x1 + 2.0
-                        && l.rect.y0 >= whole.y0 - 2.0
-                        && l.rect.y1 <= whole.y1 + 2.0
-                })
-                .filter_map(|l| {
-                    let t = l.text.trim().trim_start_matches('(').trim_end_matches(')');
-                    let mut cs = t.chars();
-                    match (cs.next(), cs.next()) {
-                        (Some(c), None) if c.is_ascii_alphabetic() => Some(Panel {
-                            letter: c.to_string(),
-                            rect: l.rect,
-                        }),
-                        _ => None,
-                    }
-                })
-                .collect();
+            o.panels = panels_in(lines, &whole);
         }
     }
     let mut i = 0;
@@ -761,6 +742,30 @@ fn merge_panels(objs: &mut Vec<DocObject>, lines: &[Line]) {
         i += 1;
         !gone[i - 1]
     });
+}
+
+/// The panel letters ("a", "(b)") printed on their own inside a figure.
+pub(super) fn panels_in(lines: &[Line], figure: &PageRect) -> Vec<Panel> {
+    lines
+        .iter()
+        .filter(|l| {
+            l.rect.x0 >= figure.x0 - 2.0
+                && l.rect.x1 <= figure.x1 + 2.0
+                && l.rect.y0 >= figure.y0 - 2.0
+                && l.rect.y1 <= figure.y1 + 2.0
+        })
+        .filter_map(|l| {
+            let t = l.text.trim().trim_start_matches('(').trim_end_matches(')');
+            let mut cs = t.chars();
+            match (cs.next(), cs.next()) {
+                (Some(c), None) if c.is_ascii_alphabetic() => Some(Panel {
+                    letter: c.to_string(),
+                    rect: l.rect,
+                }),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// Pictures that are not the paper's: unlabelled pictures in the top or bottom band of a page

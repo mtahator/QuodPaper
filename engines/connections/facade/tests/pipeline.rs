@@ -47,11 +47,29 @@ fn passage(paper: &str, n: u32, role: &str, title: &str, text: &str) -> Value {
 }
 
 /// What the fake engines answer, and what they were asked.
+#[allow(clippy::struct_excessive_bools)] // one switch per thing a test turns
 #[derive(Default)]
 struct World {
     network: bool,
     model: Option<String>,
     asked: Vec<String>,
+    /// A library of 201 papers, of which only the last has text.
+    many: bool,
+    /// The model says an edge is not shown by its quotes.
+    unrelated: bool,
+    /// The language models in the order they are tried.
+    order: Vec<String>,
+    /// The papers' text may leave this computer.
+    open: bool,
+    /// Where each model request said its text may go.
+    went: Vec<Value>,
+    /// What `document.paper_text` was asked.
+    read: Vec<Value>,
+    /// The models are on a server on another computer.
+    far: bool,
+    /// Model requests out now, and the most there were at the same time.
+    out: usize,
+    most: usize,
 }
 
 fn reg(
@@ -76,6 +94,10 @@ fn reg(
 }
 
 fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
+    engines(world, packs).0
+}
+
+fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<Connections>) {
     let bus = Arc::new(Bus::default());
     reg(&bus, "workspace.get_paper", |i| {
         let p = i["id"].as_str().unwrap().to_owned();
@@ -86,13 +108,35 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         };
         Ok(paper_json(&p, title))
     });
-    reg(&bus, "workspace.list_papers", |_| {
-        Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]))
+    let w = Arc::clone(&world);
+    reg(&bus, "workspace.list_papers", move |i| {
+        if !w.lock().many {
+            return Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]));
+        }
+        // As the workspace does: 200 unless asked for more.
+        let limit = usize::try_from(i["limit"].as_u64().unwrap_or(200).min(10_000)).unwrap();
+        let offset = usize::try_from(i["offset"].as_u64().unwrap_or(0)).unwrap();
+        let mut all: Vec<Value> = (0..200)
+            .map(|n| paper_json(&format!("00000000-0000-0000-0001-{n:012}"), "scan"))
+            .collect();
+        all.push(paper_json(HEAT, "b"));
+        Ok(json!(
+            all.into_iter().skip(offset).take(limit).collect::<Vec<_>>()
+        ))
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "inference.models", move |_| {
+        Ok(
+            json!({ "models": [], "folders": [], "order": w.lock().order, "own_order": false,
+            "keep_ready": false, "runtime": { "backend": "cpu" }, "runs": "local" }),
+        )
     });
     reg(&bus, "knowledge.index_paper", |_| Ok(json!({})));
     reg(&bus, "knowledge.passages", |i| {
         let p = i["paper"].as_str().unwrap();
-        Ok(if p == BEM {
+        Ok(if p != BEM && p != HEAT && p != NO_DOI {
+            json!([])
+        } else if p == BEM {
             json!([
                 passage(
                     p,
@@ -135,14 +179,17 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]),
         )
     });
-    reg(&bus, "document.text", |_| {
-        Err(CommandError::failed("bad_page", "none"))
+    let w = Arc::clone(&world);
+    reg(&bus, "document.paper_text", move |i| {
+        w.lock().read.push(i);
+        Err(CommandError::failed("unreadable", "none"))
     });
     reg(&bus, "document.contents", |_| {
         Err(CommandError::failed("no_object", "none"))
     });
-    reg(&bus, "knowledge.sensitivity", |_| {
-        Ok(json!({ "local_only": true }))
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.sensitivity", move |_| {
+        Ok(json!({ "local_only": !w.lock().open }))
     });
     let w = Arc::clone(&world);
     reg(&bus, "inference.embedder", move |_| {
@@ -155,9 +202,15 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         Err(CommandError::failed("no_embedding_model", "none"))
     });
     let w = Arc::clone(&world);
-    reg(&bus, "inference.complete", move |i| {
+    reg(&bus, "inference.at_once", move |i| {
+        let far = w.lock().far && i["sensitivity"] == json!("any");
+        Ok(json!({ "most": if far { 60 } else { 1 } }))
+    });
+    let w = Arc::clone(&world);
+    let answer = move |i: Value| -> Result<Value, CommandError> {
         let data = i["data"].as_str().unwrap_or("").to_owned();
         w.lock().asked.push(data.clone());
+        w.lock().went.push(i["sensitivity"].clone());
         // Recorded answers: a card with one good and one made-up quote; an explanation.
         let content = if i["messages"][0]["content"]
             .as_str()
@@ -172,6 +225,8 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
                 { "field": "core", "value": "a boundary integral equation", "quote": "turns the problem into a boundary integral" },
                 { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
             ] })
+        } else if w.lock().unrelated {
+            json!({ "explanation": "Not so.", "quotes": [1], "shown": false })
         } else {
             json!({ "explanation": "Both rest on Laplace's equation: A solves it with boundary elements, B as steady heat conduction.", "quotes": [1, 2], "shown": true })
         };
@@ -179,7 +234,31 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
             json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",
             "usage": { "prompt_tokens": 1, "completion_tokens": 1, "first_token_ms": 1, "total_ms": 1 } }),
         )
-    });
+    };
+    let answer = Arc::new(answer);
+    let w = Arc::clone(&world);
+    bus.register(
+        Spec {
+            name: "inference.complete",
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let (answer, w) = (Arc::clone(&answer), Arc::clone(&w));
+            async move {
+                {
+                    let mut w = w.lock();
+                    w.out += 1;
+                    w.most = w.most.max(w.out);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                w.lock().out -= 1;
+                answer(i)
+            }
+        },
+    )
+    .unwrap();
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.network_setting", move |_| {
         Ok(json!({ "allowed": w.lock().network, "air_gapped": false }))
@@ -239,10 +318,9 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
         )
     });
     let tables = Arc::new(MemoryTables::default());
-    Connections::new(tables, Arc::new(Library::new(packs)))
-        .register(&bus)
-        .unwrap();
-    bus
+    let connections = Connections::new(tables, Arc::new(Library::new(packs)));
+    connections.register(&bus).unwrap();
+    (bus, connections)
 }
 
 async fn call<T: serde::de::DeserializeOwned>(
@@ -711,4 +789,235 @@ async fn more_is_walked_from_one_work_and_added_and_every_link_says_what_it_is_a
         told,
         topics.links.iter().filter(|l| l.topic.is_some()).count()
     );
+}
+
+#[tokio::test]
+async fn a_library_larger_than_one_page_of_papers_is_profiled_whole() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().many = true;
+    let bus = engine(world, d.path());
+    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert_eq!(
+        infos.iter().map(|i| i.paper).collect::<Vec<_>>(),
+        [id(HEAT)],
+        "the 201st paper is read too"
+    );
+}
+
+#[tokio::test]
+async fn making_the_edges_again_keeps_why_an_explanation_was_dropped() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().unrelated = true;
+    let bus = engine(world, d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let said: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert!(said.explanation_dropped.is_some());
+    let _: ProfileInfo = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    let kept: Edge = call(&bus, cmd::EDGE, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(kept.explanation_dropped, said.explanation_dropped);
+}
+
+#[tokio::test]
+async fn an_answer_of_another_model_is_asked_again() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().order = vec!["small".into()];
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let of = json!({ "of": { "kind": "paper", "paper": BEM } });
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let edge = json!({ "id": g.edges[0].id });
+    let ask = async || {
+        let _: MethodCard = call(&bus, cmd::CARD, of.clone()).await.unwrap();
+        let _: Edge = call(&bus, cmd::EXPLAIN, edge.clone()).await.unwrap();
+        world.lock().asked.len()
+    };
+    let first = ask().await;
+    assert_eq!(ask().await, first, "kept for the same model");
+    world.lock().order = vec!["large".into()];
+    assert_eq!(ask().await, first + 2, "another model is asked anew");
+    world.lock().order = vec![];
+    assert_eq!(
+        ask().await,
+        first + 2,
+        "with no model the last answers stay"
+    );
+}
+
+#[tokio::test]
+async fn a_model_request_goes_no_further_than_the_papers_allow() {
+    for (open, to) in [(false, "local_only"), (true, "any")] {
+        let d = tempfile::tempdir().unwrap();
+        let world = Arc::new(Mutex::new(World::default()));
+        world.lock().open = open;
+        let bus = engine(Arc::clone(&world), d.path());
+        let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+        let of = json!({ "of": { "kind": "paper", "paper": BEM } });
+        let _: MethodCard = call(&bus, cmd::CARD, of).await.unwrap();
+        let went = world.lock().went.clone();
+        assert!(went.len() >= 3, "{went:?}");
+        assert!(went.iter().all(|s| s == to), "{went:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_paper_s_pages_are_read_in_one_call_and_it_is_profiled_without_them() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert_eq!(
+        infos.len(),
+        2,
+        "a failed reading loses only the equation lines"
+    );
+    let read = world.lock().read.clone();
+    assert_eq!(read.len(), 2, "once a paper");
+    assert!(
+        read.iter()
+            .all(|i| i["text_only"] == true && i["background"] == true),
+        "{read:?}"
+    );
+}
+
+/// Wait until this holds, for two seconds at most.
+async fn until(mut holds: impl AsyncFnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if holds().await {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    false
+}
+
+async fn profiled(bus: &Bus) -> u64 {
+    let s: Value = call(bus, cmd::STATUS, json!({})).await.unwrap();
+    s["profiled"].as_u64().unwrap()
+}
+
+#[tokio::test]
+async fn a_server_is_asked_about_all_papers_at_once_and_this_computer_about_one() {
+    for (far, open, most) in [(true, true, 2), (true, false, 1), (false, true, 1)] {
+        let d = tempfile::tempdir().unwrap();
+        let world = Arc::new(Mutex::new(World {
+            open,
+            far,
+            ..World::default()
+        }));
+        let bus = engine(Arc::clone(&world), d.path());
+        let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+        assert_eq!(
+            infos.iter().map(|i| i.paper).collect::<Vec<_>>(),
+            [id(BEM), id(HEAT)]
+        );
+        assert_eq!(world.lock().most, most, "far {far}, open {open}");
+    }
+}
+
+#[tokio::test]
+async fn links_are_explained_ahead_by_a_server_only_and_once() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        far: true,
+        open: true,
+        ..World::default()
+    }));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let explained = until(async || {
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        g.edges[0].explanation.is_some()
+    })
+    .await;
+    assert!(explained, "nobody asked for it");
+    let asked = world.lock().asked.len();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let _: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert_eq!(world.lock().asked.len(), asked, "choosing it asks nothing");
+
+    // On this computer nothing is explained before it is asked for.
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let asked = world.lock().asked.len();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(world.lock().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn papers_are_prepared_for_the_map_while_they_are_read() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        far: true,
+        open: true,
+        ..World::default()
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    let reading = |papers: &[&str], more: Value| {
+        let mut s = json!({ "running": true, "full": true, "done": 0, "total": 2,
+            "at_work": papers.iter().map(|p| json!({ "paper": p, "title": "t", "section": 1, "sections": 9 })).collect::<Vec<_>>() });
+        s.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        bus.events().publish("knowledge.digesting", s, 0);
+    };
+
+    // A server reads it: it is prepared at the same time.
+    reading(&[BEM], json!({}));
+    assert!(until(async || profiled(&bus).await == 1).await);
+
+    // The local model reads the next one: nothing until it is read.
+    world.lock().far = false;
+    reading(&[HEAT], json!({}));
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(profiled(&bus).await, 1);
+    // Paused: the papers left are not prepared either.
+    reading(
+        &[],
+        json!({ "running": false, "full": false, "stopped": true }),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(profiled(&bus).await, 1);
+    bus.events().publish(
+        "knowledge.digested",
+        json!({ "paper": HEAT, "level": "full" }),
+        0,
+    );
+    assert!(until(async || profiled(&bus).await == 2).await);
+    let linked = until(async || {
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        g.edges.len() == 1
+    })
+    .await;
+    assert!(linked, "the links are there before the map is opened");
+}
+
+#[tokio::test]
+async fn papers_read_earlier_are_prepared_when_a_round_of_reading_ends() {
+    let d = tempfile::tempdir().unwrap();
+    let (bus, connections) = engines(Arc::new(Mutex::new(World::default())), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    for running in [true, false] {
+        bus.events().publish(
+            "knowledge.digesting",
+            json!({ "running": running, "full": running, "done": 2, "total": 2 }),
+            0,
+        );
+    }
+    assert!(until(async || profiled(&bus).await == 2).await);
 }

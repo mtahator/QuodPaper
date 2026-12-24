@@ -3,10 +3,11 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, BusError, type ExplainDepth, type Explanation, type FigureSeen, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
+import { failureOf } from "../shell/engine-call";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -117,6 +118,23 @@ export async function offerServerModels(id: string, models: string[]): Promise<v
   await refreshLanguageModels();
 }
 
+/** The models being checked now, as `<server id>/<model>`. */
+const [checking, setChecking] = createSignal<ReadonlySet<string>>(new Set());
+export { checking };
+
+/** Check once that a model answers, and which settings it takes; false (with why, kept with the server) when it does not. */
+export async function checkServerModel(id: string, model: string): Promise<LlmModelCheck> {
+  const at = `${id}/${model}`;
+  setChecking(new Set([...checking(), at]));
+  try {
+    const s = await bus("inference.check_server_model", { id, model });
+    await refreshLanguageModels();
+    return s.checks?.[model] ?? { ok: false };
+  } finally {
+    setChecking(new Set([...checking()].filter((x) => x !== at)));
+  }
+}
+
 /** The last answer came from a server (status line): its name, or null when it came from here. */
 const [servedBy, setServedBy] = createSignal<string | null>(null);
 export { servedBy };
@@ -130,10 +148,9 @@ export const explainRunning = (): boolean => answering(card()?.phase ?? "done") 
 const patch = (id: string, change: Partial<ExplainCardState>): void => {
   setCard((c) => (c && c.id === id ? { ...c, ...change } : c));
 };
-const problem = (e: unknown): { kind: string; message: string } => {
-  const err = e instanceof BusError ? e.error : null;
-  return { kind: err?.code === "failed" ? err.kind : (err?.code ?? ""), message: String((e as Error).message ?? e) };
-};
+// The card keeps its own life (phases, the old text under a new call), so only how a call failed
+// is shared with `shell/engine-call`.
+const problem = failureOf;
 
 void onBusEvent("understanding.explaining", (e) => {
   const d = e.data as { id: string; phase: string; text: string };

@@ -13,10 +13,14 @@ ep-knowledge-core = { path = "../core" }
 ep-knowledge-adapter-tantivy = { path = "../adapters/tantivy" }
 ep-knowledge-adapter-scholar = { path = "../adapters/scholar" }
 ep-document-contract = { path = "../../document/contract" }
+ep-inference-client = { path = "../../inference/client" }
+ep-text = { path = "../../../foundation/text" }
 ep-inference-contract = { path = "../../inference/contract" }
 ep-workspace-contract = { path = "../../workspace/contract" }
 ep-bus = { path = "../../../foundation/bus" }
 ep-types = { path = "../../../foundation/types" }
+blake3.workspace = true
+futures.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -27,6 +31,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+ep-testkit = { path = "../../../testkit" }
 ep-document = { path = "../../document/facade" }
 ep-inference = { path = "../../inference/facade" }
 ep-workspace = { path = "../../workspace/facade" }

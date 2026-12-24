@@ -1,0 +1,163 @@
+/* Settings ------------------------------------------------------------------------------------ */
+/* Settings in pages (design §17.19): the list of pages on the left, one page beside it; on a
+   narrow sheet the list is a row of tabs on top. */
+.settings {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  container-type: inline-size;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.settings-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.settings-pages {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-page:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.settings-about {
+  margin: 0;
+}
+
+@container (max-width: 520px) {
+  .settings {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* The graphics card (design §17.19): where the model runs, said plainly. */
+.gpu-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.gpu-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.gpu-place {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.gpu-place > .ep-run-dot {
+  margin-top: 0.4em;
+}
+
+.settings section > .ep-button {
+  margin-top: var(--space-2);
+}
+
+.settings h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--control-h);
+}
+
+.settings-row + .settings-row {
+  margin-top: var(--space-2);
+}
+
+.settings-row .ep-input {
+  min-width: 0;
+  max-width: 60%;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.model-text {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.model-state {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}

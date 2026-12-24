@@ -105,6 +105,9 @@ pub enum BackendError {
     /// The runtime stopped answering or answered nonsense.
     #[error("the model runtime failed: {0}")]
     Failed(String),
+    /// The server has too much to do; the same question may be answered later.
+    #[error("the server is busy: {0}")]
+    Busy(String),
     /// The caller cancelled.
     #[error("cancelled")]
     Cancelled,

@@ -22,7 +22,7 @@ pub enum ChatMode {
 }
 
 /// Input of `knowledge.paper_chat`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChatRequest {
     /// The chat; a new one when missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +45,50 @@ pub struct ChatRequest {
     /// Send what is there while it is made (`knowledge.chatting`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// Found for this question before it is asked: evidence that comes first. Facts of other papers
+    /// than the chat's are left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ChatFact>,
+    /// What was done to find them; kept in the turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked: Vec<Looked>,
+}
+
+/// A tool used for a question before it was asked (`orchestration.chat`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Looked {
+    /// The tool.
+    pub tool: String,
+    /// What was asked of it.
+    pub query: String,
+    /// Facts found.
+    pub facts: u32,
+    /// Why it could not look: then 0 facts do not mean that there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The prompt (`name@version`) by which a model chose the tool; none when rules did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// The question only perhaps needed it ("at the same time"): that it could not look is no
+    /// sign that the answer misses something.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
+}
+
+/// Something found in a paper, given to a chat as evidence (`orchestration.chat`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChatFact {
+    /// The paper.
+    pub paper: PaperId,
+    /// 1-based page.
+    pub page: u32,
+    /// Where on the page.
+    pub quads: Vec<PageQuad>,
+    /// Words printed in the paper.
+    pub quote: String,
+    /// What was made of them: a value computed from a table's cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// How well an answer stands on the papers.
@@ -167,6 +211,9 @@ pub struct ChatTurn {
     pub cites: Vec<Cite>,
     /// Tools the model used.
     pub steps: Vec<Step>,
+    /// Tools used before it was asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked: Vec<Looked>,
     /// Outside sources, for `outside`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside: Vec<OutsideSource>,

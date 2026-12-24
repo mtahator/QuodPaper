@@ -34,6 +34,20 @@ expect = ["lumped parameter"]
 
 [[case]]
 paper = "arxiv-2111.12066v2.pdf"
+q = "How do PhysReg MLP and PhysNet compare with the plain MLP on the error for room temperature and the hidden state?"
+page = 9
+passage = "Comparison of MAEs for room temperature"
+expect = ["0.209", "1.413", "0.197", "0.385", "0.226", "0.436"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What errors do MLP, PhysReg MLP and PhysNet reach in Table 2?"
+page = 9
+passage = "Comparison of MAEs for room temperature"
+expect = ["0.209", "1.413", "0.197", "0.385", "0.226", "0.436"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
 q = "How much cost saving can MPC-based control give compared to rule-based control?"
 page = 2
 passage = "can lead to cost savings of about 20% compared to the existing rule-based control algorithms"

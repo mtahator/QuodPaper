@@ -259,6 +259,41 @@
         ],
         "type": "object"
       },
+      "LlmModelCheck": {
+        "description": "What the check of a server's model found, when it was set up.",
+        "properties": {
+          "error": {
+            "description": "Why it did not answer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaves_out": {
+            "default": [],
+            "description": "Settings it does not take (`temperature`, …): they are not sent to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ms": {
+            "default": 0,
+            "description": "How long the answer took.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "description": "It answered.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "LlmModelKind": {
         "description": "What a model file can be used for.",
         "oneOf": [
@@ -346,6 +381,14 @@
             "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
             "type": "string"
           },
+          "checks": {
+            "additionalProperties": {
+              "$ref": "#/$defs/LlmModelCheck"
+            },
+            "default": {},
+            "description": "What the last check of each model found; none for a model not checked yet.",
+            "type": "object"
+          },
           "has_key": {
             "default": false,
             "description": "A key is kept for it in the key store (the key itself is never shown).",
@@ -354,6 +397,11 @@
           "id": {
             "description": "Id.",
             "type": "string"
+          },
+          "key_until_closed": {
+            "default": false,
+            "description": "The system has no key store: the key was held in memory only, until the app closed.",
+            "type": "boolean"
           },
           "kind": {
             "$ref": "#/$defs/LlmServerKind",

@@ -15,13 +15,10 @@ use ep_knowledge::contract::{
     ChatMode, ChatTurn, Digest, DigestInfo, DigestStatus, FindResult, Kind, Level, Source,
     TurnStatus,
 };
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_workspace::Workspace;
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct Blobs(Arc<Workspace>);
 impl BlobAccess for Blobs {
@@ -45,9 +42,8 @@ static PDF: std::sync::OnceLock<Arc<dyn ep_document::Backend>> = std::sync::Once
 
 /// A library with these fixtures; `None` when `PDFium` is missing.
 async fn lib(files: &[&str], inference: Arc<Inference>) -> Option<Lib> {
-    let natives = root().join(".natives/pdfium/bin");
-    if !natives.exists() || files.iter().any(|f| !root().join(f).exists()) {
-        eprintln!("skipped: PDFium or a fixture is missing");
+    let natives = ep_testkit::pdfium()?;
+    if files.iter().any(|f| ep_testkit::file(f).is_none()) {
         return None;
     }
     PDF.get_or_init(|| ep_document::start_pdfium(&natives).unwrap());
@@ -411,6 +407,137 @@ async fn every_paper_is_understood_by_itself_and_nothing_is_made_twice() {
     l.ok("knowledge.digest_library", auto).await;
     ended(&l).await;
     assert_eq!(replay.seen().len(), asked, "it is ready already");
+}
+
+/// A server elsewhere that reads sections as `Replay` does, but takes a moment for each.
+struct Elsewhere {
+    replay: Replay,
+    now: AtomicUsize,
+    peak: AtomicUsize,
+    /// The next questions it fails, though it could answer them.
+    fails: AtomicUsize,
+}
+struct Far(Arc<Elsewhere>);
+impl ep_inference::InferenceBackend for Far {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        p: &'a Prepared,
+        on_token: ep_inference::OnToken<'a>,
+        cancelled: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        Box::pin(async move {
+            let s = &self.0;
+            let now = s.now.fetch_add(1, Ordering::SeqCst) + 1;
+            s.peak.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            s.now.fetch_sub(1, Ordering::SeqCst);
+            let fail = |n: usize| n.checked_sub(1);
+            if s.fails
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, fail)
+                .is_ok()
+            {
+                return Err(ep_inference::BackendError::Failed("broke off".into()));
+            }
+            s.replay.complete(p, on_token, cancelled).await
+        })
+    }
+}
+
+/// "API only" means the server, also for what is read by itself in the background; every section of
+/// every paper goes there together. A paper kept offline is read on this computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
+    let reads = || {
+        Replay::new()
+            .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
+            .on("digest.paper", paper_card())
+    };
+    let here = reads();
+    let far = Arc::new(Elsewhere {
+        replay: reads(),
+        now: AtomicUsize::new(0),
+        peak: AtomicUsize::new(0),
+        fails: AtomicUsize::new(2),
+    });
+    let inference = Inference::with_backend(Arc::new(here.clone()));
+    let f = far.clone();
+    inference.use_server_backends(Arc::new(
+        move |_: &ep_inference::contract::Server, _: &str| {
+            Arc::new(Far(f.clone())) as Arc<dyn ep_inference::InferenceBackend>
+        },
+    ));
+    let Some(l) = lib(&[MANUAL, REPORT], inference).await else {
+        return;
+    };
+    let s = l
+        .ok(
+            "inference.add_server",
+            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+        )
+        .await;
+    l.ok(
+        "inference.set_server_models",
+        json!({ "id": s["id"], "models": ["big-model"] }),
+    )
+    .await;
+    l.ok("inference.choose", json!({ "runs": "api" })).await;
+
+    let auto = json!({ "full": true, "auto": true });
+    l.ok("knowledge.digest_library", auto.clone()).await;
+    let mut together = 0;
+    loop {
+        let s: DigestStatus =
+            serde_json::from_value(l.ok("knowledge.digest_status", Value::Null).await).unwrap();
+        together = together.max(s.at_work.len());
+        if !s.running {
+            assert_eq!((s.done, s.total, s.error), (2, 2, None));
+            assert!(s.at_work.is_empty() && s.paper.is_none() && s.step.is_none());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(here.seen().is_empty(), "nothing was read on this computer");
+    assert_eq!(together, 2, "both papers at the same time");
+    let mut sections = 0;
+    for id in &l.ids {
+        let d: Digest =
+            serde_json::from_value(l.ok("knowledge.get_digest", json!({ "paper": id })).await)
+                .unwrap();
+        assert!(d.complete && !d.summary.is_empty());
+        sections += d
+            .sections
+            .iter()
+            .filter(|s| s.source != Source::None)
+            .count();
+    }
+    let peak = far.peak.load(Ordering::SeqCst);
+    assert!(peak > sections / 2, "{peak} of {sections} at the same time");
+
+    // Kept offline: read anew, and nothing of it leaves this computer.
+    l.ok(
+        "workspace.set_air_gap",
+        json!({ "paper": l.ids[1], "on": true }),
+    )
+    .await;
+    let sent = far.replay.seen().len();
+    l.ok(
+        "knowledge.digest_library",
+        json!({ "full": false, "papers": [l.ids[1]], "force": true }),
+    )
+    .await;
+    assert_eq!(ended(&l).await.error, None);
+    assert_eq!(far.replay.seen().len(), sent);
+    assert_ne!(here.seen().len(), 0);
 }
 
 #[tokio::test]

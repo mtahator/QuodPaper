@@ -26,13 +26,14 @@ fn text(paragraphs: Vec<TextParagraph>) -> PaperText {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     }
 }
 
 #[test]
 fn sentences_do_not_end_at_abbreviations() {
     let t = "We follow Smith et al. [3] here. See Eq. (4) and Fig. 2 for details. The end.";
-    let s: Vec<&str> = sentences(t).iter().map(|(a, b)| &t[*a..*b]).collect();
+    let s: Vec<&str> = sentences(t).into_iter().map(|r| &t[r]).collect();
     assert_eq!(
         s,
         [
@@ -358,6 +359,7 @@ fn a_journal_in_the_reference_list_is_no_method() {
         formulas: vec![],
         markers: vec![],
         references: vec![],
+        meanings: vec![],
     };
     let p = profile(&t, &[], &KnownNames::default(), 0);
     assert!(
@@ -449,5 +451,102 @@ fn a_name_that_goes_on_past_its_head_is_not_cut_there() {
         !p.mentions.iter().any(|m| m.key == "scientific machine"),
         "{:?}",
         p.mentions
+    );
+}
+
+#[test]
+fn learning_the_names_again_keeps_the_methods_the_paper_calls_its_own() {
+    let mut p = profile(&two_paragraphs(), &[], &KnownNames::default(), 0);
+    let said = crate::own::Said {
+        name: "boundary element method".into(),
+        quote: "Others have used the boundary element method for this.".into(),
+    };
+    assert_eq!(crate::own::merge(&mut p, &[said]), 1);
+    relearn(&mut p, &KnownNames::default());
+    let m = p
+        .mentions
+        .iter()
+        .find(|m| m.key == "boundary element method")
+        .expect("kept");
+    assert_eq!(m.role, ParagraphRole::Abstract);
+}
+
+fn two_paragraphs() -> PaperText {
+    let para = |n, role, text: &str| TextParagraph {
+        n,
+        role,
+        section: String::new(),
+        pages: [1, 1],
+        text: text.into(),
+    };
+    PaperText {
+        paper: paper(1),
+        title: Some("Heat in a thin plate".into()),
+        doi: None,
+        paragraphs: vec![
+            para(
+                0,
+                ParagraphRole::Introduction,
+                "Others have used the boundary element method for this.",
+            ),
+            para(1, ParagraphRole::Method, "The plate is meshed."),
+        ],
+        formulas: vec![],
+        markers: vec![],
+        references: vec![],
+        meanings: vec![],
+    }
+}
+
+#[test]
+fn old_arxiv_ids_and_every_doi_address_give_one_key_each() {
+    let entry = |index, doi: Option<&str>, arxiv: Option<&str>| {
+        ep_connections_contract::profile::TextReference {
+            index,
+            doi: doi.map(str::to_owned),
+            arxiv: arxiv.map(str::to_owned),
+            ..Default::default()
+        }
+    };
+    let text = PaperText {
+        references: vec![
+            entry(1, None, Some("solv-int/9701001")),
+            entry(2, None, Some("solv-int/9701002v3")),
+            entry(3, Some("http://doi.org/10.1000/A"), None),
+            entry(4, Some("https://dx.doi.org/10.1000/b,"), None),
+        ],
+        ..two_paragraphs()
+    };
+    let keys: Vec<String> = sources(&text).into_iter().map(|s| s.key).collect();
+    assert_eq!(
+        keys,
+        [
+            "arxiv:solv-int/9701001",
+            "arxiv:solv-int/9701002",
+            "doi:10.1000/a",
+            "doi:10.1000/b",
+        ]
+    );
+}
+
+#[test]
+fn a_method_is_found_by_its_abbreviation_alone_when_the_paper_means_it() {
+    let mut t = text(vec![TextParagraph {
+        n: 0,
+        role: ParagraphRole::Method,
+        section: "Method".into(),
+        pages: [2, 2],
+        text: "The MPC controller runs every minute. We tune the MPC by hand.".into(),
+    }]);
+    let known = KnownNames::new(["model predictive control"]);
+    assert!(mentions(&t, &known).is_empty(), "nothing tells it");
+    t.meanings = vec![("MPC".into(), "multi-party computation".into())];
+    assert!(mentions(&t, &known).is_empty(), "another meaning");
+    t.meanings = vec![("MPC".into(), "Model Predictive Control".into())];
+    let m = mentions(&t, &known);
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert_eq!(
+        (m[0].key.as_str(), m[0].count),
+        ("model predictive control", 2)
     );
 }

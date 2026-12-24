@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.14.0      Stability: experimental      Tier: T1
+Version: 0.16.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -26,18 +26,19 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `workspace.notes_version` | `{ paper, version }` → `PaperNotes` (the text of one earlier version, `modified_ms` when it was saved; `not_found` when it is no longer kept) | read |
 | `workspace.restore_notes` | `{ paper, version }` → `PaperNotes` (the old text as a new version) | create |
 | `workspace.set_paper_metadata` | `{ id, title?, authors?, doi?, pages?, source }` → `Paper` (also used to rename: `title`, `source: "user"`) | create |
-| `workspace.remove_paper` | `{ id }` → `null`: the paper leaves the library at once (lists no longer show it); it can be brought back with `restore_paper` until the library is next opened, when removed papers and their managed copies are deleted for good | create (undoable) |
+| `workspace.remove_paper` | `{ id }` → `null`: the paper leaves the library at once (lists and counts no longer show it); it can be brought back with `restore_paper`, or by adding its file again, until the library is next opened by a program while no other program has it open; then removed papers, their managed copies and their attachment rows are deleted for good | create (undoable) |
 | `workspace.restore_paper` | `{ id }` → `Paper`: undo of `remove_paper` | create |
 | `workspace.save_digest` | `{ paper, data }` → `null`: kept as `digests/<paper id>.json` in the library folder, next to the managed copy (at most 4 MB; made and read by the Knowledge engine; goes when the paper is purged) | create |
 | `workspace.get_digests` | `{ papers? }` → `[PaperDigest { paper, data }]` | read |
 | `workspace.save_figures` | `{ paper, data }` → `null`: what was seen in the paper's figures, kept as `figures/<paper id>.json` (as `save_digest`; made and read by the Understanding engine) | create |
 | `workspace.get_figures` | `{ papers? }` → `[PaperDigest { paper, data }]` | read |
 | `workspace.save_outline` / `get_outlines` | as `save_digest` / `get_digests`, kept as `outlines/<paper id>.json` (the AI outline and the file hash it was made from; written by the Knowledge engine) | create / read |
+| `workspace.save_meanings` / `get_meanings` | as `save_digest` / `get_digests`, kept as `meanings/<paper id>.json` (what a person said the paper's abbreviations stand for; written by the Knowledge engine) | create / read |
 | `workspace.save_references` / `get_references` | as `save_digest` / `get_digests`, kept as `references/<paper id>.json` (what is known of the paper's reference list; written by the Knowledge engine) | create / read |
 | `workspace.save_chat` | `{ id, papers, data }` → `null`: a chat with papers, kept as `chats/<id>.json` (`id`: letters, digits and `-`; at most 4 MB; `papers` its scope; stays when a paper is purged) | create |
 | `workspace.get_chats` | `{ ids?, paper? }` → `[KeptChat { id, papers, data }]` (all, those named, or those about a paper) | read |
 | `workspace.remove_chat` | `{ id }` → `null` (asked in the interface, as removing a paper) | create |
-| `workspace.add_provenance` | `Provenance { id, paper?, kind: question \| answer \| explanation \| summary \| annotation, at_ms, text, model?, assets: ["task@version"], sources: [SourceRef { paper?, page, quote }], edited? }` → `null`: one AI output or annotation change, kept as `provenance/<id>.json` in the library folder (`id`: letters, digits and `-`; text at most 20 000 characters) | create |
+| `workspace.add_provenance` | `Provenance { id, paper?, kind: question \| answer \| explanation \| summary \| annotation, at_ms, text, model?, assets: ["task@version"], sources: [SourceRef { paper?, page, quote }], chat?, edited? }` → `null`: one AI output or annotation change, kept as `provenance/<id>.json` in the library folder (`id`: letters, digits and `-`; text at most 20 000 characters) | create |
 | `workspace.provenance` | `{ paper?, limit? }` → `[Provenance]` (newest first; 500 when no limit) | read |
 | `workspace.edit_provenance` | `{ id, text }` → `Provenance` (the person's correction kept in `edited`, beside the original; an empty text takes it back) | create |
 | `workspace.forget_provenance` | `{ ids }` → `null` | destructive |
@@ -84,6 +85,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 - CSV and TSV files are kept in the store as they are (`text/csv`, `text/tab-separated-values`); the Reader reads them through `ep://blob`.
 - Other files are refused with `unsupported_file` (XLSX needs a reader that is not yet part of the app).
 - Attaching the same file to the same paper again changes nothing. Migration 10.
+- When a removed paper is deleted, its own attachment rows go with it. A row of another paper whose attached PDF was that paper stays, with no `as_paper`, and its file stays in the store; adding the same file again fills `as_paper` in.
 - Event `workspace.attachments_changed` (`{ paper }`).
 
 ### Zotero, read only (plan C2)
@@ -113,15 +115,18 @@ The same facts are appended to the project's event log; opening a project also m
 
 ## Guarantees
 1. The original file is never modified (tested: hash before = after).
-2. The same content is stored once; adding it again returns the existing paper with `already_present = true`.
+2. The same content is stored once; adding it again returns the existing paper with `already_present = true`. A removed paper is restored by it (recorded as `workspace.papers_restored`, said with `workspace.paper_added`).
 3. A library created, closed and reopened is identical (same `ProjectInfo`, same papers).
 4. A folder written by a newer app is refused with `bad_format` and left unchanged.
 5. Files are classified by content, never by name.
+6. While one program has a library open, another that opens it deletes nothing (`.open.lock` in the folder). A host that only reads (`Workspace::read_only`) writes nothing to the event log.
 
 ## Quality
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.16.0 (2026-12-23): `save_meanings` / `get_meanings` — what a person said a paper's abbreviations stand for, kept with it in `meanings/`.
+- 0.15.0 (2026-12-22): `Provenance.chat`, the chat a question or an answer belongs to; adding the file of a removed paper (`add_file`, `attach`, `zotero_import`, `add_to_project`) brings it back; deleting removed papers no longer fails when one has attachments, and waits while another program has the library open; restoring one or several papers both records and publishes `workspace.paper_added`; `ProjectInfo.papers` and `list_tags` leave removed papers out; `air_gap` also knows the earlier versions of a paper's file.
 - 0.14.0 (2026-12-14): `save_outline` / `get_outlines` — the AI outline kept with its paper in `outlines/`.
 - 0.13.0 (2026-12-13): `add_to_project` — copy papers with their details and tags into another project folder, which is not opened (P1.M7.BRG.1, plan C12).
 - 0.12.0 (2026-12-13): supplementary files — `attach`, `attachments`, `detach`, event `attachments_changed`; migration 10 (C7).

@@ -4,7 +4,7 @@
 // tools except the options in `state.ts`.
 
 import type { Annotation, PagePoint, PageRect } from "@quodpaper/bindings";
-import { t } from "@quodpaper/kit";
+import { t, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { Editor, PendingEditor } from "./Editor";
@@ -225,24 +225,7 @@ export function AnnotationLayer(props: LayerProps): JSX.Element {
   });
 
   // A drag is followed on the window, so it continues outside the page and over other layers.
-  const follow = (): void => {
-    const move = (e: PointerEvent): void => onMove(e);
-    const up = (e: PointerEvent): void => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      onUp(e);
-    };
-    const cancel = (): void => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      setDrag(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
-  };
+  const follow = (): void => void followPointer({ move: (e) => onMove(e), end: (e, cancelled) => (cancelled ? setDrag(null) : onUp(e)) });
 
   // ---- drawing tools -------------------------------------------------------------------------
   const onDown = (e: PointerEvent): void => {

@@ -13,21 +13,18 @@
 )]
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use ep_bus::{Bus, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_inference::Inference;
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use ep_understanding::Understanding;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 #[derive(Default)]
 struct Files(Mutex<HashMap<Hash, PathBuf>>);
@@ -92,7 +89,7 @@ async fn review_score() {
         eprintln!("skipped: EP_MODELS_DIR, EP_LLM_DIR or EP_INTEL_CACHE is not set");
         return;
     };
-    let pdfium = ep_document::start_pdfium(&root().join(".natives/pdfium/bin")).expect("pdfium");
+    let pdfium = ep_document::start_pdfium(&ep_testkit::pdfium().expect("PDFium")).expect("pdfium");
     let only = std::env::var("EP_INTEL_PAPER").ok();
     let mut goldens: Vec<PathBuf> = std::fs::read_dir(root().join("fixtures/golden/intel"))
         .unwrap()

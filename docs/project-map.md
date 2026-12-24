@@ -23,6 +23,11 @@ practice: command engine bug
 - Governing plan: `../ElectroPaper-Lab-Plan.md` (Draft 2.2); phases and milestone status: `../plans/phase-1-reader-mvp.md`.
 - Order of work: docs first (plan, contract, ADR, design note), then code, then tests.
 - Layers: `foundation/` → `engines/<name>/{contract,core,adapters,facade}` → `hosts/` → `ui/`. Engines know each other only through contracts, over the bus (`cargo xtask arch-check`).
+- The engines are composed on one bus in one place, `hosts/app` (`ep_app::App::builder`): the Reader, `ep` and `ep-mcp` say there what they need beyond the rest; tests give a data folder and a stand-in model.
+- `ep-mcp` (`hosts/mcp`) offers the plain reads of the Workspace and Document engines and the tools of #orchestration, never Zotero or host paths; it deletes and records nothing, and gives out nothing the person keeps offline (`hosts/mcp/src/offline.rs`).
+- best: a test composes the engines, and a reading host gets only the library ones — `test:every_engine_or_only_the_library_ones`
+- best: what is kept offline is not given to an agent — `test:what_is_kept_offline_is_not_given_to_an_agent`
+- best: an agent reading the library changes nothing another program keeps — `test:reading_changes_nothing_another_program_keeps`
 - UI rules are binding: `docs/design/design-language.md`. Interface language is English only until Phase 3.
 - Done: M1, M2, M3, MD, M4 (open M4 items in the plan). Running: M5 (#inference, #explain); from M6 already there: #knowledge (first slice).
 - Planned, Stage E (founder request 2026-12-16): the **Connections** engine — papers linked by equations (normal forms and reductions), methods under other names in other fields, problems, data and sources, each edge typed and explained on hover, from Wikipedia knowledge packs (Core ~5,000 pages, then field packs) and always the cited sources; design `docs/design/connections-2026-12-16.md`, steps E0–E12 in `docs/design/plan-2026-12-12-m6-m8.md` §8b. Its topic is `#connections`.
@@ -36,7 +41,8 @@ practice: test release
 - `cargo xtask fetch-natives <name…>` and `cargo xtask fetch-models` fill `.natives/`; `cargo xtask gen` writes schemas and TypeScript bindings; `cargo xtask arch-check` checks layering.
 - Lint is `-D warnings`, clippy pedantic, unsafe forbidden; also `cargo machete` and `cargo deny check`.
 - UI: `npm run build`/`lint` in `ui/`; design tokens only (a raw colour fails the lint).
-- End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; one `.mjs` per suite in `e2e/` (`lib.mjs` is shared).
+- End-to-end: `node e2e/<suite>.mjs <reader.exe> <scratch> <out>`; a suite is a file of `e2e/` that calls `suite()` (#harness).
+- Every check of a change: `cargo xtask check` (`--fast` while working), the one list (#harness).
 - Test runs of the app set `EP_DATA_DIR` (own data, no single-instance).
 - PDFs passed at launch open as papers (`hosts/reader/src-tauri/src/shell.rs`); each launch is logged with the files and the program that started the app (`foundation/os-windows/src/launch.rs`, `reader.jsonl`, message `launch`). The installer registers PDFs as `ElectroPaper.PDF` (the first working name, kept so the file type survives updates), a file type of its own (`tauri.conf.json`), not a shared "PDF document".
 - best: what started the app is in its log — `test:the_program_that_started_the_tests_is_found`
@@ -60,10 +66,10 @@ tags: event log, chain broken, hash, bus, command, event, hub, cancel, progress,
 connects: #inference #explain #search
 practice: command
 - A command is a typed handler (`foundation/bus/src/bus.rs`); partial results are hub events with the caller's id (`document.searching`, `inference.token`, `understanding.explaining`).
-- The window may call only what `hosts/reader/src-tauri/allowed-commands.json` lists. Forgetting it is the usual "works in tests, fails in the app".
+- The window may call only what `hosts/reader/src-tauri/allowed-commands.json` lists. Forgetting it is the usual "works in tests, fails in the app". `ui/reader/tests/allowed-commands.test.mjs` checks every command the window names.
 - A call can carry its own id so the window can cancel it (`bus_cancel`).
 - best: a cancelled call ends and says so — `test:cancel_stops_the_answer`
-- best: the event log survives any number and any damage; large inputs are kept by size and hash — `test:any_number_survives_being_written_and_read` `test:a_broken_log_is_kept_aside_and_work_goes_on` `test:large_inputs_are_recorded_by_size_and_hash`
+- best: the event log survives any number and any damage; large inputs are kept by size and hash — `test:any_number_survives_being_written_and_read` `test:two_programs_write_one_chain` `test:a_broken_log_is_kept_aside_and_work_goes_on` `test:large_inputs_are_recorded_by_size_and_hash`
 check: `cargo test -p ep-bus`
 
 ## #pdfium PDF engine and lanes
@@ -99,12 +105,16 @@ tags: text, analysis, preparation, stages, cache, single flight, persian, right-
 connects: #pdfium #search #ocr #labels #equations
 practice: fact longwork
 - One text extraction per page shared by search, preparation and the text layer; one analysis per file at a time (`engines/document/facade/src/intel.rs`).
+- A whole paper's text is one command, `document.paper_text` (`engines/document/facade/src/paper.rs`): every page as `document.text` gives it, its source (PDF, OCR, unread scan), furniture as ranges, section headings. Positions are characters. `PaperPage::body` is a page without its furniture, every position kept. Do not rebuild it page by page.
 - Stages: text → OCR → outline → objects → links → equations. "Prepared" is published before the slow equations stage too.
 - Bump `INTEL_IMPL` when results change, or old caches are served.
 - Right-to-left lines are read again from where their letters stand (`engines/document/core/src/rtl.rs`, ADR-003): PDFium gives most Persian words with their letters reversed, English inside them word by word from the right, both brackets as `)`, and ends a line around a raised citation. Anything that walks along a line (hit boxes, quads, the text layer) goes both ways.
 - Was wrong until 2026-12-17: Persian text came in PDFium's order, so find, copy, quotes and passages of Persian papers were garbled. Passages indexed before keep the old text until the paper is indexed again.
 - best: text is in reading order whatever its direction, with numbers, English and brackets inside — `test:right_to_left_text_is_read_in_logical_order` `test:numbers_and_english_in_a_persian_line_keep_their_order` `test:a_raised_citation_keeps_its_place_in_the_line` `test:persian_text_is_read_in_order_and_found`
 - best: text can be selected on a large book at once — `test:text_selectable`
+- best: a whole paper's text comes at once, with each page's source, furniture and the headings, and a new version once a page is recognised — `test:paper_text_gives_every_page_with_furniture_and_headings`
+- best: a damaged page loses only itself; a list made while a page is unread is not kept as the paper's — `test:one_damaged_page_does_not_lose_the_others` `test:a_page_that_fails_does_not_cut_the_symbols_short_for_good`
+- best: a file is answered the same however often it is read: a recognised page stays a scanned page, its objects are found again, a half-read formula is not kept, a broken preparation can run again — `test:a_scanned_page_stays_scanned_on_the_second_reading` `test:objects_are_found_again_once_a_page_was_recognised` `test:a_formula_read_in_part_is_not_kept` `test:a_preparation_that_broke_can_run_again`
 - best: documents that are not papers get nothing academic invented — `test:non_academic_documents`
 check: `cargo test -p ep-document --test intel` · `cargo test -p ep-document-core rtl` · `cargo test -p ep-document --test pdf`
 
@@ -118,6 +128,7 @@ practice: command longwork panel
 - best: hits arrive while the search runs — `test:find_streams`
 - best: limits cut hits, never counts — `test:limits_cut_hits_but_not_counts`
 - best: a hit is one box per line in either direction — `test:a_right_to_left_hit_is_one_rectangle_per_line`
+- best: a section filter holds from the first search on (no partial results before the headings are known) — `test:search_leaves_the_reference_list_out_when_asked`
 check: `cargo test -p ep-document-core search`
 
 ## #labels Captions, figure and table numbers
@@ -130,16 +141,20 @@ practice: fact
 check: `cargo test -p ep-document-core intel`
 
 ## #golden Measuring references, citations, mentions and boxes
-tags: golden, labels, intel-score, connections-score, precision, recall, citation styles, fixtures
+tags: golden, labels, eval, baseline, intel-score, connections-score, precision, recall, citation styles, fixtures
 connects: #text #labels #references #objects
 practice: fact test data
 - Hand-checked labels for four papers of four citation styles (numeric brackets, superscripts, author–year with year suffixes and corporate authors, the PDF's own links): `fixtures/golden/intel/*.toml`, papers listed in `fixtures/papers.toml`; two publishers refuse scripted downloads, so those two are copied by hand (`manual = true`).
-- `cargo xtask intel-score [--paper <name>]` runs `engines/document/facade/tests/intel_score.rs` and writes `target/intel-score.json`; set `EP_MODELS_DIR` for the layout model. Baseline and how the labels were made: `docs/design/review-2026-12-12-intel.md`.
+- `cargo xtask eval [<set>…]` (`xtask/src/eval/`) is the one way quality is measured: sets `intel`, `connections`, `chat`, `explain`, `judges`, a report per set in `target/eval/`, compared with `fixtures/golden/baseline/<set>.toml` when there is one (none is committed yet: the golden papers were not at hand). How to add a set: the top of `xtask/src/eval/mod.rs`.
+- `cargo xtask intel-score [--paper <name>]` (`eval intel`) runs `engines/document/facade/tests/intel_score.rs`, which writes the counts to `target/intel-score.json`; set `EP_MODELS_DIR` for the layout model. Baseline and how the labels were made: `docs/design/review-2026-12-12-intel.md`.
 - Rule: a change to references, citation markers, mentions or figure/table boxes reports the score before and after (plan-2026-12-12-m6-m8.md §4.3).
 - best: the scorer counts hits, misses and extras the same way for every measure — `test:the_scorer_counts_hits_misses_and_extras`
-- Connections (Stage E0): `fixtures/golden/connections/methods.toml` (one method under its names in other fields, with the relation: equivalent, special case, generalisation, variant) and `pairs.toml` (fixture papers with the expected edge type, pairs that must not connect, and the two cross-field pairs of the design: BEM for Laplace ↔ steady heat conduction, POD ↔ PCA). `cargo xtask connections-score` (`xtask/src/connections_score.rs`) reads the engine's `target/connections-methods.json` and `target/connections-pairs.json`; without them every golden item is a miss. Writes `target/connections-score.json`.
+- Connections (Stage E0): `fixtures/golden/connections/methods.toml` (one method under its names in other fields, with the relation: equivalent, special case, generalisation, variant) and `pairs.toml` (fixture papers with the expected edge type, pairs that must not connect, and the two cross-field pairs of the design: BEM for Laplace ↔ steady heat conduction, POD ↔ PCA). `cargo xtask eval connections` (`xtask/src/eval/connections.rs`) reads the engine's `target/connections-methods.json` and `target/connections-pairs.json` (written by `node e2e/connections-fixtures.mjs`); without them the set is not measured.
 - best: the connections golden sets name only known relations, edge types and fixture papers, and score as all misses without an engine — `test:connections_golden_sets_are_consistent` `test:connections_score_without_an_engine_is_all_misses` `test:connections_score_counts_relations_in_either_order` `test:connections_score_takes_the_strongest_edge_and_the_top_five`
-check: `cargo test -p ep-document --test intel_score` · `cargo xtask intel-score` · `cargo xtask connections-score`
+- best: nothing expected and nothing found is no score, not a perfect one — `test:nothing_expected_and_nothing_found_is_not_a_perfect_score`
+- best: a figure below its baseline fails the run; what was not measured fails it too and is never saved as a baseline — `test:a_figure_below_its_baseline_fails` `test:what_was_not_measured_is_said_and_not_saved` `test:a_set_that_was_not_measured_fails_the_command_unless_allowed`
+- best: a set that reads a test's summary lines is held to the lines that test prints — `test:the_tests_still_print_the_lines_that_are_read`
+check: `cargo test -p ep-document --test intel_score` · `cargo test -p xtask eval` · `cargo xtask eval`
 
 ## #links Citation markers, mentions and page furniture
 tags: citation marker, superscript, author year, et al, 2020a, corporate author, pdf link, mention, figure 3b, supplementary, extended data, appendix, theorem, running head, page number, furniture
@@ -154,12 +169,19 @@ practice: fact
 - best: raised small numbers are citations, units and affiliations are not — `test:raised_small_numbers_are_citations_but_units_and_affiliations_are_not`
 - best: the PDF's own links confirm and add markers — `test:the_pdfs_own_links_confirm_and_add_markers`
 - best: ranges, lists, panels and material outside the PDF — `test:ranges_lists_panels_and_material_outside_the_pdf`
+- best: "Table IV" and, where the paper numbers so, "Fig. 4-2" meet their captions; running heads mention nothing — `test:mentions_meet_roman_and_hyphenated_numbers_and_skip_running_heads`
+- Corrections made with the language model are the person's data: `document.sqlite`, table `correction` (`engines/document/facade/src/corrections.rs`), not the result cache.
+- best: corrections made together are all kept and outlive the cache — `test:corrections_made_together_are_all_kept_and_outlive_the_cache` `test:corrections_found_in_the_cache_are_taken_over_once`
 - best: end matter, year letters, organisations and broken DOIs — `test:end_matter_year_letters_organisations_and_broken_dois` `test:a_first_line_split_in_two_does_not_start_an_entry_below_it`
 - best: pictures of one figure join it, logos and running-head pictures are furniture, a table the model missed is taken from under its caption — `test:panels_join_their_figure_and_logos_are_furniture`
+- A caption and its figure on two pages (Nature prints a full-page figure after its caption): `engines/document/core/src/intel/facing.rs`, applied to the cached page objects by `page_objects` and `all_objects` in the facade; there too "Extended Data Fig. n" gets its label (number `EDn`).
+- best: a caption alone on its page takes the figure of the next page, else of the page before; a sentence or a figure with its own drawing takes none — `test:a_caption_finds_its_figure_on_the_next_page` `test:a_caption_finds_its_figure_on_the_page_before` `test:a_figure_over_its_caption_and_a_sentence_take_no_other_page`
+- best: Extended Data is found in the PDF, apart from supplementary figures — `test:an_extended_data_figure_has_its_label` `test:extended_data_is_kept_apart_from_supplementary_figures`
 - best: furniture is blanked in passages and offsets stay — `test:furniture_is_blanked_and_offsets_stay`
 - best: a mention naming several things shows them one at a time with arrows and ← / →, and says when one is not in this PDF (`ui/reader/src/intel/MentionPeek.tsx`, layout part `peek_range`) — `test:a mention steps through every thing it names, round at both ends` `test:the popover opens on the first thing in the paper; material outside it still gets an underline`
-- The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Assistant → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
+- The language model reviews links (plan A6): `understanding.review_links` in `engines/understanding/facade/src/links.rs` checks author–year, narrative and PDF-link markers (tasks `links.check`, `links.confirm`) and finds missed citations (`links.find`); corrections are Document link overrides (`document.set_link_overrides`), applied in `citation_markers` / `mentions`, undone with `document.clear_link_override`. Reader: `ui/reader/src/intel/review.ts` (runs after preparation; Settings → Chat → *Check links with the language model*), card footer in `Peek.tsx` (sparkles, reason, Undo / Keep), dashed underline when unsure.
 - best: a link changes only when the model says so twice; a missed citation is kept only when the sentence has the entry's surname and year — `test:a_wrong_link_confirmed_twice_changes_and_a_missed_citation_is_added` `test:agreement_keeps_the_link_and_a_disputed_one_is_only_marked_unsure`
+- best: a review stopped or failed midway keeps what it confirmed; "OK, but …" is not agreement — `test:a_confirmed_change_is_kept_when_a_later_question_fails` `test:an_ok_with_a_reservation_is_not_checked`
 - best: an entry the rules could not read is read by the model, keeping only fields found in the entry, and they fill only empty fields — `test:an_entry_the_rules_could_not_read_is_read_and_only_what_is_in_it_is_kept` `test:read_fields_fill_only_what_the_rules_left_empty`
 - best: a change must fit the name and year at the marker itself — `test:a_change_must_fit_the_words_at_the_marker_itself`; on the golden papers with the real model nothing gets worse — `test:review_score` (`cargo xtask intel-score --review`)
 - best: corrections change, add and doubt markers, and Undo brings back what the rules found — `test:corrections_change_add_and_doubt_markers_and_go_with_undo`
@@ -191,7 +213,11 @@ tags: model, download, settings, install, egret, group
 connects: #equations #ocr #inference #natives
 practice: file setting
 - Page models: `engines/document/facade/src/models.rs` (`group_of`; the host downloads and removes a whole group, pinned by SHA-256).
-- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the installer, changed in Settings.
+- Layout (Egret-medium) and LaTeX-OCR are optional: asked by the first-run setup, changed in Settings.
+- Every download uses the one `curl` of `hosts/reader/src-tauri/src/curl.rs`; when it is missing the app says how to install it.
+- Downloads can be stopped, continued and deleted: `hosts/reader/src-tauri/src/downloads.rs`, `ui/reader/src/downloads/` (`docs/design/first-run-setup.md`, Downloads).
+- best: a stopped download goes on from what is there, and only models in the app's own folder are deleted — `test:an_unfinished_model_is_found_with_what_is_here` `test:only_models_in_the_apps_own_folder_are_deleted`
+- best: downloads use this system's curl, and a missing one is explained — `test:downloads_use_this_system_s_curl` `test:a_missing_curl_says_how_to_get_it`
 - Language models: #inference.
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`
 check: `node e2e/intel.mjs <reader.exe> <scratch> <out>`
@@ -203,8 +229,12 @@ practice: file release
 - `natives.toml` pins URL and SHA-256; `xtask/src/natives.rs` unpacks; a `files` map copies chosen files out of a package.
 - ONNX Runtime comes from NuGet: its GitHub releases went offline on 2026-11-17.
 - `chrono` (through pdfium-render) is an accepted "unmaintained" advisory in `deny.toml`.
+- The Visual C++ runtime ships with the Windows app: `fetch-natives vc-runtime` copies it from Visual Studio, `cargo xtask package-check <installed folder>` refuses an app without it (`xtask/src/vc_runtime.rs`; design `docs/design/install-2026-12-22.md`).
+- `cargo xtask tools` packs `ep`, `ep-mcp` and PDFium for a release (`xtask/src/tools.rs`).
+- best: an installed app brings the runtime it names — `test:an_installed_app_brings_the_runtime_it_names` `test:the_newest_runtime_is_chosen_by_number`
+- best: the tools come with what they load — `test:the_tools_come_with_what_they_load`
 - best: operating system code stays in its adapters — `test:finds_cfg_and_std_os`
-check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan`
+check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime`
 
 ## #viewer Pages, previews, zoom, motion
 tags: viewer, scroll, zoom, pinch, touch, blur, preview, thumb, restore
@@ -212,9 +242,9 @@ connects: #pdfium #annotations #search #explain
 practice: page longwork fact
 - `ui/reader/src/viewer/Viewer.tsx`; previews ±40 pages in the background lane (`previews.ts`), two interactive and two background slots (`queue.ts`).
 - Blur only when flying over pages (speed over 100 ms and more than a page); none at rest.
-- Zoom keeps the point under the pointer; pinch on touchpad (Ctrl+wheel) and touch. Touch laptops are always supported (design language §17.8).
+- Zoom keeps the point under the pointer; pinch on touchpad (Ctrl+wheel) and touch. `ui/reader/src/viewer/zoom.ts` tells a pinch from Ctrl with a wheel and refuses the browser's zoom of the interface. The window must let the pinch through: `zoom_hotkeys_enabled` in `hosts/reader/src-tauri/src/main.rs`; until 2026-12-23 it was off and Windows dropped every touchpad pinch, which wheel events sent by a test do not show. Touch laptops are always supported (design language §17.8).
 - `.link-layer` must not take pointer events, or highlighting breaks. Restoring a place waits for the layout (`restoreTo`).
-- best: zoom keeps the point under the pointer — `test:wheel_zoom_at_pointer` `test:pinch_zoom_touchpad` `test:pinch_zoom_touch_screen`
+- best: zoom keeps the point under the pointer — `test:wheel_zoom_at_pointer` `test:pinch_zoom_touchpad` `test:pinch_zoom_touch_screen` `test:a_touchpad_pinch_follows_the_fingers` `test:the_window_lets_pinches_through`
 - best: blur only in flight — `test:motion_blur_only_in_flight`
 - best: nothing covers the text — `test:text_not_covered`
 - best: pages are kept by their number; scrolling, zooming and a new window size never make them anew — `test:a_selection_survives_scrolling`
@@ -280,16 +310,23 @@ practice: page popup dialog panel setting
 - Rules: design language §5.4 and §9.9; where they come from: `docs/design/review-2026-11-24-layout.md`.
 - One `Dialog` in `ui/kit/src/components.tsx`, sizes in `ui/kit/src/kit.css` (440, sheet 640); the body scrolls. Settings: `ui/reader/src/shell/Settings.tsx`.
 - The paper keeps 320 px; side panels give way in `ui/reader/src/shell/frame.ts`.
-- Focus mode (F11, `focusMode` in `ui/reader/src/shell/frame.ts`) marks the app root `focus-mode`, and `bar-shown` while its top bar is back at the top edge (`App.tsx`, `reader.css`). The root holds every part, so a class on it never shares a name with a part's class. Until 2026-12-17 the bar's class was `peek`, which made the whole window the hover card's `position: fixed` box: 0 px wide, and the page went blank.
+- Focus mode (F11, `focusMode` in `ui/reader/src/shell/frame.ts`) marks the app root `focus-mode`, and `bar-shown` while its top bar is back at the top edge (`App.tsx`, `styles/frame.css`). The root holds every part, so a class on it never shares a name with a part's class. Until 2026-12-17 the bar's class was `peek`, which made the whole window the hover card's `position: fixed` box: 0 px wide, and the page went blank.
 - `ui/kit/scripts/widths.mjs` refuses widths on content (`pnpm lint`); a new surface is added to its list.
 - best: the container owns the width, nothing spills — `test:nothing_spills_out_of_its_box`
 - best: no control is cut off, nothing leaves the window — `test:no_control_is_cut_off` `test:nothing_leaves_the_window`
 - best: controls do not touch — `test:controls_do_not_touch`
 - best: the paper keeps its room — `test:paper_keeps_room`
+- The window never moves, only what is inside it scrolls (design §17.20): `html, body` in `ui/kit/src/tokens.css` (`overflow: hidden; overscroll-behavior: none`), `.app` clips in `ui/reader/src/styles/frame.css`. Until 2026-12-23 Windows pulled the page past its end with a touchpad or a finger and the whole app moved. A mouse wheel and the touch of the DevTools protocol do not show it; a real touch does. In print the page is let go again (`folders.css`), or only one sheet comes out — `test:print_prints_the_chosen_pages`.
+- best: the page itself cannot be scrolled or pulled — `test:the_window_never_moves`
+- The top bar shows a paper's tools or the Library's (`App.tsx`; what the Library's do: `ui/reader/src/shell/library-actions.ts`); Notes and Chat are two buttons of one right panel (`toggleRightPanel` in `frame.ts`; kept as `notes` / `assistant`).
+- Tools without room fold into groups (design §17.21): `foldToFit` in `ui/kit/src/fold.ts` measures a row or column step by step, `FoldButton` in `components.tsx` is the folded group; the order is `barFolds` in `App.tsx` and `TOOL_GROUPS` in `annotations/ToolRail.tsx`. A test that clicks a tool at a small size goes through `tool()` in `e2e/layout.mjs`.
+- best: the Library shows only its own tools — `test:the_library_shows_only_its_tools`
+- best: Notes and Chat take each other's place — `test:notes_and_chat_take_each_others_place`
 - best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
-- Settings in pages (design §17.19): Appearance, Assistant, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
+- Settings in pages (design §17.19): Appearance, Chat, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
 - best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
+- best: no tool is cut off or has to be scrolled to; only as many groups fold as it takes — `test:every_tool_can_be_reached` `test:only_as_many_groups_fold_as_it_takes` `test:a_step_after_the_one_that_fits_is_not_built`
 check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/screens.mjs <reader.exe> <scratch> <out>`
 
 ## #print Printing
@@ -306,10 +343,13 @@ check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
 connects: #start #annotations
 practice: page data file
-- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened (`engines/workspace`).
+- `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened and no other program has it open (`purge_removed` in `engines/workspace/facade/src/lib.rs`, `holders.rs`).
 - Undo of a removal (and of a move or a sort) is offered 10 s in a toast that waits while it is pointed at or focused (`countdown` in `ui/kit/src/countdown.ts`, `showToast(text, action, ms)`); Ctrl+Z on the Library undoes the last change too, once (`libraryUndo` in `ui/reader/src/shell/undo-slot.ts`, the `annot.undo` action in `App.tsx`). Until 2026-12-17 every toast went after 5 s, even while pointed at, and Ctrl+Z did nothing there.
 - Adding PDFs (Add PDF, a drop, open-with, files waiting at start: `importAndOpen` in `App.tsx`) and attaching files (`attachFiles` in `ui/reader/src/intel/attachments.ts`) take each file on its own (`eachFile` in `ui/reader/src/shell/batch.ts`); the files that failed are named in one message with why (`whyNot` in `ui/reader/src/library.ts`). Until 2026-12-17 the first bad file stopped the rest, nothing opened, and the message was the engine's, with the full path.
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
+- best: deleting removed papers takes their attachments and leaves those of others — `test:a_removed_paper_with_attachments_is_deleted_and_others_keep_theirs`
+- best: adding the file of a removed paper brings it back — `test:adding_a_removed_paper_brings_it_back`
+- best: nothing is deleted while another program has the library open — `test:nothing_is_deleted_while_another_program_has_the_library_open`
 - best: each file of a batch is added on its own — `test:each_file_of_a_batch_is_added_on_its_own`
 - best: Undo waits while it is held and is done once, from the toast or Ctrl+Z — `test:a_toast_waits_while_it_is_held` `test:the_last_library_change_is_undone_once` `test:undo_stays_10_s_and_ctrl_z_undoes_a_removal`
 check: `cargo test -p ep-workspace` · `pnpm -r test` · `node e2e/library.mjs <reader.exe> <scratch> <out>`
@@ -327,14 +367,17 @@ practice: engine
 check: `cargo test -p ep-realization` · `node --test ui/reader/tests/embed.test.mjs` · `pnpm -C ui/reader typecheck` (the test host)
 
 ## #translate Translate selection (C12, P1.M7.UI.2)
-tags: translate, english, foreign language paper, selection, numbers check
+tags: translate, english, foreign language paper, language detection, selection, numbers check
 connects: #ai-outline
 practice: command panel
-- `understanding.translate` (`engines/understanding/facade/src/translate.rs`; understanding contract 0.9.0): the selection into English with the local model; English already comes back as it is; numbers of the selection missing from the translation are named (`engines/understanding/core/src/translate.rs`).
+- `understanding.translate` (`engines/understanding/facade/src/translate.rs`; understanding contract 0.10.0): the selection into English with the local model. The language is told by code, never by the model (`ep_text::language`, `foundation/text/src/language.rs`, about 70 languages, `whatlang`; a selection too short to tell from is read with its page); English already comes back as it is, without a model; an answer that is not English is asked for once more, then an error; numbers of the selection missing from the translation are named (`engines/understanding/core/src/translate.rs`).
 - UI: *Translate to English* in the selection bar and the right-click menu; a card by the selection (`ui/reader/src/intel/TranslateCard.tsx`).
 - best: numbers of the passage come back in its translation — `test:numbers_of_the_passage_come_back_in_its_translation`
 - best: a selection comes back in english with its numbers — `test:a_selection_comes_back_in_english_with_its_numbers`
-check: `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
+- best: english is told from every other language — `test:english_is_told_from_every_other_language`
+- best: what the model did not translate is never called english — `test:what_the_model_did_not_translate_is_never_called_english`
+- best: a few words are read with the language of their page — `test:a_few_words_are_read_with_the_language_of_their_page`
+check: `cargo test -p ep-text language` · `cargo test -p ep-understanding-core translate` · `cargo test -p ep-understanding --test translate` · `node e2e/intel.mjs …` (step `translate_selection`) · `node e2e/layout.mjs …` (part `translate_card`)
 
 ## #ai-outline AI outline and Quick Read (C12, P1.M7.UND.4–5, UI.3)
 tags: ai outline, extended contents, bullets per section, kept outline, quick read, chat mode, question, answers, approach, considerations, quotes
@@ -379,14 +422,16 @@ practice: engine
 check: `cargo test -p ep-publishing-core notes` · `cargo test -p ep-publishing --test library` (export_notes on a real PDF) · `node --test ui/reader/tests/file-names.test.mjs`
 
 ## #glossary Glossary of a paper (C12, P1.M7.UND.2)
-tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions
+tags: glossary, abbreviations, acronyms, defined terms, symbols, nomenclature, definitions, meanings, senses, correct a meaning
 connects: #methods-card #hover
 practice: engine
 - Code only: `engines/understanding/core/src/glossary.rs` (abbreviations by `abbreviations::defined`, "X is defined as", "we define X as"), `engines/understanding/facade/src/glossary.rs` (`understanding.glossary`, with the paper's symbols from `math_words`; understanding contract 0.8.0).
-- UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/SummarySheet.tsx`), each entry with its page.
+- UI: the *Glossary* part of the Summary sheet (`ui/reader/src/shell/GlossaryPart.tsx`), each entry with its page, where its meaning is from, and a field to correct an abbreviation.
+- What an abbreviation stands for in a paper (`docs/design/meanings-2026-12-23.md`): chosen in `foundation/text/src/meanings.rs` from the hand-checked list `senses.rs`, kept per paper by `engines/knowledge/facade/src/meanings.rs` (`knowledge.meanings`, `knowledge.set_meaning`), used by search, chat, explanations, the glossary, Connections and Discover. A new meaning goes into `senses.rs` with cue words that no other meaning shares.
 - best: abbreviations stand for the paper's own words — `test:abbreviations_stand_for_the_paper_s_own_words`
+- best: a paper's meaning comes before any list, a person's before the paper's, and none is better than a wrong one — `test:a_meaning_is_chosen_by_what_the_text_says` `test:each_paper_has_its_own_meaning_and_a_person_can_correct_it` `test:an_abbreviation_is_a_method_only_when_the_work_tells_it`
 - best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
-check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`)
+check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`) · `node e2e/meanings.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-knowledge --test meanings` · `cargo test -p ep-text meanings`
 
 ## #linux Linux (C11)
 tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
@@ -401,14 +446,18 @@ practice: engine
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
 - best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
 check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
-- Not yet: PDFium and llama.cpp for Linux are listed but not pinned (their hashes need the archives); the secret store on Linux (keys of model servers) is not wired.
+- Keys of model servers: `SecretStore` (`foundation/os-unix/src/secrets.rs`), the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2).
+- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
+- best: a key without a keyring is held in memory, never in a file — `test:without_a_keyring_a_key_is_held_until_the_app_closes`
+- best: a key is kept in a real keyring (CI starts one) — `test:a_key_is_kept_in_the_keyring`
+- best: a key that will not last is said so — `test:a_key_that_will_not_last_is_said_so`
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
 connects: #supplementary #matrix
 practice: engine
 - Engine: `engines/publishing/facade/src/library.rs` (`publishing.export_library`: unsaved annotations saved into the paper's PDF first, as Save into PDF does; then the PDFs, notes, marks and `.bib` written under names from BibTeX keys), the text files in `engines/publishing/core/src/library.rs` (publishing contract 0.2.0). The host gives the engine the stored files' paths (`Publishing::use_files`).
-- UI: *Export the library as files…* in the library tools, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
+- UI: *Export the library as files…* in the Library's top bar, *Export as files* for the papers chosen (`ui/reader/src/shell/LibraryView.tsx`).
 - best: the library as files comes back whole — `test:the_library_as_files_comes_back_whole`
 - best: place links in notes open the exported PDF — `test:place_links_in_notes_open_the_exported_pdf`
 check: `cargo test -p ep-publishing --test library` · `cargo test -p ep-publishing-core library` · `node e2e/library.mjs …` (step `library_as_files`)
@@ -452,6 +501,9 @@ practice: engine
 - Engine: `engines/document/core/src/intel/tables.rs` (merged header cells by the columns their words lie over, notes in the box and just under it, every cell checked against the page's text) and `intel/regression.rs` (stars, a coefficient with its error in one cell, model numbers as a header, kinds of rows); contract `Cell.span/stars/found`, `Table.kinds/notes/regression` (document contract 0.6.0, *Tables*).
 - Table answers: `engines/understanding/facade/src/tables.rs` `grid` — error rows are not entries; a merged heading names its columns.
 - UI: `ui/reader/src/intel/TableView.tsx` (merged headings, errors stay under their coefficient when sorting, notes, marked cells; *Copy as* / *Save as*), `intel/table-export.ts` (CSV, TSV, Markdown, LaTeX booktabs, pandas).
+- Entries over several lines: `engines/document/core/src/intel/wrapped.rs` (lines of an entry stand closer than rows; where they do not, a row starts where every column starts). A table printed sideways is turned first (`Turn` in `tables.rs`), its words made again from the letters.
+- best: an entry over several lines is one row, wherever its neighbours stand; numbers under numbers stay rows — `test:an_entry_over_several_lines_is_one_row` `test:an_entry_beside_the_middle_of_a_long_one_is_in_its_row` `test:rows_as_close_as_lines_start_where_every_column_starts` `test:numbers_under_numbers_stay_rows`
+- best: a table printed sideways reads as after turning the page — `test:a_table_printed_sideways_is_read_as_after_turning_the_page`
 - best: a regression table with errors below and a note — `test:a_regression_table_with_errors_below_and_a_note`
 - best: a regression table with errors in the same cell and notes under it — `test:a_regression_table_with_errors_in_the_same_cell_and_notes_under_it`
 - best: a header over column groups is one merged cell each — `test:a_header_over_column_groups_is_one_merged_cell_each`
@@ -555,7 +607,7 @@ check: `cargo test -p ep-knowledge-core -p ep-knowledge -p ep-workspace` · `nod
 tags: passage, chunk, chunking, index, tantivy, bm25, vector, embedding, hybrid, fusion, rrf, rerank, locate, quote, quads, hyphenation, recall, golden chat
 connects: #knowledge #search #text #selection
 practice: command engine data
-- Contract `engines/knowledge/CONTRACT.md` (*Passages*, *Indexes*, *Locating*), ADR-008. Pure: `engines/knowledge/core/src/passage.rs` (sentences → ~700-character passages, kinds), `locate.rs` (quote → characters → quads), `index.rs` (ports, exact f16 vectors), `fuse.rs` (reciprocal-rank fusion, re-rank, notation folding). Word index: `engines/knowledge/adapters/tantivy`. Store and commands: `engines/knowledge/facade/src/passages.rs`.
+- Contract `engines/knowledge/CONTRACT.md` (*Passages*, *Indexes*, *Locating*), ADR-008. Pure: `engines/knowledge/core/src/pages.rs` (sentences made whole over page ends; design `docs/design/smart-passages-2026-12-23.md`), `passage.rs` (sentences → ~700-character passages, kinds), `locate.rs` (quote → characters → quads), `index.rs` (ports, exact f16 vectors), `fuse.rs` (reciprocal-rank fusion, re-rank, notation folding). Word index: `engines/knowledge/adapters/tantivy`. Store and commands: `engines/knowledge/facade/src/passages.rs`.
 - The index is derived data under `index/` of the library folder (`text/`, `passages/<paper>.json`, `vectors/<model>/`), made after the quick digests and on the spot for a chat's papers; tantivy's writer lives only while writing, so two engines on one folder do not lock each other out.
 - Vectors only with an embedder (`Knowledge::use_embedder`); without one, search is by words and says `used_vectors: false`. Nothing is downloaded by itself.
 - Golden chat set: `fixtures/golden/chat/questions.toml` (P0.C.3).
@@ -582,16 +634,19 @@ practice: command engine ai page
 - best: passages get vectors from the embedding model of Inference; its failure leaves search by words — `test:the_embedding_model_of_inference_gives_vectors_and_its_failure_leaves_words` `test:golden_recall_by_words_and_by_meaning`
 - best: a closing "The paper does not say." after a real answer is dropped — `test:a_refusal_added_after_an_answer_is_dropped`
 - best: an answer cites only what it was shown; a sentence with a number its passage lacks is taken out — `test:an_answer_cites_what_it_was_shown_and_wrong_numbers_are_taken_out` `test:a_number_not_in_its_passage_is_taken_out`
+- best: a number about a table stands in the row and column it is said of; "not given" and "for all" are checked too, and the model corrects itself once (`foundation/text/src/tables.rs`) — `test:a_number_of_another_column_is_refuted` `test:a_value_in_the_table_is_not_missing` `test:a_bound_for_all_must_hold_for_all` `test:an_answer_about_a_table_agrees_with_its_cells` `test:an_answer_does_not_wait_for_the_list_of_all_tables`
+- best: a row that numbers the columns ("Layer 1 2 3") is the heading, and its columns are named "Layer 5", also "5 layers" — `test:a_row_that_numbers_the_columns_is_the_heading` `test:a_column_known_by_its_number_is_named`
 - best: symbols and abbreviations are looked for exactly, and the model may look again — `test:symbols_abbreviations_and_quotes_are_looked_for_exactly` `test:the_model_can_look_for_exact_words_before_it_answers`
 - best: what the papers do not say is said, never filled in — `test:what_the_papers_do_not_say_is_said_and_never_filled_in` `test:golden_answers_with_the_real_model`
 - best: chats are kept with the library, go on with their history, keep their scope — `test:chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed` `test:chats_and_references_are_kept_with_the_library`
 - best: without a model, the passages found are still given, marked unsupported — `test:without_a_model_the_passages_found_are_given_as_unsupported`
 - best: an answer is seen while it is made — `test:an_answer_is_seen_while_it_is_made`
-- Reader: the Assistant tab of the right panel (`ui/reader/src/assistant/ChatPanel.tsx`, state in `chat.ts`, design §17.14): scope menu (this paper, open papers, library), kept chats, streamed answer with Stop, `[n]` chips that open the page and mark the passage (`openCite` in `App.tsx`).
+- Reader: Chat in the right panel, with its own button in the top bar (`ui/reader/src/assistant/ChatPanel.tsx`, state in `chat.ts`, design §17.14): scope menu (this paper, open papers, library), kept chats, streamed answer with Stop, `[n]` chips that open the page and mark the passage (`openCite` in `App.tsx`).
 - best: a cite opens its page with the passage marked — `test:a_chip_marks_its_passage` `test:answer_cites_page_2`
 - best: Stop keeps what was said, marked stopped — `test:stop_keeps_the_answer_as_stopped`
 - best: when the papers cannot answer, outside sources are asked only when allowed and asked for, and the answer is labelled — `test:the_paper_cannot_answer_then_outside_sources_are_asked_only_when_allowed` `test:cannot_answer_then_outside_sources_labelled` (fall-back in `outside` of `engines/knowledge/facade/src/chat.rs`; recorded reply `fixtures/replay/scholar/openalex-search-quantum.json`)
-- Composer (design §17.18): one card — `+` (what to ask about), the pill of toggles (Web), the model's name, the round Send/Stop; keys follow Settings → Assistant → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
+- best: Stop keeps the question and what was said, wherever it lands — `test:a_stopped_question_is_kept` `test:a_question_stopped_while_the_tools_look_is_kept` `test:stop_keeps_the_answer_as_stopped`
+- Composer (design §17.18): one card — the way to answer, the Web toggle, the model's name, the round Send/Stop; keys follow Settings → Chat → Send with (`sendKey`, `sends` in `ui/kit/src/settings.ts`).
 - best: Ctrl+Enter adds a line and Enter sends, swapped by the setting; the box grows — `test:composer_ctrl_enter_new_line_enter_sends` `test:send_key_follows_the_setting`
 - Web (`ChatRequest.web`): Wikipedia, OpenAlex and Semantic Scholar beside the passages, numbered after them, cited as `WebSource` in the web colour (`web_texts` in `engines/knowledge/facade/src/chat.rs`; Wikipedia in `engines/knowledge/adapters/scholar/src/sources.rs` and `parse.rs`; recorded replies `fixtures/replay/scholar/*-pinn.json`).
 - best: the web is asked only with Web on and the network allowed, numbered after the passages and cited apart — `test:web_texts_are_numbered_after_the_passages_and_cited_apart` `test:wikipedia_gives_the_introduction_of_the_pages_found_in_search_order` `test:web_toggle_allows_the_network_and_turns_off` `test:web_answer_formatted_and_cites_the_web_apart`
@@ -604,7 +659,7 @@ practice: command engine ai page
 check: `cargo test -p ep-knowledge --test chat --test golden_chat --test outside --test web` · `EP_LLM_DIR=… cargo test -p ep-knowledge --test golden_chat -- --ignored --nocapture` · `node e2e/chat.mjs <reader.exe> <scratch> <out>`
 
 ## #references References and scholarly sources (M6)
-tags: references, bibliography, citation card, cite, doi, arxiv, openalex, semantic scholar, crossref, europe pmc, scholar, citing papers, related papers, open access, free copy, network, network log, replay
+tags: references, bibliography, citation card, cite, doi, arxiv, openalex, semantic scholar, crossref, europe pmc, scholar, citing papers, related papers, open access, free copy, download, web address, from the web, network, network log, replay
 connects: #knowledge #objects #models
 practice: command engine data page
 - Contract `engines/knowledge/CONTRACT.md` (*References*). Sources: `engines/knowledge/adapters/scholar` (`parse.rs` reads each source into one `Work`, `client.rs` the one client — rate limits, 7-day cache under `index/scholar/`, retries, log — `sources.rs` what is asked in which order, `http.rs` HTTPS with rustls). Engine: `engines/knowledge/facade/src/references.rs`. Kept with the paper as `references/<paper>.json` (`workspace.save_references`).
@@ -617,7 +672,11 @@ practice: command engine data page
 - best: one client: cache, rate limits, retries, a log of every request — `test:answers_are_cached_and_sources_asked_no_faster_than_they_allow` `test:a_failing_source_is_tried_again_then_given_up`
 - best: nothing is asked online until the person allows it — `test:references_are_known_offline_and_looked_up_only_when_allowed` `test:references_listed_offline_and_nothing_asked`
 - best: a copy is downloaded only by the person and only when it is open access — `test:a_copy_is_fetched_only_when_it_is_open_access`
+- From the web (Ctrl+Shift+O; design §17.22): `ui/reader/src/shell/FromWeb.tsx`, `from-web.ts` (address or DOI, which words for which failure). A DOI goes to `knowledge.find_work` and `knowledge.fetch_fulltext`; an address to the host's `download_pdf` (`hosts/reader/src-tauri/src/shell.rs`). What is a PDF and which PDF a page names: `foundation/text/src/webpage.rs`.
+- best: a paper is had by its DOI, with its details, from whichever open copy answers — `test:a_doi_is_found_and_its_open_copy_added_with_its_details` `test:a_doi_is_given_and_the_paper_opens` `test:a_paper_of_the_library_is_opened_by_its_doi`
+- best: the link of a paper's page leads to its PDF, a web page is never kept as one, and a failure says which — `test:a_paper_s_page_leads_to_its_pdf_and_a_failure_says_which` `test:a_page_names_its_pdf` `test:what_goes_wrong_is_said_in_the_dialog`
 - best: every request is visible in Settings — `test:settings_lists_every_request`
+- best: every request of the app is in the network log, also to remote models and downloads, also when it fails, and without a key — `test:requests_made_elsewhere_are_in_the_log_newest_first` `test:only_requests_to_other_computers_are_reported_also_when_they_fail` `test:a_download_that_fails_is_reported_too` `test:an_address_is_kept_without_what_could_be_a_secret`
 check: `cargo test -p ep-knowledge-adapter-scholar` · `cargo test -p ep-knowledge --test references` · `node e2e/references.mjs <reader.exe> <scratch> <out>`
 
 ## #cite Citing and reference files (C1)
@@ -650,26 +709,28 @@ tags: provenance, history, history panel, steps, branch, branches, marks, back t
 connects: #chat #explain #annotations #knowledge #library
 practice: command engine ai page
 - Contracts: `engines/knowledge/CONTRACT.md` (*Provenance*), `engines/workspace/CONTRACT.md` (`workspace.add_provenance` …). Store: `engines/workspace/facade/src/provenance.rs` (`provenance/<id>.json` in the library folder). Recording: `engines/knowledge/facade/src/provenance.rs` (chat turns from `finish` in `chat.rs`; `understanding.explained` and `document.annotations_changed` with `changes`, listened to from `register`).
-- Reader: `ui/reader/src/history/HistoryPanel.tsx` (left panel *History*; design `docs/design/history-2026-12-14.md`): *Edits* — the annotation history as steps, oldest first, the state highlighted, undone steps dimmed; a click shows the annotation (`goToPlace`), *Back to here* (`goToStep` in `annotations/state.ts`), marks, other branches (`history/tree.ts`: `lineOf`, `rowsOf`, `branchesAt`). *AI* — what AI said; a question or answer opens its chat (`openChat`, `openAssistant` in `shell/frame.ts`), an explanation or summary its page; corrected, never deleted from the panel (`knowledge.forget` stays for privacy).
+- Reader: `ui/reader/src/history/HistoryPanel.tsx` (left panel, opened by *History* in the top bar beside undo and redo; design `docs/design/history-2026-12-14.md`): *Edits* — the annotation history as steps, oldest first, the state highlighted, undone steps dimmed; a click shows the annotation (`goToPlace`), *Back to here* (`goToStep` in `annotations/state.ts`), marks, other branches (`history/tree.ts`: `lineOf`, `rowsOf`, `branchesAt`). *AI* — what AI said; a question or answer opens its chat (`openChat`, `openAssistant` in `shell/frame.ts`), an explanation or summary its page; corrected, never deleted from the panel (`knowledge.forget` stays for privacy).
 - Annotation tree: Document engine `engines/document/facade/src/annotations.rs` (migration 2: `annotation_step`, `annotation_head`, `annotation_left`, `annotation_mark`; `move_to` undoes up to the common ancestor and redoes down); `document.annotations_history`, `annotations_goto`, `annotations_mark` (document contract 0.7.0).
 - best: every AI output and annotation change is kept with model, prompts and sources, and can be corrected and deleted — `test:every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted`
 - best: the store lists newest first, keeps a correction beside the original, deletes only after approval — `test:provenance_is_kept_listed_newest_first_corrected_and_forgotten`
 - best: edits are a tree — going back and editing starts a branch, any step can be the state, Undo and Redo follow the branch left, steps can be marked, an older line migrates — `test:history_is_a_tree_with_branches_and_marks` · `test:an_older_history_becomes_a_line`
 - best: the line through the state and its branch points, pure — `test:the line runs from the paper as opened through the state to the end of its branch` · `test:rows say what is done, the state and what was undone, and where it branches` · `test:the other branches are listed by their end`
 - best: the person sees steps, goes back, branches, marks, and opens what AI said — `test:edits_are_steps_oldest_first` `test:a_step_shows_its_annotation` `test:back_then_on_makes_a_branch_and_nothing_is_lost` `test:a_step_is_marked` `test:ai_entries_apart_corrected_never_deleted` `test:a_question_opens_its_chat`
+- best: entries of one moment are all kept, and a question or answer names its chat (older entries are found by their words) — `test:entries_of_one_moment_have_their_own_ids` `test:every_ai_output_and_annotation_change_is_kept_and_can_be_corrected_and_deleted`
 check: `cargo test -p ep-knowledge --test provenance` · `cargo test -p ep-workspace --test folders` · `cargo test -p ep-document --test annotations` · `node --test ui/reader/tests/history-tree.test.mjs` · `node e2e/history.mjs <reader.exe> <scratch> <out>`
 
 ## #inference Language models (M5)
 tags: inference, llm, model folder, search models, suggestion, order, first choice, second choice, fallback, memory full, vram, keep ready, slow, gguf, llama.cpp, sidecar, qwen, replay, schema, vulkan, cuda
 connects: #explain #bus #natives #models
 practice: engine ai file setting
-- Contract `engines/inference/CONTRACT.md`; decision `docs/adr/ADR-005-local-model-runtime.md`. Qwen3-4B Q4_K_M on GPUs ≥ 4 GB, LFM2.5-1.2B Q8 otherwise.
+- Contract `engines/inference/CONTRACT.md`; decision `docs/adr/ADR-005-local-model-runtime.md`. Qwen3-4B Q4_K_M is suggested with and without a graphics card.
 - `llama-server` is a child on 127.0.0.1, random port, one-time key, started through the Job Object spawner so it ends with the app (`engines/inference/adapters/llamacpp/src/lib.rs`; HTTP in `http.rs` beside it).
 - Paper text goes only into the labelled DATA section (`prepare` in `engines/inference/core/src/lib.rs`); prefill is a trailing assistant message; a schema is enforced, checked, retried once.
 - Models are found by themselves: folders and their sub-folders, each GGUF recognised by its header (`engines/inference/core/src/gguf.rs`, `engines/inference/facade/src/catalog.rs`); one model answers everything, in the user's order (`engines/inference/facade/src/select.rs`, `ui/reader/src/shell/LanguageModels.tsx`), by the free memory (`engines/inference/adapters/llamacpp/src/devices.rs`, what others use: `foundation/os-windows/src/machine.rs`). Choices: `llm.json` in the app's models folder.
 - `Replay` answers recorded tasks in tests and fails on unknown ones. Live test: set `EP_LLM_DIR` to a folder with a known GGUF.
 - Embeddings: `inference.embed` runs an embedding GGUF from the model folders on its own CPU `llama-server` (`--embeddings`), stopped when unused (`engines/inference/facade/src/embed.rs`; family words in `engines/inference/core/src/embed.rs`). The app's model: e5-small-v2 Q8_0 (English).
 - best: each embedding family gets its own words; long texts are cut — `test:each_family_gets_its_own_words_and_long_texts_are_cut`
+- best: a text of more tokens than the model reads is cut by the model's own count and costs no other text its vector; a larger batch does not help beyond the model's 512 — `test:a_text_too_long_for_the_model_costs_no_text_its_vector` `test:live_a_text_too_long_for_the_model_is_read_as_far_as_it_goes`
 - best: the smallest embedding model is used, never a chat model — `test:the_smallest_embedding_model_is_used_never_a_chat_model`
 - best: embeddings go through the bus; no model is said plainly — `test:embeddings_go_through_the_bus_with_their_family_words` `test:embedding_answers_are_unit_vectors_in_the_order_of_the_texts`
 - best: the real embedding model puts a paraphrase nearest — `test:live_embeddings_put_a_paraphrase_nearest`
@@ -678,11 +739,15 @@ practice: engine ai file setting
 - best: local-only text never goes to a remote backend — `test:local_only_never_goes_to_a_remote_backend`
 - best: the runtime listens on this machine only, with its own key — `test:the_sidecar_is_loopback_only_with_its_own_key`
 - best: a dead runtime is restarted once, then the call fails — `test:a_dead_sidecar_is_restarted_once`
+- best: a model stopped on purpose stays stopped, also when its warm-up comes late — `test:a_stopped_model_is_not_started_by_a_late_question`
 - best: its output is read defensively; letters split between reads stay whole — `test:sse_lines_are_read_defensively` `test:letters_split_between_reads_stay_whole`
 - best: the state can be asked while a model runs — `test:models_and_status_answer_while_a_model_runs`
 - best: models are found wherever they are in the folder, by what they are — `test:models_in_sub_folders_are_found_by_what_they_are` `test:folder_is_searched_with_its_sub_folders`
 - best: a file from outside is untrusted: broken headers are errors, never crashes — `test:broken_headers_are_errors_never_crashes`
-- best: the suggestion fits the machine; the order is kept, and gone models are left out — `test:the_suggestion_fits_the_machine` `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
+- best: the model measured to answer right is suggested, with a graphics card or without; a small one that answers badly is not put first — `test:the_measured_model_is_suggested_on_every_machine` `test:without_the_first_the_largest_smaller_model_is_next`
+- best: the setup suggests the measured model when memory allows, although it is slow without a card; its ratings are about speed (`hosts/reader/src-tauri/src/models.rs`, design `docs/design/first-run-setup.md`) — `test:with_enough_memory_the_measured_model_is_suggested_although_it_is_slow`
+- What a small model can get wrong is said where one is chosen, once: `ui/reader/src/shell/LocalWarning.tsx`.
+- best: the order is kept, and gone models are left out — `test:the_order_is_kept_and_can_be_automatic_again` `test:the_users_order_is_followed_and_gone_models_are_left_out`
 - best: one model for all work, loaded once, ready before it is asked — `test:one_model_answers_every_task_and_stays_loaded` `test:a_model_is_made_ready_before_it_is_asked` `test:the_model_stays_ready`
 - best: memory is measured, other programs count, the next model takes over and says why — `test:a_full_memory_means_the_next_model` `test:memory_that_comes_free_late_is_waited_for` `test:what_other_programs_use_counts` `test:a_model_that_does_not_start_gives_way_to_the_next`
 - Graphics card (design §17.19): `Choices.no_gpu` keeps the model on the processor (`inference.choose { use_gpu }`, a running model starts again); `Status.place` says all, part or none on the card; every layer is forced onto the card only when the whole model fits the free memory measured.
@@ -703,7 +768,7 @@ practice: ai popup command
 - best: every quote stands on its page, word for word — `test:quotes_are_verbatim`
 - best: Stop stops the model, not only the card — `test:cancelling_explain_cancels_the_model` `test:stop_ends_the_answer`
 - best: no model: a double-click stays quiet, the button explains — `test:no_model_is_quiet_then_clear`
-- An abbreviation begins with the paper's own words (`engines/understanding/core/src/abbreviations.rs`): the model's check let wrong expansions pass (golden set, 2026-11-25).
+- An abbreviation begins with the paper's own words (`foundation/text/src/abbreviations.rs`, one finder for all engines): the model's check let wrong expansions pass (golden set, 2026-11-25).
 - best: an abbreviation stands for what the paper says — `test:an_abbreviation_is_spelled_as_the_paper_does` `test:nothing_is_made_up`
 - Golden set with the real models: `fixtures/golden/explain.toml`, ignored test `the_golden_set`.
 - best: the card never covers its word — `test:card_does_not_cover_the_word`
@@ -730,6 +795,28 @@ practice: ai popup command
 - best: simpler and deeper answer in the same card — `test:simpler_and_deeper_in_the_same_card` `test:simpler_and_deeper_add_to_what_the_model_is_told`
 check: `cargo test -p ep-understanding-core -p ep-understanding` · `node e2e/objects.mjs <reader.exe> <scratch> <out>`
 
+## #orchestration Tools over papers, for the chat, the Lab and MCP
+tags: orchestration, harness, tools, use_tool, gather, facts, trace, tool choice, table tool, compute, define, exact words, mcp, agents, lab, number questions
+connects: #knowledge #objects #inference #golden
+practice: engine command ai longwork test
+- Design `docs/design/harness-2026-12-22.md`; contract `engines/orchestration/CONTRACT.md`. Crates: `contract`, `core` (pure: `route.rs` rules, `fit.rs` which table, `cells.rs` a table written out), `facade` (`tool.rs` the `Tool` trait, `tools.rs` the five tools, `lib.rs` gather and chat).
+- It stands above every engine and acts only over the bus; none may use it. Hosts and the Lab add tools with `Orchestration::add_tool`.
+- `ep-mcp` (`hosts/mcp`) offers `tools`, `use_tool` and `gather` over the whole library; reads of the engines behind them are not offered twice.
+- Questions on numbers in tables: `fixtures/golden/chat/numbers.toml`, measured by `engines/orchestration/facade/tests/numbers.rs` (`--ignored`; `reading` without a language model, `answers` with one, `ordinary` the chat's other golden questions with and without the tools). Results: §8 of the design.
+- What we say in public about accuracy and memory: `docs/accuracy.md` (measure again when the chat, the tools or the suggested models change). Memory of the running app with a model on the processor: `e2e/memory.mjs`.
+- best: a table is found by the names asked for, and its cells come with their row, column and page — `test:a_table_is_found_by_the_names_asked_for`
+- best: what could not be looked at is "unavailable", never "nothing" — `test:what_cannot_be_looked_at_is_not_called_absent`
+- best: a difference is computed by code, not written by the model — `test:a_difference_is_computed_by_code`
+- best: rules choose the tools; the model only when they found nothing, from a closed list — `test:the_model_chooses_only_when_the_rules_found_nothing_and_only_from_the_list`
+- best: a fact of a paper outside the chat stays out of it — `test:a_fact_of_another_paper_stays_out_of_the_chat` `test:the_chat_answers_from_the_facts` `test:quick_read_gathers_nothing`
+- best: a model is asked for another tool only when a question surely needs one; everyday words cost nothing — `test:an_unsure_question_costs_no_model` `test:every_question_on_numbers_looks_at_the_tables`
+- best: an answer keeps what the tools did, also that one could not look — `test:an_answer_says_what_was_looked_at`
+- best: that no table could be read is said only when the question surely needed one — `test:a_table_perhaps_needed_is_kept_as_unsure` `test:unread_tables_are_said_only_for_a_question_on_them`
+- The Reader asks through `orchestration.chat` (`ui/reader/src/assistant/chat.ts`).
+- best: an agent searches the whole library and gets pages; the chat is not offered to it — `test:an_agent_searches_the_whole_library_and_gets_pages` `test:lists_only_safe_reads_and_calls_them`
+- What is kept offline is not searched by an agent's tools and does not hide the rest: `Gap::narrow` names the open papers (`hosts/mcp/src/offline.rs`), same test.
+check: `cargo test -p ep-orchestration -p ep-orchestration-core -p ep-mcp` · `node e2e/memory.mjs <reader.exe> <scratch> <out>`
+
 ## #connections Connections between papers (Stage E)
 tags: connections, edges, graph, related papers, methods, equations, other names, knowledge packs, wikipedia, method registry, signatures, wiki-pack, pack builder, embeddings, profiles, method cards, explanations, sources, connected panel, library map, 3d map, discover, citation graph, references and citations
 connects: #golden #knowledge #references #equations #inference
@@ -752,7 +839,7 @@ practice: engine command data panel dialog setting ai longwork
 - best: a pack opens only as written: hashes, counts and format checked; nearest paragraphs first — `test:a_written_pack_opens_with_the_same_records` `test:the_nearest_paragraphs_come_first` `test:a_changed_byte_or_a_missing_file_is_refused` `test:content_that_does_not_hang_together_is_not_written` `test:a_newer_format_is_refused`
 - best: the builder keeps method pages by the scope's rules, says why, and builds a pack that checks — `test:wiki_pack_keeps_method_pages_and_says_why` `test:wiki_pack_rules_follow_the_scope` `test:wiki_pack_rules_keep_what_a_person_keeps` `test:wiki_pack_reads_what_a_page_says_it_is` `test:wiki_pack_fetches_text_only_for_stage_a_candidates` `test:wiki_pack_stage_a_reads_classes_titles_and_descriptions` `test:wiki_pack_broad_trees_go_less_deep` `test:wiki_pack_builds_the_sample_pack` `test:the_core_scope_reads`
 - best: the builder never downloads without `--network`, follows `continue`, waits on 429 and `maxlag`, and caches answers — `test:wiki_pack_never_downloads_without_the_flag` `test:wiki_pack_api_follows_continue_and_reads_members` `test:wiki_pack_api_merges_pages_and_reads_items` `test:wiki_pack_api_waits_when_asked_and_caches_answers` `test:wiki_pack_api_reads_heads_without_text` `test:wiki_pack_reads_http_heads_and_encodes_values` `test:wiki_pack_cuts_a_too_long_paragraph_on_a_word`
-- E3–E10 (design §16): a paper's profile (`core/src/profile.rs`: paragraphs with roles, signed equations from formulas, text lines and named equations, method mentions by known names and by shape, terms, source keys; the facade embeds paragraphs with the library's embedding model), the method registry (`registry.rs`: pack pages, redirects and relations, the papers' "also known as" sentences), channels and fusion into typed edges (`fuse.rs`), method cards and one-sentence explanations whose quotes are checked (`card.rs`, `explain.rs`), the source ladder (`ladder.rs`, `facade/src/sources.rs`). Measured with `cargo xtask connections-score` (design §16.10).
+- E3–E10 (design §16): a paper's profile (`core/src/profile.rs`: paragraphs with roles, signed equations from formulas, text lines and named equations, method mentions by known names and by shape, terms, source keys; the facade embeds paragraphs with the library's embedding model), the method registry (`registry.rs`: pack pages, redirects and relations, the papers' "also known as" sentences), channels and fusion into typed edges (`fuse.rs`), method cards and one-sentence explanations whose quotes are checked (`card.rs`, `explain.rs`), the source ladder (`ladder.rs`, `facade/src/sources.rs`). Measured with `cargo xtask eval connections` (design §16.10).
 - best: names are keyed the same in every spelling; a method is found by its shape only when the paper means it — `test:keys_ignore_case_hyphens_plurals_and_the` `test:titles_are_alike_by_their_words` `test:method_names_are_found_by_their_shape_with_their_abbreviation` `test:a_shape_named_once_is_no_mention_and_soft_hyphens_join_words` `test:known_names_are_found_whatever_their_spelling` `test:sentences_do_not_end_at_abbreviations`
 - best: a profile keeps where each thing is said: citations of the sentence, named equations signed to their family, sources, terms, roles — `test:a_mention_carries_the_citations_of_its_sentence` `test:named_equations_sign_and_steady_heat_meets_laplace` `test:every_named_form_signs_to_its_family` `test:lines_of_text_that_read_as_equations_are_signed` `test:references_become_source_keys` `test:terms_count_words_and_pairs_without_stop_words` `test:section_roles_come_from_knowledge_and_headings`
 - best: the registry joins names only on a stated sentence, and keeps two pages two — `test:pack_pages_are_nodes_and_redirects_their_names` `test:a_pack_sentence_relates_two_pages` `test:mentions_of_two_papers_meet_on_one_node` `test:a_papers_sentence_joins_two_names` `test:a_papers_sentence_states_a_special_case` `test:two_pack_pages_said_to_be_one_stay_two_and_are_related`
@@ -779,8 +866,48 @@ practice: engine command data panel dialog setting ai longwork
 - best: a common method links no pair by itself, one name is one method, and one weak channel reads weak — `test:a_method_most_of_the_library_says_links_no_pair_by_itself` `test:inflected_names_are_one_name_and_two_names_are_two` `test:one_weak_channel_reads_weak_and_agreeing_channels_add_up` `test:a_paragraph_of_plot_numbers_tells_nothing` `test:a_name_on_the_map_is_the_name_without_its_bracket`
 - best: the reference list is not read as the paper's words, the equations the evaluation missed are named, a paragraph of symbols is cut shorter — `test:a_bibliography_reads_as_one_and_a_citing_paragraph_does_not` `test:a_journal_in_the_reference_list_is_no_method` `test:a_method_is_quoted_from_the_text_not_from_the_title_and_authors` `test:a_name_that_goes_on_past_its_head_is_not_cut_there` `test:the_papers_own_method_leads_its_list_however_the_list_writes_it` `test:the_equations_the_evaluation_missed_are_named` `test:a_paragraph_of_symbols_is_cut_shorter_than_one_of_words`
 - best: the paper's own methods by the model are kept only on its own words — `test:the_prompt_gives_the_abstract_then_the_method_part` `test:a_method_is_taken_only_with_its_name_in_a_quote_of_the_paper`
+- best: the whole library is read, however large; making the edges again keeps the model's own methods and why a sentence was dropped — `test:a_library_larger_than_one_page_of_papers_is_profiled_whole` `test:learning_the_names_again_keeps_the_methods_the_paper_calls_its_own` `test:making_the_edges_again_keeps_why_an_explanation_was_dropped`
+- best: a name stands in a text in singular or plural, and one work, id or embedding model has one key in every spelling — `test:a_name_in_the_plural_inside_a_quote_is_still_its_name` `test:a_source_that_names_the_method_in_the_plural_names_it` `test:old_arxiv_ids_and_every_doi_address_give_one_key_each` `test:old_arxiv_ids_are_different_works_and_one_doi_is_one` `test:one_embedding_model_is_one_whatever_its_path`
+- best: a model's answer is kept for the models it was asked of — `test:an_answer_of_another_model_is_asked_again`
+- best: a model is asked through Inference's client with the engine's versioned prompts, and its text goes no further than the papers allow; a quote stands whatever print did to it — `test:a_model_request_goes_no_further_than_the_papers_allow` `test:every_prompt_asked_for_is_there_with_the_room_of_its_answer` `test:what_print_does_to_a_quote_does_not_matter_but_a_short_one_proves_nothing`
 - best: page one gives the title and the arXiv id, and a summary's number is checked next to its name — `test:the_arxiv_stamp_gives_the_id_without_its_version` `test:the_title_is_the_largest_lines_of_the_top_of_page_one` `test:a_template_sentence_is_no_title` `test:a_number_given_for_another_name_is_wrong`
-check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections-adapter-pack -p ep-connections` · `cargo xtask arch-check` · `cargo xtask connections-score` · `cargo xtask wiki-pack sample` · `node e2e/connections.mjs` · `node e2e/connections-fixtures.mjs` (measures the fixture papers for `connections-score`)
+check: `cargo test -p ep-connections-core -p ep-connections-adapter-store -p ep-connections-adapter-pack -p ep-connections` · `cargo xtask arch-check` · `cargo xtask eval connections` · `cargo xtask wiki-pack sample` · `node e2e/connections.mjs` · `node e2e/connections-fixtures.mjs` (measures the fixture papers for `eval connections`)
+
+## #shared What every engine uses and nobody writes again
+tags: squash, sentences, numbers, quote, evidence, doi, arxiv, prompt, prompts.toml, model, ask, link, task, testkit, copy, shared
+connects: #bus #inference #chat #harness
+practice: engine ai test
+- `foundation/text` (`ep-text`, pure, cores may use it): white space, head and tail, folding, sentences, numbers (powers of ten and Persian digits included), common chemical formulas in one spelling (`formulas`: "CO₂", "CO 2"), what a text says an abbreviation stands for (`abbreviations`), DOIs and arXiv ids in one spelling, whether a quote stands in a text (`quote`), and numbered evidence within a budget (`evidence`). Places are ranges of bytes.
+- `ep_bus::Link` is an engine's way to the others: a nested call keeps who asked and ends with the call it is made in. `ep_bus::Task` ends with its owner.
+- `engines/inference/client` (`ep-inference-client`) is the only way to a language model: `Model` (`text`, `json`, `corrected`, `tokens`, and the mark of how far a text may go) and `Ask`. It is of `Role::Client`: only facades of engines that may use Inference depend on it.
+- What a model is told is in the engine's `facade/assets/prompts.toml`, each prompt with a version; provenance records `name@version`.
+- A check of what a model said is written once: code finds what is wrong, the model is asked once to correct it (`Model::corrected`), and what is still wrong is taken out. Statements about a table (`ep_text::tables`: every number in the row and column it is said of) go this way in chat answers and in explanations of tables.
+- `testkit` (`ep-testkit`): the repository root, fixtures and PDFium for tests. A missing file skips the test and says so; with `EP_TEST_REQUIRE` set (Linux CI) it fails. Until 2026-12-22 every PDF test was skipped on Linux without a word, because it looked for PDFium in the Windows folder.
+- Not one, on purpose: the LaTeX readers of Connections (normal forms) and Understanding (symbols), the citation styles, the search's own folding (it keeps places).
+- best: a second copy is found by a tool; one that differs on purpose says why (`// own copy: …`) — `test:there_are_no_second_copies` `test:a_second_copy_is_found_under_any_name_and_layout`
+- best: a nested call ends with the outer one and keeps who asked — `test:a_nested_call_ends_with_the_outer_one` `test:a_nested_call_keeps_who_asked`
+- best: only what a model was shown can be cited — `test:only_what_was_shown_can_be_cited` `test:what_was_asked_for_is_shown_when_not_all_fits`
+- best: one correction, kept only when it is better — `test:an_answer_is_corrected_once_and_the_better_one_stands`
+- best: a quote keeps signs and decimal points — `test:what_changes_the_meaning_does` `test:powers_of_ten_are_part_of_the_number`
+- best: every prompt asked for is in the asset, and no other — `test:every_prompt_asked_for_is_there` `test:every_question_has_its_prompt`
+- best: what is said of a table agrees with its cells, whoever says it — `test:what_is_said_of_a_table_agrees_with_its_cells` `test:an_answer_about_a_table_agrees_with_its_cells`
+- best: a unit after a number ends a sentence, an initial does not — `test:a_unit_ends_a_sentence_and_an_initial_does_not`
+- best: a contract's document and its code name one version — `test:a_version_is_read_from_a_document_and_from_code` `test:there_are_no_second_copies`
+check: `cargo xtask arch-check` · `cargo test -p ep-text -p ep-bus -p ep-inference-client`
+
+## #harness One harness of the suites, one list of checks
+tags: e2e, suite, harness, check, release, ci, budgets, perf, chromium, page driver
+connects: #commands #golden #viewer
+practice: test release
+- `e2e/lib.mjs` `suite(name, run)` owns the arguments, clean folders, port, app, checks, pictures, report and exit code; the page driver is `e2e/lib/page.mjs` (keys, real clicks, theme, text selection), the start of the app `e2e/lib/app.mjs`. A tool in `e2e/` that is not a suite (`connections-fixtures.mjs`) calls no `suite(` and is run by nobody else.
+- `cargo xtask check` (`xtask/src/checks.rs`) is the list of checks; `cargo xtask release` runs it, then the app, every suite and the installer. Quality figures are `cargo xtask eval` (#golden).
+- The harness is tested without the app, on a stand-in one (the computer's Chromium, `EP_CHROMIUM`): `node --test e2e/tests/*.test.mjs`. On Windows those tests are skipped; the Linux CI runs them.
+- best: a failed check, a thrown error, an exception of the page or a run without a check fails the suite, and the app is closed in every case — `test:a_passing_suite_exits_zero_and_closes_the_app` `test:a_failed_check_fails_the_run` `test:a_thrown_error_fails_the_run_and_closes_the_app` `test:an_error_outside_the_flow_fails_the_run` `test:an_uncaught_exception_of_the_page_fails_the_run` `test:a_run_without_a_check_fails` `test:an_app_that_does_not_start_fails_the_run`
+- best: a part that fails leaves the next to run, and a check that failed once stays failed — `test:a_failing_phase_leaves_the_next_one_to_run` `test:a_check_that_failed_once_stays_failed`
+- best: only a file that calls `suite(` is run as a suite — `test:a_tool_in_e2e_is_not_a_suite` `test:a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer`
+- best: a check must be able to fail: a measurement that failed is over budget, page code keeps its backslashes, a tool gives the quotes there are — `test:a_measurement_that_failed_is_over_budget` `test:no_pattern_loses_its_backslash_in_page_code` `test:a_newline_is_looked_for_as_a_newline` `test:the_fixtures_tool_carries_the_quotes_of_the_methods`
+- best: CI runs every check of the list — `test:ci_runs_every_check_of_the_list` `test:every_check_runs_and_the_failed_ones_are_named`
+check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha

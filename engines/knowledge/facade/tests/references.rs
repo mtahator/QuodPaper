@@ -6,8 +6,11 @@ mod common;
 use std::sync::Arc;
 
 use common::{lib, no_model, root};
-use ep_knowledge_adapter_scholar::Recorded;
-use ep_knowledge_contract::{NetworkEntry, ReferenceEntry, ScholarName, Work};
+use ep_knowledge_adapter_scholar::{Fetch, Recorded, Reply, url};
+use ep_knowledge_contract::{
+    FoundWork, NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work,
+};
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 const PAPER: &str = ".fixtures/papers/arxiv-2111.12066v2.pdf";
@@ -152,6 +155,124 @@ async fn a_copy_is_fetched_only_when_it_is_open_access() {
     assert!(l.call("knowledge.fetch_fulltext", missing).await.is_err());
 }
 
+/// A stand-in network: addresses and what they answer; anything else is not there.
+struct Web(Vec<(String, u16, Vec<u8>)>);
+impl Fetch for Web {
+    fn get<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Reply, String>> {
+        let (status, body) = self
+            .0
+            .iter()
+            .find(|(u, ..)| u == url)
+            .map_or((404, vec![]), |(_, s, b)| (*s, b.clone()));
+        Box::pin(async move { Ok(Reply { status, body }) })
+    }
+}
+
+#[tokio::test]
+async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
+    let Some(l) = lib(&[], no_model()).await else {
+        return;
+    };
+    let json = |url: String, v: Value| (url, 200, v.to_string().into_bytes());
+    let open = "10.1000/open.1";
+    let closed = "10.1000/closed.1";
+    let arxiv = "10.48550/arxiv.1706.03762";
+    let pdf = std::fs::read(root().join(common::REPORT)).unwrap();
+    let page = r#"<html><meta name="citation_pdf_url" content="/paper.pdf"></html>"#;
+    l.knowledge.use_scholar(
+        Arc::new(Web(vec![
+            json(
+                url::openalex_doi(open),
+                json!({
+                    "id": "https://openalex.org/W1", "title": "An open paper", "doi": open,
+                    "publication_year": 2020,
+                    "authorships": [{ "author": { "display_name": "Ada Writer" } }],
+                    "open_access": { "is_oa": true },
+                    "best_oa_location": { "pdf_url": "https://closed.example/a.pdf" },
+                    "locations": [
+                        { "is_oa": true, "pdf_url": "https://closed.example/a.pdf" },
+                        { "is_oa": false, "pdf_url": "https://paid.example/a.pdf" },
+                        { "is_oa": true, "pdf_url": "https://archive.example/paper" },
+                    ],
+                }),
+            ),
+            json(
+                url::openalex_doi(closed),
+                json!({ "id": "https://openalex.org/W2", "title": "A closed paper", "doi": closed, "open_access": { "is_oa": false } }),
+            ),
+            json(
+                url::openalex_doi(arxiv),
+                json!({ "id": "https://openalex.org/W3", "title": "Attention Is All You Need", "doi": arxiv,
+                    "locations": [{ "is_oa": true, "landing_page_url": "https://arxiv.org/abs/1706.03762" }] }),
+            ),
+            (url::crossref_doi("10.1000/down"), 500, vec![]),
+            // The publisher refuses programs; the archive's address is a page that names the PDF.
+            ("https://closed.example/a.pdf".into(), 403, vec![]),
+            ("https://archive.example/paper".into(), 200, page.into()),
+            ("https://archive.example/paper.pdf".into(), 200, pdf),
+        ])),
+        None,
+    );
+    let find = |doi: &str| {
+        let doi = doi.to_string();
+        l.call("knowledge.find_work", json!({ "doi": doi }))
+    };
+    let refused = format!("{:?}", find(open).await.unwrap_err());
+    assert!(refused.contains("network_off"), "{refused}");
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+
+    for spelled in [
+        "10.1000/OPEN.1",
+        "doi:10.1000/open.1",
+        "https://doi.org/10.1000/open.1",
+    ] {
+        let found: FoundWork = serde_json::from_value(find(spelled).await.unwrap()).unwrap();
+        assert_eq!(found.work.ids.doi.as_deref(), Some(open), "{spelled}");
+        assert_eq!(found.work.links.copies, ["https://archive.example/paper"]);
+        assert_eq!(found.in_library, None);
+    }
+    let found = find(open).await.unwrap();
+    let paper = l
+        .ok("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
+        .await["paper"]
+        .clone();
+    let kept = l.ok("workspace.get_paper", json!({ "id": paper })).await;
+    assert_eq!(kept["title"], "An open paper");
+    assert_eq!(kept["authors"], json!(["Ada Writer"]));
+    assert_eq!(kept["doi"], open);
+    assert!(kept["pages"].as_u64().is_some_and(|n| n > 0), "{kept}");
+    // Now it is known to be here.
+    assert_eq!(find(open).await.unwrap()["in_library"], paper);
+
+    // Closed: found, without a copy.
+    let found = find(closed).await.unwrap();
+    assert_eq!(found["work"]["title"], "A closed paper");
+    assert!(found["work"]["links"].get("pdf").is_none());
+    let e = l
+        .call("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
+        .await;
+    assert!(format!("{e:?}").contains("not_open_access"), "{e:?}");
+
+    // A preprint: arXiv's own copy.
+    let found = find(arxiv).await.unwrap();
+    assert_eq!(
+        found["work"]["links"]["pdf"],
+        "https://arxiv.org/pdf/1706.03762"
+    );
+    assert_eq!(found["work"]["open_access"], true);
+
+    for (doi, kind) in [
+        ("10.1000/nobody", "unknown_work"),
+        ("no doi", "unknown_work"),
+        // A source that did not answer may know it.
+        ("10.1000/down", "source_failed"),
+    ] {
+        let e = format!("{:?}", find(doi).await.unwrap_err());
+        assert!(e.contains(kind), "{doi}: {e}");
+    }
+}
+
 /// KNO.8: how many references of the fixture papers are known from the entry alone (offline), with
 /// an id (DOI or arXiv) or a title that the sources can be asked for (`--ignored`: every paper).
 #[tokio::test]
@@ -207,4 +328,141 @@ async fn resolution_rate_on_the_fixture_papers() {
         share(with_title)
     );
     assert!(all > 200 && share(with_title) > 0.6);
+}
+
+#[tokio::test]
+async fn requests_made_elsewhere_are_in_the_log_newest_first() {
+    let Some(l) = lib(&[], no_model()).await else {
+        return;
+    };
+    let sent = |purpose: &str, url: &str, status: u16, at: i64| {
+        l.bus.events().publish(
+            "network.request",
+            json!({ "purpose": purpose, "name": "example.org", "url": url, "status": status, "ms": 7 }),
+            at,
+        );
+    };
+    sent("model", "https://example.org/v1/chat/completions", 200, 1);
+    sent("download", "https://example.org/a.pdf", 0, 2);
+    let mut log: Vec<NetworkEntry> = vec![];
+    for _ in 0..200 {
+        log = serde_json::from_value(l.ok("knowledge.network_log", json!({})).await).unwrap();
+        if log.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let seen: Vec<_> = log
+        .iter()
+        .map(|e| (e.purpose, e.status, e.name.as_deref()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (NetworkPurpose::Download, 0, Some("example.org")),
+            (NetworkPurpose::Model, 200, Some("example.org")),
+        ]
+    );
+    // An entry written before there were purposes is one of a source.
+    let old: NetworkEntry = serde_json::from_value(
+        json!({ "at_ms": 1, "source": "arxiv", "url": "u", "status": 200, "ms": 1, "cached": false }),
+    )
+    .unwrap();
+    assert_eq!(old.purpose, NetworkPurpose::Source);
+}
+
+/// The works a source says the paper cites are matched with the printed list in one go: the right
+/// one is linked, one of the same authors and year is not.
+#[tokio::test]
+async fn a_whole_list_is_matched_with_what_the_paper_is_known_to_cite() {
+    let Some(l) = lib(&[PAPER], no_model()).await else {
+        return;
+    };
+    let paper = &l.ids[0];
+    let title =
+        "Physics Informed Neural Networks for Control Oriented Thermal Modeling of Buildings";
+    let family = "Gokhale";
+    l.ok(
+        "workspace.set_paper_metadata",
+        json!({ "id": paper, "title": title, "authors": ["Gargya Gokhale"], "source": "test" }),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let doi = "10.1016/j.apenergy.2022.118852";
+    let raissi = |id: &str, title: &str| {
+        json!({
+            "id": format!("https://openalex.org/{id}"),
+            "title": title,
+            "doi": format!("https://doi.org/10.1000/{id}"),
+            "publication_year": 2019,
+            "authorships": [
+                { "author": { "display_name": "Maziar Raissi" } },
+                { "author": { "display_name": "Paris Perdikaris" } },
+            ],
+        })
+    };
+    let answers = [
+        (
+            url::crossref_search(format!("{family} {title}").trim(), 5),
+            json!({ "message": { "items": [{ "title": [title], "DOI": doi, "author": [{ "family": family }] }] } }),
+        ),
+        (
+            url::openalex_doi(doi),
+            json!({ "id": "https://openalex.org/W9", "title": title }),
+        ),
+        (
+            url::openalex_cited_by("W9", 200),
+            json!({ "results": [
+                raissi("W1", "Hidden physics models: machine learning of nonlinear partial differential equations of another kind"),
+                raissi("W2", "Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations"),
+            ] }),
+        ),
+    ];
+    for (i, (url, body)) in answers.iter().enumerate() {
+        std::fs::write(
+            dir.path().join(format!("{i}.json")),
+            json!({ "url": url, "body": body }).to_string(),
+        )
+        .unwrap();
+    }
+    let recorded = Arc::new(Recorded::new(dir.path()));
+    l.knowledge
+        .use_scholar(recorded, Some(l.dir.path().join("knowledge.json")));
+    let refused = l
+        .call("knowledge.match_references", json!({ "paper": paper }))
+        .await;
+    assert!(
+        format!("{refused:?}").contains("network_off"),
+        "{refused:?}"
+    );
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let n = l
+        .ok("knowledge.match_references", json!({ "paper": paper }))
+        .await;
+    assert_eq!(n, 1);
+    let refs = entries(
+        l.ok("knowledge.references", json!({ "paper": paper }))
+            .await,
+    );
+    let linked: Vec<_> = refs.iter().filter(|r| r.resolved).collect();
+    assert_eq!(linked.len(), 1);
+    assert!(linked[0].text.contains("Raissi"), "{}", linked[0].text);
+    assert_eq!(
+        linked[0].work.as_ref().unwrap().ids.openalex.as_deref(),
+        Some("W2")
+    );
+
+    // One no source knows is remembered as such.
+    let other = refs.iter().find(|r| !r.resolved).unwrap();
+    l.ok(
+        "knowledge.resolve_reference",
+        json!({ "paper": paper, "index": other.index, "network": true }),
+    )
+    .await;
+    let refs = entries(
+        l.ok("knowledge.references", json!({ "paper": paper }))
+            .await,
+    );
+    assert!(refs[other.index as usize].unknown && !refs[other.index as usize].resolved);
 }

@@ -313,6 +313,15 @@ async fn chats_and_references_are_kept_with_the_library() {
         .await;
     assert_eq!(outlines[0]["paper"], json!(p[1]));
     assert_eq!(outlines[0]["data"]["hash"], json!("h"));
+    l.ok(
+        "workspace.save_meanings",
+        json!({ "paper": p[1], "data": { "MPC": "multi-party computation" } }),
+    )
+    .await;
+    let given = l
+        .ok("workspace.get_meanings", json!({ "papers": [p[1]] }))
+        .await;
+    assert_eq!(given[0]["data"]["MPC"], json!("multi-party computation"));
     for (id, papers) in [("c-1", json!([p[0]])), ("c-2", json!([p[0], p[1]]))] {
         l.ok(
             "workspace.save_chat",

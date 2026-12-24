@@ -1,0 +1,485 @@
+/* Overlays ----------------------------------------------------------------------------------- */
+.palette {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+  animation: ep-in var(--dur) var(--ease);
+}
+
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+}
+
+.palette-input input {
+  flex: 1;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-md);
+  outline: none;
+}
+
+.palette ul {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  overflow: auto;
+}
+
+.palette li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.palette li button.active {
+  background: var(--bg-hover);
+}
+
+.keymap-list {
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.keymap {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.keymap td {
+  padding: 2px var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.key-button {
+  min-width: 8em;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.prompt-input {
+  width: 100%;
+}
+
+/* From the web: what is found, what is under way or what went wrong, under the field. */
+.from-web {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.from-web p {
+  margin: 0;
+}
+
+/* Document intelligence (P1.M4) ------------------------------------------------------------- */
+/* Mentions and citation markers: a faint dotted underline, nothing more until asked. */
+.link-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  /* above the PDF's own links: a marker's popover wins over a jump */
+  z-index: 1;
+}
+
+.mention {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-bottom: 1px dotted var(--accent);
+  border-radius: 0;
+  background: transparent;
+  opacity: 0.55;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* the engine is unsure which entry, or the language model doubts it */
+.mention.unsure {
+  border-bottom-style: dashed;
+  border-bottom-color: var(--fg-muted);
+}
+
+/* corrected with the language model */
+.mention.reviewed {
+  border-bottom-style: solid;
+  opacity: 0.45;
+}
+
+.mention:hover,
+.mention:focus-visible {
+  opacity: 1;
+  background: var(--accent-soft);
+  mix-blend-mode: multiply;
+}
+
+:root:is([data-paper="dark"], [data-paper="night"], [data-paper="contrast"]) .mention:hover {
+  mix-blend-mode: normal;
+  opacity: 0.6;
+}
+
+.region-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.region-drag {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-soft);
+  opacity: 0.6;
+}
+
+.peek {
+  position: fixed;
+  z-index: 26;
+}
+
+.link-review {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+}
+
+.mention-peek {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.peek-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
+}
+
+.peek-range-chip {
+  min-width: 28px;
+  padding: 2px var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.peek-range-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.peek-range-chip.missing {
+  color: var(--fg-muted);
+  border-style: dashed;
+}
+
+/* Its head and foot stay; what is between them scrolls, inside the window. */
+.peek .ep-card {
+  max-height: min(70vh, var(--room, 70vh));
+}
+
+.peek .ep-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.peek .ep-card-head,
+.peek .ep-card-foot {
+  flex: none;
+}
+
+.peek .ep-card-body > * {
+  flex: none;
+}
+
+.peek-image {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: 0 auto;
+  border-radius: var(--radius);
+  background: var(--page-bg);
+  box-shadow: var(--page-shadow);
+}
+
+.peek-caption {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.peek-refs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.peek-refs p {
+  margin: 0;
+  line-height: var(--leading);
+}
+
+.peek-refs .row {
+  gap: 2px;
+}
+
+.jumps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.jump-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 4px 2px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.jump-head:hover {
+  background: var(--bg-hover);
+}
+
+.jump-head .muted {
+  margin-inline-start: auto;
+}
+
+.jump-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: 22px;
+}
+
+.jump-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* The object as it looks on the page: figures and tables as a small picture, equations at
+   reading size (they are short and wide). */
+.jump-picture {
+  display: block;
+  width: 100%;
+  max-height: 120px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--page-bg);
+  box-shadow: var(--page-shadow);
+}
+
+.jump-picture.equation {
+  max-height: 80px;
+  box-shadow: none;
+}
+
+.jump-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: inherit;
+  object-fit: contain;
+  object-position: left top;
+  animation: ep-fade var(--dur) var(--ease);
+}
+
+.jump-picture-wait {
+  display: block;
+  height: 40px;
+  background: var(--bg-hover);
+}
+
+/* LaTeX of an equation in its popover: selectable source, quiet. */
+.latex {
+  max-height: 160px;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.table-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(960px, calc(100vw - 48px));
+  max-height: 80vh;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+}
+
+.table-scroll {
+  overflow: auto;
+}
+
+.table-view:focus-visible {
+  outline: none;
+}
+
+.table-view > header {
+  flex-wrap: wrap;
+}
+
+/* Asking a table (§17.13): the answer under the question; the cells used are outlined, the
+   answer's cell is filled. */
+.table-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.table-ask .ep-input {
+  flex: 1;
+}
+
+.table-said {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+
+.table-answer {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  user-select: text;
+  cursor: pointer;
+}
+
+.table-answer:hover {
+  text-decoration: underline;
+}
+
+.data-table [data-role] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.data-table [data-role="answer"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.data-table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th,
+.data-table td {
+  padding: 4px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-panel);
+  font-weight: 600;
+}
+
+.data-table td.num {
+  text-align: end;
+}
+
+.data-table .sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

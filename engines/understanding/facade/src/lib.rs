@@ -14,17 +14,19 @@ mod methods;
 mod notes;
 mod objects;
 mod prompts;
-mod sensitivity;
 mod sorting;
 mod tables;
 mod translate;
 
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Instant;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
-use ep_document_contract::{Hit, PageText, SearchResult};
+use ep_bus::{Bus, CommandError, Cx, Link, Permission, RegisterError, Spec, Stability};
+use ep_document_contract::{Hit, PageText, PaperPage, PaperText, SearchResult};
+use ep_inference_client::{Marked, Model};
+use ep_knowledge_contract::{Meaning, MeaningFrom, MeaningsRequest};
+use ep_text::{abbreviations, head, squash, tail};
 use ep_types::BlobRef;
 pub use ep_understanding_contract as contract;
 use ep_understanding_contract::{
@@ -32,9 +34,7 @@ use ep_understanding_contract::{
     Explanation, FiguresSeenRequest, LookAtFigures, ReviewLinks, SuggestFolders, TableQuestion,
     commands as cmd, errors, events,
 };
-use ep_understanding_core::{abbreviations, numbers};
-use parking_lot::RwLock;
-use serde::de::DeserializeOwned;
+use ep_understanding_core::numbers;
 use serde_json::{Value, json};
 
 use draft::Draft;
@@ -47,42 +47,16 @@ const PASSAGE_CHARS: usize = 400;
 /// The engine.
 #[derive(Default)]
 pub struct Understanding {
-    bus: RwLock<Weak<Bus>>,
-    /// Where each call's text may go.
-    marks: sensitivity::Marks,
+    /// The language models, and through their link the other engines.
+    model: Model,
     /// What was seen in figures is kept by one at a time.
     keeping: tokio::sync::Mutex<()>,
     /// The symbols each paper defines, by file hash, once they are read.
     symbols: parking_lot::Mutex<std::collections::HashMap<String, Vec<contract::PaperSymbol>>>,
 }
 
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 fn ms(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Collapse runs of white space, for comparing text from different extractions.
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn tail(s: &str, n: usize) -> &str {
-    let start = s
-        .char_indices()
-        .rev()
-        .nth(n.saturating_sub(1))
-        .map_or(0, |(i, _)| i);
-    &s[start..]
-}
-
-fn head(s: &str, n: usize) -> &str {
-    s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 
 /// Where a hit stands in its page, found by its letters and digits (spaces, line ends and
@@ -151,60 +125,22 @@ impl Understanding {
         Arc::new(Self::default())
     }
 
-    fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
+    /// The bus, as the engine was registered on it.
+    fn link(&self) -> &Link {
+        self.model.link()
     }
 
-    /// Call another engine's command; cancelling `cx` cancels it too.
     /// Mark this call with the papers whose text it sends to a model (Knowledge decides).
-    async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> sensitivity::Marked {
-        let s = self
-            .call::<Value>(
-                cx,
-                "knowledge.sensitivity",
-                json!({ "papers": papers, "files": files }),
-            )
-            .await
-            .ok()
-            .and_then(|v| v.get("local_only").and_then(Value::as_bool));
-        let s = if s == Some(false) {
-            ep_inference_contract::Sensitivity::Any
-        } else {
-            ep_inference_contract::Sensitivity::LocalOnly
-        };
-        self.marks.set(cx, s)
-    }
-
-    async fn call<T: DeserializeOwned>(
-        &self,
-        cx: &Cx,
-        command: &str,
-        input: Value,
-    ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let env = Envelope::new(command, input);
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("bad_output", format!("{command}: {e}")))
+    async fn mark(&self, cx: &Cx, papers: Vec<String>, files: Vec<String>) -> Marked {
+        self.model.mark_papers(cx, &papers, &files, None).await
     }
 
     fn publish(&self, cx: &Cx, id: &str, phase: &str, text: &str) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(
-                events::EXPLAINING,
-                json!({ "id": id, "phase": phase, "text": text }),
-                cx.clock.now_ms(),
-            );
-        }
+        self.link().publish(
+            cx,
+            events::EXPLAINING,
+            json!({ "id": id, "phase": phase, "text": text }),
+        );
     }
 
     /// `understanding.explained`: an explanation was made (kept as provenance by the Knowledge
@@ -216,28 +152,44 @@ impl Understanding {
         file: &BlobRef,
         paper: Option<&str>,
         page: u32,
-        kind: &str,
+        what: Option<ExplainedKind>,
         about: &str,
         text: &str,
         model: &str,
         evidence: &[Evidence],
     ) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(
+        let version = prompts::prompts().version;
+        let mut assets = match what {
+            None => vec![
+                format!("explain.draft@{version}"),
+                format!("explain.check@{version}"),
+            ],
+            Some(k) => {
+                let name = objects::kind_name(k);
+                vec![
+                    format!("explain.{name}@{version}"),
+                    format!("explain.{name}.check@{version}"),
+                ]
+            }
+        };
+        if what == Some(ExplainedKind::Table) {
+            assets.push(prompts::PROMPTS.used("explain.table.correct"));
+        }
+        self.link().publish(
+                cx,
                 events::EXPLAINED,
                 json!({
                     "file": file.hash.to_string(),
                     "paper": paper,
                     "page": page,
-                    "kind": kind,
+                    "kind": if what.is_some() { "object" } else { "selection" },
+                    "assets": assets,
                     "about": about,
                     "text": text,
                     "model": model,
                     "sources": evidence.iter().map(|e| json!({ "page": e.page, "quote": e.quote })).collect::<Vec<_>>(),
                 }),
-                cx.clock.now_ms(),
-            );
-        }
+        );
     }
 
     /// The text around the selection on its page.
@@ -249,6 +201,7 @@ impl Understanding {
             );
         }
         let Ok(t) = self
+            .link()
             .call::<PageText>(
                 cx,
                 "document.text",
@@ -286,8 +239,21 @@ impl Understanding {
         self.quotes(cx, &i.file, hits, PASSAGES).await
     }
 
-    /// What the paper itself says abbreviations stand for: the last place at or before `page` that
-    /// defines one, else the first one after it. Those it does not define are not there.
+    /// What Knowledge knows of the abbreviations of a paper; nothing when it was not read yet.
+    async fn meanings(&self, cx: &Cx, file: &BlobRef) -> Vec<Meaning> {
+        let ask = MeaningsRequest {
+            file: Some(file.hash.to_string()),
+            indexed_only: true,
+            ..MeaningsRequest::default()
+        };
+        self.link()
+            .call(cx, "knowledge.meanings", json!(ask))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// What abbreviations stand for on `page`: what a person said, else what the paper defines
+    /// there, else what the rest of it tells. Those nothing tells are not there.
     async fn stands_for(
         &self,
         cx: &Cx,
@@ -298,6 +264,45 @@ impl Understanding {
         if abbrs.is_empty() {
             return vec![];
         }
+        let (known, defined) =
+            tokio::join!(self.meanings(cx, file), self.defined(cx, file, page, abbrs));
+        let of = |abbr: &str| {
+            let k = abbreviations::key(abbr);
+            known
+                .iter()
+                .filter(move |m| abbreviations::key(&m.short) == k)
+        };
+        abbrs
+            .iter()
+            .filter_map(|abbr| {
+                let person = of(abbr).find(|m| m.from == MeaningFrom::Person);
+                let words = person
+                    .map(|m| m.long.clone())
+                    .or_else(|| {
+                        let own = defined.iter().find(|(a, _)| a == abbr);
+                        own.map(|(_, words)| words.clone())
+                    })
+                    .or_else(|| {
+                        // Two meanings: the last one before the place counts.
+                        of(abbr)
+                            .rfind(|m| m.page.is_none_or(|p| p <= page))
+                            .or_else(|| of(abbr).next())
+                            .map(|m| m.long.clone())
+                    })?;
+                Some((abbr.clone(), words))
+            })
+            .collect()
+    }
+
+    /// What the paper itself says abbreviations stand for: the last place at or before `page` that
+    /// defines one, else the first one after it. Those it does not define are not there.
+    async fn defined(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        page: u32,
+        abbrs: &[String],
+    ) -> Vec<(String, String)> {
         let terms: Vec<String> = abbrs
             .iter()
             .flat_map(|a| [format!("({a}"), format!("{a} (")])
@@ -308,16 +313,15 @@ impl Understanding {
             .iter()
             .enumerate()
             .filter_map(|(n, abbr)| {
-                let found: Vec<String> = hits
+                let found: Vec<abbreviations::Definition> = hits
                     .iter()
                     .filter(|h| h.term / 2 == n)
-                    .filter_map(|h| {
+                    .flat_map(|h| {
                         let around = format!("{}{}{}", h.before, h.matched, h.after);
-                        let at = h.before.len() + h.matched.find(abbr.as_str())?;
-                        abbreviations::defined(abbr, &around[..at], &around[at + abbr.len()..])
+                        abbreviations::definitions(&around)
                     })
                     .collect();
-                let words = abbreviations::best_written(found.first()?, &found);
+                let words = abbreviations::meaning_of(abbr, &found)?;
                 Some((abbr.clone(), words))
             })
             .collect()
@@ -334,15 +338,30 @@ impl Understanding {
             "limits": { "max_hits": most, "max_hits_per_term": 40 },
             "matching": { "mode": "exact" },
         });
-        self.call::<SearchResult>(cx, "document.search", req)
+        self.link()
+            .call::<SearchResult>(cx, "document.search", req)
             .await
             .map(|r| r.hits)
             .unwrap_or_default()
     }
 
+    /// The first `most` pages of a paper without their running heads and page numbers.
+    async fn paper(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        most: usize,
+        text_only: bool,
+    ) -> Result<Vec<PaperPage>, CommandError> {
+        let input = json!({ "file": file, "text_only": text_only });
+        let read: PaperText = self.link().call(cx, "document.paper_text", input).await?;
+        Ok(read.pages.into_iter().take(most).collect())
+    }
+
     /// The text of a page; empty when it cannot be read.
     async fn page(&self, cx: &Cx, file: &BlobRef, page: u32) -> PageText {
-        self.call(cx, "document.text", json!({ "file": file, "page": page }))
+        self.link()
+            .call(cx, "document.text", json!({ "file": file, "page": page }))
             .await
             .unwrap_or(PageText {
                 page,
@@ -402,7 +421,7 @@ impl Understanding {
         let started = Instant::now();
         let sel = i.selection.trim().to_string();
         if sel.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::EMPTY_SELECTION,
                 "select a word or a sentence first",
             ));
@@ -411,10 +430,7 @@ impl Understanding {
         let id = i.stream.as_ref().map(|s| s.id.clone());
         let (before, after) = self.nearby(cx, &i).await;
         // An abbreviation stands for what the paper says, not for what the model thinks of first.
-        let abbr: Vec<String> = abbreviations::abbreviation(&sel)
-            .map(String::from)
-            .into_iter()
-            .collect();
+        let abbr: Vec<String> = abbreviations::definable(&sel).into_iter().collect();
         let stands_for = self.stands_for(cx, &i.file, i.page, &abbr).await.pop();
         let begin = match &stands_for {
             Some((abbr, words)) => format!("{abbr} stands for {words}"),
@@ -506,7 +522,7 @@ impl Understanding {
     /// Duplicate names.
     #[allow(clippy::too_many_lines)] // a list
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         let me = self.clone();
         bus.register(
             Spec {
@@ -522,7 +538,7 @@ impl Understanding {
                     let (file, page) = (i.file.clone(), i.page);
                     let r = me.explain_span(&cx, i).await;
                     if let Ok(e) = &r {
-                        me.explained(&cx, &file, None, page, "selection", &e.selection, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, None, page, None, &e.selection, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -596,7 +612,7 @@ impl Understanding {
                     let r = me.explain_region(&cx, i, None).await;
                     if let Ok(e) = &r {
                         let about = e.label.clone().unwrap_or_default();
-                        me.explained(&cx, &file, paper.as_deref(), page, "object", &about, &e.text, &e.model, &e.evidence);
+                        me.explained(&cx, &file, paper.as_deref(), page, Some(e.kind), &about, &e.text, &e.model, &e.evidence);
                     }
                     r
                 }
@@ -631,7 +647,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,
@@ -669,7 +685,7 @@ impl Understanding {
                             &file,
                             paper.as_deref(),
                             page,
-                            "object",
+                            Some(e.kind),
                             &about,
                             &e.text,
                             &e.model,

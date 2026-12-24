@@ -102,14 +102,6 @@ export async function quoteToNotes(paper: string, q: { text: string; page: numbe
   quotes.add(paper, block);
 }
 
-/** Annotations quoted in the notes (their cards show a note icon). */
-export function quotedAnnotations(paper: string): Set<string> {
-  const text = notes[paper]?.text ?? "";
-  const out = new Set<string>();
-  for (const m of text.matchAll(/\(loc:\d+\/\d+\/([\w.:-]+)\)/g)) if (m[1]) out.add(m[1]);
-  return out;
-}
-
 window.addEventListener("pagehide", () => void flushAll());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void flushAll();

@@ -6,12 +6,14 @@ mod discover;
 mod gather;
 mod link;
 mod model;
+mod prepare;
 mod sources;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Cx, Envelope, Permission, RegisterError, Spec, Stability};
+use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 pub use ep_connections_contract as contract;
 use ep_connections_contract::profile::{ProfileInfo, ProfileLibrary, ProfileRequest};
 use ep_connections_contract::work::{
@@ -19,16 +21,20 @@ use ep_connections_contract::work::{
     PackInstall, PackNearQuery, PackRemove, SourcesQuery, TraceRequest,
 };
 use ep_connections_contract::{
-    Edge, EdgeQuery, GraphQuery, MethodNode, MethodQuery, MethodsQuery, RelatedQuery, Status,
-    StatusQuery, commands as cmd, errors, events,
+    Edge, EdgeQuery, GraphQuery, MethodNode, MethodQuery, MethodsQuery, PaperId, RelatedQuery,
+    Status, StatusQuery, commands as cmd, errors,
 };
 use ep_connections_core::graph::{self, BadInput};
 use ep_connections_core::ports::{PackShelf, PortError, Tables};
 use ep_connections_core::registry::Registry;
-use ep_workspace_contract::ProjectInfo;
-use parking_lot::{Mutex, RwLock};
+use ep_inference_client::Model;
+use ep_workspace_contract::{Paper, ProjectInfo};
+use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+/// Papers asked of the workspace at once (its most).
+const PAGE: usize = 10_000;
 
 /// The folder of the engine's tables inside a project folder.
 pub const FOLDER: &str = "connections";
@@ -45,22 +51,45 @@ enum TablesFrom {
 pub struct Connections {
     tables: TablesFrom,
     packs: Arc<dyn PackShelf>,
-    bus: RwLock<Weak<Bus>>,
+    /// The bus, and the language models on it.
+    model: Model,
     registry: Mutex<Option<Arc<Registry>>>,
-    /// One profiling or relinking at a time.
+    /// The links are made, or one of them changed, by one task at a time.
     work: tokio::sync::Mutex<()>,
+    /// Links are explained ahead by one task at a time.
+    explaining: tokio::sync::Mutex<()>,
+    /// Each paper is profiled by one task at a time.
+    profiling: Mutex<BTreeMap<PaperId, Arc<tokio::sync::Mutex<()>>>>,
+    /// What this computer does itself while many papers are profiled.
+    pub(crate) turns: Turns,
 }
 
-pub(crate) fn failed(kind: &str, e: impl std::fmt::Display) -> CommandError {
-    CommandError::failed(kind, e)
+/// Turns of the work done on this computer (design §21).
+pub(crate) struct Turns {
+    /// Papers whose questions are answered on this computer.
+    pub(crate) here: tokio::sync::Semaphore,
+    /// Papers whose text is read.
+    pub(crate) reading: tokio::sync::Semaphore,
+    /// Papers whose vectors are made.
+    pub(crate) vectors: tokio::sync::Semaphore,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self {
+            here: tokio::sync::Semaphore::new(1),
+            reading: tokio::sync::Semaphore::new(2),
+            vectors: tokio::sync::Semaphore::new(1),
+        }
+    }
 }
 
 pub(crate) fn store_failed(e: PortError) -> CommandError {
-    failed(errors::STORE, e)
+    CommandError::failed(errors::STORE, e)
 }
 
 fn bad_input(e: BadInput) -> CommandError {
-    failed(errors::BAD_INPUT, e)
+    CommandError::failed(errors::BAD_INPUT, e)
 }
 
 fn spec(name: &'static str, summary: &'static str, permission: Permission) -> Spec {
@@ -76,33 +105,35 @@ impl Connections {
     /// The engine over these ports (tests, or a host with one store).
     #[must_use]
     pub fn new(tables: Arc<dyn Tables>, packs: Arc<dyn PackShelf>) -> Arc<Self> {
-        Arc::new(Self {
-            tables: TablesFrom::Fixed(tables),
-            packs,
-            bus: RwLock::new(Weak::new()),
-            registry: Mutex::new(None),
-            work: tokio::sync::Mutex::new(()),
-        })
+        Self::over(TablesFrom::Fixed(tables), packs)
     }
 
     /// The engine for the hosts: its tables in the open project's `connections/` folder, the
     /// packs under `packs` (in the app's data folder, shared by all projects).
     #[must_use]
     pub fn for_projects(packs: impl Into<PathBuf>) -> Arc<Self> {
+        Self::over(
+            TablesFrom::Project(Mutex::new(None)),
+            Arc::new(ep_connections_adapter_pack::Library::new(packs.into())),
+        )
+    }
+
+    fn over(tables: TablesFrom, packs: Arc<dyn PackShelf>) -> Arc<Self> {
         Arc::new(Self {
-            tables: TablesFrom::Project(Mutex::new(None)),
-            packs: Arc::new(ep_connections_adapter_pack::Library::new(packs.into())),
-            bus: RwLock::new(Weak::new()),
+            tables,
+            packs,
+            model: Model::default(),
             registry: Mutex::new(None),
             work: tokio::sync::Mutex::new(()),
+            explaining: tokio::sync::Mutex::new(()),
+            profiling: Mutex::default(),
+            turns: Turns::default(),
         })
     }
 
-    pub(crate) fn bus(&self) -> Result<Arc<Bus>, CommandError> {
-        self.bus
-            .read()
-            .upgrade()
-            .ok_or_else(|| failed("io", "the bus is gone"))
+    /// The turn of this paper: whoever profiles it keeps others from doing so.
+    pub(crate) fn turn_of(&self, paper: PaperId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.profiling.lock().entry(paper).or_default())
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
@@ -112,22 +143,30 @@ impl Connections {
         command: &str,
         input: Value,
     ) -> Result<T, CommandError> {
-        let bus = self.bus()?;
-        let env = Envelope::new(command, input);
-        let id = env.id;
-        let v = tokio::select! {
-            r = bus.call(env) => r?,
-            () = cx.cancel.cancelled() => {
-                bus.cancel(id);
-                return Err(CommandError::Cancelled);
-            }
-        };
-        serde_json::from_value(v).map_err(|e| failed("output", format!("{command}: {e}")))
+        self.model.link().call(cx, command, input).await
     }
 
     pub(crate) fn publish(&self, cx: &Cx, kind: &str, data: Value) {
-        if let Ok(bus) = self.bus() {
-            bus.events().publish(kind, data, cx.clock.now_ms());
+        self.model.link().publish(cx, kind, data);
+    }
+
+    /// Every paper of the open library, in the order added: page after page, as the workspace
+    /// gives at most [`PAGE`] at once (and 200 when not asked for more).
+    pub(crate) async fn library_papers(&self, cx: &Cx) -> Result<Vec<Paper>, CommandError> {
+        let mut all: Vec<Paper> = Vec::new();
+        loop {
+            let page: Vec<Paper> = self
+                .call(
+                    cx,
+                    "workspace.list_papers",
+                    json!({ "limit": PAGE, "offset": all.len(), "sort": "added" }),
+                )
+                .await?;
+            let full = page.len() == PAGE;
+            all.extend(page);
+            if !full {
+                return Ok(all);
+            }
         }
     }
 
@@ -138,7 +177,9 @@ impl Connections {
             TablesFrom::Project(slot) => {
                 let p: Option<ProjectInfo> =
                     self.call(cx, "workspace.current", json!(null)).await?;
-                let p = p.ok_or_else(|| failed(errors::NO_PROJECT, "open a library first"))?;
+                let p = p.ok_or_else(|| {
+                    CommandError::failed(errors::NO_PROJECT, "open a library first")
+                })?;
                 let dir = PathBuf::from(&p.folder).join(FOLDER);
                 let mut s = slot.lock();
                 if let Some((d, t)) = s.as_ref()
@@ -146,7 +187,8 @@ impl Connections {
                 {
                     return Ok(Arc::clone(t));
                 }
-                std::fs::create_dir_all(&dir).map_err(|e| failed(errors::STORE, e))?;
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| CommandError::failed(errors::STORE, e))?;
                 let t: Arc<dyn Tables> = Arc::new(
                     ep_connections_adapter_store::StoreTables::open(&dir).map_err(store_failed)?,
                 );
@@ -164,7 +206,7 @@ impl Connections {
     /// A command is there already.
     #[allow(clippy::too_many_lines)] // one entry per command
     pub fn register(self: &Arc<Self>, bus: &Arc<Bus>) -> Result<(), RegisterError> {
-        *self.bus.write() = Arc::downgrade(bus);
+        self.model.link().set(bus);
         macro_rules! reg {
             ($name:expr, $summary:expr, $perm:expr, |$me:ident, $cx:ident, $i:ident: $t:ty| $body:expr) => {{
                 let me = Arc::clone(self);
@@ -269,7 +311,7 @@ impl Connections {
                 let info = me
                     .packs
                     .install(&i.folder)
-                    .map_err(|e| failed(errors::NO_PACK, e))?;
+                    .map_err(|e| CommandError::failed(errors::NO_PACK, e))?;
                 me.relink_if_open(cx).await;
                 Ok::<_, CommandError>(info)
             }
@@ -281,7 +323,7 @@ impl Connections {
             |me, cx, i: PackRemove| {
                 me.packs
                     .remove(&i.id)
-                    .map_err(|e| failed(errors::NO_PACK, e))?;
+                    .map_err(|e| CommandError::failed(errors::NO_PACK, e))?;
                 me.relink_if_open(cx).await;
                 Ok::<_, CommandError>(())
             }
@@ -308,7 +350,7 @@ impl Connections {
             cmd::EXPLAIN,
             "Check a connection against its quotes and explain it in one sentence",
             Permission::create(),
-            |me, cx, i: ExplainRequest| me.explain(cx, &i).await
+            |me, cx, i: ExplainRequest| me.explain(cx, &i, false).await
         );
         reg!(
             cmd::MAP,
@@ -364,7 +406,7 @@ impl Connections {
             .await?
             .edge(id)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NOT_FOUND, format!("no connection {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no connection {id}")))
     }
 
     async fn method(&self, cx: &Cx, id: &str) -> Result<MethodNode, CommandError> {
@@ -372,7 +414,7 @@ impl Connections {
             .await?
             .node(id)
             .map_err(store_failed)?
-            .ok_or_else(|| failed(errors::NOT_FOUND, format!("no method {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))
     }
 
     /// Profile one paper and make the edges again.
@@ -381,52 +423,27 @@ impl Connections {
         cx: &Cx,
         i: &ProfileRequest,
     ) -> Result<ProfileInfo, CommandError> {
+        let (info, _) = self.profile_one(cx, i.paper, i.force).await?;
         let _one = self.work.lock().await;
-        let info = self.profile_one(cx, i.paper, i.force).await?;
         self.relink(cx).await?;
         Ok(info)
     }
 
-    /// Profile the library (or some papers), then make the edges again once.
+    /// Profile the library (or some papers) and make the edges again, then explain the strongest
+    /// ahead (design §21).
     async fn profile_library(
-        &self,
+        self: &Arc<Self>,
         cx: &Cx,
         i: &ProfileLibrary,
     ) -> Result<Vec<ProfileInfo>, CommandError> {
-        let _one = self.work.lock().await;
         let papers = if let Some(p) = &i.papers {
             p.clone()
         } else {
-            let all: Vec<ep_workspace_contract::Paper> = self
-                .call(
-                    cx,
-                    "workspace.list_papers",
-                    json!({ "offset": 0, "sort": "added" }),
-                )
-                .await?;
+            let all = self.library_papers(cx).await?;
             all.into_iter().map(|p| p.id).collect()
         };
-        let mut out = Vec::new();
-        let total = papers.len();
-        for (n, p) in papers.into_iter().enumerate() {
-            self.publish(
-                cx,
-                events::PROFILING,
-                json!({ "done": n, "total": total, "paper": p }),
-            );
-            match self.profile_one(cx, p, i.force).await {
-                Ok(info) => out.push(info),
-                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                // A paper without text (a scan not read yet) is left out, not a failure.
-                Err(_) => {}
-            }
-        }
-        self.publish(
-            cx,
-            events::PROFILING,
-            json!({ "done": total, "total": total }),
-        );
-        self.relink(cx).await?;
+        let out = self.profile_many(cx, papers, i.force).await?;
+        tokio::spawn(Arc::clone(self).explain_ahead(cx.detached()));
         Ok(out)
     }
 

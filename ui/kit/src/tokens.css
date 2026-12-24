@@ -53,6 +53,7 @@
   --fg-muted: #5a616d;
   --border: #dfe2e7;
   --accent: #2a64d6;
+  --brand-dot: #d13b24; /* the dot of the Quod mark (docs/brand) */
   --accent-fg: #ffffff;
   --accent-soft: #e7eefc;
   --danger: #b8322a;
@@ -98,6 +99,7 @@
   --fg-muted: #a3a9b4;
   --border: #33373f;
   --accent: #7aa7f7;
+  --brand-dot: #f05d46;
   --accent-fg: #0d1117;
   --accent-soft: #233149;
   --danger: #f0786d;
@@ -137,6 +139,7 @@
   --fg-muted: #a8987f;
   --border: #33291f;
   --accent: #d9a35a;
+  --brand-dot: #f05d46;
   --accent-fg: #17130f;
   --accent-soft: #33281a;
   --danger: #e6876d;
@@ -275,10 +278,15 @@
   }
 }
 
+/* The page is the whole app, so it never scrolls: only lists and papers inside it do. Without this
+   Windows pulls the page a little past its end with a touchpad or a finger (elastic overscroll),
+   and the whole app moves up and down (design language §17.20). */
 html,
 body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);

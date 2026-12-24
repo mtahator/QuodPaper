@@ -6,10 +6,14 @@
 
 mod catalog;
 mod embed;
+mod lane;
+mod network;
 mod select;
 mod servers;
 mod vision;
 
+pub use catalog::MEASURED_FILE;
+pub use network::{RequestPurpose, report_request};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 
@@ -23,10 +27,10 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
-    AddServer, Backend, Choose, EmbedRequest, Fallback, Folder, FolderPath, LlmRequest,
-    LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind, ModelState, Models, Place, RunState,
-    Runtime, Sensitivity, ServerRef, SetServerModels, Status, Usage, VisionRead, commands as cmd,
-    errors, events,
+    AddServer, AtOnce, AtOnceRequest, Backend, CheckServerModel, Choose, EmbedRequest, Fallback,
+    Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind,
+    ModelState, Models, Place, RunState, Runtime, Sensitivity, ServerRef, SetServerModels, Status,
+    Usage, VisionRead, commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -65,6 +69,8 @@ pub struct Inference {
     people: std::sync::atomic::AtomicUsize,
     /// Batches of pictures under way; other background work waits for them.
     looking: std::sync::atomic::AtomicUsize,
+    /// Background questions at servers, many at the same time.
+    lane: lane::Lane,
     pictures: RwLock<Option<Pictures>>,
     runtime_dirs: Vec<PathBuf>,
     spawner: Option<Arc<dyn ProcessSpawner>>,
@@ -92,24 +98,18 @@ pub struct Inference {
     server_backends: RwLock<Option<ServerBackends>>,
 }
 
-fn failed(kind: &str, message: impl Into<String>) -> CommandError {
-    CommandError::Failed {
-        kind: kind.into(),
-        message: message.into(),
-    }
-}
-
 fn from_backend(e: BackendError) -> CommandError {
     match e {
         BackendError::NoModel(m) => {
-            failed(errors::NO_MODEL, format!("no language model found ({m})"))
+            CommandError::failed(errors::NO_MODEL, format!("no language model found ({m})"))
         }
-        BackendError::NoRuntime(m) => failed(
+        BackendError::NoRuntime(m) => CommandError::failed(
             errors::NO_RUNTIME,
             format!("no llama.cpp build found ({m})"),
         ),
-        BackendError::StartFailed(m) => failed(errors::START_FAILED, m),
-        BackendError::Failed(m) => failed(errors::RUNTIME_FAILED, m),
+        BackendError::StartFailed(m) => CommandError::failed(errors::START_FAILED, m),
+        BackendError::Failed(m) => CommandError::failed(errors::RUNTIME_FAILED, m),
+        BackendError::Busy(m) => CommandError::failed(errors::SERVER_BUSY, m),
         BackendError::Cancelled => CommandError::Cancelled,
     }
 }
@@ -200,6 +200,7 @@ impl Inference {
             turn: tokio::sync::Mutex::new(()),
             people: std::sync::atomic::AtomicUsize::new(0),
             looking: std::sync::atomic::AtomicUsize::new(0),
+            lane: lane::Lane::default(),
             pictures: RwLock::new(None),
             runtime_dirs,
             spawner: Some(spawner),
@@ -247,6 +248,7 @@ impl Inference {
             turn: tokio::sync::Mutex::new(()),
             people: std::sync::atomic::AtomicUsize::new(0),
             looking: std::sync::atomic::AtomicUsize::new(0),
+            lane: lane::Lane::default(),
             pictures: RwLock::new(None),
             runtime_dirs: vec![],
             spawner: None,
@@ -288,7 +290,7 @@ impl Inference {
     /// It is not a folder, or the choice could not be kept.
     pub fn add_folder(&self, dir: &Path) -> Result<(), CommandError> {
         if !dir.is_dir() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOT_A_FOLDER,
                 format!("{} is not a folder", dir.display()),
             ));
@@ -310,14 +312,20 @@ impl Inference {
         let mut next = c.clone();
         f(&mut next);
         next.write(self.choices_file.as_deref())
-            .map_err(|e| failed(errors::IO, e.to_string()))?;
+            .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
         *c = next;
         Ok(())
     }
 
     fn dirs(&self) -> Vec<PathBuf> {
-        let own = self.choices.read().folders.clone();
-        self.base_dirs.iter().cloned().chain(own).collect()
+        let mut dirs = self.base_dirs.clone();
+        // One of the app's own folders that was also chosen is searched and listed once.
+        for d in &self.choices.read().folders {
+            if !dirs.contains(d) {
+                dirs.push(d.clone());
+            }
+        }
+        dirs
     }
 
     /// The models found; the folders are searched when that was not done yet (blocking).
@@ -375,20 +383,20 @@ impl Inference {
     }
 
     /// The models in the order they are tried.
-    fn order(&self, c: &Catalog, backend: Backend) -> Vec<Found> {
-        select::order(&self.choices.read().order, &c.models, backend)
+    fn order(&self, c: &Catalog) -> Vec<Found> {
+        select::order(&self.choices.read().order, &c.models)
     }
 
     /// Models, folders, their order and the runtime.
     fn overview(&self, c: &Catalog) -> Models {
         let (backend, build) = self.runtime();
-        let suggested = catalog::suggested(&c.models, backend).map(|m| m.id.clone());
+        let suggested = catalog::suggested(&c.models).map(|m| m.id.clone());
         // Cloned first: a second lock in the same statement would wait for itself.
         let status = self.status.lock().clone();
         let loaded = status.model.filter(|_| status.state == RunState::Ready);
         let problems = self.problems.lock().clone();
         let choices = self.choices.read().clone();
-        let order = self.order(c, backend).into_iter().map(|m| m.id).collect();
+        let order = self.order(c).into_iter().map(|m| m.id).collect();
         let memory = self.memory.lock().clone();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Models {
@@ -463,13 +471,14 @@ impl Inference {
                     .any(|m| m.id == *id && m.kind == ModelKind::Chat)
             };
             if let Some(id) = order.iter().find(|id| !chat(id)) {
-                return Err(failed(
+                return Err(CommandError::failed(
                     errors::NO_MODEL,
                     format!("{id} is not a model that writes answers"),
                 ));
             }
         }
         let reorder = i.order.is_some();
+        let rerouted = i.runs.is_some() || i.routes.is_some();
         self.change(|choices| {
             if let Some(order) = i.order {
                 let mut seen = HashSet::new();
@@ -505,9 +514,22 @@ impl Inference {
             self.out.lock().clear();
             *self.looked.lock() = None;
         }
-        // The new first choice is made ready when nobody is waiting for an answer.
+        // The new first choice is made ready when nobody is waiting for an answer. When every kind
+        // of work now goes to a server, the local model leaves the memory instead, also one that is
+        // still being started: it is waited for.
         let running = self.sidecar.read().is_some();
-        if self.fixed.is_none() && (running || moved || !self.choices.read().on_demand) {
+        if !self.local_has_work() {
+            if self.fixed.is_none() && rerouted {
+                let (me, cx) = (self.clone(), cx.clone());
+                tokio::spawn(async move {
+                    if let Ok(_turn) = me.take_turn(&cx, true).await
+                        && !me.local_has_work()
+                    {
+                        me.unload(&cx).await;
+                    }
+                });
+            }
+        } else if self.fixed.is_none() && (running || moved || !self.choices.read().on_demand) {
             let (me, cx) = (self.clone(), cx.clone());
             tokio::spawn(async move {
                 if let Ok(_turn) = me.take_turn(&cx, true).await {
@@ -522,6 +544,30 @@ impl Inference {
         if let Some(bus) = self.bus.read().upgrade() {
             bus.events().publish(kind, data, cx.clock.now_ms());
         }
+    }
+
+    /// The graphics card a model would run on, with its memory: asked of the build now (it takes
+    /// about a second). Nothing when models run on the processor, or the only card is part of it.
+    pub async fn graphics_card(&self) -> Option<Memory> {
+        let (backend, exe) = self.runtime();
+        if matches!(backend, Backend::Cpu | Backend::None) {
+            return None;
+        }
+        let spawner = self.spawner.clone()?;
+        let file = self.log_file.as_ref()?.with_file_name("llama-devices.log");
+        let all = devices::ask(&exe?, &spawner, &file).await;
+        let d = devices::best(&all).filter(|d| !d.integrated())?;
+        Some(Memory {
+            device: d.name.clone(),
+            total: d.total,
+            free: d.free,
+        })
+    }
+
+    /// Memory of the computer (RAM), when the machine says.
+    #[must_use]
+    pub fn computer_memory(&self) -> Option<u64> {
+        self.machine.read().as_ref().and_then(|m| m.memory())
     }
 
     /// Free memory of the graphics card, measured now (it takes about a second, and may not answer).
@@ -557,7 +603,8 @@ impl Inference {
         }
         let _one = self.starting.lock().await;
         let (backend, exe) = self.runtime();
-        let exe = exe.ok_or_else(|| failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
+        let exe = exe
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
         let c = self.searched(false).await;
         let order = match model {
             Some(id) => vec![
@@ -569,15 +616,16 @@ impl Inference {
                         message: format!("unknown model {id:?}"),
                     })?,
             ],
-            None => self.order(&c, backend),
+            None => self.order(&c),
         };
         let Some(first) = order.first().cloned() else {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NO_MODEL,
                 "no language model found; choose the folder that has one in Settings",
             ));
         };
-        *self.looked.lock() = Some(Instant::now());
+        // The person has just changed the order (nothing was looked at since).
+        let chosen = self.looked.lock().replace(Instant::now()).is_none();
         let current = self.sidecar.read().clone();
         let current = match current {
             Some(s) if s.is_running().await => Some(s),
@@ -594,7 +642,8 @@ impl Inference {
         } else {
             self.out.lock().keys().cloned().collect()
         };
-        // A second choice that runs is only given up when the first one fits in its place.
+        // A second choice that runs is only given up when the first one fits in its place. When the
+        // memory is not known (no graphics card), what the person has just chosen is started.
         if let Some(s) = &current
             && model.is_none()
             && s.config().mmproj.is_none()
@@ -602,7 +651,7 @@ impl Inference {
         {
             let free = self.measure(&exe).await.map(|(m, _)| m.free);
             let room = free.map(|f| f + select::need(&order[at], s.config().context));
-            let better = room.is_some_and(|room| {
+            let better = room.map_or(chosen, |room| {
                 order[..at].iter().any(|m| {
                     !skip.contains(&m.id) && select::need(m, select::SHORT_CONTEXT) <= room
                 })
@@ -668,7 +717,9 @@ impl Inference {
         }
         // Asked for again, all of them are tried again.
         self.out.lock().clear();
-        Err(last.unwrap_or_else(|| failed(errors::START_FAILED, "no model could be started")))
+        Err(last.unwrap_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "no model could be started")
+        }))
     }
 
     async fn stop_current(&self, cx: &Cx) {
@@ -715,7 +766,7 @@ impl Inference {
         let spawner = self
             .spawner
             .clone()
-            .ok_or_else(|| failed(errors::NO_RUNTIME, "no process starter"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no process starter"))?;
         let mut r = Err(BackendError::StartFailed("not started".into()));
         // A model that cannot do the small cache is started without it.
         for compact in [true, false] {
@@ -788,9 +839,14 @@ impl Inference {
         }
     }
 
+    /// The local model the person wants first.
+    fn first_choice(&self) -> Option<String> {
+        self.choices.read().order.first().cloned()
+    }
+
     /// Make a model ready, when the user wants one kept (called when the app starts).
     pub async fn keep_ready(self: &Arc<Self>, cx: &Cx) {
-        if self.fixed.is_some() || self.choices.read().on_demand {
+        if self.fixed.is_some() || self.choices.read().on_demand || !self.local_has_work() {
             return;
         }
         if let Ok(_turn) = self.take_turn(cx, true).await
@@ -830,7 +886,7 @@ impl Inference {
             return Ok((b.clone(), "fixed".into()));
         }
         let c = self.searched(false).await;
-        let order = self.order(&c, self.runtime().0);
+        let order = self.order(&c);
         let running = self.sidecar.read().clone();
         let at = match &running {
             // The one that looks at pictures does not answer questions.
@@ -846,8 +902,9 @@ impl Inference {
             self.load(cx, None).await?;
         }
         let running = self.sidecar.read().clone();
-        let s = running
-            .ok_or_else(|| failed(errors::START_FAILED, "the model runtime did not start"))?;
+        let s = running.ok_or_else(|| {
+            CommandError::failed(errors::START_FAILED, "the model runtime did not start")
+        })?;
         let why = match self.status.lock().fallback {
             None => "first choice".to_string(),
             Some(Fallback::NotEnoughMemory) => "the first choice does not fit in memory".into(),
@@ -875,7 +932,7 @@ impl Inference {
         let c = self.searched(false).await;
         let out: HashSet<String> = self.out.lock().keys().cloned().collect();
         let next = self
-            .order(&c, self.runtime().0)
+            .order(&c)
             .iter()
             .any(|m| m.id != model && !out.contains(&m.id));
         if next {
@@ -936,17 +993,66 @@ impl Inference {
                 message: "no messages".into(),
             });
         }
-        // A background answer gives way when a person asks, and is begun again afterwards.
+        // A background answer gives way when a person asks or sends its work to another model, and
+        // is begun again afterwards.
+        let (mut busy, mut lost) = (0, false);
         loop {
-            while req.background && self.looking.load(std::sync::atomic::Ordering::SeqCst) > 0 {
-                tokio::select! {
-                    () = tokio::time::sleep(Duration::from_millis(200)) => {}
-                    () = cx.cancel.cancelled() => return Err(CommandError::Cancelled),
+            let to = self.goes_to(&req);
+            let r = if self.apart(to.as_deref()) {
+                // A server elsewhere: nobody has to wait for anybody.
+                let place = if req.background {
+                    let Some(p) = self.lane.enter(cx).await? else {
+                        continue;
+                    };
+                    Some(p)
+                } else {
+                    None
+                };
+                let server = to.clone().unwrap_or_default();
+                let begun = Instant::now();
+                let r = tokio::select! {
+                    r = self.answer(cx, &req, to) => r,
+                    () = self.lane.lost(&server), if req.background && !lost => {
+                        tracing::info!(task = %req.task, "no answer from the server; asking once more");
+                        lost = true;
+                        continue;
+                    }
+                };
+                if place.is_some() {
+                    let refused = matches!(&r, Err(CommandError::Failed { kind, .. }) if kind == errors::SERVER_BUSY);
+                    if refused {
+                        self.lane.busy();
+                    } else if r.is_ok() {
+                        self.lane.answered(&server, begun.elapsed());
+                    }
+                    drop(place);
+                    if refused && busy < lane::BUSY_TRIES {
+                        busy += 1;
+                        tokio::select! {
+                            () = tokio::time::sleep(Duration::from_secs(u64::from(busy) * 2)) => {}
+                            () = cx.cancel.cancelled() => return Err(CommandError::Cancelled),
+                        }
+                        continue;
+                    }
                 }
-            }
-            let turn = self.take_turn(cx, req.background).await?;
-            let r = self.answer(cx, &req).await;
-            drop(turn);
+                r
+            } else {
+                while req.background && self.looking.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_millis(200)) => {}
+                        () = cx.cancel.cancelled() => return Err(CommandError::Cancelled),
+                    }
+                }
+                let turn = self.take_turn(cx, req.background).await?;
+                // The person may have sent it elsewhere while it waited.
+                let to = self.goes_to(&req);
+                if self.apart(to.as_deref()) {
+                    continue;
+                }
+                let r = self.answer(cx, &req, to).await;
+                drop(turn);
+                r
+            };
             let gave_way = req.background && matches!(r, Err(CommandError::Cancelled));
             if !gave_way || cx.is_cancelled() {
                 return r;
@@ -959,8 +1065,14 @@ impl Inference {
         self: &Arc<Self>,
         cx: &Cx,
         req: &LlmRequest,
+        to: Option<String>,
     ) -> Result<LlmResponse, CommandError> {
-        let served = self.served(req);
+        let wanted = self.first_choice();
+        let apart = self.apart(to.as_deref());
+        let served = self.served(req, to.as_deref());
+        if apart && served.is_none() {
+            return Err(CommandError::Cancelled); // the server was taken away just now
+        }
         let remote = served.is_some();
         let (backend, why) = match served {
             Some(b) => b,
@@ -968,7 +1080,7 @@ impl Inference {
         };
         // Guarantee 4: local-only data never leaves the machine.
         if req.sensitivity == Sensitivity::LocalOnly && !backend.is_local() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::REMOTE_NOT_ALLOWED,
                 "this text may only go to a model on this computer",
             ));
@@ -1007,7 +1119,12 @@ impl Inference {
         let background = req.background;
         let cancelled = || {
             let person = self.people.load(std::sync::atomic::Ordering::SeqCst) > 0;
-            cancel.is_cancelled() || (background && person)
+            // The person chose another model for this work: it is begun again there.
+            let elsewhere = || {
+                let now = self.goes_to(req);
+                now != to || (now.is_none() && self.first_choice() != wanted)
+            };
+            cancel.is_cancelled() || (background && ((person && !apart) || elsewhere()))
         };
         let attempts = if req.schema.is_some() { 2 } else { 1 };
         let mut last_err = String::new();
@@ -1049,7 +1166,7 @@ impl Inference {
                 },
             });
         }
-        Err(failed(
+        Err(CommandError::failed(
             errors::BAD_OUTPUT,
             format!("the answer did not follow its schema: {last_err}"),
         ))
@@ -1192,6 +1309,23 @@ impl Inference {
         )?;
         let me = self.clone();
         bus.register(
+            spec(
+                cmd::AT_ONCE,
+                "How many questions of a kind are worth asking at the same time",
+            ),
+            move |_cx, i: AtOnceRequest| {
+                let me = me.clone();
+                async move {
+                    let mut req = LlmRequest::new(&i.task, vec![]);
+                    req.sensitivity = i.sensitivity;
+                    Ok(AtOnce {
+                        most: me.at_once(&req),
+                    })
+                }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
             spec(cmd::STATUS, "State of the language model runtime"),
             move |_cx, (): ()| {
                 let me = me.clone();
@@ -1263,6 +1397,24 @@ impl Inference {
             move |_cx, i: ServerRef| {
                 let me = me.clone();
                 async move { me.server_models(&i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            Spec {
+                name: cmd::CHECK_SERVER_MODEL,
+                summary: "Check once that a model of a server answers, and which settings it takes",
+                stability: Stability::Experimental,
+                // Only the key and a fixed question leave this computer.
+                permission: Permission {
+                    operation: ep_policy::Operation::ExternalApi,
+                    data: std::collections::BTreeSet::new(),
+                    destination: ep_policy::Destination::External,
+                },
+            },
+            move |_cx, i: CheckServerModel| {
+                let me = me.clone();
+                async move { me.check_server_model(&i).await }
             },
         )?;
         let me = self.clone();

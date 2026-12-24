@@ -1,0 +1,147 @@
+# Changelog
+
+What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
+
+## Unreleased
+
+## 0.2.0-alpha (2026-12-24)
+
+### Added
+- From the web (Ctrl+Shift+O) takes a DOI as well as a web address. The paper is found through the
+  scholarly sources, its free legal PDF is downloaded and added with its title and authors. When no
+  free PDF is known, the app says so and offers the paper's page in the browser.
+- First-run setup: theme, AI model, page models and online sources, step by step. It says what a
+  small local model can get wrong, and how fast each one would run on this computer.
+- Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
+- Stop a model download, go on with it later (also after closing the app) or delete it, and delete
+  models you no longer want (Settings, or the download in the status line).
+- MCP: an agent can search the whole library and gets the paper and page of everything it finds:
+  passages, exact words, tables cell by cell, definitions.
+- A model on a server is tested once, when you add it: a dot beside it shows that it is being tested,
+  is connected or is not, with the reason. Settings the model does not take are left out by themselves.
+- The chat's model button lists the models of your servers (a cloud) beside those of this computer
+  (a laptop). Picking one there moves the chat alone; other work stays where it goes.
+- The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
+- Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
+  until the app closes, and the app says so.
+
+- The menu of *Understanding papers* in the status line lists the models, as the chat does: pick which
+  one reads your papers. Other work stays where it goes.
+
+### Changed
+- Understanding papers in the background now really uses your server when you chose one; before, it
+  stayed with the local model. All sections of all waiting papers go there together, at most 60 at a
+  time and fewer when the server is busy. Papers kept offline are still read on this computer.
+- The map is made while your papers are being understood, so it is there when you open it. With a
+  server, papers are prepared together instead of one after the other, and the strongest links of
+  each paper are explained ahead (at most three short requests a paper, once). Papers still missing
+  are read by themselves when the map opens, and it fills up as they come.
+- Choosing another model while a paper is being understood takes effect at once: the part that is
+  being written is begun again with the new model, and what is done stays. When all work goes to a
+  server, the local model leaves the memory. In Hybrid, connections between papers now go to the
+  model chosen for understanding papers; before, they always stayed on this computer.
+- When online sources are allowed, the references of the paper you open are found and linked by
+  themselves: by the most similar title, and only when author and year agree. You can stop it. Each
+  reference has a button that opens its page, or a Google Scholar search when none is known.
+- Chat has its own button beside Notes at the top of the window; Notes holds only notes.
+- The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
+  from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
+  add papers (Ctrl+O and Ctrl+Shift+O still do). Ctrl+F in the Library goes to its search.
+- Undo, Redo and History are together at the top of the window with a paper open.
+- In a small window the tools fold into groups instead of being cut off: one button with an arrow
+  opens drawing, marking text, notes, undo and history, or find and split view.
+- Settings has a button at the top. The list of commands is in the ⋯ menu (Ctrl+K as before).
+- What a chat is about is chosen at its top; the way to answer that is on shows its name.
+- Search and chat read a paper in whole pieces: a piece ends with a paragraph where it can, an
+  equation stays with the sentences that explain it, and a table is cut between its rows with its
+  caption and header kept. Your papers are indexed again once, by themselves, after the update.
+
+### Fixed
+- From the web: the link of a paper's page, such as arxiv.org/abs/…, now downloads its PDF. Before,
+  the web page itself was saved as the PDF and could not be opened. When a download fails, the window
+  stays open and says why in plain words.
+- Downloading the free copy of a reference tries the other free copies when the first is refused.
+- Without a graphics card, choosing another local model takes effect at once, not at the next start.
+- Reference lists are read far better: many more ways of printing names, titles in quotation marks,
+  organisations as authors, lists without a heading and entries with a DOI on a line of its own.
+- Related papers are shown for every reference: one that no scholarly source knows, such as a web page,
+  gets papers on the subject of its title. A reference can also be searched for in Google Scholar.
+- The library map and Discover take the colours of a new theme at once.
+- More papers get their title from their first page: arXiv's stamp in the margin is no longer taken
+  for it, titles in capitals are read, and "Table of contents" is not a title.
+- A model download no longer goes on after the app is closed.
+- An answer whose values are written as formulas, as many models on a server do, is checked value by
+  value. A right answer from a table was marked "Not supported by the passages".
+- A click on "Fig. 1" finds the figure when its caption is printed on the page before it or after it,
+  as Nature does with a full-page figure. "Extended Data Fig. 1" is found when it is in the PDF.
+- Tables: an entry printed over several lines is one row, not a row for each line, also when its
+  neighbours stand beside its middle. A table printed sideways on the page is read. Numbers printed
+  under each other stay rows of their own.
+- A long list in a card on the page (related papers, papers citing it) scrolls inside the card
+  instead of running out of the window.
+- A pinch on the touchpad zooms the paper and the maps, as far as the fingers spread.
+- The whole app no longer moves up and down when a list or a paper is scrolled past its end with a
+  touchpad or a finger.
+- A server's model has room for the app's short questions to itself, which it often answered too long
+  and so lost the whole answer; and when such a question goes wrong, the model still answers from
+  what was found.
+- When a server fails before the first word of its answer, it is asked once more; a question no
+  longer ends without an answer because of one failure.
+- Tables whose heading lies over two columns of numbers ("Average annual mitigation" over 2035 and
+  2055) are read as two columns, and a row of years names its columns.
+- When the rows a question asks about are shown to the model cell by cell, the same table is no
+  longer given a second time as a line of numbers.
+- "The paper does not say" also when the model answers with the number of another method or about
+  another thing than the one asked about.
+- Everyday questions ("How does the method work?") no longer wait while a table is looked for.
+- An answer that may be missing something says when the tables could not be read, and why.
+- *Translate to English* finds the language itself, for about 70 languages, instead of asking the
+  model, which could take a French sentence for English. English text is recognised at once.
+- Answers cite only passages the model was really shown; the numbers of quick reads, outlines,
+  comparison tables, explanations of tables and answers from outside sources are checked by code.
+- Stopping a question also stops the work it started; closing the translation card stops the model.
+- One damaged page, or one section that cannot be read, no longer loses the whole paper's work.
+- A paper whose file changed is read again instead of keeping what the old file said.
+- Removed papers that have attachments are deleted properly, and adding the file of a removed paper
+  brings it back. Counts and tags leave removed papers out.
+- Two programs with one library open (the app and `ep`) keep one unbroken history, and neither
+  deletes removed papers while the other may still bring them back.
+- The MCP server gives nothing of papers that are kept offline, and only reads the library.
+- Connections reads a whole library (not only its first 200 papers), finds names in the plural, and
+  asks again when another model is chosen.
+- History: two entries of the same moment are both kept, and *Open* goes to the right chat.
+- Links: a review keeps what it confirmed when it is stopped or fails; an "OK, but …" of the model
+  is not shown as *checked*.
+- Search inside a section works. Mentions of "Table II" or "Figure 3-2" are found.
+- Corrections of citation links are kept with the library, not in a cache that may be cleared.
+- Notes keep the text before a place link when they are exported.
+- Tables with a merged heading keep every exported column in place.
+- Formulas are drawn the same in notes and answers, also with spaces inside `$$`.
+- Tab stays inside an open dialog, and pop-ups close in one way.
+- The citation style shown is the one last chosen; *Connected* shows a paper's new title.
+- Answers about a table: every number is checked against its own row and column, and so are "not
+  given" and "for all models". Needs the page models.
+- Tables whose columns are numbered ("Layer 1 2 3") are read with that row as the heading.
+- Windows: OCR, page understanding and local AI failed on a computer without the Visual C++
+  runtime; the app now brings it.
+- Linux: the `.deb` declares everything it needs (`libgomp1`, `libvulkan1`, `curl`).
+- Linux: adding a PDF from a web address, and downloading page models.
+- A missing `curl` is explained, with how to install it.
+- A local model that gave way to another one could start again by itself and keep memory in use.
+- A question stopped before its answer began stays in the chat, as stopped.
+- The network log now also shows requests to remote AI models and downloads, not only to
+  scholarly sources.
+
+### Changed
+- Qwen3-4B is now suggested on computers without a graphics card too. It is slower there and needs
+  more memory than the small model suggested before, which answered most questions wrongly. An
+  order you chose yourself stays.
+- Before the chat answers, the app looks the question up in the paper itself: exact words, tables
+  cell by cell, computed differences and definitions.
+- A library opened by this version cannot be opened by an earlier one (`document.sqlite` is
+  version 3).
+- The Linux packages no longer hold each llama.cpp library three times.
+
+## 0.1.0-alpha (2026-12-21)
+
+The first public alpha: [release notes](docs/releases/v0.1.0-alpha.md).

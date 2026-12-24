@@ -4,15 +4,12 @@
 
 mod client;
 mod http;
+pub mod matching;
 pub mod parse;
 mod sources;
 
-pub use client::{CACHE_FOR, Fetch, OnEntry, Recorded, Reply, Scholar, TIMEOUT, TRIES, spacing};
+pub use client::{
+    CACHE_FOR, Fetch, OnEntry, REST, Recorded, Reply, Scholar, TIMEOUT, TRIES, spacing,
+};
 pub use http::{CLIENT_NAME, Http};
 pub use sources::{Lookup, base, url};
-
-/// Runs of white space made one space, trimmed.
-#[must_use]
-pub fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}

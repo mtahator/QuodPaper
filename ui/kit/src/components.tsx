@@ -1,10 +1,12 @@
 // Kit components (guideline §8). Every app builds its interface from these; styles in kit.css.
 
 import { Dynamic } from "solid-js/web";
-import { For, type JSX, Show, createSignal, onCleanup, onMount, splitProps } from "solid-js";
+import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount, splitProps } from "solid-js";
 
 import { type Countdown, countdown } from "./countdown";
+import { dismissable } from "./dismiss";
 import { ICONS, type IconName } from "./icons";
+import { type Anchor, type Side, place } from "./place";
 
 // ---------------------------------------------------------------------------------- Icon -----
 
@@ -75,6 +77,45 @@ export function IconButton(props: IconButtonProps): JSX.Element {
       </Show>
     </button>
   );
+}
+
+/** A group of tools folded into one button for want of room (§17.21): its sign and an arrow; a
+ *  press opens the group as a menu, with words. */
+export function FoldButton(props: { icon: IconName; label: string; pressed?: boolean; dot?: boolean; swatch?: string; group: string; side?: Side; items: (button: HTMLElement) => MenuItem[] }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="ep-icon-button ep-fold"
+      aria-label={props.label}
+      aria-haspopup="menu"
+      data-on={props.pressed ? "" : undefined}
+      data-fold={props.group}
+      data-tip={props.label}
+      onClick={(e) => openMenu(props.label, props.items(e.currentTarget), e.currentTarget.getBoundingClientRect(), props.side)}
+    >
+      <Icon name={props.icon} size={20} />
+      <Icon name="chevron-down" size={12} />
+      <Show when={props.dot}>
+        <span class="ep-dot" aria-hidden="true" />
+      </Show>
+      <Show when={props.swatch}>
+        <span class="ep-swatch-bar" style={{ background: props.swatch }} aria-hidden="true" />
+      </Show>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------------- State of a model ------
+
+/**
+ * Where a model stands (design §17.19). On this computer: `gpu`, `part`, `cpu`; on a server: `ok`.
+ * `loading`: starting or being tested; `off`: not running or not tested yet.
+ */
+export type RunState = "gpu" | "part" | "cpu" | "ok" | "loading" | "failed" | "off";
+
+/** The dot of a model's state: the one way it is shown, with its words beside it. */
+export function RunDot(props: { state: RunState }): JSX.Element {
+  return <span class="ep-run-dot" data-run={props.state} aria-hidden="true" />;
 }
 
 // ------------------------------------------------------------------------------ Choices ------
@@ -172,20 +213,24 @@ export interface PanelTab {
   shortcut?: string;
 }
 
-/** A side panel with icon tabs at its top. */
-export function Panel(props: { label: string; tabs: PanelTab[]; active: string; onTab: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
+/** A side panel: its name and a close button; icon tabs over them when it holds more than one.
+ *  `title` names what is shown when it has no tab of its own (opened from elsewhere). */
+export function Panel(props: { label: string; title?: string; tabs: PanelTab[]; active: string; onTab?: (id: string) => void; onClose: () => void; closeLabel: string; children: JSX.Element; side: "left" | "right" }): JSX.Element {
   return (
     <aside class="ep-panel" data-side={props.side} aria-label={props.label}>
-      <div class="ep-panel-tabs" role="tablist">
-        <For each={props.tabs}>
-          {(tb) => (
-            <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab(tb.id)} />
-          )}
-        </For>
-        <span class="ep-spacer" />
+      <Show when={props.tabs.length > 1}>
+        <div class="ep-panel-tabs" role="tablist">
+          <For each={props.tabs}>
+            {(tb) => (
+              <IconButton icon={tb.icon} label={tb.label} shortcut={tb.shortcut} role="tab" aria-selected={props.active === tb.id} pressed={props.active === tb.id} onClick={() => props.onTab?.(tb.id)} />
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="ep-panel-title">
+        <span>{props.tabs.find((tb) => tb.id === props.active)?.label ?? props.title ?? ""}</span>
         <IconButton icon="x" size="sm" label={props.closeLabel} onClick={props.onClose} />
       </div>
-      <div class="ep-panel-title">{props.tabs.find((tb) => tb.id === props.active)?.label ?? ""}</div>
       <div class="ep-panel-body">{props.children}</div>
     </aside>
   );
@@ -253,6 +298,23 @@ export function StatusItem(props: { icon?: IconName; tone?: "muted" | "accent" |
 
 // ------------------------------------------------------------------------------ Dialog ------
 
+/** Tab goes round inside a dialog: after its last control its first, and back. */
+function keepTab(e: KeyboardEvent, box: HTMLElement): void {
+  // A field that uses Tab itself has already taken it.
+  if (e.defaultPrevented) return;
+  const all = [...box.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']")].filter(
+    (el) => !el.matches(":disabled") && el.getClientRects().length > 0,
+  );
+  const first = all[0];
+  const last = all.at(-1);
+  if (!first || !last) return;
+  const at = document.activeElement;
+  if (e.shiftKey ? at === first || !box.contains(at) : at === last) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
+}
+
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
 /** A dialog. `size="lg"` is for settings and lists, `"wide"` for a picture that needs the window;
  *  content never sets its own width (§5.4, §9.9). */
@@ -277,6 +339,7 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
             e.stopPropagation();
             props.onCancel();
           }
+          if (e.key === "Tab") keepTab(e, box);
         }}
       >
         <h2>{props.title}</h2>
@@ -290,16 +353,29 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
 // ------------------------------------------------------------------------------- Menus ------
 
 export type MenuItem =
-  | { label: string; icon?: IconName; shortcut?: string; run: () => void; danger?: boolean; checked?: boolean; disabled?: boolean }
+  | {
+      label: string;
+      icon?: IconName;
+      shortcut?: string;
+      run: () => void;
+      danger?: boolean;
+      checked?: boolean;
+      disabled?: boolean;
+      /** One of several whose icon says something: when checked it takes the accent and keeps its icon. */
+      choice?: boolean;
+      tip?: string;
+      /** The state of a model, at the end of the row. */
+      light?: RunState;
+    }
   | { separator: true }
   | { heading: string };
 
-const [menu, setMenu] = createSignal<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null);
+const [menu, setMenu] = createSignal<{ items: MenuItem[]; at: Anchor; gap: number; label: string; side: Side } | null>(null);
 
-/** Open a menu at a point or under an element. */
-export function openMenu(label: string, items: MenuItem[], at: { x: number; y: number } | DOMRect): void {
-  const p = "width" in at ? { x: at.left, y: at.bottom + 4 } : at;
-  setMenu({ items, x: p.x, y: p.y, label });
+/** Open a menu at a point, or under an element (or on another side of it). */
+export function openMenu(label: string, items: MenuItem[], at: { x: number; y: number } | DOMRect, side: Side = "below"): void {
+  const under = "width" in at;
+  setMenu({ items, at: under ? at : { left: at.x, top: at.y, right: at.x, bottom: at.y }, gap: under ? 4 : 0, label, side });
 }
 
 export function closeMenu(): void {
@@ -309,42 +385,31 @@ export function closeMenu(): void {
 /** Renders the open menu (one per window; mount once in the app). */
 export function MenuHost(): JSX.Element {
   let box: HTMLDivElement | undefined;
-  const onDown = (e: PointerEvent): void => {
-    if (menu() && box && !box.contains(e.target as Node)) closeMenu();
-  };
-  const onKey = (e: KeyboardEvent): void => {
-    if (!menu() || !box) return;
+  const arrows = (e: KeyboardEvent): void => {
+    if (!menu() || !box || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     const items = [...box.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeMenu();
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      items[(i + 1) % items.length]?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(i - 1 + items.length) % items.length]?.focus();
-    }
+    e.preventDefault();
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
   };
   onMount(() => {
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    onCleanup(() => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-    });
+    window.addEventListener("keydown", arrows, true);
+    onCleanup(() => window.removeEventListener("keydown", arrows, true));
   });
   return (
-    <Show when={menu()}>
+    <Show when={menu()} keyed>
       {(m) => {
-        const left = Math.min(m().x, window.innerWidth - 260);
-        const top = Math.min(m().y, window.innerHeight - 40 - m().items.length * 30);
-        onMount(() => box?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
+        // Placed once its size is known: the words set the width, the text size the height.
+        const [size, setSize] = createSignal({ w: 220, h: 0 });
+        const p = createMemo(() => place(m.at, size(), { w: window.innerWidth, h: window.innerHeight, top: 4, bottom: 4 }, { prefer: m.side === "below" ? ["below", "above"] : [m.side, "below", "above"], align: "start", gap: m.gap, margin: 4 }));
+        onMount(() => {
+          if (box) setSize({ w: box.offsetWidth, h: box.offsetHeight });
+          onCleanup(dismissable({ close: closeMenu, inside: (el) => !!box?.contains(el), escape: "take" }));
+          box?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+        });
         return (
-          <div class="ep-menu" role="menu" aria-label={m().label} ref={box} style={{ left: `${Math.max(4, left)}px`, top: `${Math.max(4, top)}px` }}>
-            <For each={m().items}>
+          <div class="ep-menu" role="menu" aria-label={m.label} ref={box} style={{ left: `${p().left}px`, top: `${p().top}px` }}>
+            <For each={m.items}>
               {(it) => {
                 if ("separator" in it) return <div class="ep-menu-sep" role="separator" />;
                 if ("heading" in it) return <div class="ep-menu-heading">{it.heading}</div>;
@@ -355,17 +420,20 @@ export function MenuHost(): JSX.Element {
                     aria-checked={it.checked}
                     class="ep-menu-item"
                     data-danger={it.danger ? "" : undefined}
+                    data-choice={it.choice ? "" : undefined}
+                    data-tip={it.tip}
                     disabled={it.disabled}
                     onClick={() => {
                       closeMenu();
                       it.run();
                     }}
                   >
-                    <span class="ep-menu-icon">{it.checked ? <Icon name="check" size={16} /> : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
+                    <span class="ep-menu-icon">{it.checked && !it.choice ? <Icon name="check" size={16} /> : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
                     <span class="ep-menu-label">{it.label}</span>
                     <Show when={it.shortcut}>
                       <span class="ep-menu-key">{it.shortcut}</span>
                     </Show>
+                    <Show when={it.light}>{(light) => <RunDot state={light()} />}</Show>
                   </button>
                 );
               }}

@@ -6,6 +6,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod blob;
+mod curl;
+mod downloads;
 mod models;
 mod self_test;
 mod shell;
@@ -15,8 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Envelope};
-use ep_document::{BlobAccess, Document};
-use ep_types::Hash;
+use ep_document::Document;
 use ep_workspace::Workspace;
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
@@ -25,6 +26,7 @@ use uuid::Uuid;
 struct AppState {
     bus: Arc<Bus>,
     document: Arc<Document>,
+    inference: Arc<ep_inference::Inference>,
     /// Where downloaded page models are kept.
     models_dir: PathBuf,
     /// Every folder with page models (bundled first).
@@ -32,28 +34,10 @@ struct AppState {
     allowed: HashSet<String>,
     workspace: Arc<Workspace>,
     shell: Arc<dyn ep_os::ShellOpen>,
+    /// Model downloads under way.
+    downloads: downloads::Downloads,
     /// PDFs given on the command line, until the window takes them.
     pending: parking_lot::Mutex<Vec<String>>,
-}
-
-struct WorkspaceBlobs(Arc<Workspace>);
-
-impl BlobAccess for WorkspaceBlobs {
-    fn path_of(&self, hash: &Hash) -> Option<PathBuf> {
-        self.0.blob_path(hash)
-    }
-    fn put(
-        &self,
-        bytes: &[u8],
-        media_type: ep_types::MediaType,
-    ) -> std::io::Result<ep_types::BlobRef> {
-        self.0.store_blob(bytes, media_type)
-    }
-    fn project(&self) -> Option<(String, PathBuf)> {
-        self.0
-            .project_folder()
-            .map(|(id, dir)| (id.to_string(), dir))
-    }
 }
 
 /// Call a bus command from the window.
@@ -110,39 +94,9 @@ fn allowed_commands() -> anyhow::Result<HashSet<String>> {
         .unwrap_or_default())
 }
 
-/// App folders: `EP_DATA_DIR` (portable install, tests) or the user's standard folders.
-fn dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    match std::env::var_os("EP_DATA_DIR") {
-        Some(root) => Ok(Arc::new(ep_os::RootDirs(PathBuf::from(root)))),
-        None => os_dirs(),
-    }
-}
-
-#[cfg(windows)]
-fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
-}
-
-#[cfg(unix)]
-fn os_dirs() -> anyhow::Result<Arc<dyn ep_os::AppDirs>> {
-    Ok(Arc::new(ep_os_unix::XdgDirs::new(ep_config::STORAGE)?))
-}
-
-/// Starts helper processes tied to the app's lifetime (ADR-009).
-#[cfg(windows)]
-fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os_windows::JobSpawner::new()?))
-}
-
-#[cfg(unix)]
-#[allow(clippy::unnecessary_wraps)] // same signature on every system
-fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os_unix::GroupSpawner::new()))
-}
-
 #[allow(clippy::too_many_lines)] // one place wires the whole app
 fn main() -> anyhow::Result<()> {
-    let dirs = dirs()?;
+    let dirs = ep_app::app_dirs()?;
     let log_file = dirs.logs().join("reader.jsonl");
     let output = if cfg!(debug_assertions) {
         ep_telemetry::Output::Console
@@ -151,86 +105,6 @@ fn main() -> anyhow::Result<()> {
     };
     let _ = ep_telemetry::init(output, "info");
 
-    let bus = Arc::new(Bus::default());
-    let renders = dirs.cache().join("renders");
-    let dirs_for_models = dirs.clone();
-    let workspace = Workspace::new(dirs);
-    // Tests point the Zotero import at a stand-in port.
-    if let Some(port) = std::env::var("EP_ZOTERO_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-    {
-        workspace.use_zotero_port(port);
-    }
-    workspace.register(&bus)?;
-    let pdfium = ep_document::find_pdfium().and_then(|d| match ep_document::start_pdfium(&d) {
-        Ok(b) => Some(b),
-        Err(e) => {
-            tracing::error!(%e, "PDFium could not be loaded");
-            None
-        }
-    });
-    let document = Document::new(
-        Arc::new(WorkspaceBlobs(workspace.clone())),
-        pdfium,
-        Some(&renders),
-    )?;
-    // New annotations carry the signed-in user's name as their author (`/T` in saved PDFs).
-    if let Some(name) = std::env::var_os("USERNAME").or_else(|| std::env::var_os("USER")) {
-        document.set_author(&name.to_string_lossy());
-    }
-    document.register(&bus)?;
-    // Page models (layout) load when present; preparation works from the text alone otherwise.
-    // Bundled models (text recognition) first, then the ones the user downloaded.
-    let models_dir = models::models_dir(dirs_for_models.as_ref());
-    let model_dirs: Vec<PathBuf> = ep_document::bundled_models_dir()
-        .into_iter()
-        .chain([models_dir.clone()])
-        .collect();
-    if let Err(e) = document.load_page_models(&model_dirs) {
-        tracing::warn!(%e, "page models could not be loaded");
-    }
-
-    // Language models (M5, ADR-005): GGUF files in the app's `models/llm` folder (and
-    // `EP_LLM_DIR`), run by the llama.cpp build next to the app or in `.natives` (development).
-    let llm_dirs: Vec<PathBuf> = std::env::var_os("EP_LLM_DIR")
-        .map(PathBuf::from)
-        .into_iter()
-        .chain([models_dir.join("llm")])
-        .collect();
-    let inference = ep_inference::Inference::new(
-        llm_dirs,
-        ep_inference::runtime_dirs(),
-        spawner()?,
-        Some(dirs_for_models.logs().join("llama-server.log")),
-        Some(models_dir.join("llm.json")),
-    );
-    for dir in models::take_old_llm_folders(&models_dir) {
-        if let Err(e) = inference.add_folder(&dir) {
-            tracing::warn!(%e, "a model folder could not be taken over");
-        }
-    }
-    #[cfg(windows)]
-    inference.use_machine(Arc::new(ep_os_windows::WinMachine));
-    #[cfg(unix)]
-    inference.use_machine(Arc::new(ep_os_unix::UnixMachine));
-    // Servers' keys live in Windows Credential Manager; tests keep them in memory instead.
-    if std::env::var("EP_KEYSTORE").as_deref() == Ok("memory") {
-        inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
-    } else {
-        #[cfg(windows)]
-        inference.use_keys(Arc::new(ep_os_windows::CredentialStore::new(
-            ep_config::STORAGE,
-        )));
-    }
-    let shown = document.clone();
-    inference.use_pictures(Arc::new(move |h| shown.render_path(h)));
-    inference.register(&bus)?;
-    let knowledge = ep_knowledge::Knowledge::new();
-    #[cfg(windows)]
-    knowledge.use_machine(Arc::new(ep_os_windows::WinMachine));
-    #[cfg(unix)]
-    knowledge.use_machine(Arc::new(ep_os_unix::UnixMachine));
     // Scholarly sources (M6 KNO.7): asked only when the person allows it in Settings. End-to-end
     // checks answer from recorded replies (`EP_SCHOLAR_REPLAY`) and never reach the network.
     let sources: Arc<dyn ep_knowledge_adapter_scholar::Fetch> =
@@ -240,19 +114,32 @@ fn main() -> anyhow::Result<()> {
             ))),
             None => Arc::new(ep_knowledge_adapter_scholar::Http::new(None)),
         };
-    knowledge.use_scholar(
-        sources,
-        Some(dirs_for_models.config().join("knowledge.json")),
-    );
-    knowledge.register(&bus)?;
-    ep_understanding::Understanding::new().register(&bus)?;
-    // Connections (Stage E): knowledge packs in the app's data folder, shared by all projects.
-    ep_connections::Connections::for_projects(dirs_for_models.data().join("packs"))
-        .register(&bus)?;
-    let publishing = ep_publishing::Publishing::new();
-    let files_ws = workspace.clone();
-    publishing.use_files(Arc::new(move |h: &Hash| files_ws.blob_path(h)));
-    publishing.register(&bus)?;
+    let mut engines = ep_app::App::builder(dirs.clone())
+        .app_models()
+        .page_models()
+        .scholar(sources);
+    // New annotations carry the signed-in user's name as their author (`/T` in saved PDFs).
+    if let Some(name) = std::env::var_os("USERNAME").or_else(|| std::env::var_os("USER")) {
+        engines = engines.author(name.to_string_lossy());
+    }
+    // Tests point the Zotero import at a stand-in port.
+    if let Some(port) = std::env::var("EP_ZOTERO_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+    {
+        engines = engines.zotero_port(port);
+    }
+    let ep_app::App {
+        bus,
+        workspace,
+        document,
+        inference,
+        knowledge,
+        connections,
+        models_dir,
+        model_dirs,
+    } = engines.build()?;
+    let inference = inference.ok_or_else(|| anyhow::anyhow!("no inference engine"))?;
 
     // `--self-test <pdf>`: prepare a paper and exit, without a window (plan C11).
     if let Some(pdf) = self_test::arg(&std::env::args().collect::<Vec<_>>()) {
@@ -296,11 +183,13 @@ fn main() -> anyhow::Result<()> {
         .manage(AppState {
             bus,
             document: document.clone(),
+            inference,
             models_dir,
             model_dirs,
             allowed: allowed_commands()?,
             workspace: workspace.clone(),
             shell: os_shell,
+            downloads: downloads::Downloads::default(),
             pending: parking_lot::Mutex::new(startup_files),
         })
         .register_asynchronous_uri_scheme_protocol("ep", move |_ctx, request, responder| {
@@ -317,7 +206,13 @@ fn main() -> anyhow::Result<()> {
             shell::download_pdf,
             models::fetch_model,
             models::remove_model,
-            models::take_install_choice,
+            models::llm_offer,
+            models::fetch_llm,
+            models::fetch_llm_url,
+            downloads::stop_download,
+            downloads::discard_download,
+            downloads::unfinished_downloads,
+            downloads::remove_llm,
             shell::save_text_file,
             shell::save_paper_copy,
             host_bridges
@@ -325,6 +220,10 @@ fn main() -> anyhow::Result<()> {
         .setup(move |app| {
             // Explanations and annotation edits are kept as provenance (M6 PRV.1), from the runtime.
             tauri::async_runtime::spawn(async move { listening.listen() });
+            // Papers are prepared for the map while they are read for understanding.
+            if let Some(c) = connections {
+                tauri::async_runtime::spawn(c.prepare_ahead());
+            }
             // Hub events go to the window; the publisher never waits for the UI.
             let handle = app.handle().clone();
             let mut sub = events_bus.events().subscribe("");
@@ -361,6 +260,25 @@ fn main() -> anyhow::Result<()> {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .build(context())?
+        .run(|app, event| {
+            // A download does not go on without the app; the next one starts where it stopped.
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<AppState>().downloads.stop_all();
+            }
+        });
     Ok(())
+}
+
+/// The app's configuration. On Windows the window lets a touchpad's pinch through to the page, which
+/// zooms the paper with it; without this `WebView2` drops the gesture. It is not in `tauri.conf.json`:
+/// elsewhere Tauri answers it with a script that zooms the whole interface.
+fn context() -> tauri::Context {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(windows)]
+    for window in &mut context.config_mut().app.windows {
+        window.zoom_hotkeys_enabled = true;
+    }
+    context
 }

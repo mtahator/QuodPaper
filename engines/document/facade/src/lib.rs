@@ -17,7 +17,7 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_document_contract::{
     AnnotationOp, ApplyAnnotations, DocInfo, FileRequest, Link, MetadataRequest, OutlineItem,
     PageColors, PageRequest, PageSize, PageText, PaperRef, PdfMetadata, RenderRequest, Rendered,
-    SearchRequest, SearchResult, ThumbnailsRequest, commands, errors, pdf_errors,
+    SearchRequest, SearchResult, TextSource, ThumbnailsRequest, commands, errors, pdf_errors,
 };
 use ep_document_core::pdf::{BackendError, PageGeom, PdfBackend};
 use ep_document_core::search::{PageChars, SearchIndex};
@@ -27,8 +27,10 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::json;
 
 mod annotations;
+mod corrections;
 mod intel;
 mod models;
+mod paper;
 mod renders;
 pub use annotations::DATABASE as ANNOTATION_DATABASE;
 pub use models::{ModelSpec, bundled_models_dir, find_onnxruntime, group_of};
@@ -66,8 +68,10 @@ const INDEXES: usize = 8;
 /// Cached page geometry of one file: hash, pages, encrypted.
 type GeomEntry = (Hash, Arc<Vec<PageGeom>>, bool);
 type SizeEntry = (Hash, Arc<Vec<PageSize>>, bool);
+/// A page's text and where it came from.
+type ReadPage = (Arc<PageText>, TextSource);
 /// A file's page texts, by page index.
-type PageTexts = (Hash, Vec<Option<Arc<PageText>>>);
+type PageTexts = (Hash, Vec<Option<ReadPage>>);
 
 /// The Document engine.
 pub struct Document {
@@ -460,6 +464,11 @@ impl Document {
         );
         reg!(commands::REFERENCES, "The reference list", references);
         reg!(
+            commands::PAPER_TEXT,
+            "The text of every page at once, with furniture and section headings",
+            paper_text
+        );
+        reg!(
             commands::FURNITURE,
             "Lines and pictures printed on every page that are not the paper's text",
             furniture
@@ -569,6 +578,16 @@ impl Document {
                 && let Ok(page) = me.page_text_of(&i.file.hash, &path, &geom, 0)
             {
                 ep_document_core::metadata::fill_from_page_one(&mut m, &page, size.height);
+                // A thesis may begin with a page that says only whose rights it is.
+                if m.title.is_none()
+                    && page.lines.len() <= 3
+                    && let Some(size) = sizes.get(1)
+                    && let Ok(geom) = me.geom_of(i.file.hash, &path, 1)
+                    && let Ok(second) = me.page_text_of(&i.file.hash, &path, &geom, 1)
+                {
+                    let lines = ep_document_core::metadata::first_lines(&second);
+                    m.title = ep_document_core::metadata::title_from_page_one(&lines, size.height);
+                }
             }
             Ok(m)
         })
@@ -811,7 +830,7 @@ impl Document {
             })?;
             let (sizes, _) = self.sizes(hash, &path)?;
             total_pages += u32::try_from(sizes.len()).unwrap_or(0);
-            targets.push((p.clone(), hash, path, sizes.len()));
+            targets.push((p.clone(), hash, path, sizes));
         }
         let mut partial = SearchResult {
             pages_total: total_pages,
@@ -824,7 +843,11 @@ impl Document {
             ep_document_core::search::search(refs, &one)
                 .map_err(|e| CommandError::failed("search", format!("{e:?}")))
         };
-        for (pref, hash, path, n) in targets {
+        // A section filter needs the headings, known once a paper's last page is read: until
+        // then no part of that paper is sent (it could hold what the filter leaves out).
+        let filtered = !i.scope.include_sections.is_empty() || !i.scope.exclude_sections.is_empty();
+        for (pref, hash, path, sizes) in targets {
+            let n = sizes.len();
             if let Some(ix) = self.cached_index(hash) {
                 let r = run(&[(pref.clone(), ix.as_ref())], &pref)?;
                 merge(&mut partial, r, u32::try_from(n).unwrap_or(0), i);
@@ -837,16 +860,19 @@ impl Document {
             if let Some(near) = i.near_page {
                 order.sort_by_key(|&p| (i64::from(p) - i64::from(near.saturating_sub(1))).abs());
             }
-            let mut all: Vec<Option<PageChars>> = vec![None; n];
+            let mut all: Vec<Option<(Arc<PageText>, PageChars)>> = vec![None; n];
             for batch in order.chunks(BATCH) {
                 if stopped() {
                     return Err(CommandError::Cancelled);
                 }
                 let mut chunk = Vec::with_capacity(batch.len());
                 for &idx in batch {
-                    let pc = self.page_chars(&hash, &path, idx)?;
-                    all[idx as usize] = Some(pc.clone());
+                    let (text, pc) = self.page_chars(&hash, &path, idx)?;
+                    all[idx as usize] = Some((text, pc.clone()));
                     chunk.push(pc);
+                }
+                if filtered {
+                    continue;
                 }
                 chunk.sort_by_key(|c| c.page);
                 let ix = SearchIndex::build(&chunk, Vec::new());
@@ -856,8 +882,10 @@ impl Document {
                     u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
                 self.publish_partial(cx, i, &partial);
             }
-            let pages: Vec<PageChars> = all.into_iter().flatten().collect();
-            let ix = Arc::new(SearchIndex::build(&pages, Vec::new()));
+            let (texts, pages): (Vec<Arc<PageText>>, Vec<PageChars>) =
+                all.into_iter().flatten().unzip();
+            let headings = paper::search_headings(&texts, &sizes);
+            let ix = Arc::new(SearchIndex::build(&pages, headings));
             self.keep_index(hash, ix.clone());
             indexes.push((pref, ix));
         }
@@ -900,13 +928,18 @@ impl Document {
     }
 
     /// One page's characters for the search index, from the shared page text.
-    fn page_chars(&self, hash: &Hash, path: &Path, idx: u32) -> Result<PageChars, CommandError> {
+    fn page_chars(
+        &self,
+        hash: &Hash,
+        path: &Path,
+        idx: u32,
+    ) -> Result<(Arc<PageText>, PageChars), CommandError> {
         let geom = self.geom_of(*hash, path, idx)?;
-        let t = self.page_text_of(hash, path, &geom, idx)?;
+        let (t, _) = self.read_page(hash, path, &geom, idx)?;
         let chars = t
             .text
             .chars()
-            .zip(t.boxes)
+            .zip(&t.boxes)
             .map(|(c, b)| {
                 (
                     c,
@@ -920,10 +953,13 @@ impl Document {
                 )
             })
             .collect();
-        Ok(PageChars {
-            page: idx + 1,
-            chars,
-        })
+        Ok((
+            t,
+            PageChars {
+                page: idx + 1,
+                chars,
+            },
+        ))
     }
 }
 

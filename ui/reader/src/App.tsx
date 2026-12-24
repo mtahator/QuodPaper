@@ -3,45 +3,22 @@
 
 import type { Cite, Hit, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import {
-  Banner,
-  Button,
-  Dialog,
-  Icon,
-  IconButton,
-  type MenuItem,
-  Panel,
-  StatusItem,
-  StatusLine,
-  PAPERS,
-  TEXT_SIZES,
-  THEMES,
-  density,
-  hideToast,
-  openMenu,
-  paperChoice,
-  setDensity,
-  setPaper,
-  setTextSize,
-  setTheme,
-  showToast,
-  t,
-  textSize,
-  theme,
-  primary,
-} from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { Banner, Button, Dialog, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 
 import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
-import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { bus, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
-import { addTextLayer, canAddTextLayer, download, fetchModel, installChoice, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
+import { DownloadsDialog } from "./downloads/Downloads";
+import { type Download, percent } from "./downloads/queue";
+import { downloads, downloadsOpen, fetchModel, onPageModelReady, setDownloadsOpen } from "./downloads/state";
+import { addTextLayer, canAddTextLayer, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
 import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
-import { netBusy, network, startNetwork, useOpener } from "./references/state";
+import { findReferences, leaveFinding, netBusy, network, startNetwork, useOpener } from "./references/state";
 import { flushAll, onNotesError } from "./notes/state";
 import { registerActions } from "./shell/actions";
 import { libraryUndo } from "./shell/undo-slot";
@@ -64,12 +41,15 @@ import {
   setRightPanel,
   setRightWidth,
   toggleMarginView,
+  toggleRightPanel,
 } from "./shell/frame";
 import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./assistant/ask";
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
-import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
-import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, toggleSplit, updatePaper } from "./shell/session";
+import { exportLibrary, focusLibrarySearch, setZoteroOpen } from "./shell/library-actions";
+import { FromWeb } from "./shell/FromWeb";
+import { KeymapSettings, Palette } from "./shell/Overlays";
+import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
 import { SheetView } from "./intel/SheetView";
@@ -77,7 +57,9 @@ import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
-import { Settings } from "./shell/Settings";
+import { Settings, setSettingsPage } from "./shell/Settings";
+import { modelChoices } from "./shell/model-choice";
+import { Setup, setupDone } from "./shell/Setup";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -118,6 +100,8 @@ export function App(): JSX.Element {
   const [findFocus, setFindFocus] = createSignal(0);
   const [palette, setPalette] = createSignal(false);
   const [keymap, setKeymap] = createSignal(false);
+  /** The first-run setup: once on a new computer, and again from the palette. */
+  const [setup, setSetup] = createSignal(!setupDone());
   const [confirm, setConfirm] = createSignal<{ message: string; detail?: string; answer: (ok: boolean) => void } | null>(null);
   const [urlPrompt, setUrlPrompt] = createSignal(false);
   const [savingPdf, setSavingPdf] = createSignal(false);
@@ -137,23 +121,12 @@ export function App(): JSX.Element {
     setPrinting(p);
   };
   // Share of the first pane in split view (design language §17.6), remembered.
-  const readSplit = (): number => {
-    try {
-      const v = Number(globalThis.localStorage?.getItem("ep.pane-split"));
-      return v >= 0.15 && v <= 0.85 ? v : 0.5;
-    } catch {
-      return 0.5;
-    }
-  };
-  const [split, setSplit] = createSignal(readSplit());
+  const keptSplit = kept("ep.pane-split", 0.5, (v) => typeof v === "number" && v >= 0.15 && v <= 0.85);
+  const [split, setSplit] = createSignal(keptSplit.read());
   // Pins are kept while their paper is open (plan C4).
   const saveSplit = (v: number): void => {
     setSplit(v);
-    try {
-      globalThis.localStorage?.setItem("ep.pane-split", String(v));
-    } catch {
-      // A convenience.
-    }
+    keptSplit.write(v);
   };
   let panesBox: HTMLDivElement | undefined;
   const dragSplit = (e: PointerEvent): void => {
@@ -162,19 +135,25 @@ export function App(): JSX.Element {
     const handle = e.currentTarget as HTMLElement;
     handle.classList.add("dragging");
     const min = Math.min(0.45, 280 / box.width);
-    const move = (m: PointerEvent): void => saveSplit(Math.min(1 - min, Math.max(min, (m.clientX - box.left) / box.width)));
-    const up = (): void => {
-      handle.classList.remove("dragging");
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    followPointer({
+      move: (m) => saveSplit(Math.min(1 - min, Math.max(min, (m.clientX - box.left) / box.width))),
+      end: () => handle.classList.remove("dragging"),
+    });
   };
   const [note, setNote] = createSignal<string | null>(null);
   const [status, setStatus] = createStore<Record<string, ViewerStatus>>({});
   const [marks, setMarks] = createStore<Record<string, Marks>>({});
   const apis = new Map<string, ViewerApi>();
+  // What is kept for a tab goes with it, however it was closed (its button, Ctrl+W, the paper
+  // removed, the split joined).
+  createEffect(() => {
+    const open = tabIds();
+    untrack(() => {
+      for (const id of apis.keys()) if (!open.has(id)) apis.delete(id);
+      for (const id of Object.keys(status)) if (!open.has(id)) setStatus(id, undefined as unknown as ViewerStatus);
+      for (const id of Object.keys(marks)) if (!open.has(id)) setMarks(id, undefined as unknown as Marks);
+    });
+  });
 
   const report = (e: unknown): void => {
     setError(e instanceof BusError ? e.message : String((e as Error)?.message ?? e));
@@ -200,6 +179,23 @@ export function App(): JSX.Element {
     if (p && !shown.includes(p.paper)) setPicked(null);
   });
   createEffect(on(() => paperOnScreen()?.id, () => setPeek(null), { defer: true }));
+
+  // The references of the paper on screen are found and linked by themselves, a moment after it
+  // opens, when the person allows the scholarly sources.
+  createEffect(
+    on(
+      () => {
+        const p = paperOnScreen();
+        return p && network().allowed && !network().air_gapped && !p.air_gapped ? p.id : null;
+      },
+      (id) => {
+        leaveFinding();
+        if (!id) return;
+        const wait = window.setTimeout(() => findReferences(id), 4000);
+        onCleanup(() => window.clearTimeout(wait));
+      },
+    ),
+  );
 
   // "Saved" shows for two seconds after each change (guideline §9.3).
   createEffect(
@@ -276,22 +272,6 @@ export function App(): JSX.Element {
   }
   const addPdfs = async (): Promise<void> => importAndOpen(await pickPdfs(t("library.add")));
 
-  // Open a PDF from a web address (P1.M2.SH.7): download, add with the address kept, open.
-  async function openUrl(url: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      const path = await downloadPdf(url);
-      const paper = await importPdf(path, url);
-      await refresh();
-      openTab(paper);
-    } catch (e) {
-      report(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   // Find hits: give each open tab the hits in its paper; bring the active hit's tab forward.
   const showHits = (hits: Hit[], active: number | null): void => {
     for (const pane of session.panes) {
@@ -310,7 +290,7 @@ export function App(): JSX.Element {
     }
   };
 
-  // The history opens a chat in the Assistant panel.
+  // The history opens the chat.
   onOpenAssistant(() => setRightPanel("assistant"));
   // Location chips in notes go back to the place: the paper's tab comes forward, the passage
   // flashes once, a quoted mark opens its card.
@@ -331,28 +311,33 @@ export function App(): JSX.Element {
     });
   });
 
+  // One way to open a paper at a place, by the paper or its id (fetched when it is not open);
+  // what goes wrong is said. `where` may have to be looked up in the paper.
+  type Place = { page: number; y: number };
+  const openPlace = async (who: Paper | string, where: Place | ((p: Paper) => Promise<Place>)): Promise<Paper | null> => {
+    try {
+      const p = typeof who === "string" ? (openPapers().find((x) => x.id === who) ?? (await bus("workspace.get_paper", { id: who }))) : who;
+      const at = typeof where === "function" ? await where(p) : where;
+      openAt(p, at.page, at.y);
+      return p;
+    } catch (e) {
+      showToast((e as Error).message ?? String(e));
+      return null;
+    }
+  };
+
   // A pinned card goes back to its place: the paper comes forward, or is opened at the place.
   onOpenPlace((paper, page, y) => {
     // Shown in a pane: that view scrolls there.
     if (session.panes.some((pane) => pane.tabs.some((tb) => tb.id === pane.active && tb.paper.id === paper))) return goToPlace(paper, page, y);
     // Open in a tab behind another: its view is made again when the tab comes forward, so the
     // place waits for the new view (the old one is gone) instead of its last place being kept.
-    const behind = openPapers().find((p) => p.id === paper);
-    if (behind) {
-      for (const pane of session.panes) for (const tb of pane.tabs) if (tb.paper.id === paper) apis.delete(tb.id);
-      return openAt(behind, page, y);
-    }
-    void bus("workspace.get_paper", { id: paper })
-      .then((p) => openAt(p, page, y))
-      .catch((e: unknown) => showToast((e as Error).message ?? String(e)));
+    for (const pane of session.panes) for (const tb of pane.tabs) if (tb.paper.id === paper) apis.delete(tb.id);
+    void openPlace(paper, { page, y });
   });
 
   // A paper named by id (a reference in the library, or a copy just added) opens in a tab.
-  useOpener((id) => {
-    const open = openPapers().find((p) => p.id === id);
-    if (open) return openAt(open, 1, 0);
-    void bus("workspace.get_paper", { id }).then((p) => openAt(p, 1, 0));
-  });
+  useOpener((id) => void openPlace(id, { page: 1, y: 0 }));
   startNetwork();
 
   // A cited passage (chat): its paper comes forward (opened when needed), the page goes to the
@@ -373,14 +358,9 @@ export function App(): JSX.Element {
           }
       return false;
     };
-    const open = openPapers().find((p) => p.id === cite.paper);
-    if (open) {
-      openAt(open, cite.page, Math.max(0, y - 60));
-      mark();
-      return;
-    }
-    void bus("workspace.get_paper", { id: cite.paper }).then((p) => {
-      openAt(p, cite.page, Math.max(0, y - 60));
+    void openPlace(cite.paper, { page: cite.page, y: Math.max(0, y - 60) }).then((p) => {
+      if (!p) return;
+      // The tab may still be on its way.
       const end = Date.now() + 15000;
       const again = (): void => {
         if (!mark() && Date.now() < end) window.setTimeout(again, 50);
@@ -389,18 +369,21 @@ export function App(): JSX.Element {
     });
   };
 
-  // A place of a paper that may not be open yet (asking the library).
   // An SI PDF opens as a paper; at the figure or table a mention names, when it is found (plan C7).
   supplements.open = (a, label) => {
-    if (a.kind !== "pdf" || !a.as_paper) {
+    if (a.kind !== "pdf") {
       setSheetOpen(a);
       return;
     }
-    void bus("workspace.get_paper", { id: a.as_paper }).then(async (p) => {
-      if (!label) return openAt(p, 1, 0);
+    if (!a.as_paper) {
+      showToast(t("supplement.deleted", { name: a.name }));
+      return;
+    }
+    void openPlace(a.as_paper, async (p) => {
+      if (!label) return { page: 1, y: 0 };
       const c = await bus("document.contents", { file: p.file }).catch(() => null);
       const o = c ? findLabelled([...c.figures, ...c.tables], label) : null;
-      openAt(p, o?.rect.page ?? 1, Math.max(0, (o?.rect.y0 ?? 0) - 40));
+      return { page: o?.rect.page ?? 1, y: Math.max(0, (o?.rect.y0 ?? 0) - 40) };
     });
   };
   const openAt = (p: Paper, page: number, y: number): void => {
@@ -438,15 +421,18 @@ export function App(): JSX.Element {
         setShowLibrary(true);
       },
     },
+    { id: "library.zotero", title: () => t("zotero.import"), enabled: () => session.showLibrary, run: () => setZoteroOpen(true) },
+    { id: "library.export", title: () => t("export_files.action"), enabled: () => session.showLibrary, run: () => void exportLibrary().catch(report) },
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
-    { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => openFindBar() },
-    { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", run: openFind },
-    { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
-    ...LEFT_TABS.filter((x) => x.id !== "find").map((x) => ({ id: `panel.${x.id}`, title: x.label, run: () => toggleLeft(x.id) })),
-    { id: "panel.notes", title: () => t("panel.notes"), keys: "Ctrl+Shift+N", run: () => setRightPanel(rightPanel() === "notes" ? null : "notes") },
-    { id: "panel.assistant", title: () => t("panel.assistant"), keys: "Ctrl+Shift+A", enabled: () => !typing(), run: () => setRightPanel(rightPanel() === "assistant" ? null : "assistant") },
+    { id: "setup", title: () => t("setup.again"), run: () => setSetup(true) },
+    { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => (session.showLibrary ? focusLibrarySearch() : openFindBar()) },
+    { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", enabled: reading, run: openFind },
+    { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => reading() && !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
+    ...LEFT_TABS.filter((x) => x.id !== "find").map((x) => ({ id: `panel.${x.id}`, title: x.label, enabled: reading, run: () => toggleLeft(x.id) })),
+    { id: "panel.notes", title: () => t("panel.notes"), keys: "Ctrl+Shift+N", enabled: reading, run: () => toggleRightPanel("notes") },
+    { id: "panel.assistant", title: () => t("panel.assistant"), keys: "Ctrl+Shift+A", enabled: () => reading() && !typing(), run: () => toggleRightPanel("assistant") },
     { id: "view.focus", title: () => t("frame.focus_mode"), keys: "F11", run: () => setFocusMode(!focusMode()) },
     { id: "view.focus2", title: () => t("frame.focus_mode"), keys: "Ctrl+.", run: () => setFocusMode(!focusMode()) },
     {
@@ -459,8 +445,8 @@ export function App(): JSX.Element {
         void bus("workspace.add_bookmark", { name: "", location: { paper: paper.id, page } }).then(() => setLeftPanel("bookmarks"), report);
       }),
     },
-    { id: "view.split", title: () => (session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")), keys: "Ctrl+\\", run: toggleSplit },
-    { id: "view.split_same", title: () => t("tabs.split_same"), run: splitSame },
+    { id: "view.split", title: () => (session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")), keys: "Ctrl+\\", enabled: reading, run: toggleSplit },
+    { id: "view.split_same", title: () => t("tabs.split_same"), enabled: reading, run: splitSame },
     {
       id: "tab.close",
       title: () => t("tabs.close"),
@@ -513,7 +499,7 @@ export function App(): JSX.Element {
       enabled: () => canAddTextLayer(paperOnScreen()?.file.hash ?? "") && !addingText(),
       run: withPaper((p) => void addText(p)),
     },
-    { id: "annot.hide", title: () => (marksHidden() ? t("annot.show_all") : t("annot.hide_all")), keys: "Ctrl+H", run: () => setMarksHidden(!marksHidden()) },
+    { id: "annot.hide", title: () => (marksHidden() ? t("annot.show_all") : t("annot.hide_all")), keys: "Ctrl+H", enabled: reading, run: () => setMarksHidden(!marksHidden()) },
     { id: "notes.margin", title: () => t("notes.margin_view"), keys: "Ctrl+Shift+M", enabled: reading, run: withPaper((p) => toggleMarginView(p.id)) },
     {
       id: "annot.delete",
@@ -544,6 +530,8 @@ export function App(): JSX.Element {
   const prepareAll = (): void => {
     for (const pane of session.panes) for (const tab of pane.tabs) void prepare(tab.paper.file, [status[tab.id]?.page ?? 1]);
   };
+  onPageModelReady(prepareAll);
+  const downloading = (): Download | undefined => downloads().find((d) => d.state === "running");
 
   // Ctrl+P is the Reader's print (the paper), never the browser's print of the interface.
   onMount(() => {
@@ -574,7 +562,11 @@ export function App(): JSX.Element {
         ...(s?.waiting === "battery" ? [{ label: t("brain.anyway"), icon: "sparkles" as const, run: () => void makeDigests({ full: true, papers: [...digests().values()].filter((d) => !d.ready && !d.problem).map((d) => d.paper) }).catch(report) }] : []),
         { label: s?.running ? t("brain.pause") : t("summary.go_on"), icon: "brain", run: () => void (s?.running ? stopDigests() : setUnderstandOn(true)) },
         { label: t("ask.title"), icon: "sparkles", run: () => (setAskOpen(true), setShowLibrary(true)) },
-        { label: t("settings.title"), icon: "settings", run: () => setSettings(true) },
+        // Which model reads the papers, as in the chat: what is being read goes on with it at once.
+        { separator: true },
+        { heading: t("brain.model") },
+        ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
+        { label: t("chat.model_settings"), icon: "settings", run: () => (setSettingsPage("llm"), setSettings(true)) },
       ],
       at,
     );
@@ -583,10 +575,7 @@ export function App(): JSX.Element {
   onMount(async () => {
     startUnderstanding();
     void refreshLanguageModels();
-    void refreshModels().then(async () => {
-      // The user chose the layout model while installing: get it now, progress in the status line.
-      if ((await installChoice()) && !layoutModel()?.present) void fetchModel("egret-medium").then((ok) => ok && prepareAll());
-    });
+    void refreshModels();
     try {
       await openDefaultLibrary();
       await restore(async (id) => bus("workspace.get_paper", { id }).catch(() => null));
@@ -612,11 +601,28 @@ export function App(): JSX.Element {
     return s ? `${Math.round(s.scale * 100)} %` : "";
   };
 
+  // A narrow window: groups of the bar fold in this order, as many as it takes (§17.21).
+  const barFolds = (): string[] => (session.showLibrary ? ["look", "word"] : ["look", "edits", "zoom", "places", "word", "view"]);
+  const barFold = foldToFit(
+    "width",
+    () => barFolds().length,
+    () => [session.showLibrary, reading(), !!paperOnScreen(), !!st(), pins().length > 0, st()?.pages, textSize(), density(), busy()],
+  );
+  const foldedGroups = createMemo(() => barFolds().slice(0, barFold.step()).join());
+  const folded = (group: string): boolean => foldedGroups().split(",").includes(group);
+
   const zoomMenu = (at: DOMRect): void => {
     const z = st()?.zoom;
     openMenu(
       t("viewer.zoom"),
       [
+        ...(folded("zoom")
+          ? [
+              { label: t("viewer.zoom_in"), icon: "zoom-in" as const, shortcut: "Ctrl+=", run: () => current().api?.zoomBy(1.2) },
+              { label: t("viewer.zoom_out"), icon: "zoom-out" as const, shortcut: "Ctrl+−", run: () => current().api?.zoomBy(1 / 1.2) },
+              { separator: true as const },
+            ]
+          : []),
         { label: t("viewer.fit_width"), checked: z?.kind === "fit_width", run: () => current().api?.setZoom({ kind: "fit_width" }) },
         { label: t("viewer.fit_page"), checked: z?.kind === "fit_page", run: () => current().api?.setZoom({ kind: "fit_page" }) },
         { separator: true },
@@ -645,6 +651,12 @@ export function App(): JSX.Element {
     const s = st();
     const p = paperOnScreen();
     const items: MenuItem[] = [];
+    if (folded("look"))
+      items.push(
+        { label: t("settings.theme"), icon: "sun-moon", run: () => themeMenu(at) },
+        { label: t("settings.title"), icon: "settings", shortcut: "Ctrl+,", run: () => setSettings(true) },
+        { separator: true },
+      );
     if (s && p) {
       items.push(
         { heading: t("viewer.mode") },
@@ -654,7 +666,7 @@ export function App(): JSX.Element {
         { separator: true },
         { label: t("frame.focus_mode"), icon: "maximize-2", shortcut: "F11", run: () => setFocusMode(true) },
         { label: marksHidden() ? t("annot.show_all") : t("annot.hide_all"), icon: marksHidden() ? "eye" : "eye-off", shortcut: "Ctrl+H", run: () => setMarksHidden(!marksHidden()) },
-        { label: t("notes.margin_view"), icon: "messages-square", shortcut: "Ctrl+Shift+M", checked: marginView(p.id), run: () => toggleMarginView(p.id) },
+        { label: t("notes.margin_view"), icon: "panel-right", shortcut: "Ctrl+Shift+M", checked: marginView(p.id), run: () => toggleMarginView(p.id) },
         { label: t("annot.save_pdf"), icon: "file-down", shortcut: "Ctrl+S", disabled: !annotationsOf(p.id)?.unsaved, run: () => void savePdf(p) },
         { label: t("paper_files.save_copy"), icon: "file-down", run: () => void saveCopyWithAnnotations(p).then(updatePaper).catch(report) },
         { label: t("paper_files.notes_markdown"), icon: "file-text", run: () => void exportNotes(p, "markdown").catch(report) },
@@ -672,7 +684,7 @@ export function App(): JSX.Element {
       ...TEXT_SIZES.map((n) => ({ label: `${n} %`, checked: textSize() === n, run: () => setTextSize(n) })),
       { separator: true },
       { label: t("keymap.title"), icon: "keyboard", run: () => setKeymap(true) },
-      { label: t("settings.title"), icon: "settings", shortcut: "Ctrl+,", run: () => setSettings(true) },
+      { label: t("palette.title"), icon: "command", shortcut: "Ctrl+K", run: () => setPalette(true) },
     );
     openMenu(t("frame.more"), items, at);
   };
@@ -680,18 +692,15 @@ export function App(): JSX.Element {
   const resize = (e: PointerEvent, side: "left" | "right"): void => {
     const startX = e.clientX;
     const startW = side === "left" ? leftWidth() : rightWidth();
-    const move = (m: PointerEvent): void => {
-      const d = side === "left" ? m.clientX - startX : startX - m.clientX;
-      const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : 300, startW + d));
-      if (side === "left") setLeftWidth(w);
-      else setRightWidth(w);
-    };
-    const up = (): void => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    followPointer({
+      move: (m) => {
+        const d = side === "left" ? m.clientX - startX : startX - m.clientX;
+        const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : 300, startW + d));
+        if (side === "left") setLeftWidth(w);
+        else setRightWidth(w);
+      },
+      end: () => {},
+    });
   };
 
   const unsaved = (): boolean => !!(current().paper && annotationsOf(current().paper?.id ?? "")?.unsaved);
@@ -701,20 +710,86 @@ export function App(): JSX.Element {
       <Show when={focusMode()}>
         <div class="bar-zone" onPointerEnter={() => setBarShown(true)} />
       </Show>
-      <header class="topbar" onPointerLeave={() => setBarShown(false)}>
+      <header class="topbar" ref={barFold.ref} onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
-          <IconButton icon="library" label={t("library.title")} shortcut="Ctrl+L" pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)} />
-          <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} disabled={session.showLibrary} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />
-          <span class="bar-sep" />
-          <IconButton icon="file-plus" label={busy() ? t("library.adding") : t("library.add")} shortcut="Ctrl+O" disabled={busy()} onClick={() => void addPdfs()} />
-          <IconButton icon="link" label={t("library.open_url")} shortcut="Ctrl+Shift+O" disabled={busy()} onClick={() => setUrlPrompt(true)} />
+          {/* The one way back from a paper, so it has its word (§17.20). */}
+          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={`${t("library.title")} (Ctrl+L)`} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
+            <Show when={!folded("word")}>
+              <span>{t("library.title")}</span>
+            </Show>
+          </Button>
+          {/* The Library shows its own tools, a paper the paper's (design language §17.20). */}
+          <Show when={!session.showLibrary}>
+            <IconButton icon="panel-left" label={t("frame.left_panel")} shortcut="Ctrl+B" pressed={!!leftPanel()} onClick={() => setLeftPanel(leftPanel() ? null : "outline")} />
+          </Show>
+          <Show when={reading() && paperOnScreen()}>
+            {(p) => (
+              <>
+                <span class="bar-sep" />
+                <Show
+                  when={!folded("edits")}
+                  fallback={
+                    <FoldButton
+                      group="edits"
+                      icon="undo-2"
+                      label={t("frame.group.edits")}
+                      pressed={leftPanel() === "history"}
+                      items={() => [
+                        { label: t("annot.undo"), icon: "undo-2", shortcut: "Ctrl+Z", disabled: !annotationsOf(p().id)?.can_undo, run: () => void undo(p().id) },
+                        { label: t("annot.redo"), icon: "redo-2", shortcut: "Ctrl+Y", disabled: !annotationsOf(p().id)?.can_redo, run: () => void redo(p().id) },
+                        { label: t("panel.history_of_paper"), icon: "history", checked: leftPanel() === "history" || undefined, run: () => toggleLeft("history") },
+                      ]}
+                    />
+                  }
+                >
+                  <IconButton icon="undo-2" label={t("annot.undo")} shortcut="Ctrl+Z" disabled={!annotationsOf(p().id)?.can_undo} onClick={() => void undo(p().id)} />
+                  <IconButton icon="redo-2" label={t("annot.redo")} shortcut="Ctrl+Y" disabled={!annotationsOf(p().id)?.can_redo} onClick={() => void redo(p().id)} />
+                  <IconButton icon="history" label={t("panel.history_of_paper")} pressed={leftPanel() === "history"} onClick={() => toggleLeft("history")} />
+                </Show>
+              </>
+            )}
+          </Show>
+          <Show when={session.showLibrary}>
+            <span class="bar-sep" />
+            <div class="bar-group library-bar">
+              <Button variant="primary" icon="file-plus" data-tip={`${t("library.add")} (Ctrl+O)`} disabled={busy()} onClick={() => void addPdfs()}>
+                {busy() ? t("library.adding") : t("library.add")}
+              </Button>
+              <Button variant="quiet" icon="link" data-tip={`${t("library.open_url")} (Ctrl+Shift+O)`} disabled={busy()} onClick={() => setUrlPrompt(true)}>
+                {t("library.from_web")}
+              </Button>
+              <Button variant="quiet" icon="book-down" data-tip={t("zotero.import")} onClick={() => setZoteroOpen(true)}>
+                {t("library.from_zotero")}
+              </Button>
+              <span class="bar-sep" />
+              <Button variant="quiet" icon="folder-output" data-tip={t("export_files.action")} onClick={() => void exportLibrary().catch(report)}>
+                {t("library.export")}
+              </Button>
+            </div>
+          </Show>
         </div>
         <span class="ep-spacer" />
         <Show when={reading() && st()}>
           {(s) => (
             <div class="bar-group viewer-tools">
-              <IconButton icon="arrow-left" label={t("viewer.back")} shortcut="Alt+←" disabled={!s().canBack} onClick={() => current().api?.back()} />
-              <IconButton icon="arrow-right" label={t("viewer.forward")} shortcut="Alt+→" disabled={!s().canForward} onClick={() => current().api?.forward()} />
+              <Show
+                when={!folded("places")}
+                fallback={
+                  <FoldButton
+                    group="places"
+                    icon="arrow-left"
+                    label={t("frame.group.places")}
+                    items={() => [
+                      { label: t("viewer.back"), icon: "arrow-left", shortcut: "Alt+←", disabled: !s().canBack, run: () => current().api?.back() },
+                      { label: t("viewer.forward"), icon: "arrow-right", shortcut: "Alt+→", disabled: !s().canForward, run: () => current().api?.forward() },
+                    ]}
+                  />
+                }
+              >
+                <IconButton icon="arrow-left" label={t("viewer.back")} shortcut="Alt+←" disabled={!s().canBack} onClick={() => current().api?.back()} />
+                <IconButton icon="arrow-right" label={t("viewer.forward")} shortcut="Alt+→" disabled={!s().canForward} onClick={() => current().api?.forward()} />
+              </Show>
+              <span class="bar-sep" />
               <label class="page-field">
                 <input
                   class="ep-input page-box"
@@ -728,20 +803,44 @@ export function App(): JSX.Element {
                 <span class="muted">/ {s().pages}</span>
               </label>
               <span class="bar-sep" />
-              <IconButton icon="zoom-out" label={t("viewer.zoom_out")} shortcut="Ctrl+−" onClick={() => current().api?.zoomBy(1 / 1.2)} />
+              <Show when={!folded("zoom")}>
+                <IconButton icon="zoom-out" label={t("viewer.zoom_out")} shortcut="Ctrl+−" onClick={() => current().api?.zoomBy(1 / 1.2)} />
+              </Show>
               <button type="button" class="zoom-button" aria-label={`${t("viewer.zoom")}: ${zoomLabel()}`} data-tip={t("viewer.zoom")} onClick={(e) => zoomMenu(e.currentTarget.getBoundingClientRect())}>
                 {zoomLabel()}
+                <Show when={folded("zoom")}>
+                  <Icon name="chevron-down" size={12} />
+                </Show>
               </button>
-              <IconButton icon="zoom-in" label={t("viewer.zoom_in")} shortcut="Ctrl+=" onClick={() => current().api?.zoomBy(1.2)} />
+              <Show when={!folded("zoom")}>
+                <IconButton icon="zoom-in" label={t("viewer.zoom_in")} shortcut="Ctrl+=" onClick={() => current().api?.zoomBy(1.2)} />
+              </Show>
             </div>
           )}
         </Show>
         <span class="ep-spacer" />
         <div class="bar-group">
           <Show when={!session.showLibrary}>
-            <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
-            <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
-            <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => setRightPanel(rightPanel() ? null : "notes")} />
+            <Show
+              when={!folded("view")}
+              fallback={
+                <FoldButton
+                  group="view"
+                  icon="search"
+                  label={t("frame.group.view")}
+                  pressed={findBar() > 0 || session.panes.length > 1}
+                  items={() => [
+                    { label: t("panel.find"), icon: "search", shortcut: "Ctrl+F", checked: findBar() > 0 || undefined, run: () => (findBar() > 0 ? closeFindBar() : openFindBar()) },
+                    { label: session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split"), icon: "columns-2", shortcut: "Ctrl+\\", run: toggleSplit },
+                  ]}
+                />
+              }
+            >
+              <IconButton icon="search" label={t("panel.find")} shortcut="Ctrl+F" pressed={findBar() > 0} onClick={() => (findBar() > 0 ? closeFindBar() : openFindBar())} />
+              <IconButton icon="columns-2" label={session.panes.length > 1 ? t("tabs.unsplit") : t("tabs.split")} shortcut="Ctrl+\" pressed={session.panes.length > 1} onClick={toggleSplit} />
+            </Show>
+            <IconButton icon="notebook-pen" label={t("panel.notes")} shortcut="Ctrl+Shift+N" pressed={rightPanel() === "notes"} disabled={!current().paper} onClick={() => toggleRightPanel("notes")} />
+            <IconButton icon="bot-message-square" label={t("panel.assistant")} shortcut="Ctrl+Shift+A" pressed={rightPanel() === "assistant"} disabled={!current().paper} onClick={() => toggleRightPanel("assistant")} />
             <Show when={pins().length > 0}>
               {/* The pin window unfolds from here and folds back into it. */}
               <span class="pins-button">
@@ -753,8 +852,10 @@ export function App(): JSX.Element {
             </Show>
             <span class="bar-sep" />
           </Show>
-          <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
-          <IconButton icon="command" label={t("palette.title")} shortcut="Ctrl+K" onClick={() => setPalette(true)} />
+          <Show when={!folded("look")}>
+            <IconButton icon="sun-moon" label={t("settings.theme")} onClick={(e) => themeMenu(e.currentTarget.getBoundingClientRect())} />
+            <IconButton icon="settings" label={t("settings.title")} shortcut="Ctrl+," onClick={() => setSettings(true)} />
+          </Show>
           <IconButton icon="ellipsis" label={t("frame.more")} onClick={(e) => moreMenu(e.currentTarget.getBoundingClientRect())} />
         </div>
       </header>
@@ -768,7 +869,6 @@ export function App(): JSX.Element {
         fallback={<LibraryView
             onOpen={openTab}
             onOpenAt={openAt}
-            onAdd={() => void addPdfs()}
             onError={report}
             confirm={(name) => ask(t("confirm.delete_collection", { name }))}
             onRemoved={(p) =>
@@ -785,7 +885,8 @@ export function App(): JSX.Element {
                   <Panel
                     side="left"
                     label={t("frame.left_panel")}
-                    tabs={LEFT_TABS.map((x) => ({ id: x.id, icon: x.icon, label: x.label(), shortcut: x.shortcut }))}
+                    title={t(`panel.${k()}`)}
+                    tabs={LEFT_TABS.filter((x) => x.id !== "history").map((x) => ({ id: x.id, icon: x.icon, label: x.label(), shortcut: x.shortcut }))}
                     active={k()}
                     onTab={(id) => (id === "find" ? openFind() : setLeftPanel(id as LeftTab))}
                     onClose={() => setLeftPanel(null)}
@@ -849,10 +950,7 @@ export function App(): JSX.Element {
                           onClick={() => activate(pi(), tab.id)}
                           onContextMenu={(e) => {
                             e.preventDefault();
-                            const close = (): void => {
-                              apis.delete(tab.id);
-                              closeTab(pi(), tab.id);
-                            };
+                            const close = (): void => closeTab(pi(), tab.id);
                             openMenu(
                               tab.paper.title ?? tab.paper.original_name ?? "",
                               [
@@ -874,7 +972,6 @@ export function App(): JSX.Element {
                             class="tab-close"
                             onClick={(e) => {
                               e.stopPropagation();
-                              apis.delete(tab.id);
                               closeTab(pi(), tab.id);
                             }}
                           />
@@ -910,13 +1007,9 @@ export function App(): JSX.Element {
             <div class="side right" style={{ width: `${rightWidth()}px` }}>
               <Panel
                 side="right"
-                label={t("frame.right_panel")}
-                tabs={[
-                  { id: "notes", icon: "notebook-pen", label: t("panel.notes"), shortcut: "Ctrl+Shift+N" },
-                  { id: "assistant", icon: "sparkles", label: t("panel.assistant"), shortcut: "Ctrl+Shift+A" },
-                ]}
+                label={rightPanel() === "assistant" ? t("panel.assistant") : t("panel.notes")}
+                tabs={rightPanel() === "assistant" ? [{ id: "assistant", icon: "bot-message-square", label: t("panel.assistant") }] : [{ id: "notes", icon: "notebook-pen", label: t("panel.notes") }]}
                 active={rightPanel() ?? "notes"}
-                onTab={(id) => setRightPanel(id as "notes" | "assistant")}
                 onClose={() => setRightPanel(null)}
                 closeLabel={t("common.close")}
               >
@@ -979,7 +1072,7 @@ export function App(): JSX.Element {
               {(s) => (
                 <button type="button" class="ep-status-item understanding" data-tone="muted" aria-label={t("brain.menu")} onClick={(e) => understandMenu(e.currentTarget.getBoundingClientRect())}>
                   <Icon name="brain" size={14} />
-                  <span>{s().waiting === "battery" ? t("brain.battery") : t("brain.status", { n: s().done, total: s().total })}</span>
+                  <span>{s().waiting === "battery" ? t("brain.battery") : `${t("brain.status", { n: s().done, total: s().total })}${s().step ? ` · ${t("brain.sections", { step: s().step ?? "" })}` : ""}`}</span>
                 </button>
               )}
             </Show>
@@ -1000,21 +1093,19 @@ export function App(): JSX.Element {
             <Show when={note()}>
               <StatusItem icon="check">{note()}</StatusItem>
             </Show>
-            <Show when={download()}>
+            <Show when={downloading()}>
               {(d) => (
-                <Show
-                  when={!d().error}
-                  fallback={
-                    <StatusItem icon="circle-alert" tone="danger" label={t("intel.model_failed")} onClick={() => setModelDialog(true)}>
-                      {t("intel.model_failed")}
-                    </StatusItem>
-                  }
-                >
-                  <StatusItem icon="cpu">{t("intel.downloading", { percent: d().total ? Math.round((100 * d().received) / d().total) : 0 })}</StatusItem>
-                </Show>
+                <StatusItem icon="file-down" label={t("downloads.open")} onClick={() => setDownloadsOpen(true)}>
+                  {t("downloads.status", { name: d().label, percent: percent(d()) })}
+                </StatusItem>
               )}
             </Show>
-            <Show when={reading() && !download() && layoutModel() && !layoutModel()?.present}>
+            <Show when={!downloading() && downloads().find((d) => d.state === "failed")}>
+              <StatusItem icon="circle-alert" tone="danger" label={t("downloads.open")} onClick={() => setDownloadsOpen(true)}>
+                {t("downloads.failed")}
+              </StatusItem>
+            </Show>
+            <Show when={reading() && !downloads().some((d) => d.id === "egret-medium" && d.state !== "done") && layoutModel() && !layoutModel()?.present}>
               <StatusItem icon="cpu" label={t("intel.get_model")} onClick={() => setModelDialog(true)}>
                 {t("intel.get_model")}
               </StatusItem>
@@ -1059,18 +1150,24 @@ export function App(): JSX.Element {
         {(p) => <PrintSheet paper={p()} pages={st()?.pages ?? p().pages ?? 1} current={st()?.page ?? 1} onClose={() => setPrinting(null)} />}
       </Show>
       <Show when={settings()}>
-        <Settings onClose={() => setSettings(false)} onModelReady={prepareAll} />
+        <Settings onClose={() => setSettings(false)} />
+      </Show>
+      <Show when={downloadsOpen()}>
+        <DownloadsDialog />
+      </Show>
+      <Show when={setup()}>
+        <Setup onClose={() => setSetup(false)} />
       </Show>
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>
       <Show when={urlPrompt()}>
-        <Prompt
-          message={t("library.open_url")}
-          placeholder="https://"
-          onAnswer={(url) => {
+        <FromWeb
+          onClose={() => setUrlPrompt(false)}
+          onPaper={(p) => {
             setUrlPrompt(false);
-            if (url) void openUrl(url);
+            openTab(p);
+            void refresh();
           }}
         />
       </Show>
@@ -1086,7 +1183,7 @@ export function App(): JSX.Element {
                 icon="file-down"
                 onClick={() => {
                   setModelDialog(false);
-                  void fetchModel("egret-medium").then((ok) => ok && prepareAll());
+                  void fetchModel("egret-medium");
                 }}
               >
                 {t("intel.download", { mb: Math.round((layoutModel()?.size ?? 0) / 1e6) })}
@@ -1095,9 +1192,6 @@ export function App(): JSX.Element {
           }
         >
           <p>{t("intel.model_body")}</p>
-          <Show when={download()?.error}>
-            <p class="error">{download()?.error}</p>
-          </Show>
         </Dialog>
       </Show>
       <Show when={confirm()}>

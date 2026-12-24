@@ -10,19 +10,21 @@ pub use ep_types::{BlobRef, PaperId};
 
 mod chat;
 mod matrix;
+mod meanings;
 mod passages;
 mod reading;
 mod scholar;
 mod terms;
 pub use chat::*;
 pub use matrix::*;
+pub use meanings::*;
 pub use passages::*;
 pub use reading::*;
 pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.13.1";
+pub const VERSION: &str = "0.23.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -73,12 +75,18 @@ pub mod commands {
     pub const REMOVE_CHAT: &str = "knowledge.remove_chat";
     /// Where a term is defined and used.
     pub const TERM_USAGE: &str = "knowledge.term_usage";
+    /// What the abbreviations of a paper stand for in it.
+    pub const MEANINGS: &str = "knowledge.meanings";
+    /// Say what an abbreviation stands for in a paper.
+    pub const SET_MEANING: &str = "knowledge.set_meaning";
     /// A narrow yes/no question.
     pub const JUDGE: &str = "knowledge.judge";
     /// The reference list of a paper, with what is known of each entry.
     pub const REFERENCES: &str = "knowledge.references";
     /// A bibliography entry as a work.
     pub const RESOLVE_REFERENCE: &str = "knowledge.resolve_reference";
+    /// Match a paper's whole reference list with what the sources say it cites.
+    pub const MATCH_REFERENCES: &str = "knowledge.match_references";
     /// Search scholarly sources.
     pub const SCHOLAR_SEARCH: &str = "knowledge.scholar_search";
     /// Papers citing a work.
@@ -87,7 +95,9 @@ pub mod commands {
     pub const RELATED: &str = "knowledge.related";
     /// The works a work cites (its references).
     pub const WORK_REFERENCES: &str = "knowledge.work_references";
-    /// Add an open-access work to the library.
+    /// Look a work up by its DOI.
+    pub const FIND_WORK: &str = "knowledge.find_work";
+    /// Add the open-access copy of a work to the library.
     pub const FETCH_FULLTEXT: &str = "knowledge.fetch_fulltext";
     /// What was asked of the network.
     pub const NETWORK_LOG: &str = "knowledge.network_log";
@@ -96,6 +106,7 @@ pub mod commands {
     /// Allow or stop asking scholarly sources.
     pub const SET_NETWORK: &str = "knowledge.set_network";
     /// Whether the text of some papers must stay on this computer.
+    // own copy: the name itself.
     pub const SENSITIVITY: &str = "knowledge.sensitivity";
     /// What AI said and what changed about a paper.
     pub const HISTORY: &str = "knowledge.history";
@@ -135,6 +146,8 @@ pub mod errors {
     pub const NETWORK_OFF: &str = "network_off";
     /// The work has no open-access file.
     pub const NOT_OPEN_ACCESS: &str = "not_open_access";
+    /// No source knows a work of this DOI, or it is no DOI.
+    pub const UNKNOWN_WORK: &str = "unknown_work";
     /// A scholarly source failed after retries.
     pub const SOURCE_FAILED: &str = "source_failed";
     /// No judge of that name.
@@ -390,16 +403,19 @@ pub struct DigestStatus {
     pub done: u32,
     /// Papers.
     pub total: u32,
-    /// Id of the paper at work.
+    /// Id of the paper at work (the first one of `at_work`).
     #[serde(default)]
     pub paper: Option<String>,
+    /// Every paper at work: one with a model on this computer, many at the same time with a server.
+    #[serde(default)]
+    pub at_work: Vec<AtWork>,
     /// Papers waiting because they were asked for.
     #[serde(default)]
     pub next: Vec<String>,
     /// Title of the paper at work.
     #[serde(default)]
     pub current: Option<String>,
-    /// Section at work (`12 / 30`).
+    /// Section at work (`12 / 30`); with several papers, of all their sections.
     #[serde(default)]
     pub step: Option<String>,
     /// Why it waits.
@@ -411,6 +427,20 @@ pub struct DigestStatus {
     /// Why it ended early (an error kind, or a text).
     #[serde(default)]
     pub error: Option<String>,
+}
+
+/// A paper whose digest is being made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DigestAtWork")]
+pub struct AtWork {
+    /// Its id.
+    pub paper: String,
+    /// Its title.
+    pub title: String,
+    /// The section it is at, from 1; 0 before it is known.
+    pub section: u32,
+    /// Its sections.
+    pub sections: u32,
 }
 
 /// Why making digests waits.
@@ -454,6 +484,10 @@ pub struct Related {
     pub why: Option<String>,
     /// Score by words.
     pub score: f32,
+    /// What an abbreviation of the question stands for in it ("CFD: contract for difference"),
+    /// when it has another meaning in another paper found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<String>,
 }
 
 /// A place where it may be.

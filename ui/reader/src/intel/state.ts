@@ -3,7 +3,6 @@
 
 import type { BlobRef, CitationMarker, DocObject, Mention, ModelInfo, PaperSymbol, Paper, Preparation, StageState } from "@quodpaper/bindings";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 
@@ -11,11 +10,6 @@ import { bus, onBusEvent } from "../host";
 
 const [preps, setPreps] = createStore<Record<string, Preparation>>({});
 export const [models, setModels] = createSignal<ModelInfo[]>([]);
-export const [download, setDownload] = createSignal<{ id: string; received: number; total: number; error?: string } | null>(null);
-
-export function preparationOf(hash: string): Preparation | undefined {
-  return preps[hash];
-}
 
 /** The stage now running for a file, for the status line. */
 export function running(hash: string): StageState | undefined {
@@ -61,15 +55,6 @@ export async function removeModel(id: string): Promise<void> {
   await refreshModels();
 }
 
-/** If the user asked for the layout model while installing, get it now (once). */
-export async function installChoice(): Promise<boolean> {
-  try {
-    return await invoke<boolean>("take_install_choice");
-  } catch {
-    return false;
-  }
-}
-
 /** The Settings dialog (opened from the menu, or from an offer such as "Equations as LaTeX"). */
 export const [settingsOpen, setSettingsOpen] = createSignal(false);
 
@@ -80,26 +65,6 @@ export function modelReady(group: string): boolean {
 }
 
 export const layoutModel = (): ModelInfo | undefined => models().find((m) => m.id === "egret-medium");
-
-/** Download a model the user asked for; progress shows in the status line. */
-export async function fetchModel(id: string): Promise<boolean> {
-  const m = models().find((x) => x.id === id);
-  setDownload({ id, received: 0, total: m?.size ?? 0 });
-  try {
-    await invoke("fetch_model", { id });
-    setDownload(null);
-    await refreshModels();
-    return true;
-  } catch (e) {
-    setDownload({ id, received: 0, total: m?.size ?? 0, error: String(e) });
-    return false;
-  }
-}
-
-void listen<{ id: string; received: number; total: number }>("model-progress", (e) => {
-  const d = download();
-  if (d && !d.error) setDownload({ ...e.payload });
-}).catch(() => {});
 
 void onBusEvent("document.prepar", (e) => {
   if (e.kind === "document.preparing") {

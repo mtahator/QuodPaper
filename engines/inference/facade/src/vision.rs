@@ -17,7 +17,7 @@ use ep_types::{BlobRef, Hash};
 use serde_json::json;
 
 use crate::catalog::{self, Catalog, Found};
-use crate::{Inference, failed, from_backend, select};
+use crate::{Inference, from_backend, select};
 
 /// Where the pictures are: the host knows.
 pub type Pictures = Arc<dyn Fn(&Hash) -> Option<PathBuf> + Send + Sync>;
@@ -106,7 +106,7 @@ impl Inference {
         let bytes = find
             .and_then(|f| f(&r.hash))
             .and_then(|p| std::fs::read(p).ok())
-            .ok_or_else(|| failed(errors::IO, "the picture could not be read"))?;
+            .ok_or_else(|| CommandError::failed(errors::IO, "the picture could not be read"))?;
         Ok(Image {
             media_type: r.media_type.0.clone(),
             bytes: Arc::new(bytes),
@@ -120,7 +120,7 @@ impl Inference {
         }
         let c = self.searched(false).await;
         let (model, part) = catalog::vision(&c.models).ok_or_else(|| {
-            failed(
+            CommandError::failed(
                 errors::NO_VISION_MODEL,
                 "no model that looks at pictures was found",
             )
@@ -134,7 +134,8 @@ impl Inference {
         }
         let _one = self.starting.lock().await;
         let (backend, exe) = self.runtime();
-        let exe = exe.ok_or_else(|| failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
+        let exe = exe
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
         let late = self.sidecar.read().is_some();
         self.stop_current(cx).await;
         let status = |state, error, ready_ms| Status {
@@ -163,7 +164,7 @@ impl Inference {
         let spawner = self
             .spawner
             .clone()
-            .ok_or_else(|| failed(errors::NO_RUNTIME, "no process starter"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no process starter"))?;
         let mut last = BackendError::StartFailed("not started".into());
         for way in ways(model, part, backend, measured.as_ref().map(|(m, _)| m.free)) {
             let sidecar = Arc::new(LlamaCppSidecar::new(
@@ -216,7 +217,7 @@ impl Inference {
         i: VisionRead,
     ) -> Result<VisionAnswer, CommandError> {
         if !i.consent {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::CONSENT_NEEDED,
                 "pictures are only read when the user agrees",
             ));
@@ -289,7 +290,7 @@ impl Inference {
             let turn = self.take_turn(cx, all.background).await?;
             let backend = self.eyes(cx).await?;
             if !backend.is_local() {
-                return Err(failed(
+                return Err(CommandError::failed(
                     errors::REMOTE_NOT_ALLOWED,
                     "pictures may only go to a model on this computer",
                 ));

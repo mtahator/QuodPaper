@@ -1,9 +1,9 @@
-// The Assistant tab: chatting with one paper, several or the whole library (P1.M6.UI.1–3, design
+// Chat: chatting with one paper, several or the whole library (P1.M6.UI.1–3, design
 // §17.14, §17.18). Answers are formatted Markdown; every [n] is a chip — to the passage it stands
 // on, or, in the web colour, to the web page it comes from.
 
 import type { ChatTurn, Cite, LlmStatus, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
-import { Button, Dialog, Icon, IconButton, sendKey, sends, showToast, t, primary } from "@quodpaper/kit";
+import { Button, Dialog, Icon, IconButton, RunDot, type RunState, sendKey, sends, showToast, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { bus, openExternal } from "../host";
@@ -31,7 +31,11 @@ import {
   stopAnswer,
   web,
 } from "./chat";
-import { chooseModels, languageModels, refreshLanguageModels } from "./explain";
+import { checking, languageModels, refreshLanguageModels } from "./explain";
+import { modelChoices } from "../shell/model-choice";
+import { lightOf, servedNow } from "../shell/where-models";
+import { chipsByPage } from "../shell/chips";
+import { PlaceChip } from "../shell/PlaceChip";
 
 export interface ChatPanelProps {
   paper: Paper;
@@ -107,9 +111,13 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     return name.length > 24 ? `${name.slice(0, 22)}…` : name;
   };
   const chipLabel = (c: Cite): string => (several() && titleOf(c.paper) ? `${titleOf(c.paper)}, ${t("explain.page_chip", { n: c.page })}` : t("explain.page_chip", { n: c.page }));
-  /** The model that answers: the first in the order chosen in Settings. */
+  /** The server's model that answers the chat, when it goes to one. */
+  const served = () => servedNow("chat", languageModels());
+  /** The model that answers: a server's, else the first in the order chosen in Settings. */
   const modelName = (): string | null => {
     const m = languageModels();
+    const s = served();
+    if (s) return `${s.model} · ${s.server.name}`;
     if (!m) return null;
     const first = m.models.find((x) => x.id === m.order[0]) ?? m.models.find((x) => x.kind === "chat");
     return first?.name ?? null;
@@ -123,7 +131,9 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     const every = setInterval(look, 2000);
     onCleanup(() => clearInterval(every));
   });
-  const where = (): "gpu" | "part" | "cpu" | "loading" | "failed" | "off" => {
+  const where = (): RunState => {
+    const s = served();
+    if (s) return lightOf(s.server, s.model, checking());
     const r = run();
     if (!r || r.state === "stopped") return "off";
     if (r.state === "starting") return "loading";
@@ -132,20 +142,12 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     if (r.place === "part") return "part";
     return "cpu";
   };
+  const whereText = (): string => {
+    const w = where();
+    if (!served() || w === "ok") return t(`chat.run.${w}`);
+    return t(w === "loading" ? "chat.run.testing" : w === "failed" ? "chat.run.unreached" : "chat.run.untested");
+  };
   const [modelsOpen, setModelsOpen] = createSignal(false);
-  const chatModels = () => {
-    const m = languageModels();
-    if (!m) return [];
-    const chat = m.models.filter((x) => x.kind === "chat");
-    const first = m.order.filter((id) => chat.some((x) => x.id === id));
-    return [...first.map((id) => chat.find((x) => x.id === id)!), ...chat.filter((x) => !first.includes(x.id))];
-  };
-  const useModel = (id: string): void => {
-    setModelsOpen(false);
-    const order = (languageModels()?.order ?? []).filter((x) => x !== id);
-    void chooseModels({ order: [id, ...order] });
-  };
-
   const send = (): void => {
     const q = question();
     if (!q.trim() || asking()) return;
@@ -189,11 +191,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     if (e.key === "Escape" && modelsOpen()) setModelsOpen(false);
   };
 
-  const PaperChip = (p: { c: Cite }): JSX.Element => (
-    <button type="button" class="loc-chip" data-tip={p.c.quote} onClick={() => props.onCite(p.c)}>
-      {chipLabel(p.c)}
-    </button>
-  );
+  const PaperChip = (p: { c: Cite }): JSX.Element => <PlaceChip page={p.c.page} label={chipLabel(p.c)} tip={p.c.quote} onClick={() => props.onCite(p.c)} />;
   const WebChip = (p: { w: WebSource; long?: boolean }): JSX.Element => (
     <button type="button" class="web-chip" data-tip={`${p.w.title} — ${p.w.quote}`} onClick={() => p.w.url && void openExternal(p.w.url)}>
       <Icon name="globe" size={12} />
@@ -214,17 +212,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         }}
       </For>
     );
-    const ordered = (): Cite[] => {
-      const seen = new Set<string>();
-      return [...p.turn.cites]
-        .sort((a, b) => a.paper.localeCompare(b.paper) || a.page - b.page)
-        .filter((c) => {
-          const k = `${c.paper}:${c.page}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        });
-    };
+    const ordered = (): Cite[] => chipsByPage(p.turn.cites);
     const status = (): string | null => {
       switch (p.turn.status) {
         case "cannot_answer":
@@ -239,6 +227,8 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           return null;
       }
     };
+    /** Why the tables could not be read, when the answer may be missing something for it. */
+    const blind = (): string | undefined => (p.turn.status === "supported" ? undefined : (p.turn.looked ?? []).find((l) => l.tool === "table" && l.reason && !l.unsure)?.reason ?? undefined);
     return (
       <div class="chat-answer ai-text" data-status={p.turn.status}>
         <Show when={p.turn.mode === "quick_read" && p.turn.status !== "outside"}>
@@ -288,6 +278,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         <Show when={p.turn.status !== "cannot_answer" && p.turn.status !== "outside" && p.turn.answer}>
           <RichText text={p.turn.answer} cite={citeChips} markUncited={p.turn.status !== "unsupported"} />
         </Show>
+        <Show when={blind()}>{(why) => <p class="chat-status muted">{t("chat.tables_unread", { reason: why() })}</p>}</Show>
         <Show when={status()}>
           <p class="chat-status muted" role="status">
             {status()}
@@ -300,7 +291,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             </Show>
             <Show when={p.turn.status === "unsupported" && !p.turn.model}>
               {" "}
-              <button type="button" class="link" onClick={() => setSettingsOpen(true)}>
+              <button type="button" class="link-button" onClick={() => setSettingsOpen(true)}>
                 {t("explain.open_settings")}
               </button>
             </Show>
@@ -352,24 +343,32 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     );
   };
 
-  const stepText = (): string => {
-    const a = asking();
-    if (!a) return "";
-    if (a.detail && a.step !== "answering") return `${a.detail}…`;
-    return a.step === "finding" ? t("chat.step.finding_any") : t(`chat.step.${a.step === "done" ? "checking" : a.step}`);
-  };
-
   return (
-    <div class="chat-panel">
+    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && setAboutOpen(false)}>
       <div class="chat-head row">
-        <Icon name="sparkles" size={14} />
-        <span class="chat-scope-label" data-tip={t("chat.about")}>
-          {scopeLabel()}
-        </span>
+        <button type="button" class="chat-scope" data-tip={t("chat.about")} aria-label={`${t("chat.about")}: ${scopeLabel()}`} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setListOpen(false), setAboutOpen(!aboutOpen()))}>
+          <span class="chat-scope-label">{scopeLabel()}</span>
+          <Icon name="chevron-down" size={12} />
+        </button>
         <span class="grow" />
-        <IconButton icon="messages-square" size="sm" label={t("chat.list")} pressed={listOpen()} onClick={() => setListOpen(!listOpen())} />
+        <IconButton icon="messages-square" size="sm" label={t("chat.list")} pressed={listOpen()} onClick={() => (setAboutOpen(false), setListOpen(!listOpen()))} />
         <IconButton icon="plus" size="sm" label={t("chat.new")} onClick={() => (newChat(), chooseScope({ papers: [props.paper.id] }), setListOpen(false))} />
       </div>
+      <Show when={aboutOpen()}>
+        <div class="chat-menu chat-about" role="menu" aria-label={t("chat.about")}>
+          <button type="button" role="menuitemradio" aria-checked={scope()?.papers?.length === 1} onClick={() => pick({ papers: [props.paper.id] })}>
+            {t("chat.this_paper")}
+          </button>
+          <Show when={props.openPapers.length > 1}>
+            <button type="button" role="menuitemradio" aria-checked={several() && !!scope()?.papers} onClick={() => pick({ papers: props.openPapers.map((p) => p.id) })}>
+              {t("chat.open_papers")} ({props.openPapers.length})
+            </button>
+          </Show>
+          <button type="button" role="menuitemradio" aria-checked={!scope()?.papers} onClick={() => pick(null)}>
+            {t("chat.library")}
+          </button>
+        </div>
+      </Show>
       <Show when={listOpen()}>
         <div class="chat-list">
           <Show when={chats().length > 0} fallback={<p class="muted">{t("chat.no_chats")}</p>}>
@@ -405,13 +404,23 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             <div class="chat-turn">
               <p class="chat-question">{a().question}</p>
               <div class="chat-answer ai-text">
+                <ol class="chat-steps muted">
+                  <For each={a().steps.slice(0, -1)}>
+                    {(s) => (
+                      <li>
+                        <Icon name="check" size={12} />
+                        <span>{s}</span>
+                      </li>
+                    )}
+                  </For>
+                  <li role="status">
+                    <span class="spinner" aria-hidden="true" />
+                    <span>{a().steps.at(-1)}…</span>
+                  </li>
+                </ol>
                 <Show when={a().text}>
                   <RichText text={a().text} />
                 </Show>
-                <p class="chat-status muted" role="status">
-                  <span class="spinner" aria-hidden="true" />
-                  {stepText()}
-                </p>
               </div>
             </div>
           )}
@@ -432,9 +441,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             onKeyDown={onKey}
           />
           <div class="chat-tools">
-            <button type="button" class="chat-tool" aria-label={t("chat.about")} data-tip={t("chat.about")} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setModelsOpen(false), setAboutOpen(!aboutOpen()))}>
-              <Icon name="plus" size={18} />
-            </button>
             <div class="chat-mode" role="radiogroup" aria-label={t("chat.mode")}>
               <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "facts"} data-tip={t("chat.mode_facts_tip")} onClick={() => setMode("facts")}>
                 <Icon name="quote" size={14} />
@@ -461,13 +467,13 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               class="chat-model"
               aria-haspopup="menu"
               aria-expanded={modelsOpen()}
-              data-tip={`${modelName() ?? t("chat.no_model_short")} · ${t(`chat.run.${where()}`)}`}
+              data-tip={`${modelName() ?? t("chat.no_model_short")} · ${whereText()}`}
               onClick={() => {
                 setAboutOpen(false);
                 setModelsOpen(!modelsOpen());
               }}
             >
-              <span class="run-dot" data-run={where()} aria-hidden="true" />
+              <RunDot state={where()} />
               <span>{t("chat.model")}</span>
               <Icon name="chevron-down" size={12} />
             </button>
@@ -487,14 +493,25 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           <Show when={modelsOpen()}>
             <div class="chat-menu chat-models" role="menu" aria-label={t("chat.model")}>
               <p class="chat-models-run">
-                <span class="run-dot" data-run={where()} aria-hidden="true" />
-                {t(`chat.run.${where()}`)}
+                <RunDot state={where()} />
+                {whereText()}
               </p>
-              <For each={chatModels()} fallback={<p class="muted chat-models-run">{t("chat.no_model_short")}</p>}>
-                {(m, i) => (
-                  <button type="button" role="menuitemradio" aria-checked={i() === 0} onClick={() => useModel(m.id)}>
-                    <Icon name={i() === 0 ? "check" : "circle"} size={14} />
+              <For each={modelChoices("chat")} fallback={<p class="muted chat-models-run">{t("chat.no_model_short")}</p>}>
+                {(m) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={m.chosen}
+                    disabled={m.disabled}
+                    data-tip={m.tip}
+                    onClick={() => {
+                      setModelsOpen(false);
+                      m.pick();
+                    }}
+                  >
+                    <Icon name={m.icon} size={14} />
                     <span>{m.name}</span>
+                    <Show when={m.light}>{(light) => <RunDot state={light()} />}</Show>
                   </button>
                 )}
               </For>
@@ -509,21 +526,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               >
                 <Icon name="settings" size={14} />
                 <span>{t("chat.model_settings")}</span>
-              </button>
-            </div>
-          </Show>
-          <Show when={aboutOpen()}>
-            <div class="chat-menu" role="menu" aria-label={t("chat.about")}>
-              <button type="button" role="menuitem" aria-checked={scope()?.papers?.length === 1} onClick={() => pick({ papers: [props.paper.id] })}>
-                {t("chat.this_paper")}
-              </button>
-              <Show when={props.openPapers.length > 1}>
-                <button type="button" role="menuitem" aria-checked={several() && !!scope()?.papers} onClick={() => pick({ papers: props.openPapers.map((p) => p.id) })}>
-                  {t("chat.open_papers")} ({props.openPapers.length})
-                </button>
-              </Show>
-              <button type="button" role="menuitem" aria-checked={!scope()?.papers} onClick={() => pick(null)}>
-                {t("chat.library")}
               </button>
             </div>
           </Show>
@@ -561,7 +563,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </Button>
             }
           >
-            <input class="field" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
+            <input class="ep-input" value={r().title} aria-label={t("chat.rename")} onInput={(e) => setRenaming({ ...r(), title: e.currentTarget.value })} />
           </Dialog>
         )}
       </Show>

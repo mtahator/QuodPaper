@@ -6,12 +6,11 @@ use ep_connections_contract::profile::{
     PROFILE_VERSION, PaperText, Profile, ProfileInfo, TextFormula, TextMarker, TextParagraph,
     TextReference,
 };
-use ep_connections_core::profile::{self, looks_like_equation};
-use ep_document_contract::PageText;
+use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
 use ep_document_contract::{CitationMarker, Contents, Equation};
 use ep_inference_contract::{Embedded, Embedder};
-use ep_knowledge_contract::Passage;
-use ep_knowledge_contract::ReferenceEntry;
+use ep_knowledge_contract::{Meaning, Passage, ReferenceEntry};
+use ep_text::meanings::long_key;
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
@@ -78,18 +77,24 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
+/// The lines that read as equations, with their page. Running heads and feet are left out.
+fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
+    let mut lines = Vec::new();
+    for p in read.pages {
+        let body = p.body();
+        lines.extend(
+            body.text
+                .lines()
+                .filter(|l| looks_like_equation(l))
+                .map(|l| (body.page, l.to_owned())),
+        );
+    }
+    lines
+}
+
 /// A paragraph cut for embedding.
 fn cut(text: &str) -> String {
     cut_to(text, EMBED_TOKENS)
-}
-
-/// The same embedding model, whatever its path or extension.
-pub(crate) fn same_embedder(a: &str, b: &str) -> bool {
-    let stem = |s: &str| {
-        let s = s.rsplit(['/', '\\']).next().unwrap_or(s).to_lowercase();
-        s.strip_suffix(".gguf").map(str::to_owned).unwrap_or(s)
-    };
-    stem(a) == stem(b)
 }
 
 impl Connections {
@@ -226,6 +231,7 @@ impl Connections {
                 }
             })
             .collect();
+        let meanings = self.meanings(cx, paper).await.unwrap_or_default();
         let file = json!(item.file);
         let pages = item.pages.unwrap_or(0);
         let mut markers = Vec::new();
@@ -248,21 +254,19 @@ impl Connections {
                     entries: m.entries,
                 }));
             }
-            if let Ok(t) = self
-                .call::<PageText>(
-                    cx,
-                    "document.text",
-                    json!({ "file": file, "page": page, "background": true }),
-                )
-                .await
-            {
-                lines.extend(
-                    t.text
-                        .lines()
-                        .filter(|l| looks_like_equation(l))
-                        .map(|l| (page, l.to_owned())),
-                );
-            }
+        }
+        // Every page at once. Without it only the equation lines are lost.
+        match self
+            .call::<ep_document_contract::PaperText>(
+                cx,
+                "document.paper_text",
+                json!({ "file": file, "text_only": true, "background": true }),
+            )
+            .await
+        {
+            Ok(read) => lines = equation_lines(read),
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => {}
         }
         let mut formulas = Vec::new();
         if let Ok(c) = self
@@ -310,18 +314,60 @@ impl Connections {
                 formulas,
                 markers,
                 references,
+                meanings,
             },
             lines,
         ))
     }
 
-    /// Profile one paper when its kept profile is missing, of another version or embedder.
+    /// What the abbreviations of a paper stand for in it: those with one meaning. None when
+    /// Knowledge could not tell.
+    pub(crate) async fn meanings(&self, cx: &Cx, paper: PaperId) -> Option<Vec<(String, String)>> {
+        let all: Vec<Meaning> = self
+            .call(
+                cx,
+                "knowledge.meanings",
+                json!({ "paper": paper, "indexed_only": true }),
+            )
+            .await
+            .ok()?;
+        let one = |m: &&Meaning| {
+            let long = long_key(&m.long);
+            all.iter()
+                .all(|o| o.short != m.short || long_key(&o.long) == long)
+        };
+        let mut of: Vec<(String, String)> = all
+            .iter()
+            .filter(one)
+            .map(|m| (m.short.clone(), m.long.clone()))
+            .collect();
+        of.dedup_by(|a, b| a.0 == b.0);
+        Some(of)
+    }
+
+    /// Whether a paper's abbreviations stand for the methods they stood for when it was profiled.
+    async fn same_methods(&self, cx: &Cx, p: &Profile) -> Result<bool, CommandError> {
+        let Some(now) = self.meanings(cx, p.paper).await else {
+            return Ok(true);
+        };
+        if now == p.meanings {
+            return Ok(true);
+        }
+        let known = self.registry(cx).await?.known();
+        Ok(profile::method_meanings(&now, &known) == profile::method_meanings(&p.meanings, &known))
+    }
+
+    /// Profile one paper when its kept profile is missing, of another version or embedder; says
+    /// whether it was made now. Its questions are marked by `cx`: papers profiled at the same time
+    /// need one each.
     pub(crate) async fn profile_one(
         &self,
         cx: &Cx,
         paper: PaperId,
         force: bool,
-    ) -> Result<ProfileInfo, CommandError> {
+    ) -> Result<(ProfileInfo, bool), CommandError> {
+        let turn = self.turn_of(paper);
+        let _one = turn.lock().await;
         let t = self.tables(cx).await?;
         let embedder = self.embedder(cx).await;
         if !force
@@ -334,32 +380,68 @@ impl Connections {
                 (_, None) => true,
                 (None, Some(_)) => false,
             }
+            && self.same_methods(cx, &p).await?
         {
-            return Ok(p.info());
+            return Ok((p.info(), false));
         }
-        let (text, lines) = self.paper_text(cx, paper).await?;
+        // Answered on this computer, papers take turns; a server gets them all at once.
+        let _here = if self.at_once(cx, &[paper]).await > 1 {
+            None
+        } else {
+            self.turns.here.acquire().await.ok()
+        };
+        let (text, lines) = {
+            let _turn = self.turns.reading.acquire().await;
+            self.paper_text(cx, paper).await?
+        };
         if text.paragraphs.is_empty() {
-            return Err(crate::failed("no_text", "the paper has no text"));
+            return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
         let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
-        self.read_own_methods(cx, &t, &mut p).await?;
         let texts: Vec<String> = p.paragraphs.iter().map(|x| cut(&x.text)).collect();
-        if embedder.is_some()
-            && let Some((model, v)) = self.embed_paragraphs(cx, &texts).await?
+        let vectors = async {
+            if embedder.is_none() {
+                return Ok(None);
+            }
+            let _turn = self.turns.vectors.acquire().await;
+            self.embed_paragraphs(cx, &texts).await
+        };
+        let (asked, vectors) = tokio::join!(self.read_own_methods(cx, &t, &mut p), vectors);
+        asked?;
+        if let Some((model, v)) = vectors?
             && v.len() == texts.len()
         {
             p.vectors = v;
             p.embedder = Some(model);
         }
         t.put_profile_data(&p).map_err(store_failed)?;
-        Ok(p.info())
+        Ok((p.info(), true))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::cut;
+    #![allow(clippy::unwrap_used)]
+
+    use super::{cut, equation_lines};
+
+    #[test]
+    fn equation_lines_come_from_the_body_of_every_page_not_its_running_head() {
+        let page = |n: u32| {
+            serde_json::json!({ "page": n, "text": "E = ∇u\n∇²u = 0", "boxes": [], "words": [],
+                "lines": [], "unknown": 0,
+                "source": "pdf", "furniture": [{ "start": 0, "end": 6 }] })
+        };
+        let read = serde_json::from_value(serde_json::json!({
+            "text_version": "v", "pages": [page(1), page(2)], "headings": []
+        }))
+        .unwrap();
+        assert_eq!(
+            equation_lines(read),
+            [(1, "∇²u = 0".to_owned()), (2, "∇²u = 0".to_owned())]
+        );
+    }
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {

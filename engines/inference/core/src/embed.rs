@@ -4,7 +4,8 @@
 use ep_inference_contract::EmbedKind;
 
 /// Characters of a text given to the model: e5 and its kind read 512 tokens, about 1 500
-/// characters of English; the rest is left out rather than failing the batch.
+/// characters of English; the rest is left out. Text dense in numbers and signs has more tokens
+/// than that: the adapter cuts it by the model's own count.
 pub const MOST_CHARS: usize = 1500;
 
 /// `text` as the model `model` (a file name or id) wants it: e5 `query: ` / `passage: `, nomic
@@ -27,7 +28,7 @@ pub fn input(model: &str, kind: EmbedKind, text: &str) -> String {
     } else {
         ""
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = ep_text::squash(text);
     let cut: String = text.chars().take(MOST_CHARS).collect();
     format!("{prefix}{cut}")
 }

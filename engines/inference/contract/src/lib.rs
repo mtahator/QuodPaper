@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.12.0";
 
 /// Command names.
 pub mod commands {
@@ -32,6 +32,8 @@ pub mod commands {
     pub const EMBED: &str = "inference.embed";
     /// The embedding model that `embed` would use, if any (nothing is started).
     pub const EMBEDDER: &str = "inference.embedder";
+    /// How many questions of a kind are worth asking at the same time.
+    pub const AT_ONCE: &str = "inference.at_once";
     /// State of the runtime.
     pub const STATUS: &str = "inference.status";
     /// Start the runtime with a model.
@@ -46,6 +48,8 @@ pub mod commands {
     pub const REMOVE_SERVER: &str = "inference.remove_server";
     /// Ask a server which models it has.
     pub const SERVER_MODELS: &str = "inference.server_models";
+    /// Ask a model of a server one short question: does it answer, and which settings does it take.
+    pub const CHECK_SERVER_MODEL: &str = "inference.check_server_model";
     /// Choose the models of a server that are offered.
     pub const SET_SERVER_MODELS: &str = "inference.set_server_models";
 }
@@ -62,6 +66,9 @@ pub mod events {
     pub const MODEL_FALLBACK: &str = "model.fallback";
     /// The runtime stopped: `{ model }`.
     pub const MODEL_UNLOADED: &str = "model.unloaded";
+    /// A request left this computer, or tried to: `{ purpose, name, url, status, ms }`. Published by
+    /// whoever made it; Knowledge keeps the log.
+    pub const NETWORK_REQUEST: &str = "network.request";
     /// Folders, choices or models changed: `{}`.
     pub const MODELS_CHANGED: &str = "inference.models_changed";
     /// A picture was read: `{ id, done, total, text }`.
@@ -82,6 +89,8 @@ pub mod errors {
     pub const NO_RUNTIME: &str = "no_runtime";
     /// The runtime did not start.
     pub const START_FAILED: &str = "start_failed";
+    /// The server has too much to do, also after it was asked again.
+    pub const SERVER_BUSY: &str = "server_busy";
     /// The runtime stopped answering.
     pub const RUNTIME_FAILED: &str = "runtime_failed";
     /// The answer did not meet the schema after one retry.
@@ -435,12 +444,64 @@ pub struct Server {
     /// Models offered beside the local ones.
     #[serde(default)]
     pub models: Vec<String>,
+    /// What the last check of each model found; none for a model not checked yet.
+    #[serde(default)]
+    pub checks: BTreeMap<String, ModelCheck>,
     /// A key is kept for it in the key store (the key itself is never shown).
     #[serde(default)]
     pub has_key: bool,
+    /// The system has no key store: the key was held in memory only, until the app closed.
+    #[serde(default)]
+    pub key_until_closed: bool,
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,
+}
+
+/// What the check of a server's model found, when it was set up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmModelCheck")]
+pub struct ModelCheck {
+    /// It answered.
+    pub ok: bool,
+    /// Settings it does not take (`temperature`, …): they are not sent to it.
+    #[serde(default)]
+    pub leaves_out: Vec<String>,
+    /// Why it did not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// How long the answer took.
+    #[serde(default)]
+    pub ms: u32,
+}
+
+/// Input of `inference.at_once`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmAtOnceRequest")]
+pub struct AtOnceRequest {
+    /// The task, as in a request.
+    pub task: String,
+    /// Where its text may go.
+    #[serde(default)]
+    pub sensitivity: Sensitivity,
+}
+
+/// Output of `inference.at_once`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmAtOnce")]
+pub struct AtOnce {
+    /// One on this computer, where answers take turns; many on a server elsewhere.
+    pub most: u32,
+}
+
+/// Input of `inference.check_server_model`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmCheckServerModel")]
+pub struct CheckServerModel {
+    /// Server.
+    pub id: String,
+    /// One of the models it offers.
+    pub model: String,
 }
 
 /// Input of `inference.add_server`.

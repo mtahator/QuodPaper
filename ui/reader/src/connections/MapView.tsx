@@ -8,14 +8,17 @@
 
 import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, Segmented, t } from "@quodpaper/kit";
+import { AS_TEXT, Button, Icon, IconButton, Segmented, kept, oneOf, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
-import { bus } from "../host";
-import { type Camera, DEFAULT_CAMERA, clamp, pick, project, toSegment } from "./scene";
+import { bus, onBusEvent } from "../host";
+import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
+import { pick, toSegment } from "./scene";
 import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { explain, kindLabel, strength } from "./state";
-import { FITTED, type Pt, type View, fitTo, hull, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "./view2d";
+import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
+import { failureOf, needsModel } from "../shell/engine-call";
+import { why } from "../shell/NoModel";
 
 /** Edge colours by kind (design §17.3); the same in every theme. */
 export const KIND_COLOUR: Record<EdgeKind, string> = {
@@ -35,24 +38,10 @@ export const FIELD_HUES = [212, 150, 32, 280, 350, 190, 60, 0, 250, 110];
 const hueOf = (field: number): number => FIELD_HUES[field % FIELD_HUES.length] ?? 212;
 
 type Picked = { kind: "paper"; index: number } | { kind: "edge"; index: number } | { kind: "mark"; index: number } | { kind: "field"; index: number } | null;
-type Mode = "flat" | "depth";
 type Links = "strong" | "all";
 
-const stored = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
-  try {
-    const v = globalThis.localStorage?.getItem(key) as T | null;
-    return v && ok.includes(v) ? v : fallback;
-  } catch {
-    return fallback;
-  }
-};
-const keep = (key: string, v: string): void => {
-  try {
-    globalThis.localStorage?.setItem(key, v);
-  } catch {
-    // Not kept; the choice holds for this map.
-  }
-};
+const MODE = kept<Mode>("ep.map-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
+const LINKS = kept<Links>("ep.map-links", "strong", oneOf(["strong", "all"]), AS_TEXT);
 
 /** "1 paper" or "3 papers". */
 const count = (n: number, one: "map.n_papers_one" | "map.n_topics_one" | "map.n_links_one", many: "map.n_papers" | "map.n_topics" | "map.n_links"): string => (n === 1 ? t(one) : t(many, { n }));
@@ -79,35 +68,61 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     if (p) props.onOpen(p);
   };
   const [reading, setReading] = createSignal(false);
+  const [readFailed, setReadFailed] = createSignal("");
+  const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
+  /** Papers that belong on this map and are not on it. */
+  const missing = createMemo((): string[] => {
+    const m = map();
+    if (!m) return [];
+    if (props.all !== true && props.ids.length > 0) return m.not_profiled;
+    const on = new Set(m.papers.map((p) => p.paper));
+    return (library() ?? []).map((p) => p.id).filter((id) => !on.has(id));
+  });
   const readMissing = async (): Promise<void> => {
     setReading(true);
+    setProgress(null);
+    setReadFailed("");
     try {
-      await bus("connections.profile_library", { papers: map()?.not_profiled ?? [], force: false });
-      setVersion((v) => v + 1);
+      await bus("connections.profile_library", { papers: missing(), force: false });
+    } catch (e) {
+      setReadFailed(why(failureOf(e)));
     } finally {
       setReading(false);
     }
   };
 
-  const [mode, setModeSignal] = createSignal<Mode>(stored("ep.map-mode", ["flat", "depth"], "flat"));
+  // What the map lacks is read by itself, once for each paper (one without text stays out), and the
+  // map fills up as the engine makes the links again.
+  const tried = new Set<string>();
+  createEffect(() => {
+    if (reading() || !missing().some((id) => !tried.has(id))) return;
+    for (const id of missing()) tried.add(id);
+    void readMissing();
+  });
+  onMount(async () => {
+    const off = await onBusEvent("connections.", (e) => {
+      if (e.kind === "connections.changed") setVersion((v) => v + 1);
+      else if (e.kind === "connections.profiling" && reading()) setProgress(e.data as { done: number; total: number });
+    });
+    onCleanup(off);
+  });
+  const readingNote = (): string => {
+    const p = progress();
+    return p ? t("map.reading", { n: p.done, m: p.total }) : t("connections.finding");
+  };
+
+  const [mode, setModeSignal] = createSignal<Mode>(MODE.read());
   const setMode = (m: Mode): void => {
     setModeSignal(m);
-    keep("ep.map-mode", m);
-    setSpinning(m === "depth");
+    MODE.write(m);
   };
-  const [links, setLinksSignal] = createSignal<Links>(stored("ep.map-links", ["strong", "all"], "strong"));
+  const [links, setLinksSignal] = createSignal<Links>(LINKS.read());
   const setLinks = (l: Links): void => {
     setLinksSignal(l);
-    keep("ep.map-links", l);
+    LINKS.write(l);
   };
-  const [view, setView] = createSignal<View>(FITTED);
-  const [camera, setCamera] = createSignal<Camera>(DEFAULT_CAMERA);
-  const [spinning, setSpinning] = createSignal(mode() === "depth");
   const [hidden, setHidden] = createSignal<ReadonlySet<EdgeKind>>(new Set());
-  const [hover, setHover] = createSignal<Picked>(null);
-  const [picked, setPicked] = createSignal<Picked>(null);
   const [query, setQuery] = createSignal("");
-  const [focusIndex, setFocusIndex] = createSignal(0);
   const kinds = createMemo(() => [...new Set((map()?.edges ?? []).map((e) => e.kind))]);
   const index = createMemo(() => new Map((map()?.papers ?? []).map((p, i) => [p.paper, i])));
   const degree = createMemo(() => {
@@ -124,6 +139,25 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     if (q.length < 2) return new Set();
     return new Set((map()?.papers ?? []).flatMap((p, i) => (title(p.paper).toLowerCase().includes(q) ? [i] : [])));
   });
+  // The canvas: its size, views, pointer and keys (`graph-view.ts`).
+  const graph = createGraphView<NonNullable<Picked>>({
+    mode,
+    spots: () => map()?.papers ?? null,
+    pad: 70,
+    initial: { w: 800, h: 600 },
+    under: (x, y) => under(x, y),
+    draw: (ctx, f) => draw(ctx, f),
+    watch: () => {
+      map();
+      library();
+      hidden();
+      links();
+      matches();
+    },
+    pickAt: (index) => ({ kind: "paper", index }),
+    escape: true,
+  });
+  const { hover, picked, setPicked, focusIndex } = graph;
   /** The paper the drawing is about: picked, else under the pointer. */
   const focusPaper = (): number | null => {
     const s = picked() ?? hover();
@@ -152,13 +186,10 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     return new Set(m.fields[s.index]?.papers ?? []);
   });
 
-  let canvas!: HTMLCanvasElement;
   let box!: HTMLElement;
   let legend: HTMLDivElement | undefined;
-  let size = { w: 800, h: 600 };
   let hits: { id: string; x: number; y: number; r: number; z: number }[] = [];
   let segments: { index: number; a: Pt; b: Pt }[] = [];
-  let shown: Pt[] = [];
   const regions = document.createElement("canvas");
 
   const colours = (): { fg: string; muted: string; bg: string; accent: string; dark: boolean } => {
@@ -166,33 +197,12 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     const bg = s.getPropertyValue("--bg-sunken").trim() || "#fff";
     return { fg: s.getPropertyValue("--fg").trim() || "#222", muted: s.getPropertyValue("--fg-muted").trim() || "#777", bg, accent: s.getPropertyValue("--accent").trim() || "#4f8cf7", dark: isDark(s.getPropertyValue("--bg").trim()) };
   };
-  const [sized, setSized] = createSignal(0);
-
-  /** Where each paper is drawn, with its depth and size factor. */
-  const placesNow = (m: LibraryMap): { x: number; y: number; z: number; scale: number }[] => {
-    const { w, h } = size;
-    if (mode() === "flat") {
-      sized();
-      const flat = m.papers.map(flatOf);
-      const f = fitTo(flat, w, h, 70);
-      return flat.map((q) => ({ ...toScreen(q, f, view(), w, h), z: 0, scale: 1 }));
-    }
-    return m.papers.map((p) => project([p.at[0] ?? 0, p.at[1] ?? 0, p.at[2] ?? 0], camera(), w, h));
-  };
-
-  const draw = (): void => {
+  const draw = (ctx: CanvasRenderingContext2D, { w, h, dpr }: { w: number; h: number; dpr: number }): void => {
     const m = map();
-    const ctx = canvas?.getContext("2d");
-    if (!m || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    const { w, h } = size;
-    if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
-    if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    if (!m) return;
+    const canvas = graph.canvas();
     const c = colours();
-    const pts = placesNow(m);
-    shown = pts;
+    const pts = graph.places(m.papers);
     const on = lit();
     const fp = focusPaper();
     const sel = picked() ?? hover();
@@ -303,7 +313,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       const deg = degree().get(p.paper) ?? 0;
       const rad = (5 + Math.min(4, deg * 0.5)) * (depth ? q.scale : 1);
       const field = p.field ?? null;
-      const isOn = (picked()?.kind === "paper" && picked()?.index === i) || (hover()?.kind === "paper" && hover()?.index === i) || (focusIndex() === i && document.activeElement === canvas);
+      const isOn = (picked()?.kind === "paper" && picked()?.index === i) || (hover()?.kind === "paper" && hover()?.index === i) || (focusIndex() === i && graph.focused());
       const dim = on !== null && !on.has(i);
       hits.push({ id: `p${i}`, x: q.x, y: q.y, r: rad, z: q.z });
       dots.push({ x: q.x, y: q.y, r: rad + 2 });
@@ -362,13 +372,6 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       });
     const placedPapers = [...firstPass, ...placeLabels(shorter, dots, w, h, [...blocked, ...placedTopics, ...firstPass])];
     const texts = new Map([...topicWishes, ...paperWishes, ...shorter].map((l) => [l.id, l.text]));
-    const halo = (text: string, x: number, y: number): void => {
-      ctx.strokeStyle = c.bg;
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = "round";
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
-    };
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     for (const l of placedPapers) {
@@ -378,76 +381,36 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       ctx.font = `${strongOne ? 650 : 500} 11.5px system-ui, sans-serif`;
       ctx.fillStyle = c.fg;
       ctx.globalAlpha = dim ? 0.35 : strongOne ? 1 : 0.85;
-      halo(texts.get(l.id) ?? "", l.x, l.y + 1);
+      halo(ctx, c.bg, texts.get(l.id) ?? "", l.x, l.y + 1);
     }
     ctx.font = "650 12.5px system-ui, sans-serif";
     for (const l of placedTopics) {
       const fi = Number(l.id.slice(1));
       ctx.fillStyle = `hsl(${hueOf(fi)}, ${c.dark ? 65 : 60}%, ${c.dark ? 72 : 36}%)`;
       ctx.globalAlpha = sel?.kind === "field" && sel.index !== fi ? 0.45 : 1;
-      halo(texts.get(l.id) ?? "", l.x, l.y + 1);
+      halo(ctx, c.bg, texts.get(l.id) ?? "", l.x, l.y + 1);
       hits.push({ id: l.id, x: l.x + l.w / 2, y: l.y + l.h / 2, r: Math.max(l.w, l.h) / 2, z: -1 });
     }
     ctx.globalAlpha = 1;
     ctx.textBaseline = "alphabetic";
   };
 
-  // Drawing: on every change; in 3D it turns slowly until touched.
-  let frame = 0;
-  let dirty = true;
-  const tick = (): void => {
-    if (mode() === "depth" && spinning()) {
-      setCamera((cam) => ({ ...cam, yaw: cam.yaw + 0.0025 }));
-      dirty = true;
-    }
-    if (dirty) {
-      dirty = false;
-      draw();
-    }
-    frame = requestAnimationFrame(tick);
-  };
-  onMount(() => {
-    const ro = new ResizeObserver(() => {
-      const r = canvas.getBoundingClientRect();
-      size = { w: Math.max(200, r.width), h: Math.max(200, r.height) };
-      setSized((n) => n + 1);
-      dirty = true;
-    });
-    ro.observe(canvas);
-    frame = requestAnimationFrame(tick);
-    onCleanup(() => {
-      ro.disconnect();
-      cancelAnimationFrame(frame);
-    });
-  });
+  // A new map starts fitted, with nothing chosen. The same papers with more of them read keep the
+  // view and the choice.
+  let last: { ids: string; map: LibraryMap } | null = null;
   createEffect(() => {
-    map();
-    library();
-    view();
-    camera();
-    hidden();
-    hover();
-    picked();
-    links();
-    mode();
-    matches();
-    focusIndex();
-    sized();
-    dirty = true;
-  });
-  // A new map starts fitted, with nothing chosen.
-  createEffect(() => {
-    map();
-    setView(FITTED);
-    setPicked(null);
+    const m = map();
+    const ids = props.ids.join(" ");
+    if (m && last && last.ids === ids && last.map.papers.length > 0) {
+      const was = last.map;
+      setPicked((p) => p && keptChoice(was, m, p));
+    } else {
+      graph.setView(FITTED);
+      setPicked(null);
+    }
+    last = m ? { ids, map: m } : null;
   });
 
-  // Pointer: drag moves (flat) or turns (3D), the wheel zooms at the pointer, a click chooses.
-  let drag: { x: number; y: number; moved: boolean } | null = null;
-  const local = (e: PointerEvent | WheelEvent | MouseEvent): Pt => {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
   const under = (x: number, y: number): Picked => {
     const id = pick(x, y, hits);
     if (id) {
@@ -461,75 +424,6 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     }
     return best ? { kind: "edge", index: best.index } : null;
   };
-  const zoomBy = (factor: number, at?: Pt): void => {
-    if (mode() === "flat") setView((v) => zoomAt(v, factor, at?.x ?? size.w / 2, at?.y ?? size.h / 2, size.w, size.h));
-    else setCamera((cam) => clamp({ ...cam, zoom: cam.zoom * factor }));
-  };
-  const fitView = (): void => {
-    setView(FITTED);
-    setCamera(DEFAULT_CAMERA);
-  };
-  const down = (e: PointerEvent): void => {
-    setSpinning(false);
-    setHover(null);
-    drag = { ...local(e), moved: false };
-    canvas.setPointerCapture(e.pointerId);
-  };
-  const move = (e: PointerEvent): void => {
-    const p = local(e);
-    if (drag) {
-      const dx = p.x - drag.x;
-      const dy = p.y - drag.y;
-      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (drag.moved) {
-        if (mode() === "flat") setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
-        else setCamera((cam) => clamp({ ...cam, yaw: cam.yaw + dx * 0.008, pitch: cam.pitch + dy * 0.008 }));
-        drag = { ...p, moved: true };
-      }
-      canvas.style.cursor = "grabbing";
-      return;
-    }
-    const u = under(p.x, p.y);
-    const was = hover();
-    if (JSON.stringify(u) !== JSON.stringify(was)) setHover(u);
-    canvas.style.cursor = u ? "pointer" : "grab";
-  };
-  const up = (e: PointerEvent): void => {
-    const was = drag;
-    drag = null;
-    canvas.style.cursor = "grab";
-    if (was && !was.moved) {
-      const p = local(e);
-      setPicked(under(p.x, p.y));
-    }
-  };
-  const wheel = (e: WheelEvent): void => {
-    e.preventDefault();
-    setSpinning(false);
-    zoomBy(Math.exp(-e.deltaY * 0.0015), local(e));
-  };
-  /** Papers in reading order on the screen: top to bottom, left to right. */
-  const screenOrder = (): number[] =>
-    shown
-      .map((p, i) => ({ p, i }))
-      .sort((a, b) => Math.round(a.p.y / 40) - Math.round(b.p.y / 40) || a.p.x - b.p.x)
-      .map((x) => x.i);
-  const keys = (e: KeyboardEvent): void => {
-    const n = map()?.papers.length ?? 0;
-    if (!n) return;
-    const order = screenOrder();
-    const at = order.indexOf(focusIndex());
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") setFocusIndex(order[(at + 1) % n] ?? 0);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") setFocusIndex(order[(at - 1 + n) % n] ?? 0);
-    else if (e.key === "Enter") setPicked({ kind: "paper", index: focusIndex() });
-    else if (e.key === "Escape") setPicked(null);
-    else if (e.key === "+" || e.key === "=") zoomBy(1.25);
-    else if (e.key === "-") zoomBy(0.8);
-    else if (e.key === "0") fitView();
-    else return;
-    e.preventDefault();
-    setSpinning(false);
-  };
   const toggleKind = (k: EdgeKind): void => {
     setHidden((h) => (h.has(k) ? new Set([...h].filter((x) => x !== k)) : new Set([...h, k])));
   };
@@ -542,7 +436,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   const hoverText = (): string => {
     const m = map();
     const s = hover();
-    if (!m || !s || drag) return "";
+    if (!m || !s || graph.dragging()) return "";
     if (s.kind === "paper") return title(m.papers[s.index]?.paper ?? "");
     if (s.kind === "field") return t("map.topic_of", { name: m.fields[s.index]?.name ?? "", n: m.fields[s.index]?.papers.length ?? 0 });
     if (s.kind === "mark") return m.marks[s.index]?.names.join(" · ") ?? "";
@@ -551,7 +445,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   };
   const hoverEdge = (): Edge | null => {
     const s = hover();
-    return s?.kind === "edge" && !drag ? (map()?.edges[s.index] ?? null) : null;
+    return s?.kind === "edge" && !graph.dragging() ? (map()?.edges[s.index] ?? null) : null;
   };
   const summary = (): string => {
     const m = map();
@@ -577,9 +471,14 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
           </Show>
           <Segmented label={t("map.links")} value={links()} onChange={setLinks} options={[{ value: "strong", label: t("map.links_strong") }, { value: "all", label: t("map.links_all") }]} />
           <Segmented label={t("map.view")} value={mode()} onChange={setMode} options={[{ value: "flat", label: t("map.flat") }, { value: "depth", label: t("map.depth") }]} />
-          <Show when={(map()?.not_profiled.length ?? 0) > 0}>
-            <Button icon="network" disabled={reading()} onClick={() => void readMissing()}>
-              {reading() ? t("connections.finding") : (map()?.not_profiled.length ?? 0) === 1 ? t("map.read_missing_one") : t("map.read_missing", { n: map()?.not_profiled.length ?? 0 })}
+          <Show when={reading()}>
+            <span class="muted small" role="status">
+              {readingNote()}
+            </span>
+          </Show>
+          <Show when={!reading() && missing().length > 0}>
+            <Button icon="network" onClick={() => void readMissing()}>
+              {missing().length === 1 ? t("map.read_missing_one") : t("map.read_missing", { n: missing().length })}
             </Button>
           </Show>
         </div>
@@ -589,21 +488,18 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
           <Show when={map.error}>
             <p class="error map-empty">{map.error instanceof BusError ? map.error.message : String(map.error)}</p>
           </Show>
+          <Show when={readFailed()}>
+            <p class="error map-empty" role="alert">{readFailed()}</p>
+          </Show>
           <Show when={map() && map()?.papers.length === 0}>
-            <p class="muted map-empty">{t("map.empty")}</p>
+            <p class="muted map-empty">{reading() ? readingNote() : t("map.empty")}</p>
           </Show>
           <canvas
-            ref={canvas}
+            ref={graph.ref}
             class="map-canvas"
             tabIndex={0}
             aria-label={mode() === "flat" ? t("map.canvas_label") : t("map.canvas_label_3d")}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerLeave={() => setHover(null)}
-            onWheel={wheel}
-            onKeyDown={keys}
-            onDblClick={(e) => zoomBy(1.6, local(e))}
+            {...graph.events}
           />
           <Show when={hoverText()}>
             <div class="map-hover-text">{hoverText()}</div>
@@ -626,9 +522,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
             )}
           </Show>
           <div class="map-zoom">
-            <IconButton icon="zoom-in" size="sm" label={t("map.zoom_in")} onClick={() => zoomBy(1.3)} />
-            <IconButton icon="zoom-out" size="sm" label={t("map.zoom_out")} onClick={() => zoomBy(1 / 1.3)} />
-            <button type="button" class="map-fit" onClick={fitView}>
+            <IconButton icon="zoom-in" size="sm" label={t("map.zoom_in")} onClick={() => graph.zoomBy(1.3)} />
+            <IconButton icon="zoom-out" size="sm" label={t("map.zoom_out")} onClick={() => graph.zoomBy(1 / 1.3)} />
+            <button type="button" class="map-fit" onClick={graph.fitView}>
               {t("map.fit")}
             </button>
           </div>
@@ -693,31 +589,6 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       </ul>
     </section>
   );
-}
-
-/** A paper's place on the flat map: the engine's plane, else its 3D place seen from the front. */
-export function flatOf(p: { at: number[]; flat?: number[] }): Pt {
-  const [x, y] = p.flat ?? [];
-  return x !== undefined && y !== undefined ? { x, y } : { x: p.at[0] ?? 0, y: p.at[1] ?? 0 };
-}
-
-/** Whether a colour (as CSS gives it) is dark. */
-export function isDark(css: string): boolean {
-  const m = /^#([0-9a-f]{6})$/i.exec(css) ?? null;
-  if (m) {
-    const n = Number.parseInt(m[1] ?? "ffffff", 16);
-    return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 128;
-  }
-  const rgb = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(css);
-  if (rgb) return Number(rgb[1]) * 0.299 + Number(rgb[2]) * 0.587 + Number(rgb[3]) * 0.114 < 128;
-  return false;
-}
-
-/** The legend's box in the canvas's pixels, kept free of names. */
-export function legendRect(el: HTMLElement, canvas: HTMLCanvasElement): { x: number; y: number; w: number; h: number } {
-  const a = el.getBoundingClientRect();
-  const b = canvas.getBoundingClientRect();
-  return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
 }
 
 /** What a topic is named by, in words. */
@@ -887,8 +758,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
         const e = await explain(id);
         return { text: e.explanation ?? whyNoSentence(e), made: !!e.explanation, failed: false };
       } catch (err) {
-        const kind = err instanceof BusError ? (err.error.code === "failed" ? err.error.kind : err.error.code) : "";
-        return { text: kind === "no_model" ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
+        return { text: needsModel(failureOf(err).kind) ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
       }
     },
   );

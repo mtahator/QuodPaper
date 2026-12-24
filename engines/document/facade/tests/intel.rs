@@ -21,12 +21,9 @@ use ep_document_contract::{
     CitationMarker, Contents, Mention, MentionKind, ObjectKind, PageObjects, Preparation,
     Reference, RegionHit, StageStatus, Table,
 };
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 struct OneFile(PathBuf);
 impl BlobAccess for OneFile {
@@ -49,9 +46,7 @@ fn pdfium() -> Option<Arc<dyn ep_document::Backend>> {
     static P: std::sync::OnceLock<Option<Arc<dyn ep_document::Backend>>> =
         std::sync::OnceLock::new();
     P.get_or_init(|| {
-        let dir = root().join(".natives/pdfium/bin");
-        dir.exists()
-            .then(|| ep_document::start_pdfium(&dir).expect("pdfium"))
+        ep_testkit::pdfium().map(|dir| ep_document::start_pdfium(&dir).expect("pdfium"))
     })
     .clone()
 }
@@ -688,6 +683,31 @@ async fn non_academic_documents() {
     let poster = get("poster-research.pdf");
     assert_eq!(poster.references, 2, "poster references");
     assert!(poster.markers >= 1, "poster markers");
+}
+
+/// Every table of a paper (`EP_PAPER`) as it is read, to compare before and after a change.
+#[tokio::test]
+#[ignore = "debugging aid"]
+async fn print_tables() {
+    let tmp = tempfile::tempdir().unwrap();
+    let name = std::env::var("EP_PAPER").unwrap_or_else(|_| "arxiv-2111.12066v2.pdf".into());
+    let Some((bus, file, _)) = setup(&name, true, tmp.path()) else {
+        return;
+    };
+    let c: Contents = call(&bus, "document.contents", json!({ "file": file }))
+        .await
+        .unwrap();
+    for o in &c.tables {
+        let object = json!({ "page": o.rect.page, "id": o.id });
+        let t = json!({ "file": file, "object": object });
+        let Ok(t) = call::<ep_document_contract::Table>(&bus, "document.table", t).await else {
+            continue;
+        };
+        println!(
+            "== {name} p{} {:?}, {} heading rows\n{}",
+            t.page, o.label, t.header_rows, t.csv
+        );
+    }
 }
 
 #[tokio::test]

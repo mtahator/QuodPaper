@@ -1,0 +1,65 @@
+{
+  "command": "inference.at_once",
+  "input": {
+    "$defs": {
+      "LlmSensitivity": {
+        "description": "Where the data of a request may go.",
+        "oneOf": [
+          {
+            "const": "local_only",
+            "description": "Only to a model on this machine.",
+            "type": "string"
+          },
+          {
+            "const": "any",
+            "description": "Anywhere the policy allows.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.at_once`.",
+    "properties": {
+      "sensitivity": {
+        "$ref": "#/$defs/LlmSensitivity",
+        "default": "local_only",
+        "description": "Where its text may go."
+      },
+      "task": {
+        "description": "The task, as in a request.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "task"
+    ],
+    "title": "LlmAtOnceRequest",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `inference.at_once`.",
+    "properties": {
+      "most": {
+        "description": "One on this computer, where answers take turns; many on a server elsewhere.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "most"
+    ],
+    "title": "LlmAtOnce",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "How many questions of a kind are worth asking at the same time"
+}

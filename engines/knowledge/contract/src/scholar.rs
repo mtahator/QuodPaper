@@ -55,6 +55,9 @@ pub struct WorkLinks {
     /// An open-access PDF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<String>,
+    /// Other open-access PDFs of it, tried in turn when `pdf` cannot be had.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
     /// `https://doi.org/…`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doi: Option<String>,
@@ -117,6 +120,9 @@ pub struct ReferenceEntry {
     /// The work was looked up in scholarly sources.
     #[serde(default)]
     pub resolved: bool,
+    /// It was looked up and no source knows it.
+    #[serde(default)]
+    pub unknown: bool,
     /// The paper is in the library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_library: Option<PaperId>,
@@ -157,10 +163,27 @@ pub struct WorkRequest {
     pub limit: Option<u32>,
 }
 
+/// Input of `knowledge.find_work`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindWork {
+    /// A DOI: `10.…/…`, `doi:…` or `https://doi.org/…`.
+    pub doi: String,
+}
+
+/// Output of `knowledge.find_work`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FoundWork {
+    /// What the sources know of it.
+    pub work: Work,
+    /// The paper of the library with this DOI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_library: Option<PaperId>,
+}
+
 /// Input of `knowledge.fetch_fulltext`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FetchFulltext {
-    /// The work; its open-access PDF is fetched.
+    /// The work; its open-access PDF is fetched, from the first place that gives it.
     pub work: Work,
 }
 
@@ -179,13 +202,32 @@ pub struct NetworkLogRequest {
     pub limit: Option<u32>,
 }
 
+/// What a request was for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkPurpose {
+    /// A scholarly or web source.
+    #[default]
+    Source,
+    /// A model on another computer.
+    Model,
+    /// A file the person asked for: a model, a PDF from an address.
+    Download,
+}
+
 /// One request to the network (event `knowledge.network`, `knowledge.network_log`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NetworkEntry {
     /// When (Unix ms).
     pub at_ms: i64,
-    /// Which source.
+    /// What for.
+    #[serde(default)]
+    pub purpose: NetworkPurpose,
+    /// Which source (`entry` when it was not one).
     pub source: ScholarName,
+    /// The host asked, when it was not a source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// What was asked.
     pub url: String,
     /// HTTP status (0: no answer).

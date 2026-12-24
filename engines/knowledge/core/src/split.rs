@@ -70,44 +70,14 @@ impl Piece {
     }
 }
 
-/// Sentences of a text. Not cut after "Fig.", "e.g.", initials or inside numbers.
+/// Sentences of a text ([`ep_text::sentences`]), white space made one.
 #[must_use]
+// own copy: those of `ep_text`, each on one line.
 pub fn sentences(text: &str) -> Vec<String> {
-    const NOT_END: [&str; 16] = [
-        "fig", "figs", "eq", "eqs", "ref", "refs", "sec", "e.g", "i.e", "et al", "al", "vs", "cf",
-        "no", "dr", "approx",
-    ];
-    let t = squash(text);
-    let chars: Vec<char> = t.chars().collect();
-    let (mut out, mut start) = (vec![], 0);
-    for i in 0..chars.len() {
-        if !matches!(chars[i], '.' | '!' | '?') {
-            continue;
-        }
-        let next_ok = chars.get(i + 1).is_none_or(|c| c.is_whitespace())
-            && chars.get(i + 2).is_none_or(|c| {
-                c.is_uppercase() || c.is_ascii_digit() || *c == '(' || !c.is_ascii()
-            });
-        let before: String = chars[start..i].iter().collect();
-        let last = before
-            .rsplit([' ', '('])
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
-        let short = last.chars().count() == 1 && last.chars().all(char::is_alphabetic);
-        if next_ok && !short && !NOT_END.contains(&last.as_str()) {
-            let s: String = chars[start..=i].iter().collect();
-            if !s.trim().is_empty() {
-                out.push(s.trim().to_string());
-            }
-            start = i + 1;
-        }
-    }
-    let rest: String = chars[start..].iter().collect();
-    if !rest.trim().is_empty() {
-        out.push(rest.trim().to_string());
-    }
-    out
+    ep_text::sentences(text)
+        .into_iter()
+        .map(|r| squash(&text[r]))
+        .collect()
 }
 
 /// What a heading says its section does.
@@ -165,7 +135,7 @@ pub fn role_of(title: &str) -> Option<Role> {
 
 /// Where a heading's words stand in a page (first byte, byte after), comparing letters and digits
 /// only.
-fn find_heading(page: &str, title: &str) -> Option<(usize, usize)> {
+pub(crate) fn find_heading(page: &str, title: &str) -> Option<(usize, usize)> {
     let fold = |c: char| c.to_lowercase().next().unwrap_or(c);
     let want: Vec<char> = title
         .chars()
@@ -386,34 +356,61 @@ fn tidy(pieces: Vec<Piece>) -> Vec<Piece> {
     out
 }
 
-/// Pages without their running heads and feet: a first or last line that stands, but for its
-/// numbers, on at least three pages and on a third of them.
+/// The number that a line begins or ends with, alone or beside a few words: "27", "– 27 –",
+/// "11 REDUCTION 27".
+fn numbers_at_ends(line: &str) -> Vec<i64> {
+    let words: Vec<&str> = line
+        .split(|c: char| c.is_whitespace() || "–—-|•".contains(c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut out: Vec<i64> = [words.first(), words.last()]
+        .into_iter()
+        .flatten()
+        .filter(|w| w.len() <= 4)
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Whether a line is set in capitals: "2.1. HYDRODYNAMICS".
+fn capitals(line: &str) -> bool {
+    let n = line.chars().filter(|c| c.is_alphabetic()).count();
+    n > 3 && !line.chars().any(char::is_lowercase)
+}
+
+/// Pages without their running heads, feet and page numbers, blanked with spaces: every character
+/// left stands where it stood. Blanked is a line at the top or bottom of a page that
+/// - stands, but for its numbers, on at least three pages and on a third of them; or
+/// - is the number of the page, counting on with the pages around it, alone or with capitals; or
+/// - is set in capitals and stands on a page beside it as well (the head of a chapter).
 #[must_use]
 pub fn without_running(pages: &[String]) -> Vec<String> {
     let key = |l: &str| -> String { l.chars().filter(|c| c.is_alphabetic()).collect() };
-    let edges = |p: &str| -> Vec<usize> {
-        let full: Vec<usize> = p
-            .lines()
-            .enumerate()
-            .filter(|(_, l)| !l.trim().is_empty())
-            .map(|(i, _)| i)
-            .collect();
-        let mut e: Vec<usize> = full
-            .iter()
-            .take(2)
-            .chain(full.iter().rev().take(2))
-            .copied()
-            .collect();
-        e.sort_unstable();
-        e.dedup();
-        e
-    };
+    // Of each page: its lines, and which of them are at the edges (two at each end).
+    let lines: Vec<Vec<&str>> = pages.iter().map(|p| p.split('\n').collect()).collect();
+    let edges: Vec<Vec<usize>> = lines
+        .iter()
+        .map(|ls| {
+            let full: Vec<usize> = (0..ls.len())
+                .filter(|&i| !ls[i].trim().is_empty())
+                .collect();
+            let mut e: Vec<usize> = full
+                .iter()
+                .take(2)
+                .chain(full.iter().rev().take(2))
+                .copied()
+                .collect();
+            e.sort_unstable();
+            e.dedup();
+            e
+        })
+        .collect();
     let mut count: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for p in pages {
-        let lines: Vec<&str> = p.lines().collect();
-        let here: std::collections::HashSet<String> = edges(p)
-            .into_iter()
-            .map(|i| key(lines[i]))
+    for (ls, e) in lines.iter().zip(&edges) {
+        let here: std::collections::HashSet<String> = e
+            .iter()
+            .map(|&i| key(ls[i]))
             .filter(|k| k.chars().count() > 3)
             .collect();
         for k in here {
@@ -421,16 +418,45 @@ pub fn without_running(pages: &[String]) -> Vec<String> {
         }
     }
     let least = 3.max(pages.len().div_ceil(3));
-    pages
-        .iter()
-        .map(|p| {
-            let edge = edges(p);
-            p.lines()
+    // How far the numbers at the edges of each page are from its place in the document.
+    let offsets: Vec<Vec<i64>> = (0i64..)
+        .zip(lines.iter().zip(&edges))
+        .map(|(n, (ls, e))| {
+            e.iter()
+                .flat_map(|&i| numbers_at_ends(ls[i]))
+                .map(|v| v - n)
+                .collect()
+        })
+        .collect();
+    let around =
+        |n: usize| (n.saturating_sub(2)..(n + 3).min(pages.len())).filter(move |&m| m != n);
+    let running = |n: usize, line: &str| {
+        if count.get(&key(line)).is_some_and(|c| *c >= least) {
+            return true;
+        }
+        let place = i64::try_from(n).unwrap_or(i64::MAX);
+        let counts_on = numbers_at_ends(line).iter().any(|v| {
+            around(n)
+                .filter(|&m| offsets[m].contains(&(v - place)))
+                .count()
+                >= 2
+        });
+        let alone = !line.chars().any(char::is_alphabetic);
+        let beside = || around(n).any(|m| edges[m].iter().any(|&i| key(lines[m][i]) == key(line)));
+        counts_on && (alone || capitals(line)) || capitals(line) && beside()
+    };
+    (0..pages.len())
+        .map(|n| {
+            lines[n]
+                .iter()
                 .enumerate()
-                .filter(|(i, l)| {
-                    !(edge.contains(i) && count.get(&key(l)).is_some_and(|n| *n >= least))
+                .map(|(i, l)| {
+                    if edges[n].contains(&i) && running(n, l) {
+                        " ".repeat(l.chars().count())
+                    } else {
+                        (*l).to_string()
+                    }
                 })
-                .map(|(_, l)| l)
                 .collect::<Vec<_>>()
                 .join("\n")
         })
@@ -463,9 +489,40 @@ mod tests {
                 .all(|x| !x.contains("Manual") && !x.contains("Coffee Grinder")),
             "{p:?}"
         );
-        assert_eq!(p[2], "About the timer\nIt has 2 parts.\nClean the timer.");
+        assert_eq!(
+            p[2].trim(),
+            "About the timer\nIt has 2 parts.\nClean the timer."
+        );
+        assert_eq!(p[2].chars().count(), pages[2].chars().count());
         // Two pages say nothing about what is repeated.
         assert_eq!(without_running(&pages[..2]), pages[..2]);
+    }
+
+    #[test]
+    fn page_numbers_and_the_heads_of_chapters_are_left_out() {
+        let words = [
+            "wind", "steam", "coal", "wood", "solar", "tide", "heat", "peat", "waste",
+        ];
+        let page = |head: &str, w: &str, foot: &str| {
+            format!("{head}\nMuch {w} is used.\nThen {w} burns.\nThe mean {w} is\n{foot}")
+        };
+        let mut pages: Vec<String> = (1..)
+            .zip(words)
+            .map(|(n, w)| page(&format!("On {w}"), w, &format!("{n}")))
+            .collect();
+        pages[3] = page("3 ROTATION OF AXES 4", "wood", "17");
+        pages[6] = page("2.1. HYDRODYNAMICS", "heat", "7");
+        pages[7] = page("2.1. HYDRODYNAMICS", "peat", "8");
+        let p = without_running(&pages);
+        assert!(p[1].trim_end().ends_with("The mean steam is"), "{:?}", p[1]);
+        assert!(
+            p[3].ends_with("17"),
+            "not the number of the page: {:?}",
+            p[3]
+        );
+        for n in [3, 6, 7] {
+            assert!(p[n].trim_start().starts_with("Much"), "{:?}", p[n]);
+        }
     }
 
     #[test]

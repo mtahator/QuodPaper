@@ -114,6 +114,11 @@
             "description": "The entry as printed.",
             "type": "string"
           },
+          "unknown": {
+            "default": false,
+            "description": "It was looked up and no source knows it.",
+            "type": "boolean"
+          },
           "work": {
             "anyOf": [
               {
@@ -301,6 +306,13 @@
       "WorkLinks": {
         "description": "Where a work can be read.",
         "properties": {
+          "copies": {
+            "description": "Other open-access PDFs of it, tried in turn when `pdf` cannot be had.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "doi": {
             "description": "`https://doi.org/…`.",
             "type": [

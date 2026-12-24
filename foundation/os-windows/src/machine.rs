@@ -10,6 +10,7 @@ use windows_sys::Win32::System::Performance::{
     PdhOpenQueryW,
 };
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 /// Less charge than this (percent) is low.
 const LOW: u8 = 50;
@@ -29,6 +30,15 @@ impl Drop for Query {
 }
 
 impl Machine for WinMachine {
+    #[allow(unsafe_code)]
+    fn memory(&self) -> Option<u64> {
+        let mut m = MEMORYSTATUSEX {
+            dwLength: u32::try_from(size_of::<MEMORYSTATUSEX>()).ok()?,
+            ..Default::default()
+        };
+        // SAFETY: the structure is valid and its length is set, as the call requires.
+        (unsafe { GlobalMemoryStatusEx(&raw mut m) } != 0).then_some(m.ullTotalPhys)
+    }
     #[allow(unsafe_code)]
     fn graphics_used(&self) -> Option<u64> {
         let path = super::wide(std::ffi::OsStr::new(

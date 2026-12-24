@@ -145,6 +145,98 @@ async fn what_the_papers_do_not_say_is_said_and_never_filled_in() {
 }
 
 #[tokio::test]
+async fn an_answer_to_something_else_is_a_refusal() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let ask = async |question: &str, answers: bool| {
+        let n = asked.clone();
+        let replay = Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.answer", None, |p| {
+                format!("The manual explains the cleaning [{}].", shown(p)[0].0)
+            })
+            .on_with("chat.on_question", None, move |_| {
+                n.fetch_add(1, Ordering::SeqCst);
+                json!({ "answers": answers }).to_string()
+            });
+        let l = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await?;
+        let i = json!({ "question": question, "scope": { "papers": [l.ids[0]] } });
+        Some(turn(l.ok("knowledge.paper_chat", i).await))
+    };
+    // Most of what it names stands nowhere in the manual, and the model says it is not answered.
+    let elsewhere = "How many patients joined the clinical study of the grinder?";
+    let Some(t) = ask(elsewhere, false).await else {
+        return;
+    };
+    assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+    assert_eq!(t.answer, "The paper does not say.");
+    assert_eq!(t.cites.len(), 0);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // In other words it may be answered all the same.
+    let t = ask(elsewhere, true).await.unwrap();
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    // A question on what the manual names is not looked at again.
+    let t = ask("How do I clean the grinder?", false).await.unwrap();
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn an_answer_about_another_thing_that_says_so_is_a_refusal() {
+    let ask = async |value: &'static str| {
+        let replay = Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.answer", None, |p| {
+                let n = shown(p)[0].0;
+                format!(
+                    "The weight of the grinder is not specified [{n}]. The manual explains the cleaning \
+                     of the grinder in several steps and tells how often each of them is done [{n}]."
+                )
+            })
+            .on_with("chat.answered", None, move |_| {
+                json!({ "gives": value, "is_given": !value.is_empty() }).to_string()
+            });
+        let l = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await?;
+        let i =
+            json!({ "question": "How do I clean the grinder?", "scope": { "papers": [l.ids[0]] } });
+        Some(turn(l.ok("knowledge.paper_chat", i).await))
+    };
+    let Some(t) = ask("").await else {
+        return;
+    };
+    assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+    assert_eq!(t.answer, "The paper does not say.");
+    let t = ask("The weight is not specified").await.unwrap();
+    assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+    // What is lacking is only a detail.
+    let t = ask("explains the cleaning").await.unwrap();
+    assert_ne!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+}
+
+#[tokio::test]
+async fn a_name_the_paper_never_uses_is_told_to_the_check_of_the_answer() {
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", None, |p| {
+            format!("The grinder is cleaned in steps [{}].", shown(p)[0].0)
+        })
+        .on_with("chat.answered", None, |p| {
+            let told = p.messages.iter().any(|m| {
+                m.content
+                    .contains("the source never uses the name Swin Transformer")
+            });
+            json!({ "gives": if told { "" } else { "steps" }, "is_given": !told }).to_string()
+        });
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let q = "How do I clean the grinder with a Swin Transformer?";
+    let i = json!({ "question": q, "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", i).await);
+    assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
+}
+
+#[tokio::test]
 async fn chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed() {
     let replay = Replay::new()
         .on("chat.step", common::ENOUGH)
@@ -254,6 +346,26 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
 }
 
 #[tokio::test]
+async fn an_unusable_look_for_more_does_not_cost_the_answer() {
+    let replay = Replay::new()
+        .on("chat.step", "{\"enough\": false, \"missing\": \"the")
+        .on_with("chat.answer", None, |p| {
+            format!("The manual explains this [{}].", shown(p)[0].0)
+        });
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let ask =
+        json!({ "question": "How do I clean the grinder?", "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", ask).await);
+    assert!(t.answer.contains("explains this"), "{t:?}");
+    assert!(
+        !t.cites.is_empty() && t.status != TurnStatus::Unsupported,
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_answer_is_seen_while_it_is_made() {
     let replay = Replay::new()
         .on("chat.step", common::ENOUGH)
@@ -343,4 +455,26 @@ async fn the_model_reads_the_sections_it_asks_for_before_it_answers() {
             .any(|s| s.tool == Tool::Search && s.input == "prediction error")
     );
     assert!(t.plan.is_some());
+}
+
+/// Stop keeps the question, and what was said, wherever it lands: in a new chat and in a kept one.
+#[tokio::test]
+async fn a_stopped_question_is_kept() {
+    let long = "The manual explains this [1]. ".repeat(2000);
+    let model = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on("chat.answer", &long);
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(model))).await else {
+        return;
+    };
+    let q = "How do I clean the grinder?";
+    let new = json!({ "question": q, "scope": { "papers": [l.ids[0]] } });
+    let c = common::stopped(&l, "knowledge.paper_chat", new, true).await;
+    assert_eq!(c["turns"][0]["question"], q);
+    assert_eq!(c["turns"][0]["status"], "stopped");
+    let next = json!({ "question": "And then?", "chat": c["id"] });
+    let c = common::stopped(&l, "knowledge.paper_chat", next, false).await;
+    assert_eq!(c["turns"][1]["status"], "stopped");
+    let said = c["turns"][1]["answer"].as_str().unwrap();
+    assert!(said.starts_with("The"), "{said}");
 }

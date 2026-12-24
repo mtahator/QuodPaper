@@ -4,6 +4,7 @@
 // logic is pure (tested without the app); the store below holds and keeps it.
 
 import type { BlobRef } from "@quodpaper/bindings";
+import { AS_TEXT, kept, oneOf } from "@quodpaper/kit/kept";
 import { createSignal } from "solid-js";
 
 export interface PinRect {
@@ -134,17 +135,18 @@ export function readBox(kept: string | null): Box | null {
   }
 }
 
-const KEPT = "ep.pins";
-const HIDDEN = "ep.pins.hidden";
-const store = (): Storage | null => (typeof localStorage === "undefined" ? null : localStorage);
+// Each is read back by its own reader, which drops what is not a pin or a window.
+const KEPT = kept<Pin[]>("ep.pins", [], () => true, { parse: readPins, format: (v) => JSON.stringify(v) });
+const HIDDEN = kept<"0" | "1">("ep.pins.hidden", "0", oneOf(["0", "1"]), AS_TEXT);
+const BOX = kept<Box | null>("ep.pins.box", null, () => true, { parse: readBox, format: (v) => JSON.stringify(v) });
 
-const [all, setAll] = createSignal<Pin[]>(readPins(store()?.getItem(KEPT) ?? null));
-const [hidden, setHiddenSignal] = createSignal(store()?.getItem(HIDDEN) === "1");
+const [all, setAll] = createSignal<Pin[]>(KEPT.read());
+const [hidden, setHiddenSignal] = createSignal(HIDDEN.read() === "1");
 let next = Date.now();
 
 function keep(list: Pin[]): void {
   setAll(list);
-  store()?.setItem(KEPT, JSON.stringify(list));
+  KEPT.write(list);
 }
 
 /** Every pin, from every paper, oldest first. */
@@ -163,19 +165,18 @@ export function togglePin(id: string): void {
   keep(toggled(all(), id));
 }
 
-const BOX = "ep.pins.box";
-const [box, setBoxSignal] = createSignal<Box | null>(readBox(store()?.getItem(BOX) ?? null));
+const [box, setBoxSignal] = createSignal<Box | null>(BOX.read());
 /** Where the window was put (none: docked at the right). */
 export const pinBox = (): Box | null => box();
 export function setPinBox(b: Box | null): void {
   setBoxSignal(b);
-  if (b) store()?.setItem(BOX, JSON.stringify(b));
-  else store()?.removeItem(BOX);
+  if (b) BOX.write(b);
+  else BOX.forget();
 }
 
 /** The window folded into its button in the top bar, or open. */
 export const pinsHidden = (): boolean => hidden();
 export function setPinsHidden(on: boolean): void {
   setHiddenSignal(on);
-  store()?.setItem(HIDDEN, on ? "1" : "0");
+  HIDDEN.write(on ? "1" : "0");
 }

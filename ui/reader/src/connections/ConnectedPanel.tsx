@@ -3,7 +3,6 @@
 // on request; the methods this paper names, with their other names, their cited sources and a
 // method card; pages of the knowledge packs near the paper.
 
-import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
 import { Button, Icon, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
@@ -14,6 +13,7 @@ import { DiscoverView } from "./DiscoverView";
 import { SharedList, whyNoSentence } from "./Shared";
 import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
+import { failureOf, needsModel } from "../shell/engine-call";
 
 export function ConnectedPanel(props: { paper: { id: string; title?: string | null; original_name?: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
@@ -96,8 +96,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
       const e = await explain(props.edge.id);
       setSentence(e.explanation ?? whyNoSentence(e));
     } catch (e) {
-      const kind = e instanceof BusError ? (e.error.code === "failed" ? e.error.kind : e.error.code) : "";
-      showToast(kind === "no_model" ? t("map.no_model") : t("map.model_failed"));
+      showToast(needsModel(failureOf(e).kind) ? t("map.no_model") : t("map.model_failed"));
     } finally {
       setExplaining(false);
     }

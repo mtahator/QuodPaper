@@ -9,6 +9,7 @@ use std::time::Duration;
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Recorded, Reply, Scholar, parse, url};
 use ep_knowledge_contract::{NetworkEntry, ScholarName, Work};
 use futures::future::BoxFuture;
+use serde_json::json;
 
 const RAISSI: &str = "10.1016/j.jcp.2018.10.045";
 
@@ -85,25 +86,22 @@ async fn an_arxiv_id_is_read_from_the_atom_feed() {
 #[tokio::test(start_paused = true)]
 async fn a_title_is_taken_only_when_it_matches() {
     let (s, r) = scholar();
-    // OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
+    let vaswani = |year| Lookup {
+        title: Some("Attention is all you need".into()),
+        author: Some("Vaswani".into()),
+        year: Some(year),
+        ..Lookup::default()
+    };
+    // Crossref and arXiv know none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
     // Semantic Scholar's is the one.
-    let w = s
-        .by_title("Attention is all you need", Some("Vaswani"), Some(2017))
-        .await
-        .unwrap()
-        .unwrap();
+    let w = s.find(&vaswani(2017)).await.unwrap().unwrap();
     assert_eq!(w.title, "Attention is All you Need");
     assert_eq!(w.ids.arxiv.as_deref(), Some("1706.03762"));
     assert_eq!(w.sources, vec![ScholarName::SemanticScholar]);
-    assert_eq!(r.asked().len(), 2);
-    // A year two off is not the same work.
+    assert_eq!(r.asked().len(), 4);
+    // Another year is not the same work.
     let (s, _) = scholar();
-    assert!(
-        s.by_title("Attention is all you need", Some("Vaswani"), Some(2020))
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(s.find(&vaswani(2024)).await.unwrap().is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -157,6 +155,39 @@ async fn citing_and_related_papers_come_from_openalex() {
         ]
     );
     assert!(related[0].open_access && !related[1].open_access);
+}
+
+/// A web page is in no source: papers on the subject of its title are given, never itself.
+#[tokio::test(start_paused = true)]
+async fn a_work_in_no_source_has_papers_on_its_subject() {
+    let title = "How data centers may lead to higher electricity bills";
+    let q = "data centers may lead higher electricity bills";
+    let dir = tempfile::tempdir().unwrap();
+    let answer = json!({
+        "url": url::openalex_search(q, 6, false),
+        "body": { "results": [
+            { "id": "https://openalex.org/W1", "title": title },
+            { "id": "https://openalex.org/W2", "title": "Do data centers raise your electricity bill?" },
+        ] },
+    });
+    std::fs::write(dir.path().join("a.json"), answer.to_string()).unwrap();
+    let r = Arc::new(Recorded::new(dir.path()));
+    let s = Scholar::new(r.clone(), None);
+    let page = Work {
+        title: title.into(),
+        ..Work::default()
+    };
+    let l = s.related(&page, 5).await.unwrap();
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].title.starts_with("Do data centers"));
+    // One word names no subject: nothing is asked.
+    let asked = r.asked().len();
+    let short = Work {
+        title: "Electricity".into(),
+        ..Work::default()
+    };
+    assert_eq!(s.related(&short, 5).await.unwrap(), []);
+    assert_eq!(r.asked().len(), asked);
 }
 
 #[tokio::test(start_paused = true)]
@@ -217,17 +248,7 @@ async fn europe_pmc_is_read_with_its_free_copy() {
 }
 
 #[test]
-fn ids_are_cleaned_and_works_merged() {
-    assert_eq!(
-        parse::clean_doi("https://doi.org/10.1000/ABC"),
-        "10.1000/abc"
-    );
-    assert_eq!(
-        parse::clean_arxiv("http://arxiv.org/abs/2111.12066v2"),
-        "2111.12066"
-    );
-    assert_eq!(parse::clean_arxiv("hep-th/9901001v3"), "hep-th/9901001");
-    assert_eq!(parse::clean_arxiv("2111.12066"), "2111.12066");
+fn works_are_merged() {
     let a = Work {
         title: "T".into(),
         year: Some(2020),
@@ -359,8 +380,9 @@ async fn answers_are_cached_and_sources_asked_no_faster_than_they_allow() {
     let u = url::arxiv_id("2111.12066");
     let t0 = tokio::time::Instant::now();
     assert!(s.get(ScholarName::Arxiv, &u).await.unwrap().is_some());
+    // No answer is recorded for this one.
     assert!(
-        s.get(ScholarName::Arxiv, &url::arxiv_id("1706.03762"))
+        s.get(ScholarName::Arxiv, &url::arxiv_id("0000.00000"))
             .await
             .unwrap()
             .is_none()

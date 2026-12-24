@@ -10,13 +10,14 @@ use ep_connections_contract::{
 };
 
 use crate::names;
+use crate::profile::comparable;
 use crate::registry::Registry;
 use crate::signature::{self, How};
 
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 5;
+pub const FUSE_VERSION: u32 = 7;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -179,6 +180,19 @@ enum Own {
     Titled,
 }
 
+/// Whether an abbreviation stands in a text in its own capitals, one or several of it. Its letters
+/// alone are not enough: "les" and "des" are common words of a French abstract.
+fn stands_as_written(text: &str, short: &str) -> bool {
+    let one = short.strip_suffix('s').unwrap_or(short);
+    !one.is_empty()
+        && text.match_indices(one).any(|(at, _)| {
+            let after = &text[at + one.len()..];
+            let after = after.strip_prefix('s').unwrap_or(after);
+            !text[..at].ends_with(char::is_alphanumeric)
+                && !after.starts_with(char::is_alphanumeric)
+        })
+}
+
 /// See [`Own`].
 fn own(p: &Profile, m: &ep_connections_contract::profile::Mention) -> Own {
     // Every word singular on both sides ("physics" stays comparable however it is cut).
@@ -190,10 +204,8 @@ fn own(p: &Profile, m: &ep_connections_contract::profile::Mention) -> Own {
         return Own::No;
     }
     let name = flat(&m.key);
-    let short = m.short.as_deref().map(flat);
     let says = |t: &str| {
-        let t = flat(t);
-        t.contains(&name) || short.as_ref().is_some_and(|s| t.contains(s))
+        flat(t).contains(&name) || m.short.as_deref().is_some_and(|s| stands_as_written(t, s))
     };
     if p.title.as_deref().is_some_and(says) {
         Own::Titled
@@ -323,9 +335,9 @@ fn equation_as_written(e: &ProfileEquation) -> String {
     } else {
         e.latex.clone()
     };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = ep_text::squash(&text);
     if text.chars().count() > 90 {
-        format!("{}…", text.chars().take(89).collect::<String>())
+        format!("{}…", ep_text::head(&text, 89))
     } else {
         text
     }
@@ -546,7 +558,7 @@ pub fn mostly_numbers(text: &str) -> bool {
 /// The meaning channel: the highest cosine between the telling paragraphs, and the two.
 #[must_use]
 pub fn meaning(a: &Profile, b: &Profile) -> Option<(f64, usize, usize)> {
-    if a.vectors.is_empty() || b.vectors.is_empty() || a.embedder != b.embedder {
+    if a.vectors.is_empty() || b.vectors.is_empty() || !comparable(a, b) {
         return None;
     }
     let mut best: Option<(f64, usize, usize)> = None;

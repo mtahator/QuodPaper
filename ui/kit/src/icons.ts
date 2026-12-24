@@ -13,6 +13,8 @@ import FlaskConical from "lucide-solid/icons/flask-conical";
 import Funnel from "lucide-solid/icons/funnel";
 import Languages from "lucide-solid/icons/languages";
 import Zap from "lucide-solid/icons/zap";
+import Clock from "lucide-solid/icons/clock";
+import CircleX from "lucide-solid/icons/circle-x";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
@@ -42,6 +44,7 @@ import Keyboard from "lucide-solid/icons/keyboard";
 import LayoutGrid from "lucide-solid/icons/layout-grid";
 import Library from "lucide-solid/icons/library";
 import Link from "lucide-solid/icons/link";
+import List from "lucide-solid/icons/list";
 import ListChecks from "lucide-solid/icons/list-checks";
 import ListTree from "lucide-solid/icons/list-tree";
 import Maximize2 from "lucide-solid/icons/maximize-2";
@@ -69,10 +72,14 @@ import Sparkles from "lucide-solid/icons/sparkles";
 import Send from "lucide-solid/icons/send";
 import Pencil from "lucide-solid/icons/pencil";
 import Cloud from "lucide-solid/icons/cloud";
+import Laptop from "lucide-solid/icons/laptop";
 import Globe from "lucide-solid/icons/globe";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Network from "lucide-solid/icons/network";
 import ArrowUpRight from "lucide-solid/icons/arrow-up-right";
+import BookDown from "lucide-solid/icons/book-down";
+import BotMessageSquare from "lucide-solid/icons/bot-message-square";
+import FolderOutput from "lucide-solid/icons/folder-output";
 import BookOpen from "lucide-solid/icons/book-open";
 import Spline from "lucide-solid/icons/spline";
 import Square from "lucide-solid/icons/square";
@@ -122,12 +129,15 @@ export const ICONS = {
   "flask-conical": FlaskConical,
   funnel: Funnel,
   zap: Zap,
+  clock: Clock,
+  "circle-x": CircleX,
   image: ImageIcon,
   history: History,
   keyboard: Keyboard,
   "layout-grid": LayoutGrid,
   library: Library,
   link: Link,
+  list: List,
   "list-checks": ListChecks,
   "list-tree": ListTree,
   "maximize-2": Maximize2,
@@ -155,6 +165,7 @@ export const ICONS = {
   send: Send,
   pencil: Pencil,
   cloud: Cloud,
+  laptop: Laptop,
   "cloud-off": CloudOff,
   pin: Pin,
   "file-text": FileText,
@@ -163,7 +174,10 @@ export const ICONS = {
   "arrow-up": ArrowUp,
   network: Network,
   "arrow-up-right": ArrowUpRight,
+  "book-down": BookDown,
   "book-open": BookOpen,
+  "bot-message-square": BotMessageSquare,
+  "folder-output": FolderOutput,
   spline: Spline,
   square: Square,
   "sticky-note": StickyNote,

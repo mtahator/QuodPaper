@@ -1,0 +1,40 @@
+[package]
+name = "ep-app"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The engines composed on one bus, for every host (and for tests)"
+
+[dependencies]
+ep-bus = { path = "../../foundation/bus" }
+ep-config = { path = "../../foundation/config" }
+ep-os = { path = "../../foundation/os" }
+ep-types = { path = "../../foundation/types" }
+ep-workspace = { path = "../../engines/workspace/facade" }
+ep-document = { path = "../../engines/document/facade" }
+ep-inference = { path = "../../engines/inference/facade" }
+ep-understanding = { path = "../../engines/understanding/facade" }
+ep-publishing = { path = "../../engines/publishing/facade" }
+ep-realization = { path = "../../engines/realization/facade" }
+ep-knowledge = { path = "../../engines/knowledge/facade" }
+ep-knowledge-adapter-scholar = { path = "../../engines/knowledge/adapters/scholar" }
+ep-connections = { path = "../../engines/connections/facade" }
+ep-orchestration = { path = "../../engines/orchestration/facade" }
+anyhow.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+ep-os-windows = { path = "../../foundation/os-windows" }
+
+[target.'cfg(unix)'.dependencies]
+ep-os-unix = { path = "../../foundation/os-unix" }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

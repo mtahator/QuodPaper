@@ -7,11 +7,12 @@
 pub mod http;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ep_inference_contract::{Role, ServerKind};
+use ep_inference_contract::{LlmRequest, Message, Role, ServerKind};
 use ep_inference_core::{
-    BackendError, Completion, InferenceBackend, IsCancelled, OnToken, Prepared,
+    BackendError, Completion, InferenceBackend, IsCancelled, OnToken, Prepared, prepare,
 };
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -20,6 +21,17 @@ use crate::http::Client;
 
 /// A server that stops sending for this long has stopped answering.
 const STALL: Duration = Duration::from_secs(120);
+/// Waits before a busy server is asked again.
+const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+/// The least room for a structured answer.
+const STRUCTURED: u32 = 2000;
+/// Settings an answer can do without. Which of them a model takes is found once, when it is set up.
+const OPTIONAL: [&str; 4] = [
+    "temperature",
+    "response_format",
+    "stream_options",
+    "max_tokens",
+];
 /// Anthropic's API version this adapter speaks.
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
@@ -120,6 +132,32 @@ fn said(status: u16, text: &str) -> String {
     format!("HTTP {status}: {message}")
 }
 
+/// The setting an error is about, when the answer can do without it.
+fn refused_setting(said: &str, sent: &Value) -> Option<&'static str> {
+    let said = said
+        .to_lowercase()
+        .replace("json_schema", "response_format");
+    OPTIONAL
+        .into_iter()
+        .find(|s| said.contains(s) && sent.get(s).is_some())
+}
+
+/// The request without the settings a model does not take. The length of the answer keeps its
+/// limit, by its newer name.
+fn without(mut body: Value, leaves_out: &[String]) -> Value {
+    if let Some(o) = body.as_object_mut() {
+        for s in leaves_out {
+            let was = o.remove(s);
+            if s == "max_tokens"
+                && let Some(n) = was
+            {
+                o.insert("max_completion_tokens".into(), n);
+            }
+        }
+    }
+    body
+}
+
 /// The models a server has.
 ///
 /// # Errors
@@ -165,6 +203,8 @@ pub struct Remote {
     pub target: Target,
     /// The model.
     pub model: String,
+    /// Settings this model does not take (found by [`Remote::check`]).
+    pub leaves_out: Vec<String>,
     /// Shared client.
     pub client: Arc<Client>,
 }
@@ -204,6 +244,17 @@ fn schema_note(schema: &Value) -> String {
     )
 }
 
+/// How long the answer may be. A server does not hold a structured answer to the lengths in its
+/// schema while it writes, and a model that thinks first spends its thinking from the same
+/// number: cut short, the answer is lost. Only what is written costs anything.
+fn room(req: &Prepared) -> u32 {
+    if req.schema.is_some() {
+        req.max_tokens.max(STRUCTURED)
+    } else {
+        req.max_tokens
+    }
+}
+
 /// The request body for an OpenAI-style server, and a beginning the answer was asked to have.
 #[must_use]
 pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
@@ -234,7 +285,7 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
     let mut body = json!({
         "model": model,
         "messages": messages,
-        "max_tokens": req.max_tokens,
+        "max_tokens": room(req),
         "temperature": req.temperature,
         "stream": true,
         "stream_options": { "include_usage": true },
@@ -277,7 +328,7 @@ pub fn anthropic_body(model: &str, req: &Prepared) -> Value {
     let mut body = json!({
         "model": model,
         "messages": messages,
-        "max_tokens": req.max_tokens,
+        "max_tokens": room(req),
         "temperature": req.temperature.clamp(0.0, 1.0),
         "stream": true,
     });
@@ -389,21 +440,33 @@ pub fn unfenced(text: &str) -> String {
     rest.trim_end().trim_end_matches("```").trim().to_string()
 }
 
-impl Remote {
-    async fn generate(
-        &self,
-        req: &Prepared,
-        on_token: OnToken<'_>,
-        cancelled: IsCancelled<'_>,
-    ) -> Result<Completion, BackendError> {
-        if !req.images.is_empty() {
-            return Err(BackendError::Failed(
-                "pictures are only read by a model on this computer".into(),
-            ));
+/// Why there is no answer.
+enum NoAnswer {
+    /// The server had accepted the question; then it said it failed, or the connection broke.
+    Broke(String),
+    /// Anything else: asking again would not help.
+    Other(BackendError),
+}
+
+impl From<BackendError> for NoAnswer {
+    fn from(e: BackendError) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl From<NoAnswer> for BackendError {
+    fn from(e: NoAnswer) -> Self {
+        match e {
+            NoAnswer::Broke(why) => Self::Failed(why),
+            NoAnswer::Other(e) => e,
         }
-        check_secure(&self.target.address).map_err(BackendError::Failed)?;
-        let anthropic = self.target.kind == ServerKind::Anthropic;
-        let (body, begin, url) = if anthropic {
+    }
+}
+
+impl Remote {
+    /// The body to send, a beginning the answer was asked to have, and the address.
+    fn request(&self, req: &Prepared) -> (Value, Option<String>, String) {
+        let (body, begin, url) = if self.target.kind == ServerKind::Anthropic {
             let url = format!("{}/v1/messages", anthropic_base(&self.target.address));
             (anthropic_body(&self.model, req), None, url)
         } else {
@@ -411,16 +474,118 @@ impl Remote {
             let url = format!("{}/chat/completions", openai_base(&self.target.address));
             (b, begin, url)
         };
-        let bytes = serde_json::to_vec(&body).map_err(|e| BackendError::Failed(e.to_string()))?;
-        let mut res = self
-            .client
-            .send("POST", &url, &headers(&self.target), Some(bytes))
-            .await
-            .map_err(BackendError::Failed)?;
-        if res.status != 200 {
-            let status = res.status;
-            return Err(BackendError::Failed(said(status, &res.text().await)));
+        (without(body, &self.leaves_out), begin, url)
+    }
+
+    /// Ask one short question with every setting the app uses, and leave out those the model says
+    /// it does not take, until it answers. `leaves_out` then holds what was found.
+    ///
+    /// # Errors
+    /// It cannot be reached, refused, or did not answer.
+    pub async fn check(&mut self) -> Result<(), String> {
+        self.leaves_out.clear();
+        let mut req = LlmRequest::new("check", vec![Message::user("Is water wet? Reply in JSON.")]);
+        req.schema = Some(json!({
+            "type": "object",
+            "properties": { "yes": { "type": "boolean" } },
+            "required": ["yes"]
+        }));
+        req.limits.temperature = 0.2;
+        let req = prepare(&req);
+        loop {
+            let why = match self.generate(&req, &|_| {}, &|| false).await {
+                Ok(_) => return Ok(()),
+                Err(BackendError::Failed(why)) => why,
+                Err(e) => return Err(e.to_string()),
+            };
+            // Anthropic's `max_tokens` has no other name.
+            let refused = refused_setting(&why, &self.request(&req).0)
+                .filter(|s| *s != "max_tokens" || self.target.kind != ServerKind::Anthropic);
+            match refused {
+                Some(s) => self.leaves_out.push(s.into()),
+                None => return Err(why),
+            }
         }
+    }
+
+    /// Ask until the answer begins: a little later when the server is busy.
+    async fn begin(
+        &self,
+        url: &str,
+        body: &Value,
+        cancelled: IsCancelled<'_>,
+    ) -> Result<http::Response, BackendError> {
+        let bytes = serde_json::to_vec(body).map_err(|e| BackendError::Failed(e.to_string()))?;
+        let mut waits = AGAIN.into_iter();
+        loop {
+            if cancelled() {
+                return Err(BackendError::Cancelled);
+            }
+            let res = self
+                .client
+                .send("POST", url, &headers(&self.target), Some(bytes.clone()))
+                .await
+                .map_err(BackendError::Failed)?;
+            let status = res.status;
+            if status == 200 {
+                return Ok(res);
+            }
+            let why = said(status, &res.text().await);
+            match waits.next() {
+                // A gateway may hide a refused setting behind such a status: waiting does not help.
+                Some(w)
+                    if matches!(status, 429 | 502 | 503 | 504 | 529)
+                        && refused_setting(&why, body).is_none() =>
+                {
+                    tokio::time::sleep(w).await;
+                }
+                None if matches!(status, 429 | 503 | 529) => return Err(BackendError::Busy(why)),
+                _ => return Err(BackendError::Failed(why)),
+            }
+        }
+    }
+
+    /// The answer. An answer that breaks off before its first word is asked for once more; after
+    /// that the reader has seen a part of it, and a second answer would not go on from there.
+    async fn generate(
+        &self,
+        req: &Prepared,
+        on_token: OnToken<'_>,
+        cancelled: IsCancelled<'_>,
+    ) -> Result<Completion, BackendError> {
+        let begun = AtomicBool::new(false);
+        let seen = |piece: &str| {
+            begun.store(true, Ordering::Relaxed);
+            on_token(piece);
+        };
+        match self.once(req, &seen, cancelled).await {
+            Err(NoAnswer::Broke(why))
+                if !begun.load(Ordering::Relaxed)
+                    && refused_setting(&why, &self.request(req).0).is_none() =>
+            {
+                tokio::time::sleep(AGAIN[0]).await;
+                Ok(self.once(req, &seen, cancelled).await?)
+            }
+            said => Ok(said?),
+        }
+    }
+
+    async fn once(
+        &self,
+        req: &Prepared,
+        on_token: OnToken<'_>,
+        cancelled: IsCancelled<'_>,
+    ) -> Result<Completion, NoAnswer> {
+        if !req.images.is_empty() {
+            return Err(BackendError::Failed(
+                "pictures are only read by a model on this computer".into(),
+            )
+            .into());
+        }
+        check_secure(&self.target.address).map_err(BackendError::Failed)?;
+        let anthropic = self.target.kind == ServerKind::Anthropic;
+        let (body, begin, url) = self.request(req);
+        let mut res = self.begin(&url, &body, cancelled).await?;
         let mut out = Answer::default();
         let mut pending: Vec<u8> = Vec::new();
         let mut heard = Instant::now();
@@ -434,17 +599,18 @@ impl Remote {
                 openai_event(data.trim(), out, on_token)
             }
         };
+        let mut ended = false;
         'read: loop {
             if cancelled() {
-                return Err(BackendError::Cancelled);
+                return Err(BackendError::Cancelled.into());
             }
             let next = tokio::time::timeout(Duration::from_millis(100), res.next()).await;
             let piece = match next {
                 Err(_) if heard.elapsed() > STALL => {
-                    return Err(BackendError::Failed("the server stopped answering".into()));
+                    return Err(BackendError::Failed("the server stopped answering".into()).into());
                 }
                 Err(_) => continue,
-                Ok(Err(e)) => return Err(BackendError::Failed(e)),
+                Ok(Err(e)) => return Err(NoAnswer::Broke(e)),
                 Ok(Ok(None)) => break,
                 Ok(Ok(Some(b))) => b,
             };
@@ -453,13 +619,19 @@ impl Remote {
             while let Some(i) = pending.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=i).collect();
                 if event(&String::from_utf8_lossy(&line), &mut out) {
+                    ended = true;
                     break 'read;
                 }
             }
         }
-        event(&String::from_utf8_lossy(&pending), &mut out);
+        ended |= event(&String::from_utf8_lossy(&pending), &mut out);
         if let Some(e) = out.error.take() {
-            return Err(BackendError::Failed(e));
+            return Err(NoAnswer::Broke(e));
+        }
+        if !ended && out.done.text.is_empty() {
+            return Err(NoAnswer::Broke(
+                "the server broke off before it answered".into(),
+            ));
         }
         let mut done = out.done;
         if let Some(b) = begin.as_deref().map(str::trim).filter(|b| !b.is_empty())

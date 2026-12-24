@@ -15,11 +15,8 @@ use ep_bus::{Bus, CommandError, Envelope};
 use ep_inference::Inference;
 use ep_inference::Replay;
 use ep_inference::contract::{LlmResponse, Models, Status};
+use ep_testkit::root;
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 async fn call<T: serde::de::DeserializeOwned>(
     bus: &Bus,
@@ -503,6 +500,44 @@ async fn embeddings_go_through_the_bus_with_their_family_words() {
         *seen.lock().unwrap(),
         vec!["query: carbon stock", "query: forest"]
     );
+}
+
+/// The real embedding model of `EP_LLM_DIR` is given a text of more tokens than it reads (short in
+/// characters, dense in numbers) among others: each gets its vector, the others the same as alone.
+#[tokio::test]
+async fn live_a_text_too_long_for_the_model_is_read_as_far_as_it_goes() {
+    let Some(dir) = std::env::var_os("EP_LLM_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: EP_LLM_DIR not set");
+        return;
+    };
+    let engine = Inference::new(
+        vec![dir],
+        vec![root().join(".natives")],
+        Arc::new(StdSpawner),
+        None,
+        None,
+    );
+    let bus = Arc::new(Bus::default());
+    engine.register(&bus).unwrap();
+    let who: Option<ep_inference::contract::Embedder> =
+        call(&bus, "inference.embedder", Value::Null).await.unwrap();
+    if who.is_none() {
+        eprintln!("skipped: no embedding model in EP_LLM_DIR");
+        return;
+    }
+    let short = "The forest stores carbon in its soil.";
+    let dense = "1.2(3)=x; ".repeat(150);
+    let ask = |texts: Value| {
+        call::<ep_inference::contract::Embedded>(&bus, "inference.embed", json!({ "texts": texts }))
+    };
+    let all = ask(json!([short, dense, short])).await.unwrap();
+    let alone = ask(json!([short])).await.unwrap();
+    assert_eq!(all.vectors.len(), 3);
+    assert_eq!(all.vectors[1].len(), alone.vectors[0].len());
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    for k in [0, 2] {
+        assert!(dot(&all.vectors[k], &alone.vectors[0]) > 0.999);
+    }
 }
 
 /// The real embedding model of `EP_LLM_DIR` on its own server: a question lands nearer the passage

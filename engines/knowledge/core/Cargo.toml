@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Knowledge engine core: sections, passages, locating, checks, ranking, vectors and fusion (pure)"
 
 [dependencies]
+ep-text = { path = "../../../foundation/text" }
 ep-knowledge-contract = { path = "../contract" }
 ep-types = { path = "../../../foundation/types" }
 unicode-normalization.workspace = true

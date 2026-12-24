@@ -8,9 +8,6 @@ use ep_connections_contract::profile::{Mention, ParagraphRole, Profile};
 use crate::card::found;
 use crate::names;
 
-/// Bump when the prompt or the merge changes: kept answers are asked again.
-pub const PROMPT_VERSION: u32 = 1;
-
 /// Words of the paper the model is given, about.
 const READ_WORDS: usize = 1500;
 
@@ -19,19 +16,6 @@ const MOST: usize = 6;
 
 /// The answer's JSON schema.
 pub const SCHEMA: &str = r#"{"type":"object","properties":{"methods":{"type":"array","maxItems":6,"items":{"type":"object","properties":{"name":{"type":"string"},"quote":{"type":"string"}},"required":["name","quote"]}}},"required":["methods"]}"#;
-
-/// The instructions.
-#[must_use]
-pub fn system() -> String {
-    "You read the opening and the method part of a research paper, given as data. List the \
-     methods, algorithms or numerical techniques this paper itself uses or proposes to get \
-     its results: not ones it only mentions, compares with or cites. Give each by the name \
-     the paper uses (\"proper orthogonal decomposition\", \"finite element method\"), and a \
-     quote: one sentence copied exactly from the data that shows the paper uses it, with the \
-     name in it. At most six, the most central first. If the data names none, give an empty \
-     list. Answer JSON only."
-        .to_owned()
-}
 
 /// The user message and the data: the paper's title, its abstract, then its method part.
 #[must_use]
@@ -80,11 +64,10 @@ pub struct Said {
     pub quote: String,
 }
 
-/// Does the quote hold the name (its words in order, as keys)?
+/// Does the quote hold the name (all its words, in order, each in singular or plural)?
 fn holds_name(quote: &str, name: &str) -> bool {
-    let q = format!(" {} ", names::key(quote));
-    let n = names::key(name);
-    !n.is_empty() && q.contains(&format!(" {n} "))
+    let n = names::spaced(&names::key(name));
+    !n.trim().is_empty() && names::spaced(quote).contains(&n)
 }
 
 /// Take what passes the check into the profile; returns how many methods were taken. A method
@@ -93,7 +76,12 @@ fn holds_name(quote: &str, name: &str) -> bool {
 pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
     let mut taken = 0;
     for s in answer.iter().take(MOST) {
-        let key = names::key(&s.name);
+        // An abbreviation is the method it stands for in this paper; one with several meanings
+        // that the paper does not tell names none.
+        let Some(name) = meant(p, s.name.trim()) else {
+            continue;
+        };
+        let key = names::key(&name);
         if !names::holds(&s.name)
             || !holds_name(&s.quote, &s.name)
             || names::content(&key).is_empty()
@@ -104,28 +92,53 @@ pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
             continue;
         };
         let (page, paragraph) = (at.pages[0], at.n);
-        let count = p
-            .mentions
-            .iter()
-            .filter(|m| m.key == key)
-            .map(|m| m.count)
-            .max()
-            .unwrap_or(1);
-        p.mentions.retain(|m| m.key != key);
-        p.mentions.push(Mention {
-            name: s.name.trim().to_owned(),
-            key,
-            short: None,
-            page,
-            paragraph,
-            role: ParagraphRole::Abstract,
-            quote: s.quote.trim().to_owned(),
-            cites: Vec::new(),
-            count,
-        });
+        take(
+            &mut p.mentions,
+            Mention {
+                name,
+                key,
+                short: None,
+                page,
+                paragraph,
+                role: ParagraphRole::Abstract,
+                quote: s.quote.trim().to_owned(),
+                cites: Vec::new(),
+                count: 1,
+                own: true,
+            },
+        );
         taken += 1;
     }
     taken
+}
+
+/// The name of a method said by its abbreviation alone, as this paper means it.
+fn meant(p: &Profile, name: &str) -> Option<String> {
+    use ep_text::abbreviations::{definable, key};
+    let Some(short) = definable(name) else {
+        return Some(name.to_owned());
+    };
+    let long = p.meanings.iter().find(|(s, _)| key(s) == key(&short));
+    match long {
+        Some((_, long)) => Some(long.clone()),
+        None if ep_text::meanings::senses(&short).nth(1).is_some() => None,
+        None => Some(name.to_owned()),
+    }
+}
+
+/// Put a method the model decided is the paper's own among the mentions. Where the paper names
+/// it already, the model's name, place and quote stand, and what code found of it (abbreviation,
+/// cited entries, how often) stays.
+pub(crate) fn take(mentions: &mut Vec<Mention>, mut own: Mention) {
+    if let Some(at) = mentions.iter().position(|m| m.key == own.key) {
+        let found = mentions.remove(at);
+        own.short = found.short.or(own.short);
+        own.count = found.count.max(own.count);
+        if !found.cites.is_empty() {
+            own.cites = found.cites;
+        }
+    }
+    mentions.push(own);
 }
 
 #[cfg(test)]

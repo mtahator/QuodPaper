@@ -4,13 +4,13 @@
 // Hybrid, which model does each kind of work.
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
-import { Button, IconButton, type MessageKey, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
-import { addServer, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
+import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
 import { Choice } from "./Settings";
-import { KINDS, type ModelRow, routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
+import { KINDS, type ModelRow, lightOf, routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
 
 const RUNS: LlmRuns[] = ["local", "api", "hybrid"];
 const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
@@ -85,9 +85,10 @@ function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string
       const models = rowModels(rows());
       if (models.length > 0) {
         await offerServerModels(server.id, models);
-        const routes = routesFromRows(server.id, rows(), p.routes);
-        // Work routed to the server needs a switch that lets it leave this computer.
-        await chooseModels({ runs: p.runs === "local" ? "hybrid" : p.runs, routes });
+        const checks = await Promise.all(models.map((m) => checkServerModel(server.id, m)));
+        const good = rows().filter((r) => checks[models.indexOf(r.model.trim())]?.ok);
+        // Work goes only to a model that answered; it needs a switch that lets it leave this computer.
+        if (good.length > 0) await chooseModels({ runs: p.runs === "local" ? "hybrid" : p.runs, routes: routesFromRows(server.id, good, p.routes) });
       }
       setName("");
       setAddress("");
@@ -164,6 +165,28 @@ function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string
   );
 }
 
+/** A model of a server with its light: as the dot of the chat's model button: blinking while it is checked, green when it answered, red with why when not. */
+function ServerModel(p: { server: LlmServer; model: string }): JSX.Element {
+  const light = (): RunState => lightOf(p.server, p.model, checking());
+  return (
+    <li>
+      <RunDot state={light()} />
+      <span class="server-model-name">{p.model}</span>
+      <span class="muted" role="status">
+        {t(`server.light.${light()}` as MessageKey)}
+      </span>
+      <Show when={light() !== "loading"}>
+        <Button variant="quiet" onClick={() => void checkServerModel(p.server.id, p.model).catch(() => undefined)}>
+          {t(light() === "off" ? "server.check" : "server.check_again")}
+        </Button>
+      </Show>
+      <Show when={light() === "failed"}>
+        <span class="error server-model-why">{p.server.checks?.[p.model]?.error ?? ""}</span>
+      </Show>
+    </li>
+  );
+}
+
 function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
   const s = (): LlmServer => p.server;
   const [found, setFound] = createSignal<string[] | null>(null);
@@ -186,15 +209,16 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
     else next.delete(m);
     setTicked(next);
   };
-  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
+  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
   return (
     <li class="model-row server-row">
+      <Icon name={s().on_this_computer ? "laptop" : "cloud"} size={16} />
       <div class="model-text">
         <strong>{s().name}</strong>
         <span class="muted">{facts()}</span>
-        <Show when={(s().models ?? []).length > 0}>
-          <span class="muted">{t("server.offered", { models: (s().models ?? []).join(", ") })}</span>
-        </Show>
+        <ul class="server-lights">
+          <For each={s().models ?? []}>{(m) => <ServerModel server={s()} model={m} />}</For>
+        </ul>
         <Show when={asking()}>
           <span class="muted" role="status">
             {t("server.testing")}
@@ -214,8 +238,10 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
                 </For>
               </div>
               <Button disabled={p.busy} onClick={() => void p.run(async () => {
-                await offerServerModels(s().id, list().filter((m) => ticked().has(m)));
+                const models = list().filter((m) => ticked().has(m));
+                await offerServerModels(s().id, models);
                 setFound(null);
+                await Promise.all(models.filter((m) => !s().checks?.[m]?.ok).map((m) => checkServerModel(s().id, m)));
               })}>
                 {t("server.offer")}
               </Button>

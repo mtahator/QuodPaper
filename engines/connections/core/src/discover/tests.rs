@@ -12,6 +12,7 @@ fn w(title: &str, v: Option<[f32; 2]>) -> Walked {
             vec![v[0] / n, v[1] / n]
         }),
         venue: String::new(),
+        meanings: vec![],
     }
 }
 
@@ -409,6 +410,7 @@ fn titled(title: &str, summary: &str) -> Walked {
         summary: summary.into(),
         vector: None,
         venue: String::new(),
+        meanings: vec![],
     }
 }
 
@@ -653,5 +655,53 @@ fn one_method_under_two_names_links_two_works() {
     assert!(
         names.contains("proper orthogonal") && names.contains("principal component"),
         "{about:?}"
+    );
+}
+
+#[test]
+fn old_arxiv_ids_are_different_works_and_one_doi_is_one() {
+    let arxiv = |a| work_key(None, Some(a), None, "t");
+    assert_ne!(arxiv("solv-int/9701001"), arxiv("solv-int/9701002"));
+    assert_eq!(arxiv("2111.12066v2"), arxiv("arXiv:2111.12066"));
+    let doi = |d| work_key(Some(d), None, None, "t");
+    assert_eq!(doi("https://doi.org/10.1000/A"), doi("10.1000/a"));
+}
+
+#[test]
+fn an_abbreviation_is_a_method_only_when_the_work_tells_it() {
+    let methods = |w: &Walked| -> Vec<String> {
+        concepts(std::slice::from_ref(w))[0]
+            .iter()
+            .map(|c| c.name.to_lowercase())
+            .collect()
+    };
+    let control = titled(
+        "MPC of a building",
+        "The controller of the plant solves an optimal control problem over a receding horizon; MPC keeps the constraints of the actuator.",
+    );
+    assert!(
+        methods(&control)
+            .iter()
+            .any(|m| m.contains("predictive control")),
+        "{:?}",
+        methods(&control)
+    );
+    // Cryptography, and nothing to tell: no label.
+    for other in [
+        titled(
+            "Fast MPC for private auctions",
+            "Secure multi-party computation (MPC) lets parties compute on secret shares.",
+        ),
+        titled("A note on MPC", ""),
+    ] {
+        assert!(methods(&other).is_empty(), "{:?}", methods(&other));
+    }
+    // A paper of the library tells what its abstract does not.
+    let mut known = titled("A note on MPC", "");
+    known.meanings = vec![("MPC".into(), "model predictive control".into())];
+    assert!(
+        methods(&known)
+            .iter()
+            .any(|m| m.contains("predictive control"))
     );
 }

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use ep_inference_contract::{Backend, ModelKind};
+use ep_inference_contract::ModelKind;
 use ep_inference_core::gguf;
 use serde::{Deserialize, Serialize};
 
@@ -15,10 +15,12 @@ use serde::{Deserialize, Serialize};
 const DEPTH: usize = 8;
 const ENTRIES: usize = 60_000;
 const TIME: Duration = Duration::from_secs(8);
-/// Models up to this size run whole on a 4 GB GPU (ADR-005).
-pub const FITS_GPU: u64 = 3_000_000_000;
-/// Models up to this size are comfortable on the processor.
-const FITS_CPU: u64 = 1_500_000_000;
+/// Models up to this size run whole on a 4 GB GPU, and well enough on the processor (ADR-005).
+const RUNS_WELL: u64 = 3_000_000_000;
+/// The model measured to answer right, with a graphics card and without (ADR-005).
+const MEASURED: &str = "qwen3-4b-instruct-2507";
+/// Its file, by which the setup finds it among the models it offers.
+pub const MEASURED_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
 /// Longest context used.
 const CONTEXT: u32 = 8192;
 /// Folders never searched.
@@ -31,29 +33,26 @@ const SKIP: [&str; 6] = [
     "site-packages",
 ];
 
-/// A model the project has measured (ADR-005).
+/// A model file whose name and licence are known here.
 struct Known {
     id: &'static str,
     name: &'static str,
     file: &'static str,
     licence: &'static str,
-    gpu: bool,
 }
 
 const KNOWN: &[Known] = &[
     Known {
-        id: "qwen3-4b-instruct-2507",
+        id: MEASURED,
         name: "Qwen3 4B Instruct (2507), Q4_K_M",
-        file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        file: MEASURED_FILE,
         licence: "Apache-2.0",
-        gpu: true,
     },
     Known {
         id: "lfm2.5-1.2b-instruct",
         name: "LFM2.5 1.2B Instruct, Q8_0",
         file: "LFM2.5-1.2B-Instruct-Q8_0.gguf",
         licence: "LFM Open License 1.0",
-        gpu: false,
     },
 ];
 
@@ -259,21 +258,17 @@ pub fn scan(dirs: &[PathBuf], cache: &mut Cache) -> Catalog {
     c
 }
 
-/// A model the project has measured.
-pub fn is_known(id: &str) -> bool {
-    KNOWN.iter().any(|k| k.id == id)
-}
-
-/// The model suggested for this machine: the measured one for its kind, else the largest chat
-/// model that runs well here, else the smallest one.
-pub fn suggested(models: &[Found], backend: Backend) -> Option<&Found> {
-    let gpu = matches!(backend, Backend::Cuda | Backend::Vulkan);
+/// The model suggested, with a graphics card and without: the measured one, else the largest chat
+/// model that runs well, else the smallest one.
+pub fn suggested(models: &[Found]) -> Option<&Found> {
     let chat = || models.iter().filter(|m| m.kind == ModelKind::Chat);
-    let known = |g: bool| chat().find(|m| KNOWN.iter().any(|k| k.gpu == g && m.id == k.id));
-    let limit = if gpu { FITS_GPU } else { FITS_CPU };
-    known(gpu)
-        .or_else(|| chat().filter(|m| m.size <= limit).max_by_key(|m| m.size))
-        .or_else(|| known(!gpu))
+    chat()
+        .find(|m| m.id == MEASURED)
+        .or_else(|| {
+            chat()
+                .filter(|m| m.size <= RUNS_WELL)
+                .max_by_key(|m| m.size)
+        })
         .or_else(|| chat().min_by_key(|m| m.size))
 }
 
@@ -422,36 +417,23 @@ mod tests {
     }
 
     #[test]
-    fn the_suggestion_fits_the_machine() {
+    fn the_measured_model_is_suggested_on_every_machine() {
         let chat = |id, gb: u64| model(id, gb * 100_000_000, ModelKind::Chat);
-        let pick = |v: &[Found], b| suggested(v, b).map(|m| m.id.clone());
+        let pick = |v: &[Found]| suggested(v).map(|m| m.id.clone());
         let mut all = vec![
-            chat("small", 8),
-            chat("middle", 25),
+            chat("lfm2.5-1.2b-instruct", 12),
+            chat("middle", 28),
             chat("huge", 400),
             model("vec", 1, ModelKind::Embedding),
         ];
         assert_eq!(
-            pick(&all, Backend::Cuda).as_deref(),
+            pick(&all).as_deref(),
             Some("middle"),
-            "the largest that fits the GPU"
+            "the largest that runs well, not the small one because its name is known"
         );
-        assert_eq!(pick(&all, Backend::Cpu).as_deref(), Some("small"));
-        assert_eq!(
-            pick(&all[2..], Backend::Cuda).as_deref(),
-            Some("huge"),
-            "better than none"
-        );
-        assert_eq!(
-            pick(&all[3..], Backend::Cuda),
-            None,
-            "a search model never answers"
-        );
-        all.push(chat("qwen3-4b-instruct-2507", 25));
-        assert_eq!(
-            pick(&all, Backend::Vulkan).as_deref(),
-            Some("qwen3-4b-instruct-2507"),
-            "measured first"
-        );
+        assert_eq!(pick(&all[2..]).as_deref(), Some("huge"), "better than none");
+        assert_eq!(pick(&all[3..]), None, "a search model never answers");
+        all.push(chat(MEASURED, 25));
+        assert_eq!(pick(&all).as_deref(), Some(MEASURED), "measured first");
     }
 }

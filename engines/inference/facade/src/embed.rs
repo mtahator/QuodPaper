@@ -11,7 +11,7 @@ use ep_inference_contract::{EmbedRequest, Embedded, Embedder, ModelKind, errors}
 use ep_inference_core::embed;
 
 use crate::catalog::{Catalog, Found};
-use crate::{Inference, failed, from_backend};
+use crate::{Inference, from_backend};
 
 /// Vectors of texts, in place of a model (tests, other runtimes).
 pub type EmbedFn = Arc<dyn Fn(&[String]) -> Result<Vec<Vec<f32>>, String> + Send + Sync>;
@@ -63,7 +63,7 @@ impl Inference {
         i: EmbedRequest,
     ) -> Result<Embedded, CommandError> {
         if i.texts.len() > MOST {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::TOO_MANY_TEXTS,
                 format!("at most {MOST} texts at a time"),
             ));
@@ -75,7 +75,7 @@ impl Inference {
                 .iter()
                 .map(|t| embed::input(&model, i.kind, t))
                 .collect();
-            let v = f(&texts).map_err(|m| failed(errors::START_FAILED, m))?;
+            let v = f(&texts).map_err(|m| CommandError::failed(errors::START_FAILED, m))?;
             (model, v)
         } else {
             let sidecar = self.embedding_server(cx).await?;
@@ -110,7 +110,9 @@ impl Inference {
     ) -> Result<Arc<LlamaCppSidecar>, CommandError> {
         let c = self.searched(false).await;
         let model = model_of(&c)
-            .ok_or_else(|| failed(errors::NO_EMBEDDING_MODEL, "no embedding model was found"))?
+            .ok_or_else(|| {
+                CommandError::failed(errors::NO_EMBEDDING_MODEL, "no embedding model was found")
+            })?
             .clone();
         let _one = self.embed_starting.lock().await;
         let running = self.embed_server.read().clone();
@@ -118,14 +120,17 @@ impl Inference {
             && s.config().model == model.path
             && s.is_running().await
         {
+            // In use from now on: it is not stopped as unused before the texts arrive.
+            *self.embed_used.lock() = Instant::now();
             return Ok(s);
         }
         let (backend, exe) = self.runtime();
-        let exe = exe.ok_or_else(|| failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
+        let exe = exe
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no llama.cpp build found"))?;
         let spawner = self
             .spawner
             .clone()
-            .ok_or_else(|| failed(errors::NO_RUNTIME, "no process starter"))?;
+            .ok_or_else(|| CommandError::failed(errors::NO_RUNTIME, "no process starter"))?;
         let sidecar = Arc::new(LlamaCppSidecar::new(
             Config {
                 exe,

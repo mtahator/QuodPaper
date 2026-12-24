@@ -2,47 +2,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ep_text::formulas::plain;
+
 use crate::{content, head, is_stop, squash, stem, words};
 
 /// Share of a summary's content words that must stand in its source.
 pub const GROUNDED: f32 = 0.6;
 
-/// Numbers of a text in one spelling: `1,234.50` → `1234.5`, `53%` → `53`.
+/// Numbers of a text, each once, in one spelling ([`ep_text::numbers`]).
 #[must_use]
-#[allow(clippy::many_single_char_names)] // a small scanner
 pub fn numbers(s: &str) -> HashSet<String> {
-    let c: Vec<char> = s.chars().collect();
-    let (mut out, mut i) = (HashSet::new(), 0);
-    while i < c.len() {
-        if !c[i].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < c.len()
-            && (c[i].is_ascii_digit()
-                || (matches!(c[i], '.' | ',') && c.get(i + 1).is_some_and(char::is_ascii_digit)))
-        {
-            i += 1;
-        }
-        // A digit inside a word (CO2, E5, H2O) is part of the word, not a number.
-        if start > 0 && c[start - 1].is_alphabetic() {
-            continue;
-        }
-        let t: String = c[start..i].iter().filter(|x| **x != ',').collect();
-        let t = if t.contains('.') {
-            t.trim_end_matches('0').trim_end_matches('.').to_string()
-        } else {
-            t
-        };
-        let z = t.trim_start_matches('0');
-        out.insert(if z.is_empty() || z.starts_with('.') {
-            format!("0{z}")
-        } else {
-            z.to_string()
-        });
-    }
-    out
+    ep_text::numbers::numbers(s).into_iter().collect()
 }
 
 /// The names a text is about: words written with a capital inside a sentence (not its first
@@ -52,8 +22,14 @@ fn names_in(text: &str) -> Vec<String> {
     for sentence in crate::split::sentences(text) {
         for w in sentence.split_whitespace().skip(1) {
             let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+            // "Biot's" is "Biot", whichever mark is written.
+            let w = w
+                .strip_suffix("'s")
+                .or_else(|| w.strip_suffix("’s"))
+                .unwrap_or(w);
             let starts_upper = w.chars().next().is_some_and(char::is_uppercase);
-            let lower = w.to_lowercase();
+            // Spelled one way: "GtCO₂" is "GtCO2", "Schrödinger" is "Schrodinger".
+            let lower = ep_text::fold(w);
             if starts_upper && w.chars().count() >= 4 && !is_stop(&lower) && !out.contains(&lower) {
                 out.push(lower);
             }
@@ -65,9 +41,11 @@ fn names_in(text: &str) -> Vec<String> {
 /// Numbers of `said` that do not stand in `source`, or stand there only far from every name
 /// `said` gives them (connections design §20.8): "the Schrödinger error is 6.99e-3" is wrong
 /// when the source gives 6.99e-3 for Allen–Cahn. Near is the sentence with the number and the
-/// sentences on either side.
+/// sentences on either side, or the last sentence before it that names anything: a caption names
+/// its equation once, and gives the numbers further on.
 #[must_use]
 pub fn wrong_numbers(said: &str, source: &str) -> Vec<String> {
+    let (said, source) = (&plain(said), &plain(source));
     let have = numbers(source);
     let names = names_in(said);
     let windows: Vec<String> = if names.is_empty() {
@@ -80,8 +58,16 @@ pub fn wrong_numbers(said: &str, source: &str) -> Vec<String> {
             numbers(w).contains(n) && {
                 let from = i.saturating_sub(1);
                 let to = (i + 2).min(windows.len());
-                let around = windows[from..to].join(" ").to_lowercase();
-                names.iter().any(|x| around.contains(x.as_str()))
+                let holds = |s: &str| {
+                    let s = ep_text::fold(s);
+                    names.iter().any(|x| s.contains(x.as_str()))
+                };
+                windows[from..to].iter().any(|s| holds(s))
+                    || windows[..=i]
+                        .iter()
+                        .rev()
+                        .find(|s| holds(s) || !names_in(s).is_empty())
+                        .is_some_and(|s| holds(s))
             }
         })
     };
@@ -233,6 +219,30 @@ mod tests {
     const SOURCE: &str = "Wood-chip CHP of 4 MWe has an NPV of £41.36 million and saves 7,250 t of CO2 per year (47.0%). Simple payback is 3.40 years.";
 
     #[test]
+    fn a_name_holds_until_the_next_one() {
+        let caption = "Table 7. Biot’s equations—inverse modeling: PINN performance as function \
+                       of hyperparameters. Relative L2 error of p, u, and v for different number \
+                       of layers, Nhl. The Ntr is fixed at 250. Note that we pick the optimal \
+                       hyperparameters, i.e., Nhl = 6 and Nn = 20 from the forward model.";
+        let of = |name: &str| format!("For {name} equation, 6 layers of 20 neurons are used.");
+        assert_eq!(wrong_numbers(&of("Biot's"), caption), [""; 0]);
+        assert_eq!(wrong_numbers(&of("the Darcy"), caption), ["20", "6"]);
+        // A subscript does not make another name.
+        let table = "At $100@3% the mitigation in 2055 is 6.0 GtCO2 a year.";
+        for t in ["GtCO₂", "GtCO 2", "GtCO_2"] {
+            assert_eq!(
+                wrong_numbers(&format!("The mitigation is 6.0 {t} a year."), table),
+                [""; 0]
+            );
+        }
+        // Another name comes between.
+        let two = "We solve the Biot equation. It is hard. Then the Darcy equation is solved. \
+                   It is easy. It is linear. We use 6 layers of 20 neurons.";
+        assert_eq!(wrong_numbers(&of("the Biot"), two), ["20", "6"]);
+        assert_eq!(wrong_numbers(&of("the Darcy"), two), [""; 0]);
+    }
+
+    #[test]
     fn wrong_numbers_are_seen_and_dropped() {
         assert_eq!(
             wrong_numbers("NPV is 41.36 million; it saves 7250 t or 47 %.", SOURCE),
@@ -259,7 +269,7 @@ mod tests {
                 "The relative error for the Schrödinger equation is 6.99e-3.",
                 source
             ),
-            ["6.99"]
+            ["6.99e-3"]
         );
         let none: [&str; 0] = [];
         assert_eq!(

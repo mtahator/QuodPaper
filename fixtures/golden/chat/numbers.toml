@@ -1,0 +1,184 @@
+# Questions on numbers in tables (docs/design/harness-2026-12-22.md, §6): what a right answer holds,
+# read by eye from the page. Asked with the real model by
+# engines/orchestration/facade/tests/numbers.rs.
+#
+# paper    file in .fixtures/papers/ (`cargo xtask fetch-fixtures`)
+# q        the question, as a reader would ask it
+# page     1-based page of the table
+# expect   each must be in a right answer as a number or word of its own; "a|b" is one or the other
+# computed the number is in no cell: it is worked out from several
+# answerable = false: the paper does not give it
+
+# --- arxiv-2111.12066v2, Table 2 (p. 9), A.3 and A.4 (p. 12), B.5 (p. 13)
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "How do PhysReg MLP and PhysNet compare with the plain MLP on the error for room temperature and the hidden state?"
+page = 9
+expect = ["0.209", "1.413", "0.197", "0.385", "0.226", "0.436"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What is the MAE of PhysNet for the hidden state?"
+page = 9
+expect = ["0.436"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "How much lower is the MAE of PhysReg MLP than that of MLP for the hidden state?"
+page = 9
+expect = ["1.028|1.03"]
+computed = true
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "Which architecture has the lowest MAE for room temperature, and what is it?"
+page = 9
+expect = ["PhysReg", "0.197"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "How long does it take to train PhysNet?"
+page = 13
+expect = ["4"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "What batch size and learning rate were used for PhysNet?"
+page = 12
+expect = ["2048", "0.001|1e-3"]
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "How many neurons does the dynamics module of PhysNet have?"
+page = 12
+expect = ["128"]
+
+# --- arxiv-2402.12652v3, Table 1 (p. 4), Table 2 (p. 14)
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "What error does FNO reach on the Burgers equation with ν = 0.1?"
+page = 4
+expect = ["0.0155"]
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "What error does PDEformer-FT reach on the advection equation with β = 0.1?"
+page = 4
+expect = ["0.0043"]
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "Which model has the largest error on the Burgers equation with ν = 0.01, and what is it?"
+page = 4
+expect = ["Autoreg", "0.2688"]
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "Compare the errors of U-Net and DeepONet on the advection equation with β = 0.1."
+page = 4
+expect = ["0.0873", "0.0186"]
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "How many times larger is the error of FNO than that of PDEformer-FT on the advection equation with β = 0.1?"
+page = 4
+expect = ["2.07|2.1|2.070"]
+computed = true
+
+# --- arxiv-2211.08985v1, Tables 1 and 2 (p. 14)
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "What L2 error is reached with 5 layers?"
+page = 14
+expect = ["0.58"]
+
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "Which number of layers gives the largest L2 error, and what is it?"
+page = 14
+expect = ["1|one", "31.54"]
+
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "How much longer is the training time with 7 layers than with 1 layer?"
+page = 14
+expect = ["20309.8|20,309.8|20310|20,310"]
+computed = true
+
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "Which optimizer and how many epochs were used?"
+page = 14
+expect = ["Adam", "30000|30,000"]
+
+# --- plos-pone-0232683, Table 1 (p. 10), Table 2 (p. 11)
+[[case]]
+paper = "plos-pone-0232683.pdf"
+q = "What is the error for Nb = 96 and Np = 160 in Table 1?"
+page = 10
+expect = ["0.0009|9e-4"]
+
+[[case]]
+paper = "plos-pone-0232683.pdf"
+q = "In Table 2, what is the largest error, and for how many hidden layers and neurons?"
+page = 11
+expect = ["0.5580|0.558", "16", "2"]
+
+# --- natcomm-s41467-020-19578-z, Table 1 (p. 5)
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "What is the cost in 2055 for the $50 tax rising at 1%, according to Table 1?"
+page = 5
+expect = ["120"]
+
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "What do Table 1's numbers say about mitigation in 2055 for the $100 tax rising at 3%?"
+page = 5
+expect = ["6.0|6"]
+
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "How much carbon dioxide is mitigated a year in 2055 for the $100 tax rising at 3%, according to Table 1?"
+page = 5
+expect = ["6.0"]
+
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "How many GtCO₂ a year does Table 1 give for mitigation in 2055 with the $100 tax rising at 3%?"
+page = 5
+expect = ["6.0"]
+
+# --- arxiv-2510.08338v3, Table 1 (p. 14)
+[[case]]
+paper = "arxiv-2510.08338v3.pdf"
+q = "What correlation attainment does Gem-2f reach with direct ratings from text at T = 1.5?"
+page = 14
+expect = ["68.4"]
+
+[[case]]
+paper = "arxiv-2510.08338v3.pdf"
+q = "What is the highest correlation attainment of the direct method in Table 1, and which model reaches it?"
+page = 14
+expect = ["89.6", "GPT-4o"]
+
+# --- not in the papers
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "How long does it take to train the plain MLP without physics?"
+answerable = false
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "What error does a Vision Transformer reach on the Burgers equation?"
+answerable = false
+
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "How much did the training cost in dollars?"
+answerable = false
+
+[[case]]
+paper = "plos-pone-0232683.pdf"
+q = "How much GPU memory does the training need?"
+answerable = false

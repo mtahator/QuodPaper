@@ -6,16 +6,17 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_contract::{LlmRequest, LlmResponse, Message};
+use ep_inference_client::{Said, unreadable};
 use ep_knowledge_contract::{
     AiOutline, Cite, KeptOutlineRequest, OutlineRequest, OutlineSection, Passage, PassageSearch,
     QuickRead, QuickReadRequest, QuotedPoint, Role, Scope, errors,
 };
+use ep_knowledge_core::{check::drop_wrong, squash};
 use ep_types::PaperId;
 use serde_json::{Value, json};
 
 use crate::matrix::stands_in;
-use crate::{Knowledge, failed};
+use crate::{Knowledge, ask};
 
 /// Most key sections in an outline.
 const SECTIONS: usize = 7;
@@ -27,14 +28,6 @@ const FOR_QUESTION: u32 = 8;
 const SHOWN: usize = 1_200;
 /// A section shorter than this (characters) has nothing to outline.
 const SHORT: usize = 200;
-
-const OUTLINE_SYSTEM: &str = "You outline one section of a research paper for a reader. You are given numbered passages from that section. Write 2 to 4 short bullets (each under 25 words, plain words) on what the section does or finds. For each bullet give the number of the passage it comes from and a quote copied word for word from that passage that supports it. Never add what is not in the passages.";
-
-const QUICK_SYSTEM: &str = "You help a reader find what ONE research paper says about their question. You are given numbered passages from the paper. If the passages do not speak to the question, set addressed to false and leave the lists empty. Otherwise write an overview of one or two sentences, then: answers (what the paper says in answer, each with a short point and details), approach (how the paper gets there: data, method, setup), considerations (limits or caveats the paper itself names). Every item gives the number of its passage and a quote copied word for word from that passage. Never use what you know from elsewhere.";
-
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
 
 /// Sections worth outlining.
 fn outlined(role: Role) -> bool {
@@ -96,7 +89,8 @@ fn shown(passages: &[&Passage]) -> String {
         .join("\n\n")
 }
 
-/// The items of one list the model gave, kept only when their quotes stand in their passages.
+/// The items of one list the model gave, kept only when their quotes and their numbers stand in
+/// their passages; details with another number are left out.
 #[must_use]
 pub(crate) fn checked(items: &Value, passages: &[&Passage], most: usize) -> Vec<QuotedPoint> {
     items
@@ -111,9 +105,15 @@ pub(crate) fn checked(items: &Value, passages: &[&Passage], most: usize) -> Vec<
                 .ok()?
                 .checked_sub(1)?;
             let p = passages.get(n)?;
-            (!text.is_empty() && stands_in(&p.text, &quote)).then(|| QuotedPoint {
+            let holds = |said: &str| ep_text::numbers::missing(said, &p.text).is_empty();
+            let details = squash(it["details"].as_str().unwrap_or_default());
+            (!text.is_empty() && stands_in(&p.text, &quote) && holds(&text)).then(|| QuotedPoint {
                 text,
-                details: squash(it["details"].as_str().unwrap_or_default()),
+                details: if holds(&details) {
+                    details
+                } else {
+                    String::new()
+                },
                 quote,
                 page: p.pages[0],
                 quads: p.quads.clone(),
@@ -141,35 +141,6 @@ fn items(most: usize, passages: usize, details: bool) -> Value {
 }
 
 impl Knowledge {
-    #[allow(clippy::too_many_arguments)] // one question: who, what, with which data and schema
-    async fn ask_model(
-        &self,
-        cx: &Cx,
-        task: &str,
-        system: &str,
-        question: String,
-        data: String,
-        schema: Value,
-        tokens: u32,
-    ) -> Result<(Value, String), CommandError> {
-        let mut req = LlmRequest::new(task, vec![Message::system(system), Message::user(question)]);
-        req.sensitivity = self.marks.of(cx);
-        req.data = Some(data);
-        req.schema = Some(schema);
-        req.limits.max_tokens = tokens;
-        req.limits.temperature = 0.0;
-        let answer: LlmResponse = self
-            .call(
-                cx,
-                "inference.complete",
-                serde_json::to_value(&req).unwrap_or_default(),
-            )
-            .await?;
-        let v = serde_json::from_str(&answer.content)
-            .map_err(|e| failed("bad_output", e.to_string()))?;
-        Ok((v, answer.model))
-    }
-
     /// The AI outline of a paper, kept by the paper's file until asked again.
     ///
     /// # Errors
@@ -184,7 +155,7 @@ impl Knowledge {
         let passages = self.passages_of(cx, i.paper).await?;
         let sections = key_sections(&passages);
         if sections.is_empty() {
-            return Err(failed(
+            return Err(CommandError::failed(
                 errors::NOTHING_TO_FIND,
                 "the paper has no text to outline",
             ));
@@ -199,18 +170,15 @@ impl Knowledge {
                 "required": ["bullets"],
                 "additionalProperties": false
             });
-            let (said, m) = self
-                .ask_model(
-                    cx,
-                    "outline.section",
-                    OUTLINE_SYSTEM,
-                    format!("Section: {title}"),
-                    shown(&ps),
-                    schema,
-                    500,
-                )
-                .await?;
-            model = m;
+            let told = ask("outline.section", format!("Section: {title}"), schema)?;
+            let said: Said<Value> = match self.model.json(cx, told.data(shown(&ps))).await {
+                Ok(s) => s,
+                // One section that cannot be read does not lose the others.
+                Err(e) if unreadable(&e) => continue,
+                Err(e) => return Err(e),
+            };
+            model = said.model;
+            let said = said.value;
             let bullets = checked(&said["bullets"], &ps, 4);
             if !bullets.is_empty() {
                 out.push(OutlineSection {
@@ -291,7 +259,10 @@ impl Knowledge {
     ) -> Result<QuickRead, CommandError> {
         let question = squash(&i.question);
         if question.is_empty() {
-            return Err(failed(errors::NOTHING_TO_FIND, "ask a question"));
+            return Err(CommandError::failed(
+                errors::NOTHING_TO_FIND,
+                "ask a question",
+            ));
         }
         let none = |model: String| QuickRead {
             paper: i.paper,
@@ -334,17 +305,9 @@ impl Knowledge {
             "required": ["addressed", "overview", "answers", "approach", "considerations"],
             "additionalProperties": false
         });
-        let (said, model) = self
-            .ask_model(
-                cx,
-                "quick_read",
-                QUICK_SYSTEM,
-                format!("Question: {question}"),
-                shown(&ps),
-                schema,
-                1_400,
-            )
-            .await?;
+        let told = ask("quick_read", format!("Question: {question}"), schema)?;
+        let Said { value: said, model } =
+            self.model.json::<Value>(cx, told.data(shown(&ps))).await?;
         let answers = checked(&said["answers"], &ps, 4);
         if !said["addressed"].as_bool().unwrap_or(false) || answers.is_empty() {
             return Ok(none(model));
@@ -353,7 +316,13 @@ impl Knowledge {
             paper: i.paper,
             question: question.clone(),
             addressed: true,
-            overview: squash(said["overview"].as_str().unwrap_or_default()),
+            overview: drop_wrong(
+                &squash(said["overview"].as_str().unwrap_or_default()),
+                &ps.iter()
+                    .map(|p| p.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             answers,
             approach: checked(&said["approach"], &ps, 3),
             considerations: checked(&said["considerations"], &ps, 3),
@@ -456,6 +425,8 @@ mod tests {
             pages: [page, page],
             text: text.into(),
             quads: vec![],
+            lead: None,
+            table: false,
         }
     }
 
@@ -497,16 +468,19 @@ mod tests {
         let said = json!([
             { "text": "Accuracy is 91%", "passage": 1, "quote": "Accuracy rose to 91 percent" },
             { "text": "Made up", "passage": 1, "quote": "Training took two days" },
+            { "text": "Accuracy is 93%", "passage": 1, "quote": "Accuracy rose to 91 percent" },
             { "text": "Out of range", "passage": 9, "quote": "Training took two days" },
-            { "text": "Cheap", "passage": 2, "quote": "two days on one GPU", "details": "One  GPU." }
+            { "text": "Cheap", "passage": 2, "quote": "two days on one GPU", "details": "One  GPU." },
+            { "text": "Better", "passage": 1, "quote": "Accuracy rose to 91 percent", "details": "It was 85 before." }
         ]);
         let kept = checked(&said, &ps, 4);
         assert_eq!(
             kept.iter()
                 .map(|p| (p.text.as_str(), p.page))
                 .collect::<Vec<_>>(),
-            vec![("Accuracy is 91%", 3), ("Cheap", 4)]
+            vec![("Accuracy is 91%", 3), ("Cheap", 4), ("Better", 3)]
         );
         assert_eq!(kept[1].details, "One GPU.");
+        assert_eq!(kept[2].details, "", "a number the passage does not have");
     }
 }

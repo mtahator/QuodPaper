@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use ep_inference_contract::{Backend, ModelKind};
+use ep_inference_contract::ModelKind;
 
 use crate::catalog::{self, Found};
 
@@ -56,7 +56,7 @@ pub fn need(m: &Found, context: u32) -> u64 {
 }
 
 /// The models in the order they are tried: the user's, else the suggested one and smaller ones.
-pub fn order(chosen: &[String], models: &[Found], backend: Backend) -> Vec<Found> {
+pub fn order(chosen: &[String], models: &[Found]) -> Vec<Found> {
     let chat = || models.iter().filter(|m| m.kind == ModelKind::Chat);
     let own: Vec<Found> = chosen
         .iter()
@@ -65,11 +65,11 @@ pub fn order(chosen: &[String], models: &[Found], backend: Backend) -> Vec<Found
     if !own.is_empty() {
         return own;
     }
-    let Some(first) = catalog::suggested(models, backend) else {
+    let Some(first) = catalog::suggested(models) else {
         return vec![];
     };
     let mut smaller: Vec<&Found> = chat().filter(|m| m.size < first.size).collect();
-    smaller.sort_by_key(|m| (!catalog::is_known(&m.id), std::cmp::Reverse(m.size)));
+    smaller.sort_by_key(|m| std::cmp::Reverse(m.size));
     std::iter::once(first)
         .chain(smaller)
         .take(AUTOMATIC)
@@ -158,12 +158,23 @@ mod tests {
         let all = [model("a", 2400), model("b", 1200), model("c", 600)];
         let ids = |v: &[Found]| v.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
         let own = ["c".to_string(), "gone".into(), "a".into()];
-        assert_eq!(ids(&order(&own, &all, Backend::Vulkan)), ["c", "a"]);
+        assert_eq!(ids(&order(&own, &all)), ["c", "a"]);
         // Without one: the suggested model, then smaller ones.
-        assert_eq!(ids(&order(&[], &all, Backend::Vulkan)), ["a", "b", "c"]);
+        assert_eq!(ids(&order(&[], &all)), ["a", "b", "c"]);
+        assert_eq!(ids(&order(&["gone".into()], &all)), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn without_the_first_the_largest_smaller_model_is_next() {
+        let all = [
+            model("lfm2.5-1.2b-instruct", 1200),
+            model("other", 2000),
+            model("qwen3-4b-instruct-2507", 2400),
+        ];
+        let ids: Vec<_> = order(&[], &all).into_iter().map(|m| m.id).collect();
         assert_eq!(
-            ids(&order(&["gone".into()], &all, Backend::Vulkan)),
-            ["a", "b", "c"]
+            ids,
+            ["qwen3-4b-instruct-2507", "other", "lfm2.5-1.2b-instruct"]
         );
     }
 

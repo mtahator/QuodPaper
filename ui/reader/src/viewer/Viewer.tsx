@@ -4,7 +4,7 @@
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
-import { type MenuItem, openMenu, paper, showToast, t, primary } from "@quodpaper/kit";
+import { type MenuItem, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
@@ -27,6 +27,7 @@ import { quoteToNotes } from "../notes/state";
 import { marginView } from "../shell/frame";
 import { History, type Place } from "./history";
 import { pageTakes } from "./keys";
+import { zoomStep } from "./zoom";
 import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, scaleFor, toPage, toScreen, visible } from "./layout";
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
@@ -402,13 +403,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (term && at && term.length <= 80) setPeek({ kind: "term", at, file: props.paper.file, paper: props.paper.id, term });
   };
   /** The selection in English (P1.M7.UI.2), in a card by it. */
-  const [translating, setTranslating] = createSignal<{ text: string; at: DOMRect } | null>(null);
+  const [translating, setTranslating] = createSignal<{ text: string; page?: number; at: DOMRect } | null>(null);
   const translateSelection = (): void => {
     const text = (selectedText((p) => texts[p]) ?? "").trim();
     const sel = window.getSelection();
     const at = selBar() ?? (sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null);
+    const page = selectionRanges((p) => texts[p])[0]?.page;
     setSelBar(null);
-    if (text && at) setTranslating({ text, at });
+    if (text && at) setTranslating({ text, page, at });
   };
   const copySelection = (): void => {
     const text = selectedText((p) => texts[p]);
@@ -748,11 +750,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (e.pointerType === "mouse" && e.offsetX >= scroller.clientWidth) {
       measureThumb();
       setThumbDrag(true);
-      const up = (): void => {
-        setThumbDrag(false);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointerup", up);
+      followPointer({ end: () => setThumbDrag(false) });
       return;
     }
     if (e.pointerType !== "touch") return;
@@ -807,7 +805,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const onWheel = (e: WheelEvent): void => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    const step = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    const step = zoomStep(e);
     if (wheelZoom) {
       wheelZoom.factor *= step;
       wheelZoom.x = e.clientX;
@@ -1015,7 +1013,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         )}
       </Show>
       <Show when={translating()} keyed>
-        {(tr) => <TranslateCard paper={props.paper.id} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
+        {(tr) => <TranslateCard paper={props.paper.id} file={props.paper.file} page={tr.page} text={tr.text} at={tr.at} onClose={() => setTranslating(null)} />}
       </Show>
       <Show when={props.active}>
         <PinPane paper={props.paper.id} goTo={(page, y) => goTo(page, y)} />
@@ -1051,12 +1049,9 @@ function LinkPreview(props: { doc: PDFDocumentProxy; target: { page: number; top
     const viewport = page.getViewport({ scale: s * ratio });
     await page.render({ canvas, viewport, annotationMode: 0, transform: [1, 0, 0, 1, 0, -top * ratio] }).promise.catch(() => {});
   });
-  const left = Math.min(window.innerWidth - W - 16, props.target.at.left);
-  const below = props.target.at.bottom + 8;
-  const top = below + H > window.innerHeight ? props.target.at.top - H - 8 : below;
   return (
-    <div class="link-preview" style={{ left: `${left}px`, top: `${top}px`, width: `${W}px`, height: `${H}px` }}>
+    <Popover class="link-preview" anchor={props.target.at} size={{ w: W, h: H }} sized="both" where={{ prefer: ["below", "above"], align: "start" }} bars={{ top: 0, bottom: 0 }}>
       <canvas ref={canvas} style={{ width: `${W}px`, height: `${H}px` }} />
-    </div>
+    </Popover>
   );
 }

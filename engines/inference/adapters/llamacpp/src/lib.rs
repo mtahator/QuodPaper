@@ -15,6 +15,7 @@ use ep_inference_core::{
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ep_os::{ChildProcess, ProcessSpawner, ProcessSpec};
 use tokio::sync::Mutex;
@@ -71,6 +72,9 @@ pub struct LlamaCppSidecar {
     config: Config,
     spawner: Arc<dyn ProcessSpawner>,
     running: Mutex<Option<Running>>,
+    /// Ended on purpose: only [`LlamaCppSidecar::start`] starts it again. Changed while `running` is
+    /// locked.
+    stopped: AtomicBool,
 }
 
 impl LlamaCppSidecar {
@@ -82,6 +86,7 @@ impl LlamaCppSidecar {
             config,
             spawner,
             running: Mutex::new(None),
+            stopped: AtomicBool::new(false),
         }
     }
 
@@ -97,12 +102,16 @@ impl LlamaCppSidecar {
     /// The build or model is missing, or it did not become ready.
     pub async fn start(&self) -> Result<Duration, BackendError> {
         let mut g = self.running.lock().await;
+        self.stopped.store(false, Ordering::SeqCst);
         self.ensure(&mut g).await
     }
 
-    /// Stop it.
+    /// Stop it. A question that comes later fails; it does not start the model again, which would
+    /// take the memory of the one that came in its place.
     pub async fn stop(&self) {
-        if let Some(mut r) = self.running.lock().await.take() {
+        let mut g = self.running.lock().await;
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(mut r) = g.take() {
             let _ = r.child.kill();
         }
     }
@@ -129,6 +138,9 @@ impl LlamaCppSidecar {
     }
 
     async fn ensure(&self, g: &mut Option<Running>) -> Result<Duration, BackendError> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(BackendError::Failed("the model was stopped".into()));
+        }
         if let Some(r) = g.as_mut() {
             if matches!(r.child.try_wait(), Ok(None)) {
                 return Ok(Duration::ZERO);
@@ -249,7 +261,8 @@ impl LlamaCppSidecar {
         }
     }
 
-    /// Unit vectors of `texts` from an embedding model (started on first use).
+    /// Unit vectors of `texts` from an embedding model (started on first use). A text longer than
+    /// the model reads is read as far as it reads; the others are as if it were not there.
     ///
     /// # Errors
     /// The server could not be started or did not answer.
@@ -262,23 +275,47 @@ impl LlamaCppSidecar {
                 .ok_or_else(|| BackendError::Failed("not running".into()))?;
             (r.port, r.key.clone())
         };
-        let body = serde_json::to_vec(&json!({ "model": self.config.model_id, "input": texts }))
-            .map_err(|e| BackendError::Failed(e.to_string()))?;
-        let resp = http::request(port, "POST", "/v1/embeddings", &key, Some(&body))
-            .await
-            .map_err(|e| BackendError::Failed(e.to_string()))?;
-        let status = resp.status;
-        let text = resp
-            .text()
-            .await
-            .map_err(|e| BackendError::Failed(e.to_string()))?;
-        if status != 200 {
-            return Err(BackendError::Failed(format!(
-                "HTTP {status}: {}",
-                text.chars().take(300).collect::<String>()
-            )));
+        let ask = |input: Value| {
+            let body = json!({ "model": self.config.model_id, "input": input });
+            post(port, &key, "/v1/embeddings", body)
+        };
+        let answer = match ask(json!(texts)).await {
+            // One text that is too long and the server refuses them all.
+            Err(refused) => match self.fitted(port, &key, texts).await? {
+                Some(fitted) => ask(json!(fitted)).await?,
+                None => return Err(refused),
+            },
+            answer => answer?,
+        };
+        vectors_of(&answer, texts.len()).map_err(BackendError::Failed)
+    }
+
+    /// `texts` with those longer than the model reads as their first tokens, or `None` when all fit.
+    async fn fitted(
+        &self,
+        port: u16,
+        key: &str,
+        texts: &[String],
+    ) -> Result<Option<Vec<Value>>, BackendError> {
+        let most = usize::try_from(self.config.context).unwrap_or(usize::MAX);
+        let mut cut = false;
+        let mut out = Vec::with_capacity(texts.len());
+        for text in texts {
+            let body = json!({ "content": text, "add_special": true });
+            let answer = post(port, key, "/tokenize", body).await?;
+            let mut tokens: Vec<i64> = serde_json::from_str::<Value>(&answer)
+                .and_then(|mut v| serde_json::from_value(v["tokens"].take()))
+                .map_err(|e| BackendError::Failed(e.to_string()))?;
+            if tokens.len() > most && most > 1 {
+                // The last token closes the text and stays.
+                tokens.drain(most - 1..tokens.len() - 1);
+                cut = true;
+                out.push(json!(tokens));
+            } else {
+                out.push(json!(text));
+            }
         }
-        vectors_of(&text, texts.len()).map_err(BackendError::Failed)
+        Ok(cut.then_some(out))
     }
 
     fn body(&self, req: &Prepared) -> Value {
@@ -337,9 +374,18 @@ impl LlamaCppSidecar {
         };
         let body =
             serde_json::to_vec(&self.body(req)).map_err(|e| BackendError::Failed(e.to_string()))?;
-        let mut resp = http::request(port, "POST", "/v1/chat/completions", &key, Some(&body))
-            .await
-            .map_err(|e| BackendError::Failed(e.to_string()))?;
+        // The server answers only once it has read the question, which takes long without a graphics
+        // card: the answer can be given up while it reads, too.
+        let asked = http::request(port, "POST", "/v1/chat/completions", &key, Some(&body));
+        tokio::pin!(asked);
+        let mut resp = loop {
+            if cancelled() {
+                return Err(BackendError::Cancelled);
+            }
+            if let Ok(r) = tokio::time::timeout(Duration::from_millis(100), &mut asked).await {
+                break r.map_err(|e| BackendError::Failed(e.to_string()))?;
+            }
+        };
         if resp.status != 200 {
             let status = resp.status;
             let text = resp.text().await.unwrap_or_default();
@@ -493,6 +539,24 @@ impl InferenceBackend for LlamaCppSidecar {
     }
 }
 
+/// The answer of the server on `port` to `body`; anything but 200 is a failure.
+async fn post(port: u16, key: &str, path: &str, body: Value) -> Result<String, BackendError> {
+    let failed = |e: std::io::Error| BackendError::Failed(e.to_string());
+    let body = body.to_string();
+    let resp = http::request(port, "POST", path, key, Some(body.as_bytes()))
+        .await
+        .map_err(failed)?;
+    let status = resp.status;
+    let text = resp.text().await.map_err(failed)?;
+    if status != 200 {
+        return Err(BackendError::Failed(format!(
+            "HTTP {status}: {}",
+            text.chars().take(300).collect::<String>()
+        )));
+    }
+    Ok(text)
+}
+
 /// The vectors of an OpenAI-style `/v1/embeddings` answer, in the order of the texts, each made a
 /// unit vector.
 ///
@@ -546,7 +610,7 @@ mod tests {
     }
 
     use std::io::{Read, Write};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     use super::*;
     use ep_inference_contract::Message;
@@ -750,10 +814,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stopped_model_is_not_started_by_a_late_question() {
+        let (s, server) = sidecar(false);
+        s.start().await.unwrap();
+        s.stop().await;
+        // Such as the warm-up, which runs beside everything else.
+        let late = s.complete(&question(), &|_| {}, &|| false).await;
+        assert!(matches!(late, Err(BackendError::Failed(_))), "{late:?}");
+        assert!(s.embed(&["x".into()]).await.is_err());
+        assert_eq!(server.starts.load(Ordering::SeqCst), 1);
+        assert!(!s.is_running().await);
+        // Started again on purpose, it answers.
+        s.start().await.unwrap();
+        let c = s.complete(&question(), &|_| {}, &|| false).await.unwrap();
+        assert_eq!(c.text, "hi");
+    }
+
+    #[tokio::test]
     async fn a_dead_sidecar_is_restarted_once() {
         let (s, server) = sidecar(true);
         let c = s.complete(&question(), &|_| {}, &|| false).await.unwrap();
         assert_eq!(c.text, "hi");
         assert_eq!(server.starts.load(Ordering::SeqCst), 2);
+    }
+
+    /// An embedding server that reads 512 tokens, one per word and two around them, and refuses a
+    /// whole request for one longer text (as llama-server does). Counts the requests for vectors.
+    struct FakeEmbedder(Arc<AtomicUsize>);
+    impl ProcessSpawner for FakeEmbedder {
+        fn spawn(&self, spec: &ProcessSpec) -> ep_os::Result<Box<dyn ChildProcess>> {
+            let port = arg(spec, "--port");
+            let listener = std::net::TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+            let asked = self.0.clone();
+            let words = |t: &str| t.split_whitespace().count() + 2;
+            std::thread::spawn(move || {
+                for s in listener.incoming() {
+                    let mut s = s.unwrap();
+                    let all = read_request(&mut s);
+                    let (head, body) = all.split_once("\r\n\r\n").unwrap();
+                    let body: Value = serde_json::from_str(body).unwrap_or_default();
+                    let (status, out) = if head.starts_with("POST /tokenize") {
+                        let n = words(body["content"].as_str().unwrap());
+                        let mut ids: Vec<usize> = (1000..1000 + n).collect();
+                        (ids[0], ids[n - 1]) = (101, 102);
+                        (200, json!({ "tokens": ids }))
+                    } else if head.starts_with("POST /v1/embeddings") {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        let lengths: Vec<usize> = body["input"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|t| match t.as_array() {
+                                Some(ids) => {
+                                    assert_eq!(
+                                        (&ids[0], ids.last()),
+                                        (&json!(101), Some(&json!(102)))
+                                    );
+                                    ids.len()
+                                }
+                                None => words(t.as_str().unwrap()),
+                            })
+                            .collect();
+                        if let Some(n) = lengths.iter().find(|n| **n > 512) {
+                            let m = format!("input ({n} tokens) is too large to process");
+                            (500, json!({ "error": { "message": m } }))
+                        } else {
+                            let of = |n: &usize| json!({ "embedding": [*n, 1000 - *n] });
+                            (
+                                200,
+                                json!({ "data": lengths.iter().map(of).collect::<Vec<_>>() }),
+                            )
+                        }
+                    } else {
+                        (200, json!("ok"))
+                    };
+                    let out = out.to_string();
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n{out}",
+                        out.len()
+                    );
+                }
+            });
+            Ok(Box::new(FakeChild(Arc::default())))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_text_too_long_for_the_model_costs_no_text_its_vector() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let mut config = sidecar(false).0.config;
+        config.context = 512;
+        config.embedding = true;
+        let s = LlamaCppSidecar::new(config, Arc::new(FakeEmbedder(asked.clone())));
+        let (short, long) = ("a b c".to_string(), "x ".repeat(781));
+        let both = s
+            .embed(&[short.clone(), long, short.clone()])
+            .await
+            .unwrap();
+        assert_eq!(both.len(), 3);
+        // The short ones as if alone; the long one read as far as the model reads.
+        let alone = s.embed(std::slice::from_ref(&short)).await.unwrap();
+        assert_eq!((&both[0], &both[2]), (&alone[0], &alone[0]));
+        let ratio = both[1][0] / both[1][1];
+        assert!((ratio - 512.0 / 488.0).abs() < 1e-4, "{ratio}");
+        // Refused once, asked once more; a request without a long text is asked once.
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
     }
 }

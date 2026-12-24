@@ -21,12 +21,9 @@ use ep_blob::BlobStore;
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_document_contract::{Annotated, Annotation, AnnotationKind, AnnotationSet, Category};
+use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType, PagePoint, PageQuad, PageRect, PaperId};
 use serde_json::{Value, json};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
 
 /// A library folder: blobs plus the folder the engine keeps its database in.
 struct Library {
@@ -56,13 +53,7 @@ struct Env {
 }
 
 fn pdfium_dir() -> Option<PathBuf> {
-    let dir = root().join(".natives/pdfium/bin");
-    if dir.exists() {
-        Some(dir)
-    } else {
-        eprintln!("skipped: PDFium not fetched");
-        None
-    }
+    ep_testkit::pdfium()
 }
 
 fn fixture(name: &str) -> Option<PathBuf> {

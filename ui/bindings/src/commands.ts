@@ -87,6 +87,8 @@ export interface Commands {
   "document.ocr": { input: T.FileOnly; output: T.Ocred };
   /** The PDF's bookmarks */
   "document.outline": { input: T.FileRequest; output: T.OutlineItem[] };
+  /** The text of every page at once, with furniture and section headings */
+  "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
@@ -115,6 +117,10 @@ export interface Commands {
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Add a server that runs models; its key goes to the key store */
   "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
+  /** How many questions of a kind are worth asking at the same time */
+  "inference.at_once": { input: T.LlmAtOnceRequest; output: T.LlmAtOnce };
+  /** Check once that a model of a server answers, and which settings it takes */
+  "inference.check_server_model": { input: T.LlmCheckServerModel; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */
   "inference.choose": { input: T.LlmChoose; output: T.LlmModels };
   /** Generate an answer with a language model (streamed as inference.token) */
@@ -167,6 +173,8 @@ export interface Commands {
   "knowledge.fetch_fulltext": { input: T.FetchFulltext; output: T.Fetched };
   /** Ask the library: papers it can be in, and the nearest places */
   "knowledge.find": { input: T.FindRequest; output: T.FindResult };
+  /** Look a work up by its DOI in scholarly sources */
+  "knowledge.find_work": { input: T.FindWork; output: T.FoundWork };
   /** Delete entries of what AI said or what changed */
   "knowledge.forget": { input: T.ForgetProvenance; output: null };
   /** The digest of a paper */
@@ -183,8 +191,12 @@ export interface Commands {
   "knowledge.kept_outline": { input: T.KeptOutlineRequest; output: T.AiOutline | null };
   /** The exact place of a quote on the page */
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
+  /** Match a paper's whole reference list with the works the sources say it cites */
+  "knowledge.match_references": { input: T.PaperRequest; output: number };
   /** One cell of the cross-paper matrix, from its paper, with a located quote */
   "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
+  /** What the abbreviations of a paper stand for in it */
+  "knowledge.meanings": { input: T.MeaningsRequest; output: T.AbbreviationMeaning[] };
   /** What was asked of scholarly sources */
   "knowledge.network_log": { input: T.NetworkLogRequest; output: T.NetworkEntry[] };
   /** Whether scholarly sources may be asked */
@@ -213,12 +225,22 @@ export interface Commands {
   "knowledge.search": { input: T.PassageSearch; output: T.PassageResults };
   /** Whether the text of some papers must stay on this computer (air-gapped) */
   "knowledge.sensitivity": { input: T.SensitivityRequest; output: T.SensitivityAnswer };
+  /** Say what an abbreviation stands for in a paper */
+  "knowledge.set_meaning": { input: T.SetMeaning; output: T.AbbreviationMeaning[] };
   /** Allow or stop asking scholarly sources */
   "knowledge.set_network": { input: T.NetworkSetting; output: T.NetworkSetting };
   /** Where a term is defined and used in a paper */
   "knowledge.term_usage": { input: T.TermRequest; output: T.TermUsage };
   /** The works a work cites (its references) */
   "knowledge.work_references": { input: T.WorkRequest; output: T.Work[] };
+  /** Ask papers: tools find the facts, then the chat answers from them */
+  "orchestration.chat": { input: T.ChatRequest; output: T.ChatTurn };
+  /** Find what a question needs with the tools it needs: facts with pages, no answer */
+  "orchestration.gather": { input: T.GatherRequest; output: T.Gathered };
+  /** The tools over papers, for a model or a program to choose from */
+  "orchestration.tools": { input: unknown; output: T.ToolInfo[] };
+  /** Use one tool on papers or the whole library: facts, each with its page */
+  "orchestration.use_tool": { input: T.UseTool; output: T.ToolResult };
   /** Citations of papers or references in a style (APA, IEEE, Chicago, ACS, Vancouver, Harvard, MLA) */
   "publishing.cite": { input: T.CiteRequest; output: T.Cited };
   /** Papers or references as a reference file (BibTeX, RIS, CSL-JSON, EndNote XML) */
@@ -299,6 +321,8 @@ export interface Commands {
   "workspace.get_digests": { input: T.GetDigests; output: T.PaperDigest[] };
   /** What was seen in the figures of papers */
   "workspace.get_figures": { input: T.GetDigests; output: T.PaperDigest[] };
+  /** The meanings persons gave to the abbreviations of papers */
+  "workspace.get_meanings": { input: T.GetDigests; output: T.PaperDigest[] };
   /** The notebook of a paper */
   "workspace.get_notes": { input: T.PaperInput; output: T.PaperNotes };
   /** The AI outlines kept with papers */
@@ -355,6 +379,8 @@ export interface Commands {
   "workspace.save_digest": { input: T.PaperDigest; output: null };
   /** Keep what was seen in a paper's figures with it */
   "workspace.save_figures": { input: T.PaperDigest; output: null };
+  /** Keep the meanings a person gave to a paper's abbreviations with it */
+  "workspace.save_meanings": { input: T.PaperDigest; output: null };
   /** Save the notebook of a paper (a new version; earlier ones stay in the history) */
   "workspace.save_notes": { input: T.SaveNotes; output: T.PaperNotes };
   /** Keep a paper's AI outline with it */

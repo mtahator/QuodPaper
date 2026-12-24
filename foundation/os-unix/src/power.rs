@@ -46,11 +46,28 @@ impl Machine for UnixMachine {
     fn low_on_power(&self) -> Option<bool> {
         low_on_power(&read_batteries(Path::new("/sys/class/power_supply")))
     }
+    fn memory(&self) -> Option<u64> {
+        mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?)
+    }
+}
+
+/// `MemTotal` of `/proc/meminfo`, in bytes.
+fn mem_total(meminfo: &str) -> Option<u64> {
+    let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_is_read_from_meminfo() {
+        let text = "MemTotal:       16314508 kB\nMemFree:         1234 kB\n";
+        assert_eq!(mem_total(text), Some(16_314_508 * 1024));
+        assert_eq!(mem_total("nothing"), None);
+    }
 
     #[test]
     fn a_battery_below_half_and_discharging_is_low() {

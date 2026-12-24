@@ -8,6 +8,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use ep_blob::BlobStore;
@@ -19,7 +20,8 @@ use ep_store::{Migration, Store};
 use ep_types::{BlobRef, Hash, MediaType, PaperId, ProjectId};
 use ep_workspace_contract::{
     Added, Classification, CreateProject, FileKind, FilePath, GetPaper, OpenProject, Paper,
-    ProjectInfo, ProjectKind, SetPaperFile, SetPaperMetadata, commands as cmd, errors, events,
+    PaperIds, ProjectInfo, ProjectKind, SetPaperFile, SetPaperMetadata, commands as cmd, errors,
+    events,
 };
 use ep_workspace_core::{
     BLOBS_DIR, DATABASE, EVENTS_DIR, MANIFEST, Manifest, classify, clean_name,
@@ -30,6 +32,7 @@ mod airgap;
 mod attachments;
 mod digests;
 mod folders;
+mod holders;
 mod library;
 mod notes;
 mod projects;
@@ -45,8 +48,12 @@ pub struct Opened {
     /// Managed copies of papers.
     pub blobs: BlobStore,
     db: Store,
-    /// The project's event log (provenance and domain events).
-    pub events: Arc<EventLog>,
+    /// The project's event log (provenance and domain events). None when the library was opened
+    /// to be read only.
+    pub events: Option<Arc<EventLog>>,
+    /// Keeps others from deleting removed papers while this is open.
+    #[allow(dead_code)] // held only to be let go of when this is dropped
+    held: Option<holders::Held>,
 }
 
 impl Opened {
@@ -60,16 +67,29 @@ impl Opened {
                 {
                     let mut s = t.prepare(
                         "SELECT hash FROM paper WHERE removed_ms IS NOT NULL
-                         UNION SELECT v.hash FROM paper_version v JOIN paper p ON p.id = v.paper WHERE p.removed_ms IS NOT NULL",
+                         UNION SELECT v.hash FROM paper_version v JOIN paper p ON p.id = v.paper WHERE p.removed_ms IS NOT NULL
+                         UNION SELECT a.hash FROM attachment a JOIN paper p ON p.id = a.paper WHERE p.removed_ms IS NOT NULL",
                     )?;
                     for h in s.query_map([], |r| r.get::<_, String>(0))? {
                         gone.push(h?);
                     }
                 }
+                // The attachment rows do not follow by cascade. Those of a removed paper go with
+                // it; one of a paper that stays keeps its file, which is no longer a paper.
+                t.execute(
+                    "DELETE FROM attachment WHERE paper IN (SELECT id FROM paper WHERE removed_ms IS NOT NULL)",
+                    [],
+                )?;
+                t.execute(
+                    "UPDATE attachment SET as_paper = NULL WHERE as_paper IN (SELECT id FROM paper WHERE removed_ms IS NOT NULL)",
+                    [],
+                )?;
                 t.execute("DELETE FROM paper WHERE removed_ms IS NOT NULL", [])?;
                 let mut keep = std::collections::HashSet::new();
                 {
-                    let mut s = t.prepare("SELECT hash FROM paper UNION SELECT hash FROM paper_version")?;
+                    let mut s = t.prepare(
+                        "SELECT hash FROM paper UNION SELECT hash FROM paper_version UNION SELECT hash FROM attachment",
+                    )?;
                     for h in s.query_map([], |r| r.get::<_, String>(0))? {
                         keep.insert(h?);
                     }
@@ -121,6 +141,8 @@ pub struct Workspace {
     bus: RwLock<Weak<Bus>>,
     /// Where Zotero's local API answers (its own port unless a test says otherwise).
     zotero_port: RwLock<u16>,
+    /// Libraries are opened to be read: see [`Workspace::read_only`].
+    read_only: AtomicBool,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -195,7 +217,13 @@ impl Opened {
     fn info(&self) -> Result<ProjectInfo, CommandError> {
         let papers: i64 = self
             .db
-            .read(|c| c.query_row("SELECT count(*) FROM paper", [], |r| r.get(0)))
+            .read(|c| {
+                c.query_row(
+                    "SELECT count(*) FROM paper WHERE removed_ms IS NULL",
+                    [],
+                    |r| r.get(0),
+                )
+            })
             .map_err(sql_err)?;
         Ok(ProjectInfo {
             id: self.manifest.id,
@@ -235,19 +263,22 @@ impl Opened {
     }
 
     fn record(&self, cx: &Cx, kind: &str, data: serde_json::Value) {
+        let Some(log) = &self.events else {
+            return;
+        };
         let e = Event {
             at_ms: cx.clock.now_ms(),
             actor: cx.actor.clone(),
             kind: kind.into(),
             data,
         };
-        if let Err(err) = self.events.append(e) {
+        if let Err(err) = log.append(e) {
             tracing::error!(%err, kind, "workspace event could not be written");
         }
     }
 }
 
-fn open_folder(root: &Path) -> Result<Opened, CommandError> {
+fn open_folder(root: &Path, read_only: bool) -> Result<Opened, CommandError> {
     let text = fs::read_to_string(root.join(MANIFEST)).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             CommandError::failed(
@@ -272,17 +303,24 @@ fn open_folder(root: &Path) -> Result<Opened, CommandError> {
             .as_millis(),
     )
     .unwrap_or(i64::MAX);
-    let (events, aside) = EventLog::open_or_restart(root.join(EVENTS_DIR), now).map_err(io_err)?;
-    if let Some(aside) = aside {
-        tracing::error!(kept = %aside.display(), "the event log was damaged; a new one was begun");
-    }
-    let events = Arc::new(events);
+    // Opening a log repairs its end, so a reader leaves it alone: another program may be writing.
+    let events = if read_only {
+        None
+    } else {
+        let (events, aside) =
+            EventLog::open_or_restart(root.join(EVENTS_DIR), now).map_err(io_err)?;
+        if let Some(aside) = aside {
+            tracing::error!(kept = %aside.display(), "the event log was damaged; a new one was begun");
+        }
+        Some(Arc::new(events))
+    };
     Ok(Opened {
         root: root.to_path_buf(),
         manifest,
         blobs,
         db,
         events,
+        held: None,
     })
 }
 
@@ -324,7 +362,15 @@ impl Workspace {
             open: RwLock::new(None),
             bus: RwLock::new(Weak::new()),
             zotero_port: RwLock::new(ep_workspace_zotero::PORT),
+            read_only: AtomicBool::new(false),
         })
+    }
+
+    /// Open libraries only to read them, from now on: removed papers are not deleted and nothing
+    /// is written to the library's event log. For a host that only reads (the MCP server), so that
+    /// it never disturbs a program that has the same library open.
+    pub fn read_only(&self) {
+        self.read_only.store(true, Ordering::Relaxed);
     }
 
     /// Ask Zotero's local API on another port (tests serve recorded answers there).
@@ -375,11 +421,16 @@ impl Workspace {
         })
     }
 
-    fn activate(&self, cx: &Cx, opened: Opened) -> Result<ProjectInfo, CommandError> {
+    fn activate(&self, cx: &Cx, mut opened: Opened) -> Result<ProjectInfo, CommandError> {
         // Papers removed in an earlier session are deleted for good now, with their managed
-        // copies (design language 17.10: undo lasts until the library is next opened).
-        if let Err(e) = opened.purge_removed() {
-            tracing::warn!(error = %e, "removed papers could not be deleted");
+        // copies (design language 17.10: undo lasts until the library is next opened). Not while
+        // another program has the library open: it may still be offering the undo.
+        if !self.read_only.load(Ordering::Relaxed) {
+            opened.held = holders::hold(&opened.root, || {
+                if let Err(e) = opened.purge_removed() {
+                    tracing::warn!(error = %e, "removed papers could not be deleted");
+                }
+            });
         }
         let opened = Arc::new(opened);
         let info = opened.info()?;
@@ -389,7 +440,7 @@ impl Workspace {
             json!({ "id": info.id, "format": info.format }),
         );
         if let Some(bus) = self.bus.read().upgrade() {
-            bus.set_provenance_log(Some(opened.events.clone()));
+            bus.set_provenance_log(opened.events.clone());
             bus.events().publish(
                 events::OPENED,
                 serde_json::to_value(&info).unwrap_or_default(),
@@ -626,6 +677,18 @@ impl Workspace {
             get_outlines
         );
         reg!(
+            cmd::SAVE_MEANINGS,
+            "Keep the meanings a person gave to a paper's abbreviations with it",
+            Permission::create(),
+            save_meanings
+        );
+        reg!(
+            cmd::GET_MEANINGS,
+            "The meanings persons gave to the abbreviations of papers",
+            Permission::read(),
+            get_meanings
+        );
+        reg!(
             cmd::SAVE_REFERENCES,
             "Keep what is known of a paper's reference list with it",
             Permission::create(),
@@ -805,9 +868,10 @@ impl Workspace {
             cx.clock.now_ms(),
         );
         let root = PathBuf::from(&i.folder);
+        let read_only = self.read_only.load(Ordering::Relaxed);
         let opened = blocking(move || {
             create_folder(&root, &manifest)?;
-            open_folder(&root)
+            open_folder(&root, read_only)
         })
         .await?;
         self.activate(&cx, opened)
@@ -819,7 +883,8 @@ impl Workspace {
         i: OpenProject,
     ) -> Result<ProjectInfo, CommandError> {
         let root = PathBuf::from(&i.folder);
-        let opened = blocking(move || open_folder(&root)).await?;
+        let read_only = self.read_only.load(Ordering::Relaxed);
+        let opened = blocking(move || open_folder(&root, read_only)).await?;
         self.activate(&cx, opened)
     }
 
@@ -835,11 +900,12 @@ impl Workspace {
             "My Library",
             cx.clock.now_ms(),
         );
+        let read_only = self.read_only.load(Ordering::Relaxed);
         let opened = blocking(move || {
             if !root.join(MANIFEST).exists() {
                 create_folder(&root, &manifest)?;
             }
-            open_folder(&root)
+            open_folder(&root, read_only)
         })
         .await?;
         self.activate(&cx, opened)
@@ -874,8 +940,11 @@ impl Workspace {
         let now = cx.clock.now_ms();
         let o2 = o.clone();
         let source_url = i.source_url.clone().filter(|u| ep_os::is_safe_url(u));
-        let added =
+        let (added, came_back) =
             blocking(move || store_file(&o2, &PathBuf::from(&i.path), id, now, source_url)).await?;
+        if came_back {
+            self.came_back(&o, &cx, std::slice::from_ref(&added.paper));
+        }
         if !added.already_present {
             o.record(&cx, events::PAPER_ADDED, json!({ "paper": added.paper.id, "hash": added.paper.file.hash, "size": added.paper.file.size }));
             self.publish(&cx, events::PAPER_ADDED, &added.paper);
@@ -890,47 +959,34 @@ impl Workspace {
     }
 
     async fn remove_paper(self: Arc<Self>, cx: Cx, i: GetPaper) -> Result<(), CommandError> {
-        let o = self.require()?;
-        let now = cx.clock.now_ms();
-        let changed =
-            o.db.write(|t| {
-                t.execute(
-                    "UPDATE paper SET removed_ms = ?2 WHERE id = ?1 AND removed_ms IS NULL",
-                    params![i.id.to_string(), now],
-                )
-            })
-            .map_err(sql_err)?;
-        if changed == 0 {
-            return Err(CommandError::failed(
-                errors::NOT_FOUND,
-                format!("paper {}", i.id),
-            ));
+        let id = i.id;
+        match self.remove_papers(cx, PaperIds { ids: vec![id] }).await {
+            Err(CommandError::Failed { kind, .. }) if kind == errors::NOT_FOUND => Err(
+                CommandError::failed(errors::NOT_FOUND, format!("paper {id}")),
+            ),
+            other => other,
         }
-        o.record(&cx, events::PAPER_REMOVED, json!({ "paper": i.id }));
-        if let Some(bus) = self.bus.read().upgrade() {
-            bus.events()
-                .publish(events::PAPER_REMOVED, json!({ "paper": i.id }), now);
-        }
-        Ok(())
     }
 
     async fn restore_paper(self: Arc<Self>, cx: Cx, i: GetPaper) -> Result<Paper, CommandError> {
         let o = self.require()?;
-        let missing = || CommandError::failed(errors::NOT_FOUND, format!("paper {}", i.id));
-        let changed =
-            o.db.write(|t| {
-                t.execute(
-                    "UPDATE paper SET removed_ms = NULL WHERE id = ?1",
-                    params![i.id.to_string()],
-                )
-            })
-            .map_err(sql_err)?;
-        if changed == 0 {
-            return Err(missing());
+        self.clone()
+            .restore_papers(cx, PaperIds { ids: vec![i.id] })
+            .await?;
+        o.paper(i.id)?
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("paper {}", i.id)))
+    }
+
+    /// Removed papers are in the library again: said and recorded, however they came back.
+    fn came_back(&self, o: &Opened, cx: &Cx, papers: &[Paper]) {
+        if papers.is_empty() {
+            return;
         }
-        let paper = o.paper(i.id)?.ok_or_else(missing)?;
-        self.publish(&cx, events::PAPER_ADDED, &paper);
-        Ok(paper)
+        let ids: Vec<PaperId> = papers.iter().map(|p| p.id).collect();
+        o.record(cx, "workspace.papers_restored", json!({ "papers": ids }));
+        for p in papers {
+            self.publish(cx, events::PAPER_ADDED, p);
+        }
     }
 
     async fn set_paper_metadata(
@@ -1043,14 +1099,15 @@ fn read_head(path: &Path) -> Result<(Vec<u8>, u64), CommandError> {
     Ok((head, size))
 }
 
-/// Copy a PDF into the blob store and record it (or return the paper with the same bytes).
+/// Copy a PDF into the blob store and record it (or return the paper with the same bytes). The
+/// flag says that this paper had been removed and is in the library again.
 fn store_file(
     o: &Opened,
     path: &Path,
     id: PaperId,
     now: i64,
     source_url: Option<String>,
-) -> Result<Added, CommandError> {
+) -> Result<(Added, bool), CommandError> {
     let (head, _) = read_head(path)?;
     if classify(&head) != FileKind::Pdf {
         return Err(CommandError::failed(
@@ -1060,10 +1117,21 @@ fn store_file(
     }
     let blob = o.blobs.put_file(path, MediaType::pdf()).map_err(io_err)?;
     if let Some(existing) = o.paper_by_hash(&blob.hash)? {
-        return Ok(Added {
-            paper: existing,
-            already_present: true,
-        });
+        let restored =
+            o.db.write(|t| {
+                t.execute(
+                    "UPDATE paper SET removed_ms = NULL WHERE id = ?1 AND removed_ms IS NOT NULL",
+                    params![existing.id.to_string()],
+                )
+            })
+            .map_err(sql_err)?;
+        return Ok((
+            Added {
+                paper: existing,
+                already_present: true,
+            },
+            restored > 0,
+        ));
     }
     // A download is named after its address; the temporary download path is not worth keeping.
     let from_url = source_url.as_deref().and_then(|u| {
@@ -1116,11 +1184,19 @@ fn store_file(
                 paper.source_url,
                 paper.added_ms
             ],
+        )?;
+        // An attached PDF that was deleted as a paper is one again.
+        t.execute(
+            "UPDATE attachment SET as_paper = ?1 WHERE hash = ?2 AND kind = 'pdf' AND as_paper IS NULL AND paper <> ?1",
+            params![paper.id.to_string(), paper.file.hash.to_hex()],
         )
     })
     .map_err(sql_err)?;
-    Ok(Added {
-        paper,
-        already_present: false,
-    })
+    Ok((
+        Added {
+            paper,
+            already_present: false,
+        },
+        false,
+    ))
 }

@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "xtask",
     "foundation/types",
+    "foundation/text",
     "foundation/blob",
     "foundation/store",
     "foundation/events",
@@ -14,6 +15,7 @@ members = [
     "foundation/os",
     "foundation/os-windows",
     "foundation/os-unix",
+    "hosts/app",
     "hosts/cli",
     "hosts/mcp",
     "hosts/reader/src-tauri",
@@ -31,6 +33,7 @@ members = [
     "engines/inference/core",
     "engines/inference/adapters/llamacpp",
     "engines/inference/adapters/remote",
+    "engines/inference/client",
     "engines/inference/facade",
     "engines/knowledge/contract",
     "engines/knowledge/core",
@@ -50,6 +53,10 @@ members = [
     "engines/connections/adapters/store",
     "engines/connections/adapters/pack",
     "engines/connections/facade",
+    "engines/orchestration/contract",
+    "engines/orchestration/core",
+    "engines/orchestration/facade",
+    "testkit",
 ]
 
 [workspace.package]
@@ -66,6 +73,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 # by hashes of its records).
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 unicode-normalization = "0.1.26"
+whatlang = "0.18.0"
 unicode-bidi = "0.3.18"
 sha2 = "0.10"
 toml = "0.8"

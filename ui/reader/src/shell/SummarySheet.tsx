@@ -1,15 +1,17 @@
 // The summary of a paper (design language §17.11): what it is, its subjects, and every section with its
 // own summary and tags. It can be read while it is being made.
 
-import type { Digest, Glossary, MethodsCard, Paper, SectionDigest } from "@quodpaper/bindings";
+import type { Digest, MethodsCard, Paper, SectionDigest } from "@quodpaper/bindings";
 import { Button, Dialog, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { digestStatus, digests, makeDigests, stopDigests } from "../assistant/ask";
+import { digestStatus, digests, makeDigests, readingStep, stopDigests } from "../assistant/ask";
 import { canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
 import { bus, onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { titleOf } from "../library";
+import { GlossaryPart } from "./GlossaryPart";
+import { PlaceChip } from "./PlaceChip";
 
 export function SummarySheet(props: { paper: Paper; onClose: () => void; onError: (e: unknown) => void; onOpenAt: (page: number, y: number) => void; onAsk: (question: string) => void }): JSX.Element {
   const [digest, setDigest] = createSignal<Digest | null>(null);
@@ -34,7 +36,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
     if (open) onCleanup(stop);
     else stop();
   });
-  const making = (): boolean => !!digestStatus()?.running && (digestStatus()?.paper === props.paper.id || (digestStatus()?.next ?? []).includes(props.paper.id));
+  const making = (): boolean => readingStep(props.paper.id) !== null || (!!digestStatus()?.running && (digestStatus()?.next ?? []).includes(props.paper.id));
   const full = (): boolean => digest()?.level === "full";
   const make = (force: boolean): void => safe(() => makeDigests({ full: false, papers: [props.paper.id], force }));
   const modelName = (): string => languageModels()?.models.find((m) => m.id === digest()?.model)?.name ?? digest()?.model ?? "";
@@ -56,40 +58,6 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
     }
   };
   onMount(() => safe(() => loadMethods(false)));
-  // The glossary (P1.M7.UND.2): what the paper's abbreviations, terms and symbols stand for.
-  const [glossary, setGlossary] = createSignal<Glossary | null>(null);
-  onMount(() => safe(async () => {
-    const g = await bus("understanding.glossary", { file: props.paper.file });
-    if (open) setGlossary(g);
-  }));
-
-  function GlossaryPart(): JSX.Element {
-    return (
-      <Show when={(glossary()?.entries.length ?? 0) > 0}>
-        <section class="glossary" aria-label={t("glossary.title")}>
-          <h4>{t("glossary.title", { n: glossary()?.entries.length ?? 0 })}</h4>
-          <dl class="glossary-list">
-            <For each={glossary()?.entries}>
-              {(e) => (
-                <>
-                  <dt>
-                    {e.term}
-                    <span class="muted small"> · {t(`glossary.kind.${e.kind}` as MessageKey)}</span>
-                  </dt>
-                  <dd>
-                    {e.meaning}
-                    <button type="button" class="loc-chip" onClick={() => at(e.page, e.y)}>
-                      {t("explain.page_chip", { n: e.page })}
-                    </button>
-                  </dd>
-                </>
-              )}
-            </For>
-          </dl>
-        </section>
-      </Show>
-    );
-  }
 
   function MethodsPart(): JSX.Element {
     return (
@@ -111,9 +79,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                           <Show when={l.by_model}>
                             <span class="muted small"> · {t("methods.by_model")}</span>
                           </Show>
-                          <button type="button" class="loc-chip" onClick={() => at(l.page, l.y)}>
-                            {t("explain.page_chip", { n: l.page })}
-                          </button>
+                          <PlaceChip page={l.page} onClick={() => at(l.page, l.y)} />
                           <q class="methods-quote">{l.quote}</q>
                         </dd>
                       </>
@@ -169,7 +135,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
       <div class="summary-sheet">
         <Show when={making()}>
           <p class="muted" role="status">
-            <span class="spinner" aria-hidden="true" /> {digestStatus()?.paper === props.paper.id ? t("summary.making", { step: digestStatus()?.step ?? "" }) : t("summary.waiting")}
+            <span class="spinner" aria-hidden="true" /> {readingStep(props.paper.id) !== null ? t("summary.making", { step: readingStep(props.paper.id) ?? "" }) : t("summary.waiting")}
           </p>
         </Show>
         <Show when={loaded()} fallback={<Skeleton lines={4} />}>
@@ -179,7 +145,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
               <>
                 <p class="muted">{digests().get(props.paper.id)?.problem === "no_text" ? t("summary.no_text") : t("summary.none")}</p>
                 <MethodsPart />
-                <GlossaryPart />
+                <GlossaryPart paper={props.paper} onError={props.onError} onOpenAt={at} />
               </>
             }
           >
@@ -208,16 +174,14 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                   </For>
                 </Show>
                 <MethodsPart />
-                <GlossaryPart />
+                <GlossaryPart paper={props.paper} onError={props.onError} onOpenAt={at} />
                 <h4>{t("summary.sections", { n: d().sections.length })}</h4>
                 <For each={d().sections}>
                   {(s) => (
                     <section class="summary-section" classList={{ inner: s.level > 1 }}>
                       <div class="summary-head">
                         <strong>{s.title}</strong>
-                        <button type="button" class="loc-chip" onClick={() => at(s.pages[0])}>
-                          {pages(s)}
-                        </button>
+                        <PlaceChip page={s.pages[0]} label={pages(s)} onClick={() => at(s.pages[0])} />
                         <Show when={s.role && s.role !== "other"}>
                           <span class="muted small">{t(`summary.role.${s.role}` as MessageKey)}</span>
                         </Show>
