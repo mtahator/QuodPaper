@@ -97,9 +97,15 @@ Same papers and questions before and after, with Qwen3-4B and `e5-small-v2` toge
 | Passages that stop in the middle of something | 77 of about 3 020 (27 papers) | few | 43 of 2 938 by text alone |
 | Passages over 1 000 characters | 171 (after step 1) | few | 45 |
 | Words of a paper lost | 0 | 0 | 0, by text alone (27 papers) and once prepared (25 papers) |
-| Number questions right / refused | 24 of 24 / 4 of 4 | the same | to be filled in |
-| Ordinary questions: words / page / refused | 53 / 52 of 55, 9 of 9 | not fewer | to be filled in |
+| Number questions right / refused | 24 of 24 / 4 of 4 | the same | 24 of 24 / 4 of 4 |
+| Ordinary questions: words / page / refused | 53 / 52 of 55, 9 of 9 | not fewer | 52 / 54 of 55, 9 of 9 |
 | Text to embed for a paper | 1.85 million characters (25 papers, after step 1) | at most a tenth more | 1.67 million at first, and 0.24 million more when it is cut again: 3 % more in all |
+
+Two number questions first became worse and are right again. In one, a heading lay over two columns, so the
+table was read with two years in one cell; in the other, the lines of a table stood in the evidence beside its
+cells, and the model took a number from a figure. The test had counted both as right, because the right number
+stood somewhere before a wrong final answer; it now looks at the final answer too. The runs before the change
+were counted the looser way. Of the ordinary questions, one is answered right in some runs and not in others.
 
 The bad ends left are mostly lists of references and authors, printed code, labels of figures and badly read scans.
 Passages that did not change keep their vectors when a paper is cut again. In a debug build, five papers took about

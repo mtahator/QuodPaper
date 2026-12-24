@@ -48,6 +48,10 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   what was found.
 - When a server fails before the first word of its answer, it is asked once more; a question no
   longer ends without an answer because of one failure.
+- Tables whose heading lies over two columns of numbers ("Average annual mitigation" over 2035 and
+  2055) are read as two columns, and a row of years names its columns.
+- When the rows a question asks about are shown to the model cell by cell, the same table is no
+  longer given a second time as a line of numbers.
 - "The paper does not say" also when the model answers with the number of another method or about
   another thing than the one asked about.
 - Everyday questions ("How does the method work?") no longer wait while a table is looked for.

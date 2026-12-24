@@ -60,7 +60,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 ### Embeddings (plan 2026-12-12 B1, 2026-12-13)
 - `embed { texts: [String] (≤ 64), kind: query | passage }` → `Embedded { model, dims, vectors: [[f32]] }`: one unit vector per text, in order. `embedder` → `Embedder { model }?`: the model `embed` would use, nothing started.
 - The model is an embedding GGUF in the model folders (header with pooling, or a BERT architecture); the smallest when there are several. Never a chat model, never offered as one. Without one: `no_embedding_model`.
-- Each family gets the words it was trained with (`core/src/embed.rs`): e5 `query: ` / `passage: `, nomic `search_query: ` / `search_document: `, bge a sentence before a query. A text is cut to 1 500 characters (512 tokens).
+- Each family gets the words it was trained with (`core/src/embed.rs`): e5 `query: ` / `passage: `, nomic `search_query: ` / `search_document: `, bge a sentence before a query. A text is cut to 1 500 characters, and one that is still longer than the 512 tokens the model reads (numbers, equations) to its first 512; it never costs the other texts of the call their vectors.
 - **Its own server, beside the answering model:** a second `llama-server` with `--embeddings --pooling mean`, on the processor (`-ngl 0`: small and quick there, the card stays for the answering model), batches of 32, started on first use, stopped after 10 minutes unused. Same sidecar rules (loopback, own key, Job Object).
 - Measured (e5-small-v2 Q8_0, 35 MB, 384 dimensions, this machine): first call with start 5 s.
 - The model chosen for the app: `ggml-org/e5-small-v2-Q8_0-GGUF` (MIT, published by the llama.cpp project; file `e5-small-v2-q8_0.gguf`, SHA-256 `afdfb5c342d2efc2a051c426dd1d00913495d5f2bbceaea100d2f3892aa31cbc`), English only. A multilingual model (Persian) is left for later: no conversion of `multilingual-e5-small` by its authors or by the llama.cpp project exists (2026-12-13).
@@ -137,6 +137,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
 - 0.10.1 (2026-12-22): the suggestion is the same with and without a graphics card (before: LFM2.5-1.2B without one), and smaller models follow by size alone.
 - 0.10.2 (2026-12-22): a model that was stopped on purpose is not started again by a late question.
+- 0.10.3 (2026-12-23): `embed`: a text of more tokens than the model reads is cut to what it reads; before, the whole call failed (`runtime_failed`).
 - 0.8.0 (2026-12-13): servers (`add_server`, `remove_server`, `server_models`, `set_server_models`), `choose.runs` and `choose.routes`, `Models.{servers, runs, routes}`; `route.decided` says `remote`; keys in the key store (C3).
 - 0.7.0 (2026-12-13): `embed` and `embedder` (embedding model on its own server, on the processor).
 - 0.6.0 (2026-12-11): `choose.use_gpu` and `Models.use_gpu` (graphics card on or off); `Status.place` and `Status.need`. Layers are forced onto the card only when the whole model fits the free memory measured; otherwise llama.cpp fits what it can.
