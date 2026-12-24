@@ -77,6 +77,7 @@ const en = {
   "map.n_links": "{n} connections",
   "map.read_missing_one": "Read 1 more paper",
   "map.read_missing": "Read {n} more papers",
+  "map.reading": "Reading papers for the map: {n} of {m}",
   "map.empty": "None of these papers has been read for connections yet. Read them to place them on the map.",
   "map.find": "Find a paper",
   "map.links": "Links shown",
