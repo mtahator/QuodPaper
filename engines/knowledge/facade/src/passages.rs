@@ -52,6 +52,9 @@ pub(crate) struct Store {
     kept: RwLock<HashMap<String, Kept>>,
     /// What the abbreviations of each paper stand for, once found.
     meanings: RwLock<HashMap<String, Arc<KeptMeanings>>>,
+    /// Which written-out forms stand in each paper, as far as it was asked: reading every paper
+    /// again for each search takes a second in a large library.
+    said: RwLock<HashMap<String, HashMap<String, bool>>>,
 }
 
 fn io(e: impl std::fmt::Display) -> CommandError {
@@ -104,6 +107,7 @@ impl Store {
             vectors: RwLock::new(vectors),
             kept: RwLock::new(kept),
             meanings: RwLock::default(),
+            said: RwLock::default(),
         })
     }
 
@@ -127,7 +131,10 @@ impl Store {
             .map_err(io)?;
             std::fs::write(vd.join(format!("{p}.f16")), bytes).map_err(io)?;
         }
-        self.kept.write().insert(p, k);
+        // Both at once: what is read of the old text is never kept for the new one.
+        let mut kept = self.kept.write();
+        self.said.write().remove(&p);
+        kept.insert(p, k);
         Ok(())
     }
 
@@ -175,6 +182,26 @@ impl Store {
         let of = Arc::new(of);
         self.meanings.write().insert(paper.to_string(), of.clone());
         Some(of)
+    }
+
+    /// Which of the written-out forms stand in an indexed paper: looked for once, then known.
+    pub(crate) fn says(&self, paper: &str, longs: &[String]) -> Vec<bool> {
+        let known = |said: &HashMap<String, HashMap<String, bool>>| -> Option<Vec<bool>> {
+            let of = said.get(paper)?;
+            longs.iter().map(|l| of.get(l).copied()).collect()
+        };
+        if let Some(all) = known(&self.said.read()) {
+            return all;
+        }
+        let kept = self.kept.read();
+        let Some(k) = kept.get(paper) else {
+            return vec![false; longs.len()];
+        };
+        let all = meanings::said_in(&k.passages, longs);
+        let mut said = self.said.write();
+        let of = said.entry(paper.to_string()).or_default();
+        of.extend(longs.iter().cloned().zip(all.iter().copied()));
+        all
     }
 
     /// Those of every paper of the index.
@@ -712,10 +739,10 @@ mod tests {
             "We use a rotating shear apparatus (RSA) and a folded tube heater (FTH).",
             "The RSA and the FTH are old. A rotating shear apparatus is large, a folded tube heater is not.",
         ];
-        for (paper, text) in ids.iter().zip(texts) {
+        let keep = |paper: PaperId, text: &str| {
             let passage = Passage {
                 id: format!("{paper}/0"),
-                paper: *paper,
+                paper,
                 n: 0,
                 section: "s1".into(),
                 section_title: String::new(),
@@ -726,7 +753,7 @@ mod tests {
                 quads: vec![],
             };
             let info = IndexInfo {
-                paper: *paper,
+                paper,
                 passages: 1,
                 vectors: 0,
                 chunker: CHUNKER,
@@ -735,18 +762,27 @@ mod tests {
             };
             let kept = Kept {
                 chunker: CHUNKER,
-                file: "f".into(),
+                file: text.into(),
                 info,
                 passages: vec![passage],
             };
             st.keep(kept, None).unwrap();
+        };
+        for (paper, text) in ids.iter().zip(texts) {
+            keep(*paper, text);
         }
-        let of = |asked: Option<&[String]>| -> Vec<String> {
-            let all = Knowledge::meanings_in(&st, &ids[1].to_string(), asked);
+        let of = |asked: &[&str]| -> Vec<String> {
+            let asked: Vec<String> = asked.iter().map(ToString::to_string).collect();
+            let elsewhere = meanings::defined(&st, &asked);
+            let all = Knowledge::meanings_in(&st, &ids[1].to_string(), &elsewhere);
             all.into_iter().map(|m| m.short).collect()
         };
-        assert_eq!(of(None), ["FTH", "RSA"]);
-        assert_eq!(of(Some(&["RSA".into()])), ["RSA"]);
-        assert_eq!(of(Some(&["XYZ".into()])), [""; 0]);
+        assert_eq!(of(&["FTH", "RSA"]), ["FTH", "RSA"]);
+        assert_eq!(of(&["RSA"]), ["RSA"]);
+        assert_eq!(of(&["XYZ"]), [""; 0]);
+        // Asked again it is known, until the paper has another text.
+        assert_eq!(of(&["RSA"]), ["RSA"]);
+        keep(ids[1], "The RSA is old, and nothing tells what it is.");
+        assert_eq!(of(&["RSA"]), [""; 0]);
     }
 }

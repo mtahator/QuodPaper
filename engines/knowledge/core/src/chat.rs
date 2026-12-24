@@ -299,6 +299,9 @@ pub fn without_closing_refusal(answer: &str) -> String {
     answer.to_string()
 }
 
+/// Words that say whether the papers tell something.
+const TOLD: [&str; 5] = ["given", "provided", "specified", "mentioned", "reported"];
+
 /// Whether the last sentence concludes that the answer is not in the papers, and says nothing else.
 fn concludes_not(low: &str) -> bool {
     let last = low.trim().lines().last().unwrap_or_default();
@@ -306,8 +309,8 @@ fn concludes_not(low: &str) -> bool {
         let s = s.trim_start_matches(['-', '*', ' ']);
         let starts = ["therefore", "thus", "so ", "hence"];
         let said_not = s
-            .split_once(" not ")
-            .is_some_and(|(before, after)| one_clause(before) && is_left_out(after));
+            .match_indices(" not ")
+            .any(|(at, not)| !answers_first(&s[..at]) && is_left_out(&s[at + not.len()..]));
         // One that gives a value answers something.
         starts.iter().any(|w| s.starts_with(w))
             && said_not
@@ -315,28 +318,88 @@ fn concludes_not(low: &str) -> bool {
     })
 }
 
-/// Whether what stands before "not" is one statement: "FNO is the best; the time is" is two.
-fn one_clause(before: &str) -> bool {
-    let verbs = before
-        .split_whitespace()
-        .filter(|w| matches!(*w, "is" | "are" | "was" | "were"));
-    !before.contains(';') && verbs.count() < 2
+/// Whether what stands before "not" holds a statement of its own: "FNO has the lowest error, but
+/// the time is" does; "the optimizer is discussed but" and "while the paper describes it, the
+/// rate is" do not.
+fn answers_first(before: &str) -> bool {
+    const VERBS: [&str; 6] = ["is", "are", "was", "were", "has", "have"];
+    let joined = [
+        ";",
+        " but ",
+        ", while ",
+        ", whereas ",
+        ", although ",
+        ", though ",
+        " and the ",
+        " and its ",
+        " and their ",
+    ];
+    joined.iter().any(|j| {
+        before.match_indices(j).any(|(at, _)| {
+            let head: Vec<&str> = before[..at].split_whitespace().collect();
+            let rest: Vec<&str> = before[at + j.len()..].split_whitespace().collect();
+            // "It is not given" still speaks of the same thing.
+            let new = rest
+                .first()
+                .is_some_and(|w| !["it", "this", "that", "they"].contains(w));
+            // "The size and the rate are" is one statement about two things.
+            let one = j.starts_with(" and")
+                && !rest.last().is_some_and(|w| ["is", "was"].contains(w))
+                && !head.iter().any(|w| VERBS.contains(w));
+            head.len() >= 3 && new && !one
+        })
+    })
 }
 
-/// "provided in the data", "explicitly given": left out of the papers. "given any labelled data"
-/// tells of the thing itself.
+/// Whether what stands after "not" says that the papers leave it out: "provided in the data",
+/// "explicitly given", "mentioned at all". "Given any labelled data", "provided by hand" and
+/// "specified in advance but learned" tell of the thing itself.
 fn is_left_out(after_not: &str) -> bool {
     let words: Vec<&str> = after_not
         .split_whitespace()
         .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
         .filter(|w| !w.is_empty())
         .collect();
-    let said = ["given", "provided", "specified", "mentioned", "reported"];
-    let Some(at) = words.iter().take(2).position(|w| said.contains(w)) else {
+    let Some(at) = words.iter().take(2).position(|w| TOLD.contains(w)) else {
         return false;
     };
-    let goes_on = ["in", "by", "for", "here", "anywhere", "explicitly", "or"];
-    words.get(at + 1).is_none_or(|w| goes_on.contains(w))
+    let rest = &words[at + 1..];
+    if rest.contains(&"but") {
+        return false;
+    }
+    let sources = [
+        "paper", "papers", "data", "text", "table", "tables", "figure", "figures", "passages",
+        "section", "sections", "detail",
+    ];
+    let next = rest.get(1).copied().unwrap_or_default();
+    match rest.first().copied() {
+        None => true,
+        Some("or" | "and") => TOLD.contains(&next),
+        Some("at") => next == "all",
+        Some("by") => rest
+            .iter()
+            .any(|w| ["author", "authors", "study"].contains(w) || sources.contains(w)),
+        // "Not provided for training" is what it is for, not where it is missing.
+        Some("for") => !next.ends_with("ing"),
+        Some("in" | "on" | "within" | "from" | "inside" | "throughout") => {
+            [
+                "the", "this", "these", "that", "any", "either", "our", "its",
+            ]
+            .contains(&next)
+                || sources.contains(&next)
+        }
+        Some(w) => [
+            "here",
+            "anywhere",
+            "explicitly",
+            "directly",
+            "because",
+            "since",
+            "as",
+            "so",
+        ]
+        .contains(&w),
+    }
 }
 
 /// Words of a sentence that compares two values.
@@ -417,6 +480,56 @@ mod tests {
         );
     }
 
+    /// An answer of two lines whose second concludes this.
+    fn concluded(last: &str) -> String {
+        format!(
+            "- PINN reaches a low error on Burgers' equation with the setting of the first table [1].\n- {last}"
+        )
+    }
+
+    #[test]
+    fn a_conclusion_that_answers_is_no_refusal() {
+        for last in [
+            // It tells of the thing itself.
+            "Thus, the network is not given any labelled data [1].",
+            "Thus, the network is not provided with labelled data [1].",
+            "Thus, the labels are not provided by hand but come from the solver [1].",
+            "Thus, labels are not provided for training [1].",
+            "Hence, the boundary values are not specified in advance but learned [1].",
+            "Therefore, the pressure is not given explicitly but follows from the velocity [1].",
+            // It answers, and adds what is not reported.
+            "Therefore, FNO is the more accurate; the training time is not reported.",
+            "Therefore, FNO is the more accurate and the training time is not reported.",
+            "Therefore, FNO has the lowest error, but the training time is not reported.",
+            "Therefore, FNO has the lowest error, while its training time is not reported.",
+            "Thus, FNO performs best and the training time is not reported.",
+        ] {
+            assert!(!refuses(&concluded(last)), "{last}");
+        }
+    }
+
+    #[test]
+    fn a_conclusion_that_it_is_left_out_is_a_refusal() {
+        for last in [
+            "Therefore, the batch size is not reported.",
+            "Therefore, the batch size and the learning rate are not reported.",
+            "Therefore, the error of a Vision Transformer is not provided in the data.",
+            "Therefore, the error is not given for the cylinder.",
+            "Thus, the optimizer is not mentioned within the provided text.",
+            "Thus, the optimizer is not mentioned at all.",
+            "Thus, the optimizer is discussed but not specified.",
+            "Thus, while the paper describes the network, the learning rate is not given.",
+            "Therefore, the price is not specified on these pages.",
+            "Therefore, the price is not given or mentioned anywhere.",
+            "Therefore, the number of GPUs that were bought is not given.",
+            "Therefore, what the costs are is not reported in the paper.",
+            "So the learning rate is not explicitly given.",
+            "Hence it is not provided by the authors.",
+        ] {
+            assert!(refuses(&concluded(last)), "{last}");
+        }
+    }
+
     #[test]
     fn only_an_answer_that_is_a_refusal_refuses() {
         assert!(refuses("The paper does not say."));
@@ -435,14 +548,6 @@ mod tests {
             "- {} [8]\n\nNo such model is described, so the answer must be: The paper does not say.",
             "Physics-informed networks are used for the thermal model of the building".repeat(3)
         )));
-        // A conclusion about the thing asked, or one that also answers, is an answer.
-        for answer in [
-            "- The solver learns from the equation alone [1].\n- It reaches an error of 0.0155 on Burgers [2].\n- Thus, the network is not given any labelled data [1].",
-            "- PINN reaches 0.0155 on Burgers [1].\n- FNO reaches 0.0089 [2].\n- Therefore, FNO is the more accurate; the training time is not reported.",
-            "- PINN reaches 0.0155 on Burgers [1].\n- FNO reaches 0.0089 [2].\n- Therefore, FNO is the more accurate and the training time is not reported.",
-        ] {
-            assert!(!refuses(answer), "{answer}");
-        }
         assert!(!refuses(
             "The study assesses how forest biomass supply affects forest carbon and ecosystem services [1]. \
              It finds that plantations can grow without losing natural forest [2]. The paper does not say how costs are split."
