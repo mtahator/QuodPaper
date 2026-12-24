@@ -231,6 +231,7 @@ jobs:
         run: pnpm --filter @quodpaper/reader-host tauri build --features test-port --bundles app
       - name: end-to-end (reading, pages, selection, annotations, macOS)
         run: |
+          swift .github/scripts/screen.swift
           app=target/release/bundle/macos/QuodPaper.app/Contents/MacOS/quodpaper-reader failed=""
           export EP_KEYSTORE=memory
           for s in reader pages selection annotations; do

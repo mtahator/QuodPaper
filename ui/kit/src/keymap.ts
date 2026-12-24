@@ -59,12 +59,28 @@ export function fieldKeeps(e: KeyLike): boolean {
   return !(primary(e) || e.altKey) || TEXT_KEYS.has(chord(e));
 }
 
+/** Home and End in a text field on a Mac, where they would scroll what is around the field to its
+ *  start or end: a comment being typed would lose its place in the paper. They move the caret in its
+ *  line, as on the other systems. */
+export function caretKey(e: KeyLike, mac = IS_MAC): ["extend" | "move", "backward" | "forward"] | null {
+  if (!mac || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "Home" && e.key !== "End")) return null;
+  return [e.shiftKey ? "extend" : "move", e.key === "Home" ? "backward" : "forward"];
+}
+
 /** Install the global listener once. */
 export function installKeymap(target: Window = window): void {
   target.addEventListener("keydown", (e) => {
     // A focused editor or control that handled the key keeps it.
     if (e.defaultPrevented) return;
-    if (isTextField(e.target as HTMLElement | null) && fieldKeeps(e)) return;
+    if (isTextField(e.target as HTMLElement | null) && fieldKeeps(e)) {
+      const field = e.target as HTMLInputElement;
+      const caret = caretKey(e);
+      // (A slider or a list has no caret: its Home and End are its own.)
+      if (!caret || (typeof field.selectionStart !== "number" && !field.isContentEditable)) return;
+      e.preventDefault();
+      target.getSelection()?.modify(...caret, "lineboundary");
+      return;
+    }
     const action = bindings.get(chord(e));
     if (action) {
       e.preventDefault();

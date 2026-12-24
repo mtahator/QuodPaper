@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chord, primary } from "../src/keymap.ts";
+import { caretKey, chord, primary } from "../src/keymap.ts";
 import { keyParts, keysHere, shortcut, wording } from "../src/platform.ts";
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -31,6 +31,14 @@ test("Cmd is the shortcut key on a Mac, and Ctrl is not", () => {
   assert.equal(primary(key("a", { ctrlKey: true }), true), false);
   assert.equal(chord(key("Tab", { ctrlKey: true }), true), chord("Ctrl+Tab"));
   assert.equal(chord(key("e", { ctrlKey: true }), false), chord("Ctrl+E"));
+});
+
+test("Home and End move the caret on a Mac, where they would scroll the page", () => {
+  assert.deepEqual(caretKey(key("Home"), true), ["move", "backward"]);
+  assert.deepEqual(caretKey(key("End", { shiftKey: true }), true), ["extend", "forward"]);
+  assert.equal(caretKey(key("End", { metaKey: true }), true), null);
+  assert.equal(caretKey(key("a"), true), null);
+  assert.equal(caretKey(key("Home"), false), null);
 });
 
 test("texts name this system's keys, and a Mac has no graphics card", () => {
