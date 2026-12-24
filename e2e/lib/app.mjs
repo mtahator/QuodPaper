@@ -1,10 +1,16 @@
 // The app under test as a process: start it with a private data folder and a DevTools port, speak
-// the DevTools protocol to its page, and end it in every case.
+// the DevTools protocol to its page, and end it in every case. On a Mac the app's test port stands in
+// for DevTools (webkit.mjs).
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+
+import { connectWebKit } from "./webkit.mjs";
+
+/** Whether the suites run on a Mac: its shortcut key is Cmd. */
+export const MAC = process.platform === "darwin";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,7 +54,7 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
   const models = shared ? { EP_MODELS_DIR: ownModels(shared, data) } : {};
   const app = spawn(exe, args, {
     // Absolute: the web view takes a relative folder from the program's place, where no test clears it.
-    env: { ...process.env, ...models, EP_DATA_DIR: resolve(data), WEBVIEW2_USER_DATA_FOLDER: resolve(webview), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${browserArgs}`.trim() },
+    env: { ...process.env, ...models, EP_DATA_DIR: resolve(data), EP_TEST_PORT: String(port), WEBVIEW2_USER_DATA_FOLDER: resolve(webview), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${browserArgs}`.trim() },
     stdio: "ignore",
   });
   children.add(app);
@@ -59,16 +65,21 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
     // A program that cannot be started has no pid, and says why a moment later.
     if (app.pid === undefined && !failed) await new Promise((r) => app.once("error", r));
     let target;
+    let webkit;
     // A first start on a busy computer takes its time; an app that ended is seen at once.
     const until = Date.now() + 60_000;
-    while (!target && Date.now() < until) {
+    while (!target && !webkit && Date.now() < until) {
       if (failed) throw new Error(`the app did not start: ${failed.message}`);
       if (gone(app)) throw new Error(`the app ended before it showed a page (exit ${app.exitCode ?? app.signalCode})`);
-      try {
-        target = (await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) })).json()).find((t) => t.type === "page");
-      } catch {}
-      if (!target) await sleep(50);
+      if (MAC) webkit = await connectWebKit(port, onEvent);
+      else {
+        try {
+          target = (await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) })).json()).find((t) => t.type === "page");
+        } catch {}
+      }
+      if (!target && !webkit) await sleep(50);
     }
+    if (webkit) return { app, send: webkit, mac: true, close: () => end(app) };
     if (!target) throw new Error("no DevTools page");
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((open, refused) => {
@@ -90,7 +101,7 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
       for (const answer of pending.values()) answer(dropped);
       pending.clear();
     });
-    const send = (method, params = {}) =>
+    send = (method, params = {}) =>
       new Promise((r) => {
         if (ws.readyState !== WebSocket.OPEN) return r(dropped);
         const i = ++id;
