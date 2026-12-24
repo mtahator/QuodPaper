@@ -3,14 +3,15 @@
 #   bash .github/scripts/check-dmg.sh target/release/bundle/dmg/*.dmg fixtures/documents/product-manual.pdf
 # Leaves the app in $INSTALL_TO (a new temporary folder without it).
 set -euo pipefail
+trap 'echo "check-dmg: failed at line $LINENO: $BASH_COMMAND"' ERR
 dmg=$1 pdf=$2
 to=${INSTALL_TO:-$(mktemp -d)}
 app="$to/QuodPaper.app"
 
 echo "== the image opens, and offers the Applications folder"
-hdiutil verify -quiet "$dmg"
+hdiutil verify "$dmg" 2>&1 | tail -1
 image=$(mktemp -d)
-hdiutil attach -quiet -nobrowse -readonly -mountpoint "$image" "$dmg"
+hdiutil attach -nobrowse -readonly -mountpoint "$image" "$dmg"
 trap 'hdiutil detach -quiet "$image" || true' EXIT
 [ "$(readlink "$image/Applications")" = /Applications ]
 mkdir -p "$to"
