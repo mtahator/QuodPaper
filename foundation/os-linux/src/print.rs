@@ -163,6 +163,6 @@ mod tests {
     #[test]
     fn the_dialogs_ranges_are_pages() {
         assert_eq!(pages_of([(0, 1), (4, 4), (1, 2)].into_iter()), [1, 2, 5, 3]);
-        assert!(pages_of([(3, 2)].into_iter()).is_empty());
+        assert_eq!(pages_of([(3, 2)].into_iter()), [] as [u32; 0]);
     }
 }

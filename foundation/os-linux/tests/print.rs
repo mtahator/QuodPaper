@@ -1,5 +1,11 @@
 //! The print dialog on a real screen (CI: `xvfb-run`): "Print to File" stands for a printer. It runs on
 //! the main thread, as GTK asks, so it is a program of its own.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines
+)]
 
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
@@ -69,7 +75,7 @@ fn main() {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|w| w.downcast::<gtk::Dialog>().ok())
-            .filter(|d| d.type_().name() == "GtkPrintUnixDialog")
+            .filter(|d| ObjectExt::type_(d).name() == "GtkPrintUnixDialog")
             .collect()
     };
 

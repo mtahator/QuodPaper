@@ -29,5 +29,17 @@ name = "print"
 harness = false
 required-features = ["print"]
 
-[lints]
-workspace = true
+# Boundary crate: `unsafe` is denied (not forbidden) so that each system call can be allowed one
+# item at a time, with a SAFETY comment. Everything else matches the workspace lints.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
