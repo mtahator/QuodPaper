@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "ep-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ep-bus",
@@ -1400,7 +1400,7 @@ dependencies = [
 
 [[package]]
 name = "ep-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "ep-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ep-app",
@@ -1945,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "ep-reader"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ep-app",
