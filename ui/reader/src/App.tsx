@@ -56,7 +56,8 @@ import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
-import { Settings } from "./shell/Settings";
+import { Settings, setSettingsPage } from "./shell/Settings";
+import { modelChoices } from "./shell/model-choice";
 import { Setup, setupDone } from "./shell/Setup";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
@@ -576,7 +577,11 @@ export function App(): JSX.Element {
         ...(s?.waiting === "battery" ? [{ label: t("brain.anyway"), icon: "sparkles" as const, run: () => void makeDigests({ full: true, papers: [...digests().values()].filter((d) => !d.ready && !d.problem).map((d) => d.paper) }).catch(report) }] : []),
         { label: s?.running ? t("brain.pause") : t("summary.go_on"), icon: "brain", run: () => void (s?.running ? stopDigests() : setUnderstandOn(true)) },
         { label: t("ask.title"), icon: "sparkles", run: () => (setAskOpen(true), setShowLibrary(true)) },
-        { label: t("settings.title"), icon: "settings", run: () => setSettings(true) },
+        // Which model reads the papers, as in the chat: what is being read goes on with it at once.
+        { separator: true },
+        { heading: t("brain.model") },
+        ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
+        { label: t("chat.model_settings"), icon: "settings", run: () => (setSettingsPage("llm"), setSettings(true)) },
       ],
       at,
     );

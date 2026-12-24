@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.11.0     Stability: experimental      Tier: T1
+Version: 0.11.1     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -24,7 +24,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.unload` | `null` → `Status` (stops the runtime, frees the GPU) | read |
 
 `LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, stream?: { id } }`
-- `background` answers (digests) wait for what a person asked. One that is being written gives way at once and is begun again afterwards.
+- `background` answers (digests) wait for what a person asked. One that is being written gives way at once and is begun again afterwards. The same when the person sends its kind of work to another model, or puts another local model first: it is begun again there, also while the model still reads the question.
 - `task` names the job (`explain.draft`, `explain.check`, …); routing and model profiles key on it.
 - `data` is the source text (paper passages). It is always sent as a separate, labelled data section after the instructions, **never** concatenated into a system or user instruction.
 - `prefill` is the start of the answer; the model continues it, and the response includes it.
@@ -88,9 +88,9 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
   - `local` (default): every task runs on the local model; no server is asked.
-  - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded.
+  - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded (nor in `hybrid` when every kind of work has a server; `local_only` text starts it when it is needed).
   - `hybrid`: each kind of work goes where its route says; by default `chat` and `reading` go to the first server model and `explain`, `links`, `digest`, `notes`, `sorting`, `translate` stay local.
-  - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`).
+  - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`, `tool.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`, `connections`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`).
   - *Add a server* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`), switching *Local only* to *Hybrid*. A model name need not be listed by the server (OpenRouter and others list hundreds).
   - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
@@ -133,6 +133,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.11.1 (2026-12-24): background work begun on one model goes on where the person now sends it, at once; the local model leaves the memory when no kind of work goes to it. `connections` and `tool.*` follow the rows `digest` and `chat`; before, they had none and stayed local in `hybrid`.
 - 0.11.0 (2026-12-23): `check_server_model` and `Server.checks`: a model of a server is checked once, when it is set up; settings it does not take are not sent to it. A busy server is asked again.
 - 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.
 - 0.10.1 (2026-12-22): the suggestion is the same with and without a graphics card (before: LFM2.5-1.2B without one), and smaller models follow by size alone.

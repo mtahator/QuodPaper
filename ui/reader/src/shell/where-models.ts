@@ -50,14 +50,14 @@ export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Recor
 }
 
 /**
- * The choice that makes `to` (a server's model, or `local`) answer the chat, and leaves every
- * other kind of work where it goes now: picking a model in the chat moves the chat alone.
+ * The choice that makes `to` (a server's model, or `local`) do this kind of work, and leaves every
+ * other kind where it goes now: picking a model in the chat moves the chat alone.
  */
-export function chatWith(to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): { runs: LlmRuns; routes: Record<string, string> } {
+export function kindWith(kind: Kind, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): { runs: LlmRuns; routes: Record<string, string> } {
   const next: LlmRuns = to === "local" ? (runs === "api" ? "hybrid" : runs) : runs === "local" ? "hybrid" : runs;
   let out = { ...routes };
   if (next !== runs) for (const k of KINDS) out = withRoute(k, routeOf(k, runs, routes, servers), next, out, servers);
-  return { runs: next, routes: withRoute("chat", to, next, out, servers) };
+  return { runs: next, routes: withRoute(kind, to, next, out, servers) };
 }
 
 /** A model named in *Add a server*, with the kinds of work it is to do. */

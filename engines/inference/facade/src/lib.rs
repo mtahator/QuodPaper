@@ -472,6 +472,7 @@ impl Inference {
             }
         }
         let reorder = i.order.is_some();
+        let rerouted = i.runs.is_some() || i.routes.is_some();
         self.change(|choices| {
             if let Some(order) = i.order {
                 let mut seen = HashSet::new();
@@ -507,9 +508,21 @@ impl Inference {
             self.out.lock().clear();
             *self.looked.lock() = None;
         }
-        // The new first choice is made ready when nobody is waiting for an answer.
+        // The new first choice is made ready when nobody is waiting for an answer. When every kind
+        // of work now goes to a server, the local model leaves the memory instead.
         let running = self.sidecar.read().is_some();
-        if self.fixed.is_none() && (running || moved || !self.choices.read().on_demand) {
+        if !self.local_has_work() {
+            if self.fixed.is_none() && running && rerouted {
+                let (me, cx) = (self.clone(), cx.clone());
+                tokio::spawn(async move {
+                    if let Ok(_turn) = me.take_turn(&cx, true).await
+                        && !me.local_has_work()
+                    {
+                        me.unload(&cx).await;
+                    }
+                });
+            }
+        } else if self.fixed.is_none() && (running || moved || !self.choices.read().on_demand) {
             let (me, cx) = (self.clone(), cx.clone());
             tokio::spawn(async move {
                 if let Ok(_turn) = me.take_turn(&cx, true).await {
@@ -604,7 +617,8 @@ impl Inference {
                 "no language model found; choose the folder that has one in Settings",
             ));
         };
-        *self.looked.lock() = Some(Instant::now());
+        // The person has just changed the order (nothing was looked at since).
+        let chosen = self.looked.lock().replace(Instant::now()).is_none();
         let current = self.sidecar.read().clone();
         let current = match current {
             Some(s) if s.is_running().await => Some(s),
@@ -621,7 +635,8 @@ impl Inference {
         } else {
             self.out.lock().keys().cloned().collect()
         };
-        // A second choice that runs is only given up when the first one fits in its place.
+        // A second choice that runs is only given up when the first one fits in its place. When the
+        // memory is not known (no graphics card), what the person has just chosen is started.
         if let Some(s) = &current
             && model.is_none()
             && s.config().mmproj.is_none()
@@ -629,7 +644,7 @@ impl Inference {
         {
             let free = self.measure(&exe).await.map(|(m, _)| m.free);
             let room = free.map(|f| f + select::need(&order[at], s.config().context));
-            let better = room.is_some_and(|room| {
+            let better = room.map_or(chosen, |room| {
                 order[..at].iter().any(|m| {
                     !skip.contains(&m.id) && select::need(m, select::SHORT_CONTEXT) <= room
                 })
@@ -817,9 +832,14 @@ impl Inference {
         }
     }
 
+    /// The local model the person wants first.
+    fn first_choice(&self) -> Option<String> {
+        self.choices.read().order.first().cloned()
+    }
+
     /// Make a model ready, when the user wants one kept (called when the app starts).
     pub async fn keep_ready(self: &Arc<Self>, cx: &Cx) {
-        if self.fixed.is_some() || self.choices.read().on_demand {
+        if self.fixed.is_some() || self.choices.read().on_demand || !self.local_has_work() {
             return;
         }
         if let Ok(_turn) = self.take_turn(cx, true).await
@@ -966,7 +986,8 @@ impl Inference {
                 message: "no messages".into(),
             });
         }
-        // A background answer gives way when a person asks, and is begun again afterwards.
+        // A background answer gives way when a person asks or sends its work to another model, and
+        // is begun again afterwards.
         loop {
             while req.background && self.looking.load(std::sync::atomic::Ordering::SeqCst) > 0 {
                 tokio::select! {
@@ -990,7 +1011,9 @@ impl Inference {
         cx: &Cx,
         req: &LlmRequest,
     ) -> Result<LlmResponse, CommandError> {
-        let served = self.served(req);
+        let to = self.goes_to(req);
+        let wanted = self.first_choice();
+        let served = self.served(req, to.as_deref());
         let remote = served.is_some();
         let (backend, why) = match served {
             Some(b) => b,
@@ -1037,7 +1060,12 @@ impl Inference {
         let background = req.background;
         let cancelled = || {
             let person = self.people.load(std::sync::atomic::Ordering::SeqCst) > 0;
-            cancel.is_cancelled() || (background && person)
+            // The person chose another model for this work: it is begun again there.
+            let elsewhere = || {
+                let now = self.goes_to(req);
+                now != to || (now.is_none() && self.first_choice() != wanted)
+            };
+            cancel.is_cancelled() || (background && (person || elsewhere()))
         };
         let attempts = if req.schema.is_some() { 2 } else { 1 };
         let mut last_err = String::new();
