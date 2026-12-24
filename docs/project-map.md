@@ -215,6 +215,8 @@ practice: file setting
 - Page models: `engines/document/facade/src/models.rs` (`group_of`; the host downloads and removes a whole group, pinned by SHA-256).
 - Layout (Egret-medium) and LaTeX-OCR are optional: asked by the first-run setup, changed in Settings.
 - Every download uses the one `curl` of `hosts/reader/src-tauri/src/curl.rs`; when it is missing the app says how to install it.
+- Downloads can be stopped, continued and deleted: `hosts/reader/src-tauri/src/downloads.rs`, `ui/reader/src/downloads/` (`docs/design/first-run-setup.md`, Downloads).
+- best: a stopped download goes on from what is there, and only models in the app's own folder are deleted — `test:an_unfinished_model_is_found_with_what_is_here` `test:only_models_in_the_apps_own_folder_are_deleted`
 - best: downloads use this system's curl, and a missing one is explained — `test:downloads_use_this_system_s_curl` `test:a_missing_curl_says_how_to_get_it`
 - Language models: #inference.
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`

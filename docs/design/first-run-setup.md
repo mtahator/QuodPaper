@@ -67,6 +67,22 @@ The dialog reads only from existing commands (`inference.add_server`, `inference
 memory and the graphics card, asked of the llama.cpp build), `fetch_llm` (one offered model, with
 the same checked download as the page models) and `fetch_llm_url` (a link of the user's own).
 
+## Downloads
+
+Every model download, a page model or a language model, is in one list: how far it is, *Stop*,
+*Continue* and *Delete*. The list is in the last step of the setup, in Settings (Language model, and
+Page understanding) and behind the download in the status line.
+
+- One download runs at a time; the others wait and can be stopped too.
+- *Stop* keeps what is there (a `.part` file) and *Continue* goes on from it, also after the app was
+  closed. Closing the app stops a download. None begins again by itself.
+- *Delete* removes what an unfinished download left.
+- A language model in the app's own `models/llm` folder can be deleted in Settings, after a question
+  that says how much space it frees. Models in other folders are the person's and have no such button.
+
+The host commands are `stop_download`, `discard_download`, `unfinished_downloads` and `remove_llm`
+(`hosts/reader/src-tauri/src/downloads.rs`); the queue is `ui/reader/src/downloads/queue.ts`.
+
 ## Small models
 
 A model small enough for a personal computer can get difficult ideas wrong. The app says so once,

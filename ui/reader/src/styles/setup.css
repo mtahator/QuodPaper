@@ -406,6 +406,16 @@
   background: var(--accent);
   transition: inline-size 400ms var(--ease);
 }
+.setup-job[data-state="stopped"] .setup-bar span,
+.setup-job[data-state="waiting"] .setup-bar span {
+  background: var(--fg-muted);
+}
+.download-name {
+  overflow-wrap: anywhere;
+}
+.download-actions {
+  margin-top: var(--space-2);
+}
 .setup-job[data-state="failed"] .setup-bar span {
   background: var(--danger);
 }

@@ -501,7 +501,8 @@ impl Scholar {
     }
 
     /// Papers related to a work: OpenAlex's related works, else Semantic Scholar's
-    /// recommendations.
+    /// recommendations, else papers on the subject its title names (a web page or a report is in
+    /// no source, and still has papers about the same thing).
     ///
     /// # Errors
     /// Every source failed.
@@ -520,7 +521,12 @@ impl Scholar {
                             .get(ScholarName::OpenAlex, &url::openalex_ids(&ids))
                             .await
                         {
-                            Ok(b) => return Ok(parse::openalex_list(&json(b))),
+                            Ok(b) => {
+                                let l = parse::openalex_list(&json(b));
+                                if !l.is_empty() {
+                                    return Ok(l);
+                                }
+                            }
                             Err(e) => err = Some(e),
                         }
                     }
@@ -534,12 +540,43 @@ impl Scholar {
                 .get(ScholarName::SemanticScholar, &url::s2_related(&id, n))
                 .await
             {
-                Ok(b) => return Ok(parse::s2_list(&json(b))),
+                Ok(b) => {
+                    let l = parse::s2_list(&json(b));
+                    if !l.is_empty() {
+                        return Ok(l);
+                    }
+                }
+                Err(e) => err = Some(e),
+            }
+        }
+        let words = subject(&w.title);
+        if !words.is_empty() {
+            match self.search(&words, &[], n + 1).await {
+                Ok(mut l) => {
+                    l.retain(|x| !parse::same_work(&w.title, None, x));
+                    l.truncate(n as usize);
+                    return Ok(l);
+                }
                 Err(e) => err = Some(e),
             }
         }
         err.map_or(Ok(vec![]), Err)
     }
+}
+
+/// The words of a title that name its subject, at most ten; none when fewer than two do.
+fn subject(title: &str) -> String {
+    let words: Vec<&str> = title
+        .split_whitespace()
+        .filter(|w| !w.contains("://"))
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty() && !ep_text::words::is_stop(&w.to_lowercase()))
+        .take(10)
+        .collect();
+    if words.len() < 2 {
+        return String::new();
+    }
+    words.join(" ")
 }
 
 fn fits(title: &str, author: Option<&str>, year: Option<u32>, w: &Work) -> bool {

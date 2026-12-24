@@ -11,7 +11,10 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
-import { addTextLayer, canAddTextLayer, download, fetchModel, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
+import { DownloadsDialog } from "./downloads/Downloads";
+import { type Download, percent } from "./downloads/queue";
+import { downloads, downloadsOpen, fetchModel, onPageModelReady, setDownloadsOpen } from "./downloads/state";
+import { addTextLayer, canAddTextLayer, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
 import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
@@ -524,6 +527,8 @@ export function App(): JSX.Element {
   const prepareAll = (): void => {
     for (const pane of session.panes) for (const tab of pane.tabs) void prepare(tab.paper.file, [status[tab.id]?.page ?? 1]);
   };
+  onPageModelReady(prepareAll);
+  const downloading = (): Download | undefined => downloads().find((d) => d.state === "running");
 
   // Ctrl+P is the Reader's print (the paper), never the browser's print of the interface.
   onMount(() => {
@@ -1081,21 +1086,19 @@ export function App(): JSX.Element {
             <Show when={note()}>
               <StatusItem icon="check">{note()}</StatusItem>
             </Show>
-            <Show when={download()}>
+            <Show when={downloading()}>
               {(d) => (
-                <Show
-                  when={!d().error}
-                  fallback={
-                    <StatusItem icon="circle-alert" tone="danger" label={t("intel.model_failed")} onClick={() => setModelDialog(true)}>
-                      {t("intel.model_failed")}
-                    </StatusItem>
-                  }
-                >
-                  <StatusItem icon="cpu">{t("intel.downloading", { percent: d().total ? Math.round((100 * d().received) / d().total) : 0 })}</StatusItem>
-                </Show>
+                <StatusItem icon="file-down" label={t("downloads.open")} onClick={() => setDownloadsOpen(true)}>
+                  {t("downloads.status", { name: d().label, percent: percent(d()) })}
+                </StatusItem>
               )}
             </Show>
-            <Show when={reading() && !download() && layoutModel() && !layoutModel()?.present}>
+            <Show when={!downloading() && downloads().find((d) => d.state === "failed")}>
+              <StatusItem icon="circle-alert" tone="danger" label={t("downloads.open")} onClick={() => setDownloadsOpen(true)}>
+                {t("downloads.failed")}
+              </StatusItem>
+            </Show>
+            <Show when={reading() && !downloads().some((d) => d.id === "egret-medium" && d.state !== "done") && layoutModel() && !layoutModel()?.present}>
               <StatusItem icon="cpu" label={t("intel.get_model")} onClick={() => setModelDialog(true)}>
                 {t("intel.get_model")}
               </StatusItem>
@@ -1140,10 +1143,13 @@ export function App(): JSX.Element {
         {(p) => <PrintSheet paper={p()} pages={st()?.pages ?? p().pages ?? 1} current={st()?.page ?? 1} onClose={() => setPrinting(null)} />}
       </Show>
       <Show when={settings()}>
-        <Settings onClose={() => setSettings(false)} onModelReady={prepareAll} />
+        <Settings onClose={() => setSettings(false)} />
+      </Show>
+      <Show when={downloadsOpen()}>
+        <DownloadsDialog />
       </Show>
       <Show when={setup()}>
-        <Setup onClose={() => setSetup(false)} onModelReady={prepareAll} />
+        <Setup onClose={() => setSetup(false)} />
       </Show>
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />
@@ -1170,7 +1176,7 @@ export function App(): JSX.Element {
                 icon="file-down"
                 onClick={() => {
                   setModelDialog(false);
-                  void fetchModel("egret-medium").then((ok) => ok && prepareAll());
+                  void fetchModel("egret-medium");
                 }}
               >
                 {t("intel.download", { mb: Math.round((layoutModel()?.size ?? 0) / 1e6) })}
@@ -1179,9 +1185,6 @@ export function App(): JSX.Element {
           }
         >
           <p>{t("intel.model_body")}</p>
-          <Show when={download()?.error}>
-            <p class="error">{download()?.error}</p>
-          </Show>
         </Dialog>
       </Show>
       <Show when={confirm()}>

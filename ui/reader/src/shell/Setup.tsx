@@ -8,7 +8,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
 import { addModelFolder, addServer, checkServerModel, chooseModels, languageModels, offerServerModels, removeServer, searchModels } from "../assistant/explain";
-import { download, fetchModel, models, refreshModels, setDownload } from "../intel/state";
+import { DownloadList } from "../downloads/Downloads";
+import { ggufName } from "../downloads/queue";
+import { downloads, fetchLink, fetchModel, fetchOffered } from "../downloads/state";
+import { models, refreshModels } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { KINDS, routesFromRows } from "./where-models";
 import { LocalWarning } from "./LocalWarning";
@@ -65,53 +68,6 @@ interface LlmOffer {
 const CUSTOM = "custom";
 const FIT_ICON: Record<Fit, IconName> = { gpu: "zap", good: "circle-check", slow: "clock", no: "circle-x", unknown: "circle-help" };
 
-/** The file name of a link to a GGUF model, when it is one (the host checks it again). */
-export function ggufName(url: string): string | null {
-  const m = /^https:\/\/[^/?#]+\/[^?#]*?([A-Za-z0-9._-]+\.gguf)(?:[?#].*)?$/i.exec(url.trim());
-  return m?.[1] ?? null;
-}
-
-/** One download the setup started, for the last step. */
-interface Job {
-  id: string;
-  label: string;
-  state: "waiting" | "running" | "done" | "failed";
-  error?: string;
-}
-const [jobs, setJobs] = createSignal<Job[]>([]);
-const setJob = (id: string, j: Partial<Job>): void => {
-  setJobs((all) => all.map((x) => (x.id === id ? { ...x, ...j } : x)));
-};
-
-/** Run the downloads one after another (the status line shows one at a time). */
-async function runJobs(list: { id: string; label: string; run: () => Promise<boolean> }[]): Promise<void> {
-  setJobs(list.map((j) => ({ id: j.id, label: j.label, state: "waiting" as const })));
-  for (const j of list) {
-    setJob(j.id, { state: "running" });
-    try {
-      setJob(j.id, (await j.run()) ? { state: "done" } : { state: "failed", error: download()?.error ?? "" });
-    } catch (e) {
-      setJob(j.id, { state: "failed", error: String((e as Error).message ?? e) });
-    }
-  }
-}
-
-/** Download a language model (one offered, or from the user's link) and add its folder to the
- * model search. */
-async function fetchLlm(id: string, total: number, call: () => Promise<string>): Promise<boolean> {
-  setDownload({ id, received: 0, total });
-  try {
-    const folder = await call();
-    setDownload(null);
-    await addModelFolder(folder);
-    await searchModels();
-    return true;
-  } catch (e) {
-    setDownload({ id, received: 0, total, error: String(e) });
-    return false;
-  }
-}
-
 /** What the setup found out about this computer, in one line. */
 function machine(o: LlmOffer | null): string {
   if (!o) return t("setup.ai.local_text");
@@ -136,7 +92,7 @@ export function QuodMark(props: { size: number }): JSX.Element {
   );
 }
 
-export function Setup(props: { onClose: () => void; onModelReady: () => void }): JSX.Element {
+export function Setup(props: { onClose: () => void }): JSX.Element {
   const [step, setStep] = createSignal<Step>("welcome");
   const at = (): number => STEPS.indexOf(step());
   const [offer, setOffer] = createSignal<LlmOffer | null>(null);
@@ -229,18 +185,13 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
   const start = (): void => {
     if (started) return;
     started = true;
-    const list: { id: string; label: string; run: () => Promise<boolean> }[] = [];
-    if (layout() && !page("egret-medium")?.present) list.push({ id: "egret-medium", label: t("setup.pages.layout"), run: () => fetchModel("egret-medium") });
-    if (latex() && !page("latex-ocr")?.present) list.push({ id: "latex-ocr", label: t("setup.pages.latex"), run: () => fetchModel("latex-ocr") });
+    if (layout() && !page("egret-medium")?.present) void fetchModel("egret-medium");
+    if (latex() && !page("latex-ocr")?.present) void fetchModel("latex-ocr");
     const o = offer();
     const c = chosen();
-    const link = url().trim();
-    if (ai() === "local" && pick() === CUSTOM) {
-      list.push({ id: CUSTOM, label: ggufName(link) ?? link, run: () => fetchLlm(CUSTOM, 0, () => invoke<string>("fetch_llm_url", { url: link })) });
-    } else if (ai() === "local" && c && !c.present) {
-      list.push({ id: c.id, label: c.name, run: () => fetchLlm(c.id, c.size, () => invoke<string>("fetch_llm", { id: c.id })) });
-    } else if (ai() === "local" && o) void addModelFolder(o.folder).then(searchModels);
-    void runJobs(list).then(() => props.onModelReady());
+    if (ai() === "local" && pick() === CUSTOM) void fetchLink(url().trim());
+    else if (ai() === "local" && c && !c.present) void fetchOffered(c.id, c.name, c.size);
+    else if (ai() === "local" && o) void addModelFolder(o.folder).then(searchModels);
   };
 
   const close = (): void => {
@@ -463,30 +414,8 @@ export function Setup(props: { onClose: () => void; onModelReady: () => void }):
                     <Icon name="globe" size={16} /> {online() ? t("setup.ready.online_on") : t("setup.ready.online_off")}
                   </li>
                 </ul>
-                <Show when={jobs().length > 0} fallback={<p class="muted">{t("setup.ready.nothing")}</p>}>
-                  <ul class="setup-jobs">
-                    <For each={jobs()}>
-                      {(j) => {
-                        const pct = (): number => {
-                          const d = download();
-                          return j.state === "done" ? 100 : d && d.id === j.id && d.total ? Math.round((100 * d.received) / d.total) : 0;
-                        };
-                        return (
-                          <li class="setup-job" data-state={j.state}>
-                            <div class="setup-job-head">
-                              <span>{j.label}</span>
-                              <span class="muted">
-                                {j.state === "waiting" ? t("setup.ready.waiting") : j.state === "done" ? t("setup.ready.done") : j.state === "failed" ? t("setup.ready.failed", { error: j.error ?? "" }) : `${pct()} %`}
-                              </span>
-                            </div>
-                            <div class="setup-bar">
-                              <span style={{ "inline-size": `${pct()}%` }} />
-                            </div>
-                          </li>
-                        );
-                      }}
-                    </For>
-                  </ul>
+                <Show when={downloads().length > 0} fallback={<p class="muted">{t("setup.ready.nothing")}</p>}>
+                  <DownloadList done />
                 </Show>
               </Match>
             </Switch>

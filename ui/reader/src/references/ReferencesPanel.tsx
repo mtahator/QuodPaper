@@ -7,7 +7,7 @@ import { Button, Icon, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Entry, type Work, byline, citing, fetchCopy, network, openPaper, referencesOf, related, resolve, search, setNetwork } from "./state";
+import { type Entry, type Work, byline, citing, fetchCopy, network, openPaper, referencesOf, related, resolve, search, setNetwork, whole } from "./state";
 import { WorkView } from "./WorkView";
 
 /** The open paper as sources know it: found by DOI or by its exact title. */
@@ -69,6 +69,11 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
     setFailure(null);
     try {
       const w = await thisWork(props.paper);
+      if (!w && kind === "related" && (props.paper.title ?? "").trim() !== "") {
+        // No source knows the paper: papers on the subject of its title.
+        setOthers({ kind, works: await related(whole({ title: props.paper.title ?? "" })) });
+        return;
+      }
       if (!w) {
         setOthers({ kind, works: [] });
         setFailure(t("refs.not_found_online"));
