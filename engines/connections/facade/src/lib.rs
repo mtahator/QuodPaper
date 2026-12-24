@@ -6,8 +6,10 @@ mod discover;
 mod gather;
 mod link;
 mod model;
+mod prepare;
 mod sources;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,8 +21,8 @@ use ep_connections_contract::work::{
     PackInstall, PackNearQuery, PackRemove, SourcesQuery, TraceRequest,
 };
 use ep_connections_contract::{
-    Edge, EdgeQuery, GraphQuery, MethodNode, MethodQuery, MethodsQuery, RelatedQuery, Status,
-    StatusQuery, commands as cmd, errors, events,
+    Edge, EdgeQuery, GraphQuery, MethodNode, MethodQuery, MethodsQuery, PaperId, RelatedQuery,
+    Status, StatusQuery, commands as cmd, errors,
 };
 use ep_connections_core::graph::{self, BadInput};
 use ep_connections_core::ports::{PackShelf, PortError, Tables};
@@ -52,8 +54,34 @@ pub struct Connections {
     /// The bus, and the language models on it.
     model: Model,
     registry: Mutex<Option<Arc<Registry>>>,
-    /// One profiling or relinking at a time.
+    /// The links are made, or one of them changed, by one task at a time.
     work: tokio::sync::Mutex<()>,
+    /// Links are explained ahead by one task at a time.
+    explaining: tokio::sync::Mutex<()>,
+    /// Each paper is profiled by one task at a time.
+    profiling: Mutex<BTreeMap<PaperId, Arc<tokio::sync::Mutex<()>>>>,
+    /// What this computer does itself while many papers are profiled.
+    pub(crate) turns: Turns,
+}
+
+/// Turns of the work done on this computer (design §21).
+pub(crate) struct Turns {
+    /// Papers whose questions are answered on this computer.
+    pub(crate) here: tokio::sync::Semaphore,
+    /// Papers whose text is read.
+    pub(crate) reading: tokio::sync::Semaphore,
+    /// Papers whose vectors are made.
+    pub(crate) vectors: tokio::sync::Semaphore,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self {
+            here: tokio::sync::Semaphore::new(1),
+            reading: tokio::sync::Semaphore::new(2),
+            vectors: tokio::sync::Semaphore::new(1),
+        }
+    }
 }
 
 pub(crate) fn store_failed(e: PortError) -> CommandError {
@@ -77,26 +105,35 @@ impl Connections {
     /// The engine over these ports (tests, or a host with one store).
     #[must_use]
     pub fn new(tables: Arc<dyn Tables>, packs: Arc<dyn PackShelf>) -> Arc<Self> {
-        Arc::new(Self {
-            tables: TablesFrom::Fixed(tables),
-            packs,
-            model: Model::default(),
-            registry: Mutex::new(None),
-            work: tokio::sync::Mutex::new(()),
-        })
+        Self::over(TablesFrom::Fixed(tables), packs)
     }
 
     /// The engine for the hosts: its tables in the open project's `connections/` folder, the
     /// packs under `packs` (in the app's data folder, shared by all projects).
     #[must_use]
     pub fn for_projects(packs: impl Into<PathBuf>) -> Arc<Self> {
+        Self::over(
+            TablesFrom::Project(Mutex::new(None)),
+            Arc::new(ep_connections_adapter_pack::Library::new(packs.into())),
+        )
+    }
+
+    fn over(tables: TablesFrom, packs: Arc<dyn PackShelf>) -> Arc<Self> {
         Arc::new(Self {
-            tables: TablesFrom::Project(Mutex::new(None)),
-            packs: Arc::new(ep_connections_adapter_pack::Library::new(packs.into())),
+            tables,
+            packs,
             model: Model::default(),
             registry: Mutex::new(None),
             work: tokio::sync::Mutex::new(()),
+            explaining: tokio::sync::Mutex::new(()),
+            profiling: Mutex::default(),
+            turns: Turns::default(),
         })
+    }
+
+    /// The turn of this paper: whoever profiles it keeps others from doing so.
+    pub(crate) fn turn_of(&self, paper: PaperId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.profiling.lock().entry(paper).or_default())
     }
 
     /// Call another engine's command; cancelling `cx` cancels it too.
@@ -313,7 +350,7 @@ impl Connections {
             cmd::EXPLAIN,
             "Check a connection against its quotes and explain it in one sentence",
             Permission::create(),
-            |me, cx, i: ExplainRequest| me.explain(cx, &i).await
+            |me, cx, i: ExplainRequest| me.explain(cx, &i, false).await
         );
         reg!(
             cmd::MAP,
@@ -386,46 +423,27 @@ impl Connections {
         cx: &Cx,
         i: &ProfileRequest,
     ) -> Result<ProfileInfo, CommandError> {
+        let (info, _) = self.profile_one(cx, i.paper, i.force).await?;
         let _one = self.work.lock().await;
-        let info = self.profile_one(cx, i.paper, i.force).await?;
         self.relink(cx).await?;
         Ok(info)
     }
 
-    /// Profile the library (or some papers), then make the edges again once.
+    /// Profile the library (or some papers) and make the edges again, then explain the strongest
+    /// ahead (design §21).
     async fn profile_library(
-        &self,
+        self: &Arc<Self>,
         cx: &Cx,
         i: &ProfileLibrary,
     ) -> Result<Vec<ProfileInfo>, CommandError> {
-        let _one = self.work.lock().await;
         let papers = if let Some(p) = &i.papers {
             p.clone()
         } else {
             let all = self.library_papers(cx).await?;
             all.into_iter().map(|p| p.id).collect()
         };
-        let mut out = Vec::new();
-        let total = papers.len();
-        for (n, p) in papers.into_iter().enumerate() {
-            self.publish(
-                cx,
-                events::PROFILING,
-                json!({ "done": n, "total": total, "paper": p }),
-            );
-            match self.profile_one(cx, p, i.force).await {
-                Ok(info) => out.push(info),
-                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                // A paper without text (a scan not read yet) is left out, not a failure.
-                Err(_) => {}
-            }
-        }
-        self.publish(
-            cx,
-            events::PROFILING,
-            json!({ "done": total, "total": total }),
-        );
-        self.relink(cx).await?;
+        let out = self.profile_many(cx, papers, i.force).await?;
+        tokio::spawn(Arc::clone(self).explain_ahead(cx.detached()));
         Ok(out)
     }
 

@@ -80,6 +80,29 @@ export function strongEdges(edges: readonly { a: string; b: string; confidence: 
   return out;
 }
 
+/** What a map holds, by which a choice is found again on the next one. */
+export interface Choosable {
+  papers: readonly { paper: string; field?: number | null }[];
+  edges: readonly { id: string }[];
+  marks: readonly { id: string }[];
+  fields: readonly { papers: readonly number[] }[];
+}
+
+/** A choice made on one map, on the map made after it (papers were added); null when it is gone. */
+export function keptChoice<P extends { kind: "paper" | "edge" | "mark" | "field"; index: number }>(was: Choosable, now: Choosable, p: P): P | null {
+  const at = (index: number): P | null => (index < 0 ? null : { ...p, index });
+  if (p.kind === "paper") return at(now.papers.findIndex((x) => x.paper === was.papers[p.index]?.paper));
+  if (p.kind === "edge") return at(now.edges.findIndex((x) => x.id === was.edges[p.index]?.id));
+  if (p.kind === "mark") return at(now.marks.findIndex((x) => x.id === was.marks[p.index]?.id));
+  // A topic has no name of its own: it is the one most of its papers are in now.
+  const count = new Map<number, number>();
+  for (const i of was.fields[p.index]?.papers ?? []) {
+    const f = now.papers.find((x) => x.paper === was.papers[i]?.paper)?.field;
+    if (f !== null && f !== undefined) count.set(f, (count.get(f) ?? 0) + 1);
+  }
+  return at([...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1);
+}
+
 /** The convex hull of points, counter-clockwise (Andrew's monotone chain). */
 export function hull(points: readonly Pt[]): Pt[] {
   const ps = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
