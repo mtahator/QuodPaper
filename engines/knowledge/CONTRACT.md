@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.21.0      Stability: experimental      Tier: T1
+Version: 0.22.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -13,9 +13,9 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.digest_paper` | `{ paper, force }` → `Digest` (made when missing or old; resumes where it stopped) | create |
 | `knowledge.digests` | `{ papers? }` → `[DigestInfo { paper, level, complete, ready, problem?, summary, topics, kind, sections, made_ms, model? }]` (what there is; nothing is made) | read |
 | `knowledge.get_digest` | `{ paper }` → `Digest` or `null` | read |
-| `knowledge.digest_library` | `{ full, papers?, force }` → `DigestStatus` (starts in the background: first the basic digest of every paper, then the written ones of `papers` in the order asked — also while it works — and, with `full`, of all others, one paper after the other; `force` makes those of `papers` anew; `auto`: nobody asked) | create |
+| `knowledge.digest_library` | `{ full, papers?, force }` → `DigestStatus` (starts in the background: first the basic digest of every paper, then the written ones of `papers` in the order asked — also while it works — and, with `full`, of all others, one paper after the other on this computer, all at the same time on a server elsewhere; `force` makes those of `papers` anew; `auto`: nobody asked) | create |
 | `knowledge.digest_stop` | `null` → `DigestStatus` (what is made stays; starting again goes on) | read |
-| `knowledge.digest_status` | `null` → `DigestStatus { running, full, done, total, paper?, next, current?, step?, waiting?: battery, stopped, error? }` | read |
+| `knowledge.digest_status` | `null` → `DigestStatus { running, full, done, total, paper?, at_work: [{ paper, title, section, sections }], next, current?, step?, waiting?: battery, stopped, error? }` | read |
 | `knowledge.find` | `FindRequest { question, papers?, stream?: { id } }` → `FindResult` (streamed when `stream` is set) | read |
 | `knowledge.index_paper` | `{ paper, force }` → `IndexInfo { paper, passages, vectors, chunker, embedder?, made_ms }` (passages made and indexed when missing or of an older chunker; quick, no model needed) | create |
 | `knowledge.index_status` | `{ papers? }` → `[IndexInfo]` | read |
@@ -135,6 +135,7 @@ So a summary is never better than its source: it is either checked (`written`), 
 
 ### Understood by itself (founder request, 2026-11-24)
 - The app asks for all papers (`full`, `auto`) a moment after it starts, when a paper is opened or added (that one next) and when a model appears. Every section is kept as soon as it is made; a paper that was closed too early is **gone on with**, never begun again.
+- **Where it is read:** each section carries the mark of its paper, also in the background: the model chosen for this work reads it, and a paper kept offline is read on this computer, from the next section on when it is set meanwhile. A model on this computer reads one section after the other; a server elsewhere gets every section of every paper together, up to the limit of `inference.at_once`. A question that failed among many is asked once more by itself before the paper is given up (founder request, 2026-12-24).
 - **`ready`** = every section was read and the digest belongs to the file as it is now (`file` is its content hash; a changed file is read again, unchanged sections are kept).
 - **Out of the way:** text is read in the background lane of the PDF engine, answers are `background` (they give way to people at once); a paper nobody asked for gives way to one that is opened; below half a battery only what a person asks is made.
 - A paper without text, or one that cannot be read, has its `problem` and does not hold up the others; it is tried again when it is opened or the app starts. Without a model only the quick digests are made, without a message. After `digest_stop` nothing starts by itself until the person says so or the app starts again.
@@ -180,6 +181,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds what
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.22.0 (2026-12-24): papers read in the background go to the server chosen for them (they had no mark, so they always stayed on this computer), all sections and papers together; `DigestStatus.at_work`.
 - 0.21.0 (2026-12-24): `resolve_reference` finds a printed entry by the most similar title and keeps what no source knows (`ReferenceEntry.unknown`); `related` answers for a work no source knows, by the words of its title.
 - 0.20.0 (2026-12-23): passages end with a paragraph where they can, equations stay with their sentences, tables are cut between rows and keep caption and header (`Passage.lead`, `Passage.table`), and none is longer than the search model reads (*Passages*; `CHUNKER = 5`, every paper is indexed again once); a paper is cut again when it is prepared; an answer that gives the value of another thing and says that what was asked is not given is a refusal (*Chatting* 4, `chat.answered@1`).
 - 0.19.3 (2026-12-23): sentences that run over the end of a page stay whole and page numbers are left out of them (*Passages*); an answer that tells of something else than what was asked is a refusal (*Chatting* 4, `chat.on_question@1`); "25′000" is one number (`ep_text::numbers`).

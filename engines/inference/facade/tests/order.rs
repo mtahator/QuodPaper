@@ -586,6 +586,131 @@ async fn a_background_answer_moves_when_the_switch_does() {
     kept.abort();
 }
 
+/// A server elsewhere: how many questions it has at the same time; it refuses above `takes`.
+#[derive(Clone, Default)]
+struct Busy {
+    now: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+    takes: usize,
+}
+impl ep_inference::InferenceBackend for Busy {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        _: &'a ep_inference::Prepared,
+        _: ep_inference::OnToken<'a>,
+        _: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        Box::pin(async {
+            let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(n, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            if n > self.takes {
+                return Err(ep_inference::BackendError::Busy("slow down".into()));
+            }
+            Ok(ep_inference::Completion {
+                text: "from the server".into(),
+                ..Default::default()
+            })
+        })
+    }
+}
+
+/// An app whose work goes to a server at `address`.
+async fn served(server: &Busy, address: &str) -> App {
+    let a = app(&[("first", 900)]);
+    let b = server.clone();
+    a.engine
+        .use_server_backends(Arc::new(move |_: &Server, _: &str| {
+            Arc::new(b.clone()) as Arc<dyn ep_inference::InferenceBackend>
+        }));
+    let s: Server = a
+        .call(
+            "inference.add_server",
+            json!({ "kind": "openai", "name": "University", "address": address }),
+        )
+        .await
+        .unwrap();
+    let _: Server = a
+        .call(
+            "inference.set_server_models",
+            json!({ "id": s.id, "models": ["big-model"] }),
+        )
+        .await
+        .unwrap();
+    let _: Models = a
+        .call("inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    a
+}
+
+async fn many(a: &App, n: usize) {
+    let input = json!({ "task": "digest.section", "background": true, "sensitivity": "any",
+                        "messages": [{ "role": "user", "content": "q" }] });
+    let asked = (0..n).map(|_| {
+        a.bus
+            .call(Envelope::new("inference.complete", input.clone()))
+    });
+    for r in futures::future::join_all(asked).await {
+        assert_eq!(r.unwrap()["content"], "from the server");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_elsewhere_gets_background_work_all_at_once() {
+    let server = Busy {
+        takes: 1000,
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    let most = async |sensitivity: &str| {
+        let v: Value = a
+            .call(
+                "inference.at_once",
+                json!({ "task": "digest.section", "sensitivity": sensitivity }),
+            )
+            .await
+            .unwrap();
+        v["most"].as_u64().unwrap()
+    };
+    assert_eq!((most("any").await, most("local_only").await), (60, 1));
+    many(&a, 90).await;
+    // Together, and never more than the limit.
+    let peak = server.peak.load(Ordering::SeqCst);
+    assert!((40..=60).contains(&peak), "{peak}");
+
+    // A server on this computer has one graphics card: one after the other.
+    let near = Busy {
+        takes: 1000,
+        ..Busy::default()
+    };
+    let b = served(&near, "http://localhost:11434").await;
+    many(&b, 4).await;
+    assert_eq!(near.peak.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_too_busy_gets_fewer_and_nothing_is_lost() {
+    let server = Busy {
+        takes: 20,
+        ..Busy::default()
+    };
+    let a = served(&server, "https://gpu.example.org").await;
+    many(&a, 60).await;
+    assert!(server.peak.load(Ordering::SeqCst) > 20);
+}
+
 /// A picture in a folder of the test, and how the engine finds it.
 fn picture(a: &App) -> Value {
     let (file, bytes) = (a.dir.path().join("p.png"), b"not really a picture");

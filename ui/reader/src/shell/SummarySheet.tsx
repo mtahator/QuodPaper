@@ -5,7 +5,7 @@ import type { Digest, MethodsCard, Paper, SectionDigest } from "@quodpaper/bindi
 import { Button, Dialog, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { digestStatus, digests, makeDigests, stopDigests } from "../assistant/ask";
+import { digestStatus, digests, makeDigests, readingStep, stopDigests } from "../assistant/ask";
 import { canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
 import { bus, onBusEvent } from "../host";
 import { setSettingsOpen } from "../intel/state";
@@ -36,7 +36,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
     if (open) onCleanup(stop);
     else stop();
   });
-  const making = (): boolean => !!digestStatus()?.running && (digestStatus()?.paper === props.paper.id || (digestStatus()?.next ?? []).includes(props.paper.id));
+  const making = (): boolean => readingStep(props.paper.id) !== null || (!!digestStatus()?.running && (digestStatus()?.next ?? []).includes(props.paper.id));
   const full = (): boolean => digest()?.level === "full";
   const make = (force: boolean): void => safe(() => makeDigests({ full: false, papers: [props.paper.id], force }));
   const modelName = (): string => languageModels()?.models.find((m) => m.id === digest()?.model)?.name ?? digest()?.model ?? "";
@@ -135,7 +135,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
       <div class="summary-sheet">
         <Show when={making()}>
           <p class="muted" role="status">
-            <span class="spinner" aria-hidden="true" /> {digestStatus()?.paper === props.paper.id ? t("summary.making", { step: digestStatus()?.step ?? "" }) : t("summary.waiting")}
+            <span class="spinner" aria-hidden="true" /> {readingStep(props.paper.id) !== null ? t("summary.making", { step: readingStep(props.paper.id) ?? "" }) : t("summary.waiting")}
           </p>
         </Show>
         <Show when={loaded()} fallback={<Skeleton lines={4} />}>

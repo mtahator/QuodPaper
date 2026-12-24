@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.1";
+pub const VERSION: &str = "0.12.0";
 
 /// Command names.
 pub mod commands {
@@ -32,6 +32,8 @@ pub mod commands {
     pub const EMBED: &str = "inference.embed";
     /// The embedding model that `embed` would use, if any (nothing is started).
     pub const EMBEDDER: &str = "inference.embedder";
+    /// How many questions of a kind are worth asking at the same time.
+    pub const AT_ONCE: &str = "inference.at_once";
     /// State of the runtime.
     pub const STATUS: &str = "inference.status";
     /// Start the runtime with a model.
@@ -87,6 +89,8 @@ pub mod errors {
     pub const NO_RUNTIME: &str = "no_runtime";
     /// The runtime did not start.
     pub const START_FAILED: &str = "start_failed";
+    /// The server has too much to do, also after it was asked again.
+    pub const SERVER_BUSY: &str = "server_busy";
     /// The runtime stopped answering.
     pub const RUNTIME_FAILED: &str = "runtime_failed";
     /// The answer did not meet the schema after one retry.
@@ -469,6 +473,25 @@ pub struct ModelCheck {
     /// How long the answer took.
     #[serde(default)]
     pub ms: u32,
+}
+
+/// Input of `inference.at_once`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmAtOnceRequest")]
+pub struct AtOnceRequest {
+    /// The task, as in a request.
+    pub task: String,
+    /// Where its text may go.
+    #[serde(default)]
+    pub sensitivity: Sensitivity,
+}
+
+/// Output of `inference.at_once`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmAtOnce")]
+pub struct AtOnce {
+    /// One on this computer, where answers take turns; many on a server elsewhere.
+    pub most: u32,
 }
 
 /// Input of `inference.check_server_model`.
