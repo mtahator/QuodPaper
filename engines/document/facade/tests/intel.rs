@@ -685,6 +685,31 @@ async fn non_academic_documents() {
     assert!(poster.markers >= 1, "poster markers");
 }
 
+/// Every table of a paper (`EP_PAPER`) as it is read, to compare before and after a change.
+#[tokio::test]
+#[ignore = "debugging aid"]
+async fn print_tables() {
+    let tmp = tempfile::tempdir().unwrap();
+    let name = std::env::var("EP_PAPER").unwrap_or_else(|_| "arxiv-2111.12066v2.pdf".into());
+    let Some((bus, file, _)) = setup(&name, true, tmp.path()) else {
+        return;
+    };
+    let c: Contents = call(&bus, "document.contents", json!({ "file": file }))
+        .await
+        .unwrap();
+    for o in &c.tables {
+        let object = json!({ "page": o.rect.page, "id": o.id });
+        let t = json!({ "file": file, "object": object });
+        let Ok(t) = call::<ep_document_contract::Table>(&bus, "document.table", t).await else {
+            continue;
+        };
+        println!(
+            "== {name} p{} {:?}, {} heading rows\n{}",
+            t.page, o.label, t.header_rows, t.csv
+        );
+    }
+}
+
 #[tokio::test]
 #[ignore = "debugging aid"]
 async fn print_equations() {

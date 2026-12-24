@@ -154,6 +154,13 @@
             "$ref": "#/$defs/PassageKind",
             "description": "What it mostly does."
           },
+          "lead": {
+            "description": "A later part of a table: its caption and header, to be read before the text. They stand\nelsewhere on the page, so they are no words of this passage.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "n": {
             "description": "0-based, in reading order.",
             "format": "uint32",
@@ -193,6 +200,10 @@
           "section_title": {
             "description": "The section's heading.",
             "type": "string"
+          },
+          "table": {
+            "description": "Rows of a table, lines of code or the labels of a figure, not sentences.",
+            "type": "boolean"
           },
           "text": {
             "description": "Its text, word for word (white space made one).",
