@@ -425,6 +425,8 @@ mod tests {
             pages: [page, page],
             text: text.into(),
             quads: vec![],
+            lead: None,
+            table: false,
         }
     }
 

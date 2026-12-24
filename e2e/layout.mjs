@@ -10,20 +10,37 @@ import { join } from "node:path";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("layout", async (t) => {
-  const { check, scratch } = t;
+  const { check } = t;
   delete process.env.EP_LLM_DIR;
   // The question for the layout model is one of the parts: there is none.
   delete process.env.EP_MODELS_DIR;
   const papers = [t.document("product-manual.pdf"), t.paper("arxiv-2111.12066v2.pdf")];
   // The Zotero sheet must never reach a Zotero running on this computer: port 1 does not answer.
   process.env.EP_ZOTERO_PORT = "1";
+  const llm = join(t.dir("data"), "data", "models", "llm");
+  mkdirSync(llm, { recursive: true });
+  writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.part"), Buffer.alloc(3_000_000));
+  writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.link"), "https://example.org/A-Model-With-A-Rather-Long-Name-Q4_K_M.gguf\n9000000");
   const s = await t.launch({ args: papers });
   const key = async (k, code, vk, modifiers = 0) => {
     for (const type of ["rawKeyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers });
   };
   const escape = () => key("Escape", "Escape", 27);
   const click = (sel, text) => s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text ? `x.textContent.trim().startsWith(${JSON.stringify(text)})` : "true"}); e?.click(); return !!e; })()`);
-  const bar = (label) => click(`.topbar [aria-label^="${label}"]`);
+  /** A tool of the top bar or the rail: its own button, or its row in the group it is folded into (§17.21). */
+  const tool = async (where, label) => {
+    if (await click(`${where} [aria-label^="${label}"]:not([data-fold])`)) return true;
+    const row = `(() => { const e = [...document.querySelectorAll(".ep-menu-item")].find((x) => x.querySelector(".ep-menu-label").textContent.startsWith("${label}")); e?.click(); return !!e; })()`;
+    for (const group of [...(await s.js(`[...document.querySelectorAll('${where} [data-fold]')].map((e) => '[data-fold="' + e.dataset.fold + '"]')`)), ...(where === ".topbar" ? ['[aria-label="More"]'] : [])]) {
+      await click(`${where} ${group}`);
+      if (await s.js(row)) return true;
+      await escape();
+    }
+    return false;
+  };
+  const bar = (label) => tool(".topbar", label);
+  /** Opens group `i` of the folded ones; true too when so many are not folded. */
+  const fold = async (where, i) => !(await s.js(`(() => { const e = document.querySelectorAll('${where} [data-fold]')[${i}]; e?.click(); return !!e; })()`)) || has(".ep-menu");
   const has = (sel, ms = 4000) => s.until(`document.querySelector(${JSON.stringify(sel)}) ? true : null`, ms);
   const gone = (sel) => s.until(`document.querySelector(${JSON.stringify(sel)}) ? null : true`, 3000);
   /** A right-click on the page, as the mouse does it. */
@@ -32,11 +49,12 @@ await suite("layout", async (t) => {
     for (const type of ["mousePressed", "mouseReleased"]) await s.send("Input.dispatchMouseEvent", { type, ...at, button: "right", clickCount: 1 });
   };
   const selectWords = () =>
-    s.js(`(() => { const w = [...document.querySelectorAll(".pane.focused .text-layer span[data-page]")].find((e) => { const r = e.getBoundingClientRect(); return r.top > 120 && r.bottom < innerHeight - 60 && r.width > 10; });
-      if (!w) return false; const r = document.createRange(); r.selectNodeContents(w); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
+    s.js(`(() => { const w = [...document.querySelectorAll(".pane.focused .text-layer span[data-page]")].find((e) => { const r = e.getBoundingClientRect(); return r.top > 120 && r.bottom < innerHeight - 60 && r.width > 10; })
+        ?? [...document.querySelectorAll(".pane.focused .text-layer span[data-page]")].find((e) => /\\w{4}/.test(e.textContent) && e.getBoundingClientRect().width > 10);
+      if (!w) return false; w.scrollIntoView({ block: "nearest" }); const r = document.createRange(); r.selectNodeContents(w); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
       document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
-  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
+  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, downloads/Downloads.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
   // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
   // covers: connections/ConnectedPanel.tsx, connections/DiscoverView.tsx, connections/KnowledgePacks.tsx
   // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
@@ -52,19 +70,20 @@ await suite("layout", async (t) => {
     notes: { open: async () => (await bar("Notes"), has(".side.right, aside[aria-label*='otes']")), close: () => bar("Notes") },
     notes_versions: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Earlier versions"]'), has(".side.right .nv")), close: () => bar("Notes") },
     notes_help: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Writing help"]'), has(".ep-dialog .nh")), close: async () => (await escape(), await bar("Notes")) },
-    assistant: { open: async () => (await bar("Notes"), await click('.side.right [role="tab"][aria-label^="Assistant"]'), has(".chat-panel .chat-ask textarea")), keep: true },
+    assistant: { open: async () => (await bar("Chat"), has(".chat-panel .chat-ask textarea")), keep: true },
+    chat_about: { open: async () => (await click(".chat-head .chat-scope"), has(".chat-panel .chat-about")), close: () => click(".chat-head .chat-scope") },
     chat_list: {
       open: async () => (await click('.chat-head [aria-label^="Chats"]'), has(".chat-list")),
       close: async () => {
         await click('.chat-head [aria-label^="Chats"]');
-        await bar("Notes");
+        await bar("Chat");
       },
     },
     find: { open: async () => (await key("f", "KeyF", 70, 2), has(".find-bar")), close: escape },
     split: { open: async () => (await bar("Split view"), sleep(500), has(".pane")), close: () => bar("Split view") },
     more_menu: { open: async () => (await bar("More"), has(".ep-menu")), close: escape },
     theme_menu: { open: async () => (await bar("Theme"), has(".ep-menu")), close: escape },
-    commands: { open: async () => (await bar("Commands"), has(".palette")), close: escape },
+    commands: { open: async () => (await key("k", "KeyK", 75, 2), has(".palette")), close: escape },
     selection_bar: { open: async () => (await selectWords(), has(".selection-bar")), close: () => s.js("getSelection().removeAllRanges()") },
     translate_card: {
       open: async () => (await selectWords(), await has(".selection-bar"), await click('.selection-bar [aria-label="Translate to English"]'), has(".translate-card", 6000)),
@@ -121,6 +140,8 @@ await suite("layout", async (t) => {
       ),
       close: escape,
     },
+    // A model download an earlier run did not complete, with its buttons; the question before a model is deleted.
+    settings_downloads: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .download-actions"), await has(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), await click(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), has(".settings-page:not([hidden]) .llm-delete")), close: escape },
     settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .runs-card"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
     shortcuts: {
       open: async () => {
@@ -133,8 +154,10 @@ await suite("layout", async (t) => {
     },
     print: { open: async () => (await s.js(`document.querySelector(".pane.focused .scroller").focus()`), await key("p", "KeyP", 80, 2), has(".ep-dialog .print-sheet")), close: escape },
     model_question: { open: async () => (await click(".ep-status-item", "Recognise"), has(".ep-dialog")), close: escape },
-    address: { open: async () => (await bar("Open URL"), has(".ep-dialog .prompt-input")), close: escape },
-    tool_flyout: { open: async () => (await s.js(`document.querySelector('.tool-rail [aria-label^="Highlight"]').click()`), sleep(200), true), close: async () => (await escape(), escape()) },
+    address: { open: async () => (await key("O", "KeyO", 79, 10), has(".ep-dialog .prompt-input")), close: escape },
+    ...Object.fromEntries([0, 1, 2].flatMap((i) => [[`rail_group_${i}`, { open: () => fold(".tool-rail", i), close: escape }], [`bar_group_${i}`, { open: () => fold(".topbar", i), close: escape }]])),
+    zoom_menu: { open: async () => (await click(".topbar .zoom-button"), has(".ep-menu")), close: escape },
+    tool_flyout: { open: async () => (await tool(".tool-rail", "Highlight"), has(".tool-flyout")), close: async () => (await escape(), await sleep(150), await escape(), tool(".tool-rail", "Select")) },
     library_list: { open: async () => (await bar("Library"), await has(".library-view"), await click('.library-tools [aria-label="List"]'), has(".paper-item")), keep: true },
     library_selection: { open: async () => (await has(".library-view"), await s.js(`document.querySelector(".paper-check").click()`), has(".library-selection")), close: () => s.js(`[...document.querySelectorAll(".library-selection button")].at(-1).click()`) },
     folder_menu: { open: async () => (await click(".library-nav .nav-item", "All papers"), await sleep(350), await click('.library-nav [aria-label^="Folder "]'), has(".ep-menu")), close: escape },
@@ -162,7 +185,7 @@ await suite("layout", async (t) => {
       close: async () => (await escape(), click(".library-nav .nav-item", "All papers")),
     },
     zotero_sheet: {
-      open: async () => (await click('.library-tools [aria-label="Import from Zotero…"]'), has(".ep-dialog .zotero-sheet .zotero-status", 8000)),
+      open: async () => (await click(".library-bar button", "From Zotero"), has(".ep-dialog .zotero-sheet .zotero-status", 8000)),
       close: escape,
     },
     cite_sheet: {
@@ -233,13 +256,31 @@ await suite("layout", async (t) => {
     }
     const u = (a) => [...new Set(a)].slice(0, 6);
     const panes = document.querySelector(".panes")?.getBoundingClientRect().width ?? null;
-    return { spill: u(spill), cut: u(cut), off: u(off), touching: u(touching), panes };
+    // The window never moves (§17.20): nothing of the page itself can be scrolled, nor pulled past its end.
+    const moves = [];
+    for (const e of [document.documentElement, document.body, document.querySelector(".app")]) {
+      const at = e.scrollTop;
+      e.scrollTop = 9999;
+      if (e.scrollTop > 0) moves.push(name(e) + " scrolls " + e.scrollTop);
+      e.scrollTop = at;
+    }
+    const page = getComputedStyle(document.documentElement);
+    if (page.overflowY !== "hidden" || page.overscrollBehaviorY !== "none") moves.push("page: " + page.overflowY + ", " + page.overscrollBehaviorY);
+    // The Library shows only its own tools (§17.20).
+    const strange = document.querySelector(".library-view") ? [...document.querySelectorAll('.topbar .viewer-tools, .topbar [aria-label^="Notes"], .topbar [aria-label^="Chat"], .topbar [aria-label^="Find"], .topbar [aria-label^="Split"], .topbar [aria-label^="Side panel"], .tool-rail')].map(name) : [];
+    // Every tool is there, folded or not, and nothing has to be scrolled to (§17.21).
+    const hidden = [];
+    const rail = document.querySelector(".tool-rail"), bar = document.querySelector(".topbar");
+    if (rail && rail.scrollHeight > rail.clientHeight + 1) hidden.push("rail scrolls " + (rail.scrollHeight - rail.clientHeight));
+    if (rail && rail.querySelectorAll("[data-tool]").length + [...rail.querySelectorAll("[data-fold]")].reduce((n, e) => n + { marks: 4, notes: 2, shapes: 5 }[e.dataset.fold], 0) !== 13) hidden.push("a tool of the rail is missing");
+    if (bar && bar.scrollWidth > bar.clientWidth + 1) hidden.push("bar " + (bar.scrollWidth - bar.clientWidth));
+    return { hidden, spill: u(spill), cut: u(cut), off: u(off), touching: u(touching), panes, moves, strange };
   })()`;
 
   try {
     await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 15 ? true : null`, 25000);
     await sleep(1500);
-    // The longest texts: models with long names, in a folder with a long path.
+    // The longest texts: models with long names, in a folder with a long path; one in the app's own folder, which can be deleted.
     const models = join(t.dir("layout-models"), "a-folder-with-a-long-name-that-cannot-be-broken-anywhere-at-all");
     mkdirSync(models, { recursive: true });
     const text = (t) => Buffer.concat([u64(Buffer.byteLength(t)), Buffer.from(t)]);
@@ -247,7 +288,7 @@ await suite("layout", async (t) => {
     const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
     for (const i of [1, 2, 3]) {
       const pairs = [["general.architecture", "llama"], ["general.name", `A Very Long Model Name Number ${i} Instruct Distilled Long Context Preview`], ["tokenizer.chat_template", "x"]];
-      writeFileSync(join(models, `A_Very_Long_Model_File_Name_${i}-Instruct-Distilled-Long-Context-Preview-Q4_K_M.gguf`), Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), ...pairs.flatMap(([k, v]) => [text(k), u32(8), text(v)])]));
+      writeFileSync(join(i === 3 ? llm : models, `A_Very_Long_Model_File_Name_${i}-Instruct-Distilled-Long-Context-Preview-Q4_K_M.gguf`), Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), ...pairs.flatMap(([k, v]) => [text(k), u32(8), text(v)])]));
     }
     await s.call("inference.add_folder", { path: models });
     const top = await s.call("workspace.create_collection", { name: "A folder with a rather long name that has to be shortened" });
@@ -270,10 +311,13 @@ await suite("layout", async (t) => {
           check("no_control_is_cut_off", m.cut?.length === 0, { id, cut: m.cut });
           check("nothing_leaves_the_window", m.off?.length === 0, { id, off: m.off });
           if (m.panes !== null) check("paper_keeps_room", m.panes >= 319, { id, panes: String(m.panes) });
+          check("every_tool_can_be_reached", m.hidden?.length === 0, { id, hidden: m.hidden });
+          check("the_window_never_moves", m.moves?.length === 0, { id, moves: m.moves });
+          check("the_library_shows_only_its_tools", m.strange?.length === 0, { id, strange: m.strange });
           check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
           if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
           await part.close?.();
-          if (["settings", "settings_llm", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+          if (["settings", "settings_llm", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
           await sleep(120);
         }
       }

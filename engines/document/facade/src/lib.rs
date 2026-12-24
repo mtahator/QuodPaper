@@ -578,6 +578,16 @@ impl Document {
                 && let Ok(page) = me.page_text_of(&i.file.hash, &path, &geom, 0)
             {
                 ep_document_core::metadata::fill_from_page_one(&mut m, &page, size.height);
+                // A thesis may begin with a page that says only whose rights it is.
+                if m.title.is_none()
+                    && page.lines.len() <= 3
+                    && let Some(size) = sizes.get(1)
+                    && let Ok(geom) = me.geom_of(i.file.hash, &path, 1)
+                    && let Ok(second) = me.page_text_of(&i.file.hash, &path, &geom, 1)
+                {
+                    let lines = ep_document_core::metadata::first_lines(&second);
+                    m.title = ep_document_core::metadata::title_from_page_one(&lines, size.height);
+                }
             }
             Ok(m)
         })

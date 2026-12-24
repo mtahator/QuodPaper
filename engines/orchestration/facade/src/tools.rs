@@ -88,7 +88,8 @@ impl Tool for Search {
                             .map_or(h.passage.pages[0], |q| q.page),
                         quads: h.passage.quads,
                         quote: h.passage.text,
-                        said: None,
+                        // The caption and the header of the table it is a part of.
+                        said: h.passage.lead.map(|l| format!("(of the table: {l})")),
                     })
                 })
                 .collect())
@@ -109,6 +110,7 @@ impl Tool for Exact {
     }
     fn find<'a>(&'a self, ask: Ask<'a>) -> Finding<'a> {
         Box::pin(async move {
+            ask.say(format!("Looking for \"{}\" as written", ask.query));
             let files: Vec<String> = ask.papers.iter().map(|p| p.file.hash.to_string()).collect();
             let r: SearchResult = ask
                 .call(
@@ -157,6 +159,7 @@ impl Tool for Define {
     }
     fn find<'a>(&'a self, ask: Ask<'a>) -> Finding<'a> {
         Box::pin(async move {
+            ask.say(format!("Looking for where \"{}\" is defined", ask.query));
             let mut out = vec![];
             for p in few(&ask).await? {
                 let u: TermUsage = ask
@@ -281,6 +284,13 @@ async fn fitting<'a>(ask: &Ask<'a>) -> Result<Vec<Fitting<'a>>, CommandError> {
     let mut out: Vec<Fitting<'a>> = vec![];
     let mut problem = None;
     for paper in few(ask).await? {
+        ask.say(match ask.papers.len() {
+            1 => "Looking for tables that fit the question".to_string(),
+            _ => format!(
+                "Looking for tables that fit the question in \"{}\"",
+                paper.title
+            ),
+        });
         let mut listed = match tables_of(ask, paper).await {
             Ok(t) => t,
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
@@ -297,6 +307,12 @@ async fn fitting<'a>(ask: &Ask<'a>) -> Result<Vec<Fitting<'a>>, CommandError> {
                 o.text.as_deref().unwrap_or_default(),
             )
         };
+        match listed.len().min(READ) {
+            0 | 1 => {}
+            n => ask.say(format!(
+                "Comparing the headings of {n} tables with the question"
+            )),
+        }
         listed.sort_by(|a, b| by_caption(b).total_cmp(&by_caption(a)));
         for o in listed.into_iter().take(READ) {
             match read(ask, paper, &o).await {
@@ -403,6 +419,7 @@ impl Tool for Compute {
     fn find<'a>(&'a self, ask: Ask<'a>) -> Finding<'a> {
         Box::pin(async move {
             for f in fitting(&ask).await?.iter().take(COMPUTE) {
+                ask.say(format!("Working out the value from {}", f.label()));
                 let object = json!({ "page": f.object.rect.page, "id": f.object.id });
                 let a: TableAnswer = ask
                     .call(

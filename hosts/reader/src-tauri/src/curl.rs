@@ -3,13 +3,14 @@
 //! It ships with Windows 10 and later; the `.deb` declares it; an `AppImage` cannot, so a system
 //! without it is told how to get it (docs/design/install-2026-12-22.md §1).
 
-use std::io::{Error, ErrorKind};
-use std::process::{Child, Command, Output, Stdio};
+use std::io::{Error, ErrorKind, Read};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
 
 use ep_bus::Bus;
 use ep_inference::{RequestPurpose, report_request};
+use parking_lot::Mutex;
 
 /// What the tool is called on this system.
 const PROGRAM: &str = if cfg!(windows) { "curl.exe" } else { "curl" };
@@ -41,9 +42,20 @@ fn command(protocols: &str) -> Command {
     cmd
 }
 
+/// Lets a download be ended from elsewhere.
+#[derive(Clone)]
+pub struct Handle(Arc<Mutex<Child>>);
+
+impl Handle {
+    /// End it now; what it wrote stays.
+    pub fn kill(&self) {
+        let _ = self.0.lock().kill();
+    }
+}
+
 /// A download under way.
 pub struct Started {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     bus: Arc<Bus>,
     url: String,
     at: Instant,
@@ -66,7 +78,7 @@ pub fn start(
         .spawn()
         .map_err(|e| not_started(&e))?;
     Ok(Started {
-        child,
+        child: Arc::new(Mutex::new(child)),
         bus,
         url: url.to_string(),
         at: Instant::now(),
@@ -76,12 +88,34 @@ pub fn start(
 impl Started {
     /// Whether it has ended.
     pub fn ended(&mut self) -> Result<bool, String> {
-        Ok(self.child.try_wait().map_err(|e| e.to_string())?.is_some())
+        let ended = self.child.lock().try_wait();
+        Ok(ended.map_err(|e| e.to_string())?.is_some())
+    }
+
+    /// To end it from elsewhere.
+    pub fn handle(&self) -> Handle {
+        Handle(self.child.clone())
     }
 
     /// Wait for its end and tell the network log.
     pub fn finish(self) -> Result<Output, String> {
-        let out = self.child.wait_with_output().map_err(|e| e.to_string())?;
+        // Its pipes are read without holding the child, so that it can still be ended meanwhile.
+        let (stdout, stderr) = {
+            let mut c = self.child.lock();
+            (c.stdout.take(), c.stderr.take())
+        };
+        let mut out = Output {
+            status: ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        if let Some(mut p) = stdout {
+            p.read_to_end(&mut out.stdout).map_err(|e| e.to_string())?;
+        }
+        if let Some(mut p) = stderr {
+            p.read_to_end(&mut out.stderr).map_err(|e| e.to_string())?;
+        }
+        out.status = self.child.lock().wait().map_err(|e| e.to_string())?;
         report_request(
             &self.bus,
             RequestPurpose::Download,
@@ -168,6 +202,19 @@ mod tests {
             (&e.data["purpose"], &e.data["status"]),
             (&"download".into(), &0.into())
         );
+    }
+
+    #[test]
+    fn a_download_can_be_ended_from_elsewhere() {
+        // An address that accepts and never answers.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/m.gguf", silent.local_addr().unwrap());
+        let Ok(mut d) = start(Arc::new(Bus::default()), "=http", &url, |_| {}) else {
+            return; // no curl here
+        };
+        assert!(!d.ended().unwrap());
+        d.handle().kill();
+        assert!(!d.finish().unwrap().status.success());
     }
 
     #[test]

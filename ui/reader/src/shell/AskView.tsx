@@ -35,7 +35,8 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
     const r = askResult();
     if (!r) return [];
     const ids = [...new Set([...r.related.map((x) => x.paper), ...r.places.map((x) => x.paper)])];
-    return ids.map((id) => ({ id, why: r.related.find((x) => x.paper === id)?.why ?? null, places: r.places.filter((x) => x.paper === id && !x.nearest) })).filter((g) => library().has(g.id));
+    const of = (id: string) => r.related.find((x) => x.paper === id);
+    return ids.map((id) => ({ id, why: of(id)?.why ?? null, meaning: of(id)?.meaning ?? null, places: r.places.filter((x) => x.paper === id && !x.nearest) })).filter((g) => library().has(g.id));
   });
   /** The words that stand in something that was found. */
   const wordsMet = createMemo(() => {
@@ -189,6 +190,9 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
                           {t("summary.title")}
                         </Button>
                       </div>
+                      <Show when={g.meaning}>
+                        <p class="muted small">{g.meaning}</p>
+                      </Show>
                       <Show when={g.why}>
                         <p class="muted">{g.why}</p>
                       </Show>

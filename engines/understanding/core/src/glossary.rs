@@ -4,9 +4,8 @@
 
 use std::sync::LazyLock;
 
+use ep_text::abbreviations;
 use regex::Regex;
-
-use crate::abbreviations;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,59 +29,18 @@ pub struct Entry {
     pub at: usize,
 }
 
-/// Characters looked at around an abbreviation.
-const AROUND: usize = 240;
-
-fn floor(s: &str, mut i: usize) -> usize {
-    while !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-fn ceil(s: &str, mut i: usize) -> usize {
-    while i < s.len() && !s.is_char_boundary(i) {
-        i += 1;
-    }
-    i.min(s.len())
-}
-
-/// Abbreviations defined in the text, the first place each is defined.
+/// Abbreviations defined in the text, each meaning at the first place that gives it.
 #[must_use]
 pub fn abbreviations_in(text: &str) -> Vec<Entry> {
-    let mut out: Vec<Entry> = vec![];
-    let mut start = None;
-    for (i, c) in text
-        .char_indices()
-        .chain(std::iter::once((text.len(), ' ')))
-    {
-        let part = c.is_alphanumeric() || c == '-';
-        match (part, start) {
-            (true, None) => start = Some(i),
-            (false, Some(s)) => {
-                start = None;
-                let word = &text[s..i];
-                let Some(abbr) = abbreviations::abbreviation(word) else {
-                    continue;
-                };
-                if out.iter().any(|e| e.term == abbr) {
-                    continue;
-                }
-                let before = &text[floor(text, s.saturating_sub(AROUND))..s];
-                let after = &text[s + abbr.len()..ceil(text, s + abbr.len() + AROUND)];
-                if let Some(words) = abbreviations::defined(abbr, before, after) {
-                    out.push(Entry {
-                        term: abbr.to_string(),
-                        meaning: words,
-                        kind: Kind::Abbreviation,
-                        at: s,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    out
+    abbreviations::meanings(text)
+        .into_iter()
+        .map(|d| Entry {
+            term: d.short,
+            meaning: d.long,
+            kind: Kind::Abbreviation,
+            at: d.at,
+        })
+        .collect()
 }
 
 static WE_DEFINE: LazyLock<Regex> = LazyLock::new(|| {

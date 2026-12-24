@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { KINDS, chatWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -13,6 +13,42 @@ test("server models are offered with their server's name", () => {
     ["s1/big", "big · University"],
     ["s1/small", "small · University"],
   ]);
+});
+
+test("the light of a model says what its check found", () => {
+  const s = { ...servers[0], checks: { big: { ok: false, error: "HTTP 401: invalid key" }, small: { ok: true } } };
+  const none = new Set();
+  assert.equal(lightOf(servers[0], "big", none), "off");
+  assert.equal(lightOf(s, "big", none), "failed");
+  assert.equal(lightOf(s, "small", none), "ok");
+  assert.equal(lightOf(s, "big", new Set(["s1/big"])), "loading");
+  // One that failed is not chosen by itself.
+  assert.equal(routeOf("chat", "hybrid", {}, [s]), "s1/small");
+});
+
+test("the chat shows the model that answers it", () => {
+  const all = (runs, routes = {}) => ({ runs, routes, servers });
+  assert.equal(servedNow("chat", null), null);
+  assert.equal(servedNow("chat", all("local")), null);
+  assert.equal(servedNow("chat", all("hybrid", { chat: "local" })), null);
+  assert.equal(servedNow("chat", all("hybrid")).model, "big");
+  // A model's name may hold a slash.
+  const s = [{ ...servers[0], models: ["lab/big"] }];
+  assert.equal(servedNow("chat", { runs: "api", routes: {}, servers: s }).model, "lab/big");
+});
+
+test("picking a model in the chat moves the chat alone", () => {
+  const where = (c, kinds = KINDS) => Object.fromEntries(kinds.map((k) => [k, routeOf(k, c.runs, c.routes, servers)]));
+  const others = KINDS.filter((k) => k !== "chat");
+  const to = `${servers[0].id}/big`;
+  for (const runs of ["local", "api", "hybrid"])
+    for (const routes of [{}, { digest: to }, { reading: "local" }])
+      for (const pick of [to, "local"]) {
+        const next = chatWith(pick, runs, routes, servers);
+        assert.equal(where(next).chat, pick, `${runs} ${pick}`);
+        assert.deepEqual(where(next, others), where({ runs, routes }, others), `${runs} ${JSON.stringify(routes)} ${pick}`);
+      }
+  assert.equal(chatWith("local", "local", {}, servers).runs, "local");
 });
 
 test("each kind of work goes where the switch and its route say", () => {

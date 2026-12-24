@@ -25,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.15.0";
+pub const VERSION: &str = "0.16.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -86,6 +86,10 @@ pub mod commands {
     pub const SAVE_OUTLINE: &str = "workspace.save_outline";
     /// The AI outlines kept with papers.
     pub const GET_OUTLINES: &str = "workspace.get_outlines";
+    /// Keep the meanings a person gave to a paper's abbreviations with it.
+    pub const SAVE_MEANINGS: &str = "workspace.save_meanings";
+    /// The meanings persons gave to the abbreviations of papers.
+    pub const GET_MEANINGS: &str = "workspace.get_meanings";
     /// Keep what is known of a paper's reference list.
     pub const SAVE_REFERENCES: &str = "workspace.save_references";
     /// What is known of the reference lists of papers.

@@ -2,9 +2,11 @@
 // size, when it is drawn, the flat and the turning 3D view, pointer, wheel and keys, and names.
 // Each view says where its things are, what is under the pointer, and draws them.
 
+import { theme } from "@quodpaper/kit";
 import { type Accessor, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { drawLoop } from "./loop";
+import { zoomStep } from "../viewer/zoom";
 import { type Camera, DEFAULT_CAMERA, clamp, project } from "./scene";
 import { FITTED, type Pt, type View, fitTo, toScreen, zoomAt } from "./view2d";
 
@@ -123,6 +125,8 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
     });
   });
   createEffect(() => {
+    // The colours are read from the page when it is drawn, so another theme is another drawing.
+    theme();
     o.watch();
     o.mode();
     view();
@@ -219,7 +223,7 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
     onWheel: (e: WheelEvent): void => {
       e.preventDefault();
       setSpinning(false);
-      zoomBy(Math.exp(-e.deltaY * 0.0015), local(e));
+      zoomBy(e.ctrlKey ? zoomStep(e) : Math.exp(-e.deltaY * 0.0015), local(e));
     },
     onDblClick: (e: MouseEvent): void => zoomBy(1.6, local(e)),
     onKeyDown: (e: KeyboardEvent): void => {

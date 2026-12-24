@@ -7,6 +7,7 @@ mod digest;
 mod find;
 mod judges;
 mod matrix;
+mod meanings;
 mod passages;
 mod provenance;
 mod reading;
@@ -24,10 +25,10 @@ pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
     DigestRequest, DigestStatus, FetchFulltext, FindRequest, IndexRequest, JudgeRequest,
-    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, NetworkLogRequest, NetworkSetting,
-    OutlineRequest, PaperId, PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat,
-    ResolveReference, ScholarSearch, ScopeRequest, SensitivityRequest, TermRequest, Waiting,
-    WorkRequest, commands as cmd, events,
+    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MeaningsRequest,
+    NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest, Papers,
+    PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch, ScopeRequest,
+    SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest, commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -707,6 +708,18 @@ impl Knowledge {
             }
         );
         reg!(
+            cmd::MEANINGS,
+            "What the abbreviations of a paper stand for in it",
+            Permission::read(),
+            |me, cx, i: MeaningsRequest| me.meanings(&cx, i).await
+        );
+        reg!(
+            cmd::SET_MEANING,
+            "Say what an abbreviation stands for in a paper",
+            Permission::create(),
+            |me, cx, i: SetMeaning| me.set_meaning(&cx, i).await
+        );
+        reg!(
             cmd::JUDGE,
             "Ask a narrow yes/no judge (answers the question, supports the claim, defines the term)",
             Permission::read(),
@@ -727,6 +740,12 @@ impl Knowledge {
             "A reference as a work: from the entry, or looked up in scholarly sources",
             Permission::scholarly(),
             |me, cx, i: ResolveReference| me.resolve_reference(&cx, i).await
+        );
+        reg!(
+            cmd::MATCH_REFERENCES,
+            "Match a paper's whole reference list with the works the sources say it cites",
+            Permission::scholarly(),
+            |me, cx, i: PaperRequest| me.match_references(&cx, i.paper).await
         );
         reg!(
             cmd::SCHOLAR_SEARCH,
@@ -818,6 +837,7 @@ mod prompt_tests {
             include_str!("find.rs"),
             include_str!("matrix.rs"),
             include_str!("reading.rs"),
+            include_str!("tables.rs"),
         ]
         .concat();
         let prompts = PROMPTS.all().unwrap();

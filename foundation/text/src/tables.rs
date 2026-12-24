@@ -5,6 +5,10 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 
+mod part;
+
+pub use part::{Keyed, Part};
+
 use crate::cites::{cites, without_cites};
 use crate::markdown::{line_mark, prose};
 use crate::squash;
@@ -23,6 +27,8 @@ pub struct CellTable {
     pub rows: Vec<String>,
     /// Cells by rows, the headings left out.
     pub cells: Vec<Vec<String>>,
+    /// Headings over the first rows that name no column: "Panel A".
+    over: Vec<String>,
     /// Words for a name, from the caption: "room temperature (Tr)".
     aliases: Vec<(String, String)>,
 }
@@ -174,6 +180,11 @@ impl CellTable {
         grid: &[Vec<String>],
         header_rows: usize,
     ) -> Option<Self> {
+        // "CO 2 emissions" is a heading with a name in it, and not a number.
+        let grid: Vec<Vec<String>> = grid
+            .iter()
+            .map(|r| r.iter().map(|c| crate::formulas::plain(c)).collect())
+            .collect();
         let filled = |r: &[String]| r.iter().filter(|c| !c.trim().is_empty()).count();
         let numeric = |r: &[String]| {
             r.iter()
@@ -202,6 +213,15 @@ impl CellTable {
             filled.collect::<HashSet<_>>().len() > 1
         };
         let heads: Vec<&Vec<String>> = grid[..from].iter().filter(several).collect();
+        // It may be said once, or in every column it spans.
+        let lone =
+            |r: &&Vec<String>| !several(r) && r.first().is_some_and(|c| !c.trim().is_empty());
+        let over = grid[..from]
+            .iter()
+            .filter(lone)
+            .map(|r| squash(&r[0]))
+            .filter(|h| label.is_empty() || !h.starts_with(&squash(label)))
+            .collect();
         let columns: Vec<String> = (0..width)
             .map(|j| {
                 let above = heads
@@ -228,6 +248,7 @@ impl CellTable {
             columns,
             rows,
             cells,
+            over,
             aliases,
         })
     }
@@ -287,9 +308,14 @@ impl CellTable {
                 }
             }
         };
+        // "At T = 1.5 the error is 68.4" says nothing about a T of 68.4.
+        let settings = self.settings();
         let axes = [(Axis::Column, &self.columns, 1), (Axis::Row, &self.rows, 0)];
         for (axis, list, skip) in axes {
             for (id, name) in list.iter().enumerate().skip(skip) {
+                if matches!(axis, Axis::Column) && settings.contains(&id) {
+                    continue;
+                }
                 add(name, axis, id);
                 for (alias, of) in &self.aliases {
                     if same(of, name) {
@@ -327,12 +353,12 @@ impl CellTable {
         out
     }
 
-    /// The cells holding a number.
+    /// The cells holding a number. "β = 0.1" in a cell is a heading, no value.
     fn holding(&self, n: &str) -> Vec<(usize, usize)> {
         let mut out = vec![];
         for (i, r) in self.cells.iter().enumerate() {
             for (j, c) in r.iter().enumerate().skip(1) {
-                if numbers(c).contains(n) {
+                if !c.contains('=') && numbers(c).contains(n) {
                     out.push((i, j));
                 }
             }
@@ -404,9 +430,10 @@ fn aliases(caption: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Lower case, one character for one.
+/// Lower case, one character for one, a lowered figure as a plain one ("CO₂").
 fn lower(s: &str) -> Vec<char> {
     s.chars()
+        .map(crate::formulas::figure)
         .map(|c| c.to_lowercase().next().unwrap_or(c))
         .collect()
 }
@@ -486,6 +513,35 @@ fn bracketed(t: &[char], at: usize) -> bool {
         .is_some_and(|c| *c == '(')
 }
 
+/// Whether the number is what a symbol was set to, "with β = 0.1", where the table has no such name.
+fn is_set(t: &[char], n: &Num, own: &[Mention]) -> bool {
+    let mut before = (0..n.start).rev().filter(|i| !t[*i].is_whitespace());
+    let (Some(sign), Some(symbol)) = (before.next(), before.next()) else {
+        return false;
+    };
+    t[sign] == '='
+        && t[symbol].is_alphabetic()
+        && (symbol == 0 || !t[symbol - 1].is_alphanumeric())
+        && !own.iter().any(|m| (m.start..m.end).contains(&symbol))
+}
+
+/// Whether the number is part of a division: "\frac{0.0089}{0.0043}", "0.0089 / 0.0043".
+fn is_divided(t: &[char], n: &Num) -> bool {
+    let before: String = t[..n.start].iter().collect();
+    let after: String = t[n.end..].iter().collect();
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let digit = |c: char| c.is_ascii_digit();
+    let sign = ['/', '÷'];
+    before.ends_with("frac{")
+        || (before.ends_with("}{") && before.contains("frac{"))
+        || after
+            .strip_prefix(sign)
+            .is_some_and(|a| a.trim_start().starts_with(digit))
+        || before
+            .strip_suffix(sign)
+            .is_some_and(|b| b.trim_end().ends_with(digit))
+}
+
 /// The rows (or columns) a statement names, itself or in the lines above it.
 fn ids(own: &[Mention], above: &[Mention], axis: Axis) -> BTreeSet<usize> {
     let of = |ms: &[Mention]| -> BTreeSet<usize> {
@@ -509,7 +565,7 @@ fn number(t: &[char], n: &Num, own: &[Mention], above: &[Mention], table: &CellT
     let small = !n.said.contains('.') && n.said.len() < 3;
     let percent = t[n.end..].iter().find(|c| !c.is_whitespace()) == Some(&'%');
     let held = table.holding(&n.said);
-    if held.is_empty() || (small && !percent) {
+    if held.is_empty() || (small && !percent) || is_set(t, n, own) || is_divided(t, n) {
         return Verdict::Open;
     }
     let text: String = t.iter().collect();
@@ -905,6 +961,14 @@ mod tests {
     }
 
     #[test]
+    fn values_written_as_formulas_belong_to_their_own_names() {
+        let right = r"- **Room temperature ($T_r$):** MLP = $0.209^\circ\mathrm{C}$, PhysReg MLP = $0.197^\circ\mathrm{C}$, PhysNet = $0.226^\circ\mathrm{C}$. [1]";
+        assert_eq!(refuted(right), Vec::<String>::new());
+        let wrong = right.replace("0.226", "0.197");
+        assert_eq!(refuted(&wrong).len(), 1);
+    }
+
+    #[test]
     fn a_table_is_shown_with_the_column_at_every_value() {
         let s = table().shown();
         assert!(
@@ -930,6 +994,38 @@ mod tests {
         ] {
             assert_eq!(refuted(wrong).len(), 1, "{wrong}");
         }
+    }
+
+    #[test]
+    fn what_was_set_is_no_value() {
+        // Table 1 of arXiv 2402.12652: "0.1" was taken for an error of the column "Advection".
+        let row = |r: [&str; 3]| r.map(str::to_string).to_vec();
+        let t = CellTable::new(
+            "Table 1",
+            "Table 1: Relative error",
+            &[
+                row(["Model", "Burgers", "Advection"]),
+                row(["", "ν = 0.1", "β = 0.1"]),
+                row(["U-Net", "0.1627", "0.0873"]),
+                row(["FNO", "0.0155", "0.0089"]),
+                row(["DeepONet", "0.1", "0.0186"]),
+            ],
+            1,
+        )
+        .unwrap_or_default();
+        let why = |a: &str| faults(a, &|_| (String::new(), vec![&t]));
+        for right in [
+            "FNO reaches 0.0089 on Advection with β = 0.1 [1].",
+            "For FNO on Burgers with ν = 0.1 the error is 0.0155 [1].",
+            "Ratio of FNO to DeepONet on Advection: $ \\frac{0.0089}{0.0186} \\approx 0.48 $ [1]",
+        ] {
+            assert!(why(right).is_empty(), "{:?}", why(right));
+        }
+        assert_eq!(
+            why("FNO reaches 0.0873 on Advection with β = 0.1 [1].").len(),
+            1
+        );
+        assert_eq!(why("FNO reaches 0.1 on Burgers [1].").len(), 1);
     }
 
     #[test]

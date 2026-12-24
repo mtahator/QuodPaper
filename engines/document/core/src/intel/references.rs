@@ -9,6 +9,7 @@ use ep_types::PageRect;
 use regex::Regex;
 
 use super::Line;
+use super::entry::{self, Parts};
 
 fn re(s: &str) -> Regex {
     Regex::new(s).unwrap_or_else(|_| unreachable!())
@@ -22,10 +23,14 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
 /// Where the list ends: an appendix, or one of the end-matter headings journals print after it.
 static END: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"^(?:Appendix\b|APPENDIX\b|[A-H]\.?\s+\p{Lu}[\w ]{2,60}$|(?i:supporting\s+information|supplementary(?:\s+(?:information|materials?|data))?|acknowledge?ments?|author\s+contributions?|competing\s+interests?|conflicts?\s+of\s+interest|declaration\s+of\s+competing|data\s+availability|funding(?:\s+information)?|additional\s+information|extended\s+data|how\s+to\s+cite|credit\s+authorship|orcid|peer\s+review\s+information|publisher['’]s\s+note|reprints\s+and\s+permissions)\b)",
+        r"^(?:Appendix\b|APPENDIX\b|[A-H]\.?\s+\p{Lu}[\w \-–&:]{2,60}$|(?i:supporting\s+information|supplementary(?:\s+(?:information|materials?|data))?|acknowledge?ments?|author\s+contributions?|competing\s+interests?|conflicts?\s+of\s+interest|declaration\s+of\s+competing|data\s+availability|funding(?:\s+information)?|additional\s+information|extended\s+data|how\s+to\s+cite|credit\s+authorship|orcid|peer\s+review\s+information|publisher['’]s\s+note|reprints\s+and\s+permissions)\b)",
     )
 });
-static BRACKET: LazyLock<Regex> = LazyLock::new(|| re(r"^\[([^\]]{1,12})\]\s*"));
+/// A printed label: "[12]", "[Smi20]", "[Kashinath et al., 2021]".
+static BRACKET: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^\[([^\]]{1,12}|\p{Lu}[^\]\d]{1,60}(?:19|20)\d{2}[a-z]?)\]\s*"));
+/// "(12) Smith, A."
+static PAREN: LazyLock<Regex> = LazyLock::new(|| re(r"^\((\d{1,3})\)\s+"));
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d{1,3})\.\s+"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})([a-z])?\b"));
 /// A DOI cut at a line end: "10.1016/j." + "enbuild.2021.111604".
@@ -37,14 +42,48 @@ static DOI: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(10\.\d{4,9}/[^\s,;]+)
 static ARXIV: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)arxiv[:\s]*(?:abs/)?(\d{4}\.\d{4,5}(?:v\d+)?)"));
 static URL: LazyLock<Regex> = LazyLock::new(|| re(r"https?://[^\s]+"));
-static QUOTED: LazyLock<Regex> = LazyLock::new(|| re(r#"[“"]([^”"]{8,})[”"]"#));
 static SURNAME_FIRST: LazyLock<Regex> = LazyLock::new(|| re(r"^\p{Lu}[\p{L}'’\-]+,\s+\p{Lu}"));
+static GOES_ON: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(?:https?://|www\.|doi\b|DOI\b|10\.\d{4}|et\s+al\b|and\s|&\s|\d+[-–]\d+)")
+});
 /// An entry by an organisation: "EC, 2021a.", "Swedish Forest Agency, 2022.", "FAO (2020).".
 static ORG_FIRST: LazyLock<Regex> =
     LazyLock::new(|| re(r"^\p{Lu}[\p{L}&'’\-\s().]{0,80}?(?:,\s*|\s*\(\s*)(?:19|20)\d{2}[a-z]?\b"));
 
 /// Where the reference list starts: the line after its heading.
 fn start(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
+    headed(pages).or_else(|| unheaded(pages))
+}
+
+/// A list no heading stands over (letters journals print a rule there): the last run of lines
+/// labelled "[1]", "[2]", "[3]" … in order, in the second half of the paper.
+fn unheaded(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
+    /// Fewer than this is an enumeration in the text.
+    const FEWEST: u32 = 5;
+    let mut best = None;
+    let mut run: Option<((usize, usize), u32)> = None;
+    for (pi, lines) in pages.iter().enumerate().skip(pages.len() / 2) {
+        for (li, l) in lines.iter().enumerate() {
+            let label = BRACKET
+                .captures(&l.text)
+                .and_then(|c| c[1].parse::<u32>().ok());
+            match (label, run) {
+                (Some(1), _) => run = Some(((pi, li), 1)),
+                (Some(n), Some((at, last))) if n > last && n <= last + 3 => {
+                    run = Some((at, n));
+                    if n >= FEWEST {
+                        best = Some(at);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    best
+}
+
+/// The line after the list's heading.
+fn headed(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
     let mut found = None;
     for (pi, lines) in pages.iter().enumerate() {
         for (li, l) in lines.iter().enumerate() {
@@ -60,7 +99,7 @@ fn start(pages: &[Vec<Line>]) -> Option<(usize, usize)> {
 /// The heading the reference list was found after ("References", "Literature Cited" …).
 #[must_use]
 pub fn heading(pages: &[Vec<Line>]) -> Option<&Line> {
-    let (page, after) = start(pages)?;
+    let (page, after) = headed(pages)?;
     pages.get(page)?.get(after.checked_sub(1)?)
 }
 
@@ -86,16 +125,35 @@ fn list_lines(pages: &[Vec<Line>]) -> Vec<Line> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
     Bracket,
+    Paren,
     Numbered,
     Hanging,
+}
+
+impl Style {
+    /// The printed label an entry of this style starts with.
+    fn label(self) -> Option<&'static Regex> {
+        match self {
+            Self::Bracket => Some(&BRACKET),
+            Self::Paren => Some(&PAREN),
+            Self::Numbered => Some(&NUMBERED),
+            Self::Hanging => None,
+        }
+    }
 }
 
 fn style(lines: &[Line]) -> Style {
     let n = lines.len().max(1);
     let bracket = lines.iter().filter(|l| BRACKET.is_match(&l.text)).count();
     let numbered = lines.iter().filter(|l| NUMBERED.is_match(&l.text)).count();
-    if bracket * 6 >= n {
+    let paren = lines.iter().filter(|l| PAREN.is_match(&l.text)).count();
+    // Formulas of an appendix after the list can outnumber its labels: the first line decides.
+    let first =
+        |r: &Regex, count: usize| count >= 3 && lines.iter().take(3).any(|l| r.is_match(&l.text));
+    if bracket * 6 >= n || first(&BRACKET, bracket) {
         Style::Bracket
+    } else if paren * 6 >= n || first(&PAREN, paren) {
+        Style::Paren
     } else if numbered * 6 >= n {
         Style::Numbered
     } else {
@@ -107,9 +165,14 @@ fn style(lines: &[Line]) -> Style {
 fn starts(style: Style, l: &Line, prev: Option<&Line>, left: f32) -> bool {
     match style {
         Style::Bracket => BRACKET.is_match(&l.text),
+        Style::Paren => PAREN.is_match(&l.text),
         Style::Numbered => NUMBERED.is_match(&l.text),
         Style::Hanging => {
             let Some(p) = prev else { return true };
+            // An address or "et al." goes on with the entry before it, wherever it stands.
+            if GOES_ON.is_match(&l.text) {
+                return false;
+            }
             // A new column or page, or back at the left edge after an indented line.
             if l.page != p.page || l.rect.y0 < p.rect.y0 - 1.0 {
                 return SURNAME_FIRST.is_match(&l.text)
@@ -126,14 +189,65 @@ fn starts(style: Style, l: &Line, prev: Option<&Line>, left: f32) -> bool {
     }
 }
 
+/// Lines without those that stand at the top of several pages ("24 A SURVEY OF CONTROL").
+fn without_running_heads(lines: Vec<Line>) -> Vec<Line> {
+    let key = |l: &Line| {
+        l.text
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .collect::<String>()
+    };
+    let tops: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i > 0 && lines[i - 1].page != l.page)
+        .map(|(i, l)| (i, key(l)))
+        .collect();
+    let repeated: Vec<usize> = tops
+        .iter()
+        .filter(|(i, k)| k.len() > 5 && tops.iter().any(|(j, o)| j != i && o == k))
+        .map(|(i, _)| *i)
+        .collect();
+    lines
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !repeated.contains(i))
+        .map(|(_, l)| l)
+        .collect()
+}
+
+/// Where a labelled list ends: at the first gap or new page after the start of its last entry,
+/// or the text of an appendix would be read into that entry.
+fn after_last(lines: &[Line], label: &Regex) -> usize {
+    let Some(last) = lines.iter().rposition(|l| label.is_match(&l.text)) else {
+        return lines.len();
+    };
+    let mut end = last + 1;
+    while let Some(l) = lines.get(end) {
+        let p = &lines[end - 1];
+        let height = (p.rect.y1 - p.rect.y0).max(1.0);
+        let below = l.rect.y0 - p.rect.y1;
+        // A higher line on the same page is the next column.
+        if l.page != p.page || below > height * 1.2 {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
 /// Parse the reference list of a paper. `pages` are the lines of every page.
 #[must_use]
 pub fn references(pages: &[Vec<Line>]) -> Vec<Reference> {
-    let lines = list_lines(pages);
+    let mut lines = without_running_heads(list_lines(pages));
     if lines.is_empty() {
         return Vec::new();
     }
     let st = style(&lines);
+    if let Some(label) = st.label() {
+        let end = after_last(&lines, label);
+        lines.truncate(end);
+    }
     let mut groups: Vec<Vec<Line>> = Vec::new();
     for (i, l) in lines.iter().enumerate() {
         // Left edge of the column this line is in (lines in the same column share it).
@@ -167,9 +281,38 @@ pub fn references(pages: &[Vec<Line>]) -> Vec<Reference> {
     groups
         .into_iter()
         .filter(|g| g.iter().map(|l| l.text.len()).sum::<usize>() > 15)
+        .flat_map(|g| {
+            split(&join(&g), st)
+                .into_iter()
+                .map(|t| (t, g.clone()))
+                .collect::<Vec<_>>()
+        })
         .enumerate()
-        .map(|(i, g)| entry(u32::try_from(i).unwrap_or(u32::MAX), &g, st))
+        .map(|(i, (text, g))| read(u32::try_from(i).unwrap_or(u32::MAX), text, &g, st))
         .collect()
+}
+
+/// Entries printed on after another in one paragraph ("[3] … (2003). [4] J.-Q. Zhong …"): cut at
+/// the label that comes next.
+fn split(text: &str, st: Style) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    if matches!(st, Style::Bracket | Style::Paren)
+        && let Some(label) = st.label()
+    {
+        while let Some(n) = label.captures(rest).and_then(|c| c[1].parse::<u32>().ok()) {
+            let next = if st == Style::Bracket {
+                format!(" [{}] ", n + 1)
+            } else {
+                format!(" ({}) ", n + 1)
+            };
+            let Some(i) = rest.find(&next) else { break };
+            out.push(rest[..i].to_string());
+            rest = &rest[i + 1..];
+        }
+    }
+    out.push(rest.to_string());
+    out
 }
 
 /// Accent marks a PDF can print as glyphs of their own ("Sirok ˇ y" for "Široký").
@@ -269,18 +412,10 @@ fn join(lines: &[Line]) -> String {
     out.replace('\u{ad}', "")
 }
 
-fn entry(index: u32, g: &[Line], st: Style) -> Reference {
-    let mut text = join(g);
+fn read(index: u32, mut text: String, g: &[Line], st: Style) -> Reference {
     let mut label = None;
-    if st == Style::Bracket
-        && let Some(c) = BRACKET.captures(&text)
-    {
+    if let Some(c) = st.label().and_then(|r| r.captures(&text)) {
         label = Some(c[1].trim().to_string());
-        text = text[c[0].len()..].to_string();
-    } else if st == Style::Numbered
-        && let Some(c) = NUMBERED.captures(&text)
-    {
-        label = Some(c[1].to_string());
         text = text[c[0].len()..].to_string();
     }
     let first = &g[0];
@@ -288,16 +423,12 @@ fn entry(index: u32, g: &[Line], st: Style) -> Reference {
         .iter()
         .filter(|l| l.page == first.page)
         .fold(first.rect, |r, l| r.union(&l.rect));
-    // The year, read where no arXiv number or DOI is ("arXiv:1912.01603 (2019)" is 2019).
-    let plain = ARXIV
-        .replace_all(&DOI.replace_all(&text, " "), " ")
-        .into_owned();
-    let years = YEAR.captures(&plain);
-    let year = years.as_ref().map(|c| c[1].to_string());
-    let year_suffix = years
-        .as_ref()
-        .and_then(|c| c.get(2))
-        .map(|m| m.as_str().to_string());
+    let Parts {
+        authors,
+        title,
+        year,
+        year_suffix,
+    } = entry::parts(&text);
     // A DOI broken over two lines: join the piece on the next line, unless that is a new word
     // ("URL", "Available", "http…") or, after a full stop, has no digits, dots or slashes.
     let joined = DOI_BREAK.replace_all(&text, |c: &regex::Captures| {
@@ -335,7 +466,6 @@ fn entry(index: u32, g: &[Line], st: Style) -> Reference {
     let url = URL
         .find(&text)
         .map(|m| m.as_str().trim_end_matches(['.', ')', ',']).to_string());
-    let (authors, title) = authors_title(&text);
     let aliases = aliases(&text, &authors);
     Reference {
         index,
@@ -371,7 +501,7 @@ fn aliases(text: &str, authors: &[String]) -> Vec<String> {
     // The author part: up to the year or the first ". ".
     let head_end = YEAR
         .find(text)
-        .map_or(text.len().min(120), |m| m.start())
+        .map_or(text.floor_char_boundary(120), |m| m.start())
         .min(text.find(". ").map_or(usize::MAX, |i| i + 1));
     let head = text[..head_end].trim().trim_end_matches(['(', ',', ' ']);
     if let Some(first) = authors.first() {
@@ -404,155 +534,18 @@ fn aliases(text: &str, authors: &[String]) -> Vec<String> {
     out
 }
 
-/// Authors and title, by the two common shapes:
-/// "A. Smith, B. Lee, Title of the paper, Journal 3 (2020)" and
-/// "Smith, A., & Lee, B. (2020). Title of the paper. Journal".
-fn authors_title(text: &str) -> (Vec<String>, Option<String>) {
-    // Author–year: authors before "(2020)", title after it.
-    static PAREN_YEAR: LazyLock<Regex> =
-        LazyLock::new(|| re(r"\(\s*((?:19|20)\d{2})[a-z]?\s*\)\.?"));
-    // Only when everything before the year reads like a list of names (no long segment).
-    if let Some(m) = PAREN_YEAR.find(text)
-        && m.start() > 3
-        && text[..m.start()]
-            .split(',')
-            .all(|seg| seg.split_whitespace().count() <= 4)
-    {
-        let rest = text[m.end()..].trim();
-        let title = rest
-            .split(". ")
-            .next()
-            .map(|t| t.trim().trim_end_matches('.').to_string())
-            .filter(|t| t.len() > 3);
-        // Nothing after the year ("…, Title, arXiv:1804.03599 (2018)."): the comma style below.
-        if title.is_some() {
-            let authors = split_authors(text[..m.start()].trim().trim_end_matches(','));
-            return (authors, title);
-        }
-    }
-    // Comma style: authors are the leading segments that look like names; the title is the first
-    // longer segment (quoted titles win).
-    let quoted = QUOTED
-        .captures(text)
-        .map(|c| c[1].trim().trim_end_matches(',').to_string());
-    let mut authors = Vec::new();
-    let mut title = None;
-    for seg in text
-        .split([',', '.'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let words = seg.split_whitespace().count();
-        // A group as author: "The PyTorch Lightning team".
-        let group = words <= 6
-            && seg.split_whitespace().last().is_some_and(|w| {
-                matches!(
-                    w.to_lowercase().as_str(),
-                    "team" | "consortium" | "collaboration" | "group" | "contributors"
-                )
-            });
-        let namey = group
-            || words <= 4
-                && seg.split_whitespace().all(|w| {
-                    w.starts_with(|c: char| c.is_uppercase()) || NAME_PARTICLES.contains(&w)
-                });
-        if title.is_none() && namey && quoted.as_ref().is_none_or(|q| !q.contains(seg)) {
-            let seg = seg
-                .trim_start_matches("and ")
-                .trim_start_matches("& ")
-                .to_string();
-            if !seg.is_empty() {
-                authors.push(seg);
-            }
-            continue;
-        }
-        if words >= 3 {
-            title = Some(seg.to_string());
-            break;
-        }
-    }
-    // Initials split by '.' became separate segments: rejoin "A" "Smith" → "A Smith".
-    let mut joined: Vec<String> = Vec::new();
-    for a in authors {
-        if let Some(last) = joined.last_mut()
-            && last.split_whitespace().all(|w| w.chars().count() == 1)
-        {
-            last.push(' ');
-            last.push_str(&a);
-        } else {
-            joined.push(a);
-        }
-    }
-    if quoted.is_none() {
-        title_takes_back(&mut joined, &mut title);
-    }
-    (joined, quoted.or(title))
-}
-
-/// Small words inside a name: "G. van den Driessche", "J. M. da Silva".
-const NAME_PARTICLES: &[&str] = &[
-    "and", "&", "van", "de", "den", "der", "von", "da", "di", "du", "del", "dos", "la", "le",
-    "ter", "ten", "et", "al",
-];
-
-/// A comma-style title that starts small was cut at a comma inside it
-/// ("Mastering Atari, Go, chess and shogi…"): the trailing "authors" that are no person
-/// (no initial, not a team) belong to it.
-fn title_takes_back(joined: &mut Vec<String>, title: &mut Option<String>) {
-    if let Some(t) = title.as_mut()
-        && t.starts_with(char::is_lowercase)
-    {
-        let mut front: Vec<String> = Vec::new();
-        while joined.len() > 1
-            && joined.last().is_some_and(|a| {
-                !a.split_whitespace().any(|w| w.chars().count() == 1)
-                    && !a.to_lowercase().ends_with(" team")
-            })
-        {
-            front.push(joined.pop().unwrap_or_default());
-        }
-        if !front.is_empty() {
-            front.reverse();
-            *t = format!("{}, {t}", front.join(", "));
-        }
-    }
-}
-
-fn split_authors(s: &str) -> Vec<String> {
-    // "Smith, A., Lee, B., & Kim, C." → ["Smith, A.", "Lee, B.", "Kim, C."]
-    let s = s
-        .replace(", &", ",")
-        .replace(" & ", ", ")
-        .replace(", and ", ", ")
-        .replace(" and ", ", ");
-    let parts: Vec<&str> = s
-        .split(", ")
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < parts.len() {
-        let p = parts[i];
-        let next_is_initials = parts.get(i + 1).is_some_and(|n| {
-            n.chars().filter(|c| c.is_alphabetic()).count() <= 4 && n.contains('.')
-        });
-        if next_is_initials {
-            out.push(format!("{p}, {}", parts[i + 1]));
-            i += 2;
-        } else {
-            out.push(p.to_string());
-            i += 1;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::super::{lines, testing::page};
     use super::*;
+
+    #[test]
+    fn an_entry_without_a_year_is_cut_between_characters() {
+        // The bullet stands over the 120th byte.
+        let text = format!("{}\u{2022} more words", "a".repeat(118));
+        assert_eq!(aliases(&text, &[]).len(), 0);
+    }
 
     #[test]
     fn bracketed_list_with_wrapped_lines() {
@@ -679,7 +672,7 @@ mod tests {
         );
         assert_eq!(r[2].year.as_deref(), Some("2019"));
         assert_eq!(r[3].authors, vec!["W Falcon", "The PyTorch Lightning team"]);
-        assert_eq!(r[3].title.as_deref(), Some("PyTorch Lightning (3 2019)"));
+        assert_eq!(r[3].title.as_deref(), Some("PyTorch Lightning"));
         assert!(
             r[4].authors[2].ends_with("Costa-Castello"),
             "{:?}",

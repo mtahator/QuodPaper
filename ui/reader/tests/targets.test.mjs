@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { firstShown, stepIndex, targetName, worthShowing } from "../src/intel/targets.ts";
+import { firstShown, isExtended, stepIndex, targetName, worthShowing } from "../src/intel/targets.ts";
 
 const fig = (number, extra = {}) => ({ number, ...extra });
 const at = (page) => ({ object: { page, id: `p${page}-figure-1` } });
@@ -15,6 +15,12 @@ test("a mention steps through every thing it names, round at both ends", () => {
   assert.equal(stepIndex(2, 1, 3), 0);
   assert.equal(stepIndex(0, -1, 3), 2);
   assert.equal(stepIndex(0, 1, 1), 0);
+});
+
+test("Extended Data is named as it is printed", () => {
+  assert.equal(targetName(fig("ED1", { panel: "a" })), "1a");
+  assert.equal(isExtended(fig("ED1")), true);
+  assert.equal(isExtended(fig("S1")), false);
 });
 
 test("the popover opens on the first thing in the paper; material outside it still gets an underline", () => {

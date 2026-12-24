@@ -3,8 +3,11 @@
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::PaperPage;
+use ep_knowledge_contract::{Meaning, MeaningFrom};
+use ep_text::abbreviations::key;
 use ep_understanding_contract::{
-    Glossary, GlossaryEntry, GlossaryKind, GlossaryRequest, MathWords, commands as cmd,
+    Glossary, GlossaryEntry, GlossaryFrom, GlossaryKind, GlossaryRequest, MathWords,
+    commands as cmd,
 };
 use ep_understanding_core::glossary::{self, Kind};
 use serde_json::json;
@@ -39,9 +42,11 @@ impl Understanding {
                     page,
                     y,
                     latex: None,
+                    from: GlossaryFrom::Paper,
                 })
             })
             .collect();
+        add_meanings(&mut entries, self.meanings(cx, &i.file).await, &pages);
         // The paper's symbols, when its formulas can be read.
         if let Ok(words) = self
             .link()
@@ -57,6 +62,7 @@ impl Understanding {
                         page: s.page,
                         y: 0.0,
                         latex: Some(s.latex),
+                        from: GlossaryFrom::Paper,
                     });
                 }
             }
@@ -68,5 +74,62 @@ impl Understanding {
                 .then(a.page.cmp(&b.page))
         });
         Ok(Glossary { entries })
+    }
+}
+
+/// Where an abbreviation first stands in the paper.
+fn first(short: &str, pages: &Pages) -> Option<(u32, f32)> {
+    let short = key(short);
+    let mut at = 0;
+    for word in pages.text.split(|c: char| !c.is_alphanumeric()) {
+        if key(word) == short || word.strip_suffix('s').is_some_and(|w| key(w) == short) {
+            return pages.place_byte(at);
+        }
+        at += word.len();
+        at += pages.text[at..].chars().next().map_or(0, char::len_utf8);
+    }
+    None
+}
+
+/// Put what Knowledge knows of the abbreviations into the glossary: what a person said in the
+/// place of what the paper defines, and those the paper uses without a definition.
+fn add_meanings(entries: &mut Vec<GlossaryEntry>, known: Vec<Meaning>, pages: &Pages) {
+    let defined: Vec<String> = entries
+        .iter()
+        .filter(|e| e.kind == GlossaryKind::Abbreviation)
+        .map(|e| key(&e.term))
+        .collect();
+    for m in known {
+        let same = |e: &GlossaryEntry| {
+            e.kind == GlossaryKind::Abbreviation && key(&e.term) == key(&m.short)
+        };
+        let own = entries.iter().find(|e| same(e)).cloned();
+        let from = match m.from {
+            MeaningFrom::Person => GlossaryFrom::Person,
+            MeaningFrom::Paper => GlossaryFrom::Paper,
+            MeaningFrom::Cues => GlossaryFrom::Cues,
+        };
+        if from != GlossaryFrom::Person && defined.contains(&key(&m.short)) {
+            continue;
+        }
+        let (term, page, y) = match own {
+            Some(e) => (e.term, e.page, e.y),
+            None => match first(&m.short, pages) {
+                Some((page, y)) => (m.short.clone(), page, y),
+                None => (m.short.clone(), m.page.unwrap_or(1), 0.0),
+            },
+        };
+        if from == GlossaryFrom::Person {
+            entries.retain(|e| !same(e));
+        }
+        entries.push(GlossaryEntry {
+            term,
+            meaning: m.long,
+            kind: GlossaryKind::Abbreviation,
+            page,
+            y,
+            latex: None,
+            from,
+        });
     }
 }

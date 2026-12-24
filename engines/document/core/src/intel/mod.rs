@@ -2,6 +2,8 @@
 //! citation markers, the reference list, tables from words, and objects from layout detections.
 //! Deterministic first — the PDF's own text and printed labels — models only fill gaps.
 
+pub mod entry;
+pub mod facing;
 pub mod formula;
 pub mod furniture;
 pub mod headings;
@@ -11,6 +13,7 @@ pub mod ocr;
 pub mod references;
 pub mod regression;
 pub mod tables;
+mod wrapped;
 
 use ep_document_contract::PageText;
 use ep_types::{PageQuad, PageRect};

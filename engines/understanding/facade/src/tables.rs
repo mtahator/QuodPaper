@@ -20,6 +20,10 @@ use super::{Understanding, head, ms, squash};
 /// Longest question, and cell in the table shown to the model.
 const QUESTION: usize = 400;
 const CELL: usize = 48;
+/// A table with more cells than this is shown with the first cells of its rows only, which name
+/// them: a plan needs the names, and reading every value takes longer than an answer may wait.
+const CELLS: usize = 200;
+const NAMING: usize = 6;
 
 /// "c2: Error (K)".
 fn keyed(prefix: char, names: &[String]) -> Vec<String> {
@@ -43,9 +47,21 @@ pub(crate) fn grid(t: &Table) -> Grid {
 fn shown(g: &Grid) -> String {
     let columns = keyed('c', &g.column_names());
     let rows = g.row_names();
+    let width = columns.len();
+    let naming = if width * rows.len() > CELLS {
+        NAMING.min(width)
+    } else {
+        width
+    };
     let mut out = format!("Columns: {}\n", columns.join(" | "));
+    if naming < width {
+        let _ = writeln!(
+            out,
+            "Of every row only the first {naming} cells are shown; the others hold values too."
+        );
+    }
     for (i, r) in g.cells[g.header_rows..].iter().enumerate() {
-        let cells: Vec<&str> = r.iter().map(|c| head(c, CELL)).collect();
+        let cells: Vec<&str> = r.iter().take(naming).map(|c| head(c, CELL)).collect();
         let _ = writeln!(
             out,
             "r{}: {} | {}",

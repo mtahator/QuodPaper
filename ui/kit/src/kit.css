@@ -93,6 +93,17 @@
   cursor: default;
 }
 
+/* A group folded into one button: its sign and an arrow. */
+.ep-fold {
+  gap: 1px;
+  width: calc(var(--control-h) + 8px);
+}
+
+.ep-fold[data-on] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .ep-dot {
   position: absolute;
   top: 5px;
@@ -275,14 +286,17 @@ textarea.ep-input {
 
 .ep-panel-tabs {
   display: flex;
-  flex-wrap: wrap; /* a narrow panel keeps every tab and its close button inside */
+  flex-wrap: wrap; /* a narrow panel keeps every tab inside */
   align-items: center;
-  gap: 2px;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) 0;
 }
 
 .ep-panel-title {
-  padding: var(--space-1) var(--space-3) var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   font-size: var(--text-md);
   font-weight: 600;
 }
@@ -506,9 +520,10 @@ button.ep-status-item:hover {
 .ep-menu {
   position: fixed;
   z-index: 60;
+  width: max-content;
   min-width: 220px;
-  max-width: 320px;
-  max-height: calc(100vh - 16px);
+  max-width: min(440px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
   overflow: hidden auto;
   padding: var(--space-1);
   border: 1px solid var(--border);
@@ -523,8 +538,8 @@ button.ep-status-item:hover {
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 30px;
-  padding: 0 var(--space-2);
+  min-height: 30px;
+  padding: 2px var(--space-2);
   border: none;
   border-radius: var(--radius);
   background: transparent;
@@ -560,6 +575,7 @@ button.ep-status-item:hover {
 }
 
 .ep-menu-key {
+  flex: none;
   color: var(--fg-muted);
   font-size: var(--text-xs);
 }
@@ -712,5 +728,54 @@ button.ep-status-item {
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation-duration: 2.4s;
+  }
+}
+
+/* The state of a model, the same everywhere (design §17.19): `RunDot`. Never drawn another way. */
+.ep-run-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 50%;
+}
+
+.ep-run-dot[data-run="gpu"],
+.ep-run-dot[data-run="ok"] {
+  border-color: var(--success);
+  background: var(--success);
+}
+
+.ep-run-dot[data-run="cpu"],
+.ep-run-dot[data-run="part"] {
+  border-color: var(--warning);
+  background: var(--warning);
+}
+
+.ep-run-dot[data-run="part"] {
+  background: linear-gradient(90deg, var(--success) 50%, var(--warning) 50%);
+}
+
+.ep-run-dot[data-run="failed"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.ep-run-dot[data-run="loading"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  animation: ep-run-blink 1s ease-in-out infinite;
+}
+
+@keyframes ep-run-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-run-dot[data-run="loading"] {
+    animation: none;
+    background: none;
   }
 }

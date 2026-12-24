@@ -118,7 +118,7 @@ await suite("library", async (t) => {
     check("list_view", list === 2, { items: list });
 
     // Import the "Computing" collection from Zotero: its book has a PDF, its other item none.
-    await s.js(`document.querySelector('.library-tools [aria-label="Import from Zotero…"]').click()`);
+    await s.js(`[...document.querySelectorAll(".library-bar button")].find((b) => b.textContent.trim() === "From Zotero").click()`);
     const listed = await s.until(`document.querySelectorAll(".zotero-collections li").length >= 3 ? document.querySelectorAll(".zotero-collections li").length : null`, 15000).catch(() => null);
     await s.js(`[...document.querySelectorAll(".zotero-collections label")].find((l) => l.textContent.startsWith("Computing")).querySelector("input").click()`);
     await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Import").click()`);

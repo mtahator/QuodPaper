@@ -10,13 +10,14 @@ use ep_document_contract::{
     DocObject, Hit, ObjectKind, ObjectRef, PageObjects, PageText, RegionHit,
 };
 use ep_inference_client::{Ask, Correction};
+use ep_text::abbreviations;
 use ep_text::tables::{CellTable, faults, without};
 use ep_types::PageRect;
 use ep_understanding_contract::{
     Basis, Evidence, ExplainRegion, ExplainStatus, ExplainTimings, ExplainedKind, FigureSeen,
     ObjectExplanation, Symbol, UnitsCheck, errors,
 };
-use ep_understanding_core::{abbreviations, numbers, written};
+use ep_understanding_core::{numbers, written};
 use serde_json::json;
 
 use super::draft::Draft;

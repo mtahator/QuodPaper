@@ -58,7 +58,7 @@ await suite("reader", async (t) => {
     await s.js(`[...document.querySelectorAll(".outline .outline-title")].at(-1).click()`);
     const moved = await s.until(`document.querySelector(".page-box").value !== "1" ? document.querySelector(".page-box").value : null`);
     check("outline_navigates", moved !== null, moved);
-    const canBack = await s.js(`!document.querySelector('.topbar [aria-label="Back"]').disabled`);
+    const canBack = await s.js(`!document.querySelector('.topbar [aria-label^="Back"]').disabled`);
     await s.scrollerKey("ArrowLeft", { alt: true });
     const backTo = await s.until(`document.querySelector(".page-box").value === "1" ? "1" : null`);
     check("back_returns", canBack && backTo === "1", { canBack, backTo });

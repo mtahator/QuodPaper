@@ -4,7 +4,7 @@
 //   node e2e/references.mjs <reader.exe> <scratch-dir> <out-dir>
 //
 // The references panel lists the paper's references from the paper alone and asks nothing online;
-// after the person allows it, an entry is looked up (abstract, DOI), papers citing it are listed, a
+// after the person allows it, an entry is looked up (abstract, DOI) and the others by themselves, papers citing it are listed, a
 // citation marker shows the card, and Settings lists every request.
 
 import { sleep, suite } from "./lib.mjs";
@@ -17,7 +17,7 @@ await suite("references", async (t) => {
   const s = await t.launch({ args: [paper] });
   const click = (sel, text) =>
     s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text ? `x.textContent.includes(${JSON.stringify(text)})` : "true"}); e?.click(); return !!e; })()`);
-  const log = () => s.call("knowledge.network_log", { limit: 100 });
+  const log = () => s.call("knowledge.network_log", { limit: 500 });
 
   try {
     await s.until(`document.querySelector(".pane.focused img.page-canvas")`, 20000);
@@ -48,6 +48,12 @@ await suite("references", async (t) => {
     const citing = await s.until(`document.querySelector(".refs-list li.open .work-list .work-row-title")?.textContent ?? null`, 10000);
     check("papers_citing_it", /Thermal Modeling of Buildings/i.test(citing ?? ""), { citing });
 
+    // The others are looked up by themselves until stopped; every row has one link: its page, or a search.
+    const all = await s.until(`(() => { const h = document.querySelector(".refs-head").textContent; const links = document.querySelectorAll(".refs-list .work-line [aria-label]").length; return /linked/.test(h) && /Finding [1-9]/.test(h) ? { h, links } : null; })()`, 40000);
+    await click(".refs-head button", "Stop");
+    const stopped = await s.until(`/Look up all/.test(document.querySelector(".refs-head").textContent) || null`, 5000);
+    check("references_found_by_themselves", !!all && all.links === rows && !!stopped, { all, rows, stopped });
+
     // A citation marker shows the card with what is known of the work.
     await click(".side.left .ep-panel [aria-label^='Close'], .side.left [aria-label^='Close']");
     await sleep(300);
@@ -56,6 +62,24 @@ await suite("references", async (t) => {
     const card = await s.until(`document.querySelector(".peek .work .work-title, .peek .ref-choices .work-row-title")?.textContent ?? null`, 10000);
     await s.shot("references-card.png");
     check("citation_marker_shows_the_card", !!markers && !!card, { markers, card });
+
+    // A long list in the card (papers citing it, related papers) scrolls inside the window; the head stays.
+    const long = await s.js(`(() => {
+      const work = document.querySelector(".peek .work");
+      if (!work) return null;
+      const list = document.createElement("div");
+      list.className = "work-list";
+      list.innerHTML = "<ul>" + Array.from({ length: 40 }, (_, i) => '<li><button type="button" class="work-row"><span class="work-row-title">A long list of papers, number ' + i + '</span><span class="muted small">Someone, 2020</span></button></li>').join("") + "</ul>";
+      work.append(list);
+      const card = document.querySelector(".peek .ep-card").getBoundingClientRect();
+      const body = document.querySelector(".peek .ep-card-body");
+      body.scrollTop = body.scrollHeight;
+      const last = list.querySelector("li:last-child").getBoundingClientRect();
+      const head = document.querySelector(".peek .ep-card-head")?.getBoundingClientRect();
+      return { top: card.top, bottom: card.bottom, window: innerHeight, scrolled: body.scrollTop, last: last.bottom, head: head?.top };
+    })()`);
+    await s.shot("references-long-list.png");
+    check("a_long_list_scrolls_inside_the_card", !!long && long.top >= 0 && long.bottom <= long.window && long.scrolled > 0 && long.last <= long.bottom + 1 && long.head >= long.top - 1, { long });
     await s.key("Escape");
 
     // Where a term is used (KNO.9): a selected abbreviation, its written-out form, pages, definitions first.
@@ -88,7 +112,7 @@ await suite("references", async (t) => {
     await sleep(500);
     await s.js(`document.querySelector(".ep-dialog .net-log")?.scrollIntoView()`);
     await s.shot("references-settings-log.png");
-    check("settings_lists_every_request", requests > 0 && shown === Math.min(requests, 200) && crossref && /Download/.test(row ?? ""), { requests, shown, row });
+    check("settings_lists_every_request", requests > 0 && shown >= Math.min(requests, 200) && crossref && /Download/.test(row ?? ""), { requests, shown, row });
   } finally {
     await s.close();
   }

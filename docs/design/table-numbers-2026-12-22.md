@@ -10,8 +10,8 @@ table every number stands near every name.
 
 1. **The model reads the cells.** A passage that lies on a table, or a question that names one
    ("Table 2"), brings the table as the Document engine reads it (`document.table`), written row by
-   row with the column's name at each value. Tables over 1 500 characters are not shown, only used
-   for the check. At most 4 tables per answer.
+   row with the column's name at each value. Of tables over 1 500 characters the rows and columns
+   asked for are shown (docs/design/table-rows-2026-12-22.md); the check uses the whole table. At most 4 tables per answer.
 2. **Code compares the answer with the cells** (`ep_text::tables`, `foundation/text/src/tables.rs`):
    - *A number and its name.* The number belongs to the name it is written with: `MLP: 0.209`,
      `MLP (0.209 …)`, `0.209 for MLP`. It is refuted when it stands in the table, but not in the row
