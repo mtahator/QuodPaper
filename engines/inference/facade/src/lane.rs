@@ -20,6 +20,13 @@ const TOGETHER: Duration = Duration::from_secs(8);
 const LOOK: Duration = Duration::from_millis(300);
 /// How often a question is asked again of a server that is busy.
 pub(crate) const BUSY_TRIES: u32 = 8;
+/// After so many answers it is known how long a server takes.
+const KNOWN: u32 = 10;
+/// A question that takes so many times longer than the others was lost there (measured 2026-12-24:
+/// 2 of 100 were taken, said nothing for over a minute and ended empty; all others took 2 to 10 s).
+const LOST: f64 = 3.0;
+/// But never given up before.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// The background questions at servers.
 #[derive(Default)]
@@ -27,6 +34,15 @@ pub(crate) struct Lane {
     running: AtomicUsize,
     room: Mutex<Room>,
     left: tokio::sync::Notify,
+    pace: Mutex<Pace>,
+}
+
+/// How long the answers of a model at a server take.
+#[derive(Default)]
+struct Pace {
+    of: String,
+    answers: u32,
+    seconds: f64,
 }
 
 struct Room {
@@ -87,8 +103,37 @@ impl Lane {
         r.answered = 0;
     }
 
-    /// An answer came: one more after as many answers as there are places.
-    pub(crate) fn answered(&self) {
+    /// How long to wait for `to` before the question is taken for lost and asked once more.
+    pub(crate) fn patience(&self, to: &str) -> Option<Duration> {
+        let p = self.pace.lock();
+        (p.of == to && p.answers >= KNOWN)
+            .then(|| Duration::from_secs_f64(p.seconds * LOST).max(PATIENCE))
+    }
+
+    /// Ends when a question that goes to `to` now has to be taken for lost. Looked at while it
+    /// waits: the first ones are sent together, before anything is known of the server.
+    pub(crate) async fn lost(&self, to: &str) {
+        let begun = tokio::time::Instant::now();
+        while self.patience(to).is_none_or(|p| begun.elapsed() < p) {
+            tokio::time::sleep(LOOK).await;
+        }
+    }
+
+    /// An answer of `to` came after `took`: one more question at the same time after as many
+    /// answers as there are places.
+    pub(crate) fn answered(&self, to: &str, took: Duration) {
+        {
+            let mut p = self.pace.lock();
+            if p.of != to {
+                *p = Pace {
+                    of: to.into(),
+                    ..Pace::default()
+                };
+            }
+            p.answers += 1;
+            // The mean at first, then mostly the latest ones.
+            p.seconds += (took.as_secs_f64() - p.seconds) / f64::from(p.answers.min(20));
+        }
         let mut r = self.room.lock();
         r.answered += 1;
         if r.answered >= r.most && r.most < MOST {
@@ -138,8 +183,24 @@ mod tests {
         }));
         assert!(l.try_enter().is_none());
         for _ in 0..MOST / 2 {
-            l.answered();
+            l.answered("s/m", Duration::from_secs(9));
         }
         assert!(l.try_enter().is_some());
+    }
+
+    #[test]
+    fn a_question_is_taken_for_lost_by_what_the_others_took() {
+        let l = Lane::default();
+        for _ in 0..KNOWN {
+            assert_eq!(l.patience("s/m"), None);
+            l.answered("s/m", Duration::from_secs(2));
+        }
+        assert_eq!(l.patience("s/m"), Some(PATIENCE));
+        // A slow server is given its time, and another one is not known yet.
+        for _ in 0..KNOWN {
+            l.answered("s/slow", Duration::from_secs(40));
+        }
+        assert_eq!(l.patience("s/slow"), Some(Duration::from_secs(120)));
+        assert_eq!(l.patience("s/m"), None);
     }
 }
