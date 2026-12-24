@@ -445,6 +445,7 @@ practice: engine
   `foundation/os-<system>` (folders, memory and battery, keys, opening, the print dialog), `hosts/app/src/system/<system>.rs` (which of them the hosts use), `hosts/reader/src-tauri/src/system/<system>.rs` (the window: menu, events), `hosts/reader/src-tauri/tauri.<system>.conf.json` (the package; `tauri.conf.json` holds what all share), `hosts/reader/src-tauri/<system>/` (images and package files), `.github/scripts/check-*` and one job each in `ci.yml` and `release.yml`.
 - `foundation/os-unix` holds only what Linux and macOS truly share: children in a process group that ends with the app (`GroupSpawner`).
 - Outside these places no code names a system: `cargo xtask arch-check` looks (`xtask/src/os_scan.rs`). The interface asks `IS_MAC` in `ui/kit/src/platform.ts` only.
+- Copying something that is fetched first goes through `ui/kit/src/clipboard.ts`: WebKit (macOS, Linux) allows it only when the write starts in the click itself.
 - Installed files: `ep_config::installed_dirs` (beside the program, `../lib/<product>` on Linux, `../Resources` on a Mac). Natives: `natives.toml`, entries per `os`; `fetch-natives` takes only this system's.
 - `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI runs it on each system.
 - best: an installed app's files are found where each system puts them — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
