@@ -198,7 +198,7 @@ jobs:
       - name: tests
         env:
           EP_TEST_REQUIRE: 1
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
       - name: a language model answers
         run: EP_LLM_DIR=~/models cargo test -p ep-inference --test conformance live_llamacpp_sidecar -- --nocapture
       - name: keychain
