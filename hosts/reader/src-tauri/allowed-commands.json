@@ -73,6 +73,7 @@
     "knowledge.digest_stop",
     "knowledge.digests",
     "knowledge.fetch_fulltext",
+    "knowledge.find_work",
     "knowledge.find",
     "knowledge.matrix_cell",
     "knowledge.outline",

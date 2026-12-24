@@ -54,7 +54,7 @@ await suite("layout", async (t) => {
       if (!w) return false; w.scrollIntoView({ block: "nearest" }); const r = document.createRange(); r.selectNodeContents(w); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
       document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
-  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, downloads/Downloads.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts, address)
+  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, downloads/Downloads.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts), shell/FromWeb.tsx
   // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
   // covers: connections/ConnectedPanel.tsx, connections/DiscoverView.tsx, connections/KnowledgePacks.tsx
   // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
@@ -155,6 +155,17 @@ await suite("layout", async (t) => {
     print: { open: async () => (await s.js(`document.querySelector(".pane.focused .scroller").focus()`), await key("p", "KeyP", 80, 2), has(".ep-dialog .print-sheet")), close: escape },
     model_question: { open: async () => (await click(".ep-status-item", "Recognise"), has(".ep-dialog")), close: escape },
     address: { open: async () => (await key("O", "KeyO", 79, 10), has(".ep-dialog .prompt-input")), close: escape },
+    // Nothing listens there: the reason with its way on (§17.22).
+    address_failed: {
+      open: async () => {
+        await key("O", "KeyO", 79, 10);
+        await has(".ep-dialog .prompt-input");
+        await s.js(`document.querySelector(".ep-dialog .prompt-input").value = "http://127.0.0.1:9/a-rather-long-name-of-a-paper-without-any-place-to-break-it.pdf"`);
+        await click(".ep-dialog .ep-dialog-actions button", "Download");
+        return has(".ep-dialog .from-web button", 8000);
+      },
+      close: escape,
+    },
     ...Object.fromEntries([0, 1, 2].flatMap((i) => [[`rail_group_${i}`, { open: () => fold(".tool-rail", i), close: escape }], [`bar_group_${i}`, { open: () => fold(".topbar", i), close: escape }]])),
     zoom_menu: { open: async () => (await click(".topbar .zoom-button"), has(".ep-menu")), close: escape },
     tool_flyout: { open: async () => (await tool(".tool-rail", "Highlight"), has(".tool-flyout")), close: async () => (await escape(), await sleep(150), await escape(), tool(".tool-rail", "Select")) },
@@ -317,7 +328,7 @@ await suite("layout", async (t) => {
           check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
           if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
           await part.close?.();
-          if (["settings", "settings_llm", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "address", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+          if (["settings", "settings_llm", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "address", "address_failed", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
           await sleep(120);
         }
       }

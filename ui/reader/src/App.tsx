@@ -9,7 +9,7 @@ import { createStore } from "solid-js/store";
 
 import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
-import { bus, downloadPdf, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { bus, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
 import { type Download, percent } from "./downloads/queue";
@@ -47,7 +47,8 @@ import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./a
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { exportLibrary, focusLibrarySearch, setZoteroOpen } from "./shell/library-actions";
-import { KeymapSettings, Palette, Prompt } from "./shell/Overlays";
+import { FromWeb } from "./shell/FromWeb";
+import { KeymapSettings, Palette } from "./shell/Overlays";
 import { activate, activeTab, closeTab, moveTab, openPapers, openTab, paperOnScreen, papersShown, restore, session, setShowLibrary, showInOther, splitSame, tabIds, toggleSplit, updatePaper } from "./shell/session";
 import { setSheetOpen, sheetOpen, supplements } from "./intel/attachments";
 import { findLabelled } from "./intel/sheet";
@@ -270,22 +271,6 @@ export function App(): JSX.Element {
     }
   }
   const addPdfs = async (): Promise<void> => importAndOpen(await pickPdfs(t("library.add")));
-
-  // Open a PDF from a web address (P1.M2.SH.7): download, add with the address kept, open.
-  async function openUrl(url: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      const path = await downloadPdf(url);
-      const paper = await importPdf(path, url);
-      await refresh();
-      openTab(paper);
-    } catch (e) {
-      report(e);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   // Find hits: give each open tab the hits in its paper; bring the active hit's tab forward.
   const showHits = (hits: Hit[], active: number | null): void => {
@@ -1177,12 +1162,12 @@ export function App(): JSX.Element {
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>
       <Show when={urlPrompt()}>
-        <Prompt
-          message={t("library.open_url")}
-          placeholder="https://"
-          onAnswer={(url) => {
+        <FromWeb
+          onClose={() => setUrlPrompt(false)}
+          onPaper={(p) => {
             setUrlPrompt(false);
-            if (url) void openUrl(url);
+            openTab(p);
+            void refresh();
           }}
         />
       </Show>

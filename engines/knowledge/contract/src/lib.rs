@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.22.0";
+pub const VERSION: &str = "0.23.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -95,7 +95,9 @@ pub mod commands {
     pub const RELATED: &str = "knowledge.related";
     /// The works a work cites (its references).
     pub const WORK_REFERENCES: &str = "knowledge.work_references";
-    /// Add an open-access work to the library.
+    /// Look a work up by its DOI.
+    pub const FIND_WORK: &str = "knowledge.find_work";
+    /// Add the open-access copy of a work to the library.
     pub const FETCH_FULLTEXT: &str = "knowledge.fetch_fulltext";
     /// What was asked of the network.
     pub const NETWORK_LOG: &str = "knowledge.network_log";
@@ -144,6 +146,8 @@ pub mod errors {
     pub const NETWORK_OFF: &str = "network_off";
     /// The work has no open-access file.
     pub const NOT_OPEN_ACCESS: &str = "not_open_access";
+    /// No source knows a work of this DOI, or it is no DOI.
+    pub const UNKNOWN_WORK: &str = "unknown_work";
     /// A scholarly source failed after retries.
     pub const SOURCE_FAILED: &str = "source_failed";
     /// No judge of that name.

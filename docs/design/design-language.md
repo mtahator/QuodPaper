@@ -1,6 +1,6 @@
 # QuodPaper design language and UX guideline
 
-Version 1.9 · 2026-12-23 · applies to **every QuodPaper and QuodLab app**: the Reader, the QuodLab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
+Version 1.10 · 2026-12-24 · applies to **every QuodPaper and QuodLab app**: the Reader, the QuodLab desktop app, later the web and server consoles, and any panel an engine contributes. Owner: `ui/kit`. Decision: [ADR-012](../adr/ADR-012-design-language-and-icons.md).
 
 > **In one sentence:** the paper is the hero; the app is a quiet, well-made desk around it that shows tools when you reach for them and puts them away when you don't.
 
@@ -237,7 +237,7 @@ Rules:
 | List / covers (Library) | `list` / `layout-grid` | — |
 | Library | `library` | Ctrl+L |
 | Add PDF | `file-plus` | Ctrl+O |
-| Open from a web address | `link` | Ctrl+Shift+O |
+| Open from a web address or DOI | `link` | Ctrl+Shift+O |
 | Import from Zotero | `book-down` | — |
 | Export papers to a folder | `folder-output` | — |
 | Split view | `columns-2` | Ctrl+\ |
@@ -693,6 +693,15 @@ The founder's report: in a small window the tools at the foot of the rail could 
 3. **The tool rail** folds *Draw and shapes*, then *Mark text*, then *Notes and text*; last go the two buttons at its foot, which are in `⋯` as well. A folded group shows the tool used last, with its colour, and its menu opens to the right; choosing a tool opens its options as always. *Select* and *Eraser* stay.
 4. **The top bar** folds, in this order: theme and settings into `⋯`; undo, redo and History; zoom in and out into the menu of the zoom number; back and forward; the word *Library* (its sign stays); find and split view. What moved into a menu comes first in it. The page number, Notes and Chat stay. In the Library only the theme with the settings, and the word, fold.
 5. **Menus grow with the text.** A row is as high as its words and the menu as wide as its longest row (up to 440 px), so nothing overlaps at 150 %.
+
+### 17.22 From the web: an address or a DOI (founder request, 2026-12-24)
+
+The founder's report: pasting the link of a paper did nothing useful, and a DOI could not be given.
+
+1. **One field for both.** A web address, a paper's page, a DOI bare, with `doi:` or as a doi.org link: the person does not say which. A paper's page leads to its PDF by itself where the page names it.
+2. **The dialog stays until the paper is here.** It says what is under way (*Finding the paper*, *Downloading the PDF*) and, once known, the title and authors; then it closes and the paper opens. *Cancel* and Esc work at any time.
+3. **What goes wrong is said there, in plain words, with the way on.** One sentence says what happened and what can be done (not a PDF, refused, nothing there, no answer, no free copy known, DOI unknown), never a code; what was typed stays to be corrected. Where a page exists, *Open the page in the browser* stands under it. There is no way around a paywall and no hint of one.
+4. **A DOI needs the online sources.** While they are off, the dialog says what is asked and of whom, and its button becomes *Allow and download*. While the app is air-gapped it only says so.
 
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:
