@@ -2,7 +2,7 @@
 
 Date: 2026-12-24 · Status: **proposed, nothing built yet** · Engines: Connections, Knowledge,
 Inference; the Reader · Design it adds to: `docs/design/connections-2026-12-16.md` (§17 map,
-§18 Discover, §21 made ahead)
+§18 Discover, §21 made ahead) · In short: `docs/design/faster-map-problems-2026-12-24.md`
 
 The library map takes 2 to 4.5 seconds to open, every time, also when no paper has changed. This
 document says where the time goes, what to change, and how Discover can be ready before it is
