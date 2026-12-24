@@ -5,6 +5,7 @@ use ep_text::ids;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::client::Scholar;
+use crate::matching::{self, Printed};
 use crate::parse;
 
 /// Where each source answers.
@@ -48,6 +49,8 @@ fn id(s: &str) -> String {
 /// What a reference gives to look it up with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lookup {
+    /// The entry as printed.
+    pub entry: Option<String>,
     /// DOI.
     pub doi: Option<String>,
     /// arXiv id.
@@ -173,6 +176,15 @@ pub mod url {
     pub fn arxiv_id(id: &str) -> String {
         format!("{}?id_list={}", base::ARXIV, enc(id))
     }
+    /// arXiv search by title.
+    #[must_use]
+    pub fn arxiv_title(title: &str, n: u32) -> String {
+        format!(
+            "{}?search_query=ti:{}&max_results={n}",
+            base::ARXIV,
+            enc(&format!("\"{title}\""))
+        )
+    }
     /// arXiv search.
     #[must_use]
     pub fn arxiv_search(q: &str, n: u32) -> String {
@@ -256,42 +268,70 @@ impl Scholar {
         }))
     }
 
-    /// A work by title (and first author, year): OpenAlex, then Semantic Scholar; only a title
-    /// that matches is taken.
+    /// The work a printed reference names, by the title most like its own. Crossref is asked
+    /// first (it answers without a daily limit), with the title and then with the whole entry;
+    /// then arXiv, OpenAlex and Semantic Scholar. Only a work whose title, author and year agree
+    /// with the entry is taken.
     ///
     /// # Errors
-    /// Every source failed.
-    pub async fn by_title(
-        &self,
-        title: &str,
-        author: Option<&str>,
-        year: Option<u32>,
-    ) -> Result<Option<Work>, String> {
-        let a = self
-            .get(ScholarName::OpenAlex, &url::openalex_search(title, 5, true))
-            .await;
-        if let Ok(Some(b)) = &a
-            && let Some(w) = parse::openalex_list(&json(Some(b.clone())))
-                .into_iter()
-                .find(|w| fits(title, author, year, w))
-        {
-            return Ok(Some(w));
+    /// None was found and a source could not be asked: it may be found another time.
+    pub async fn find(&self, l: &Lookup) -> Result<Option<Work>, String> {
+        let author = l.author.as_deref().unwrap_or_default();
+        let title = l.title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let made = title.map(|t| {
+            let year = l.year.map(|y| format!(" {y}")).unwrap_or_default();
+            format!("{author} {t}{year}").trim().to_string()
+        });
+        let Some(entry) = l.entry.as_deref().or(made.as_deref()) else {
+            return Ok(None);
+        };
+        let printed = Printed {
+            entry,
+            title,
+            year: l.year,
+        };
+        let mut err = None;
+        let mut asks: Vec<(ScholarName, String)> = vec![];
+        if let Some(m) = &made {
+            asks.push((ScholarName::Crossref, url::crossref_search(m, 5)));
         }
-        let q = author.map_or_else(|| title.to_string(), |au| format!("{title} {au}"));
-        let b = self
-            .get(ScholarName::SemanticScholar, &url::s2_search(&q, 5))
-            .await;
-        if let Ok(Some(x)) = &b
-            && let Some(w) = parse::s2_list(&json(Some(x.clone())))
-                .into_iter()
-                .find(|w| fits(title, author, year, w))
-        {
-            return Ok(Some(w));
+        if l.entry.is_some() {
+            let start: String = entry.chars().take(300).collect();
+            asks.push((ScholarName::Crossref, url::crossref_search(&start, 5)));
         }
-        match (a, b) {
-            (Err(e), Err(_)) => Err(e),
-            _ => Ok(None),
+        if let Some(t) = title {
+            asks.push((ScholarName::Arxiv, url::arxiv_title(&searchable(t), 3)));
+            let t = searchable(t);
+            asks.push((ScholarName::OpenAlex, url::openalex_search(&t, 5, true)));
+            let q = format!("{t} {author}");
+            asks.push((ScholarName::SemanticScholar, url::s2_search(q.trim(), 5)));
         }
+        for (source, u) in asks {
+            let body = match self.get(source, &u).await {
+                Ok(b) => b,
+                Err(e) => {
+                    err = Some(e);
+                    continue;
+                }
+            };
+            let Some(body) = body else { continue };
+            let found = match source {
+                ScholarName::Crossref => matching::crossref(&json(Some(body))),
+                ScholarName::Arxiv => parse::arxiv(&body).into_iter().map(Into::into).collect(),
+                ScholarName::OpenAlex => parse::openalex_list(&json(Some(body)))
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+                _ => parse::s2_list(&json(Some(body)))
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+            };
+            if let Some(w) = matching::best(printed, found) {
+                return Ok(Some(w));
+            }
+        }
+        err.map_or(Ok(None), Err)
     }
 
     /// A reference looked up: by DOI, by arXiv id, else by title.
@@ -314,18 +354,26 @@ impl Scholar {
                 Err(e) => err = Some(e),
             }
         }
-        if found.is_none()
-            && let Some(t) = &l.title
-        {
-            match self.by_title(t, l.author.as_deref(), l.year).await {
+        if found.is_none() {
+            match self.find(l).await {
                 Ok(w) => found = w,
                 Err(e) => err = Some(e),
+            }
+            // What OpenAlex adds (a free copy, the abstract) is had by DOI, without a search.
+            if let Some(w) = &found
+                && !w.sources.contains(&ScholarName::OpenAlex)
+                && let Some(d) = &w.ids.doi
+                && let Ok(Some(b)) = self.get(ScholarName::OpenAlex, &url::openalex_doi(d)).await
+                && let Some(o) = parse::openalex(&json(Some(b)))
+            {
+                found = found.map(|f| parse::merge(f, o));
             }
         }
         // A free copy: OpenAlex knows most; Semantic Scholar when it does not.
         if let Some(w) = &found
             && w.links.pdf.is_none()
             && !w.sources.contains(&ScholarName::SemanticScholar)
+            && !w.sources.contains(&ScholarName::OpenAlex)
         {
             let id = w
                 .ids
@@ -579,12 +627,14 @@ fn subject(title: &str) -> String {
     words.join(" ")
 }
 
-fn fits(title: &str, author: Option<&str>, year: Option<u32>, w: &Work) -> bool {
-    parse::same_work(title, year, w)
-        && author.is_none_or(|a| {
-            let a = a.to_lowercase();
-            w.authors.is_empty() || w.authors.iter().any(|x| x.to_lowercase().contains(&a))
-        })
+/// A title as a search takes it: letters, digits and single spaces (a comma splits OpenAlex's
+/// filter, a quotation mark ends arXiv's phrase).
+fn searchable(title: &str) -> String {
+    title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Add a work to a list, merging it into one it repeats (same DOI, arXiv id or title).

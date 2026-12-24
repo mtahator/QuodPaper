@@ -21,6 +21,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   until the app closes, and the app says so.
 
 ### Changed
+- When online sources are allowed, the references of the paper you open are found and linked by
+  themselves: by the most similar title, and only when author and year agree. You can stop it. Each
+  reference has a button that opens its page, or a Google Scholar search when none is known.
 - Chat has its own button beside Notes at the top of the window; Notes holds only notes.
 - The Library shows only its own tools, at the top and with their names: add a PDF, from the web,
   from Zotero, export. The tools of a paper come back when a paper is open, without the buttons that
@@ -35,6 +38,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- Reference lists are read far better: many more ways of printing names, titles in quotation marks,
+  organisations as authors, lists without a heading and entries with a DOI on a line of its own.
 - Related papers are shown for every reference: one that no scholarly source knows, such as a web page,
   gets papers on the subject of its title. A reference can also be searched for in Google Scholar.
 - The library map and Discover take the colours of a new theme at once.

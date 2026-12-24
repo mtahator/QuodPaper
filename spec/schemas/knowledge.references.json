@@ -114,6 +114,11 @@
             "description": "The entry as printed.",
             "type": "string"
           },
+          "unknown": {
+            "default": false,
+            "description": "It was looked up and no source knows it.",
+            "type": "boolean"
+          },
           "work": {
             "anyOf": [
               {

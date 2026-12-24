@@ -18,7 +18,7 @@ import { addTextLayer, canAddTextLayer, layoutModel, prepare, refreshModels, run
 import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
-import { netBusy, network, startNetwork, useOpener } from "./references/state";
+import { findReferences, leaveFinding, netBusy, network, startNetwork, useOpener } from "./references/state";
 import { flushAll, onNotesError } from "./notes/state";
 import { registerActions } from "./shell/actions";
 import { libraryUndo } from "./shell/undo-slot";
@@ -177,6 +177,23 @@ export function App(): JSX.Element {
     if (p && !shown.includes(p.paper)) setPicked(null);
   });
   createEffect(on(() => paperOnScreen()?.id, () => setPeek(null), { defer: true }));
+
+  // The references of the paper on screen are found and linked by themselves, a moment after it
+  // opens, when the person allows the scholarly sources.
+  createEffect(
+    on(
+      () => {
+        const p = paperOnScreen();
+        return p && network().allowed && !network().air_gapped && !p.air_gapped ? p.id : null;
+      },
+      (id) => {
+        leaveFinding();
+        if (!id) return;
+        const wait = window.setTimeout(() => findReferences(id), 4000);
+        onCleanup(() => window.clearTimeout(wait));
+      },
+    ),
+  );
 
   // "Saved" shows for two seconds after each change (guideline §9.3).
   createEffect(
