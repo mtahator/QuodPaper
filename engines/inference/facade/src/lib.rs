@@ -515,10 +515,11 @@ impl Inference {
             *self.looked.lock() = None;
         }
         // The new first choice is made ready when nobody is waiting for an answer. When every kind
-        // of work now goes to a server, the local model leaves the memory instead.
+        // of work now goes to a server, the local model leaves the memory instead, also one that is
+        // still being started: it is waited for.
         let running = self.sidecar.read().is_some();
         if !self.local_has_work() {
-            if self.fixed.is_none() && running && rerouted {
+            if self.fixed.is_none() && rerouted {
                 let (me, cx) = (self.clone(), cx.clone());
                 tokio::spawn(async move {
                     if let Ok(_turn) = me.take_turn(&cx, true).await
