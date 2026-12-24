@@ -8,7 +8,7 @@ description = "The engines composed on one bus, for every host (and for tests)"
 
 [features]
 # What the end-to-end suites need of the system; never in a released app.
-test-port = ["ep-os-macos/test-input"]
+test-port = ["dep:serde", "ep-os-macos/test-input"]
 
 [dependencies]
 ep-bus = { path = "../../foundation/bus" }
@@ -38,6 +38,7 @@ ep-os-linux = { path = "../../foundation/os-linux" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 ep-os-macos = { path = "../../foundation/os-macos" }
+serde = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
