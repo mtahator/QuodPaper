@@ -22,7 +22,7 @@ impl Keychain {
     }
 }
 
-fn refused(e: &security_framework::base::Error) -> OsError {
+fn refused(e: security_framework::base::Error) -> OsError {
     OsError::Io(std::io::Error::other(format!("Keychain: {e}")))
 }
 
@@ -36,17 +36,17 @@ impl KeyStore for Keychain {
                 ))
             }),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
-            Err(e) => Err(refused(&e)),
+            Err(e) => Err(refused(e)),
         }
     }
 
     fn set(&self, name: &str, secret: &str) -> Result<()> {
-        set_generic_password(&self.app, name, secret.as_bytes()).map_err(|e| refused(&e))
+        set_generic_password(&self.app, name, secret.as_bytes()).map_err(refused)
     }
 
     fn delete(&self, name: &str) -> Result<()> {
         match delete_generic_password(&self.app, name) {
-            Err(e) if e.code() != NOT_FOUND => Err(refused(&e)),
+            Err(e) if e.code() != NOT_FOUND => Err(refused(e)),
             _ => Ok(()),
         }
     }

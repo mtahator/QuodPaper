@@ -1,5 +1,5 @@
 //! Mouse and keys for the end-to-end suites (feature `test-input`, never in a released app): events
-//! handed to the app's own window, as the system hands them, so that WebKit does with them what it
+//! handed to the app's own window, as the system hands them, so that `WebKit` does with them what it
 //! does for a person. Nothing outside the app is touched, and no permission is needed.
 
 use ep_os::{OsError, Result};

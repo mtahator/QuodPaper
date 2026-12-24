@@ -26,9 +26,10 @@ type Groups = Arc<Mutex<Vec<(i32, Watch)>>>;
 /// Ends a child's group when the app is gone (macOS).
 #[cfg(target_os = "macos")]
 type Watch = Option<Child>;
-/// The kernel does it (`PR_SET_PDEATHSIG`).
+/// Nothing: the kernel does it (`PR_SET_PDEATHSIG`).
 #[cfg(not(target_os = "macos"))]
-type Watch = ();
+#[derive(Clone, Copy, Debug)]
+struct Watch;
 
 /// A shell that ends `pgid` when the app is gone: it reads from a pipe whose other end only the app
 /// holds. It is in a group of its own, so that what ends the child's group does not end it first.
@@ -45,7 +46,9 @@ fn watch(pgid: i32) -> Watch {
         .ok()
 }
 #[cfg(not(target_os = "macos"))]
-fn watch(_pgid: i32) -> Watch {}
+fn watch(_pgid: i32) -> Watch {
+    Watch
+}
 
 /// The group is gone: its watch must not act any more, its number may be another's soon.
 #[cfg(target_os = "macos")]
@@ -56,7 +59,7 @@ fn unwatch(watch: Watch) {
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn unwatch((): Watch) {}
+fn unwatch(_: Watch) {}
 
 /// Forget a group that has ended.
 fn forget(groups: &Groups, pgid: i32) {

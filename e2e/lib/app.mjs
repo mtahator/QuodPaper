@@ -101,7 +101,7 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
       for (const answer of pending.values()) answer(dropped);
       pending.clear();
     });
-    send = (method, params = {}) =>
+    const send = (method, params = {}) =>
       new Promise((r) => {
         if (ws.readyState !== WebSocket.OPEN) return r(dropped);
         const i = ++id;
