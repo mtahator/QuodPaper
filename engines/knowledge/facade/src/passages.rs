@@ -8,17 +8,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::PageText;
+use ep_document_contract::{ObjectKind, PageObjects, PageText, Preparation, Stage, StageStatus};
 use ep_knowledge_adapter_tantivy::Tantivy;
 use ep_knowledge_contract::{
     CHUNKER, IndexInfo, IndexRequest, LocateRequest, Located, PaperId, Passage, PassageHit,
     PassageResults, PassageSearch, Scope, errors, events,
 };
+use ep_knowledge_core::blocks::{self, Area, AreaKind};
 use ep_knowledge_core::fuse::{self, SHORT_LIST};
 use ep_knowledge_core::index::{Embedder, ExactVectors, TextDoc, TextIndex, VectorIndex};
 use ep_knowledge_core::locate::{self, PageChars};
 use ep_knowledge_core::passage::{self, Section};
-use ep_knowledge_core::split;
+use ep_knowledge_core::{pages, split};
+use ep_types::BlobRef;
 use ep_workspace_contract::{Paper, ProjectInfo};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,9 @@ struct Kept {
     /// Content hash of the file they were made from.
     file: String,
     info: IndexInfo,
+    /// Made with what Document knows of the pages once the paper is prepared.
+    #[serde(default)]
+    prepared: bool,
     passages: Vec<Passage>,
 }
 
@@ -212,6 +217,26 @@ impl Store {
             .collect()
     }
 
+    /// The vectors a paper has of this model, by the text they were made of.
+    fn vectors_by_text(&self, paper: &str, model: &str) -> HashMap<String, Vec<f32>> {
+        let kept = self.kept.read();
+        let Some(k) = kept
+            .get(paper)
+            .filter(|k| k.info.embedder.as_deref() == Some(model))
+        else {
+            return HashMap::new();
+        };
+        let mut by_id = self.vectors.read().of(paper);
+        // Not of one making: which text a vector belongs to is not sure.
+        if by_id.len() != k.passages.len() {
+            return HashMap::new();
+        }
+        k.passages
+            .iter()
+            .filter_map(|p| Some((p.read(), by_id.remove(&p.id)?)))
+            .collect()
+    }
+
     fn passage(&self, id: &str) -> Option<Passage> {
         let (paper, n) = id.rsplit_once('/')?;
         let n: usize = n.parse().ok()?;
@@ -335,6 +360,29 @@ impl Knowledge {
         }
     }
 
+    /// Vectors of the passages of a paper. Cut again, most of them stay as they are: the vectors of
+    /// those are taken over.
+    async fn vectors_of(
+        &self,
+        cx: &Cx,
+        st: &Store,
+        from: &Vectors,
+        paper: &str,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f32>>, CommandError> {
+        let before = st.vectors_by_text(paper, &from.model());
+        let new: Vec<String> = texts
+            .iter()
+            .filter(|t| !before.contains_key(*t))
+            .cloned()
+            .collect();
+        let mut made = self.embed(cx, from, &new, false).await?.into_iter();
+        Ok(texts
+            .iter()
+            .filter_map(|t| before.get(t).cloned().or_else(|| made.next()))
+            .collect())
+    }
+
     /// The index of the library that is open.
     pub(crate) async fn store(&self, cx: &Cx) -> Result<Arc<Store>, CommandError> {
         let p: Option<ProjectInfo> = self.call(cx, "workspace.current", json!(null)).await?;
@@ -371,10 +419,21 @@ impl Knowledge {
         {
             return Ok(k.info.clone());
         }
-        let texts = self.page_texts(cx, &item.file).await?;
+        let mut texts = self.page_texts(cx, &item.file).await?;
         let heads = self.headings(cx, &item.file).await;
         let plain: Vec<String> = texts.iter().map(|t| t.text.clone()).collect();
-        let pieces = split::split(&split::without_running(&plain), &heads);
+        let plain = split::without_running(&plain);
+        let pieces = split::split(&pages::joined(&plain, &heads), &heads);
+        // Placed on the pages without what runs along them.
+        for (t, p) in texts.iter_mut().zip(plain) {
+            t.text = p;
+        }
+        let (areas, prepared) = self.areas(cx, &item.file).await;
+        let lines: Vec<_> = chars(&texts)
+            .iter()
+            .map(|p| blocks::lines(p, &areas))
+            .collect();
+        let mut read = vec![0; lines.len()];
         let roles = split::roles(&pieces);
         let sections: Vec<Section> = pieces
             .iter()
@@ -384,7 +443,7 @@ impl Knowledge {
                 id: format!("s{}", n + 1),
                 title: ep_knowledge_core::head(&p.title, 160).to_string(),
                 role: r.unwrap_or_default(),
-                sentences: p.sentences(),
+                units: blocks::units(&p.parts, &lines, &mut read),
             })
             .collect();
         let paper = i.paper;
@@ -400,15 +459,15 @@ impl Knowledge {
             .map(|p| TextDoc {
                 id: p.id.clone(),
                 paper: item.id.clone(),
-                text: p.text.clone(),
+                text: p.read(),
                 section: p.section_title.clone(),
             })
             .collect();
         st.text.put(&item.id, &docs).map_err(io)?;
         let mut vectors = 0;
         if let Some(from) = &from {
-            let texts: Vec<String> = passages.iter().map(|p| p.text.clone()).collect();
-            match self.embed(cx, from, &texts, false).await {
+            let texts: Vec<String> = passages.iter().map(Passage::read).collect();
+            match self.vectors_of(cx, &st, from, &item.id, &texts).await {
                 Ok(all) => {
                     let ids: Vec<String> = passages.iter().map(|p| p.id.clone()).collect();
                     let mut v = st.vectors.write();
@@ -434,6 +493,7 @@ impl Knowledge {
                 chunker: CHUNKER,
                 file: item.file.hash.to_string(),
                 info: info.clone(),
+                prepared,
                 passages,
             },
             model.as_deref(),
@@ -445,6 +505,75 @@ impl Knowledge {
                 .publish(events::INDEXED, json!(info), cx.clock.now_ms());
         }
         Ok(info)
+    }
+
+    /// What Document knows of the pages, and whether it has looked at them: nothing is waited
+    /// for, a paper not prepared yet is cut by its text and where its lines stand.
+    async fn areas(&self, cx: &Cx, file: &BlobRef) -> (Vec<Area>, bool) {
+        let state: Result<Preparation, _> = self
+            .call(cx, "document.preparation", json!({ "file": file }))
+            .await;
+        let pages = state.ok().and_then(|p| {
+            p.stages
+                .into_iter()
+                .find(|s| s.stage == Stage::Objects && s.status == StageStatus::Done)
+                .map(|s| s.total)
+        });
+        let Some(pages) = pages else {
+            return (vec![], false);
+        };
+        let mut out = vec![];
+        for page in 1..=pages {
+            let on: Result<PageObjects, _> = self
+                .call(
+                    cx,
+                    "document.objects",
+                    json!({ "file": file, "page": page }),
+                )
+                .await;
+            let Ok(on) = on else { return (vec![], false) };
+            // From the text alone it knows no more than is found here.
+            if !on.detected {
+                continue;
+            }
+            out.extend(on.objects.iter().filter_map(|o| {
+                let kind = match o.kind {
+                    // Printed code stays in the text that explains it.
+                    ObjectKind::Table => AreaKind::Rows,
+                    ObjectKind::Equation => AreaKind::Equation,
+                    ObjectKind::Text | ObjectKind::ListItem | ObjectKind::Statement => {
+                        AreaKind::Paragraph
+                    }
+                    _ => return None,
+                };
+                let r = &o.rect;
+                Some(Area {
+                    page,
+                    kind,
+                    rect: [r.x0, r.y0, r.x1, r.y1],
+                })
+            }));
+        }
+        (out, true)
+    }
+
+    /// A file was prepared: its paper, when it is indexed without what is known now, is cut and
+    /// indexed again.
+    pub(crate) async fn prepared(&self, cx: &Cx, file: &str) {
+        let Ok(st) = self.store(cx).await else { return };
+        let papers: Vec<PaperId> = {
+            let kept = st.kept.read();
+            kept.values()
+                .filter(|k| k.file == file && k.chunker == CHUNKER && !k.prepared)
+                .map(|k| k.info.paper)
+                .collect()
+        };
+        for paper in papers {
+            let again = IndexRequest { paper, force: true };
+            if let Err(e) = self.index_paper(cx, again).await {
+                tracing::info!(%e, "a prepared paper was not indexed again");
+            }
+        }
     }
 
     /// What is indexed.
@@ -751,6 +880,8 @@ mod tests {
                 pages: [1, 1],
                 text: text.into(),
                 quads: vec![],
+                lead: None,
+                table: false,
             };
             let info = IndexInfo {
                 paper,
@@ -764,6 +895,7 @@ mod tests {
                 chunker: CHUNKER,
                 file: text.into(),
                 info,
+                prepared: false,
                 passages: vec![passage],
             };
             st.keep(kept, None).unwrap();

@@ -174,6 +174,72 @@ async fn the_answers_of_the_first_readme_are_corrected_on_the_paper_itself() {
     check(&right, &stubborn, COMPARE).await;
 }
 
+/// Vectors without a model, and how many were asked for.
+#[derive(Default)]
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl ep_knowledge_core::index::Embedder for Counting {
+    fn model(&self) -> String {
+        "counting".into()
+    }
+    fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        let n = &self.0;
+        n.fetch_add(texts.len(), std::sync::atomic::Ordering::Relaxed);
+        let v = |t: &String| ep_knowledge_core::index::hash_vector(t, 64);
+        Ok(texts.iter().map(v).collect())
+    }
+}
+
+/// A paper is searched before it is prepared, and cut again once it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paper_is_cut_again_when_it_is_prepared() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    #[allow(clippy::needless_pass_by_value)] // the shape of `Instead`
+    fn preparation(i: Value) -> Value {
+        let status = if DONE.load(Ordering::Relaxed) {
+            "done"
+        } else {
+            "pending"
+        };
+        let stage = json!({ "stage": "objects", "status": status, "done": 1, "total": 1 });
+        json!({ "file": i["file"], "stages": [stage], "image_only_pages": [] })
+    }
+    let mut instead = faked();
+    instead.push(("document.preparation", preparation));
+    let Some(l) = lib_with(&[REPORT], common::no_model(), &instead).await else {
+        return;
+    };
+    let count = Arc::new(Counting::default());
+    l.knowledge.use_embedder(count.clone());
+    let tables = async || {
+        let ps = l
+            .ok("knowledge.passages", json!({ "paper": l.ids[0] }))
+            .await;
+        let ps = ps.as_array().unwrap().clone();
+        ps.iter()
+            .filter(|p| p["table"] == true && p["pages"][0] == 1)
+            .count()
+    };
+    assert_eq!(tables().await, 0);
+    let first = count.0.load(Ordering::Relaxed);
+    DONE.store(true, Ordering::Relaxed);
+    let hash = ep_types::Hash::of(&std::fs::read(common::root().join(REPORT)).unwrap());
+    l.bus
+        .events()
+        .publish("document.prepared", json!({ "file": { "hash": hash } }), 0);
+    for _ in 0..100 {
+        if tables().await > 0 {
+            // What stayed as it was keeps its vectors.
+            let again = count.0.load(Ordering::Relaxed) - first;
+            assert!(first > 0 && again < first, "{first} vectors, then {again}");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the paper was not cut again");
+}
+
 /// The list of all tables can take long (every page is looked at): the answer does not wait for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_does_not_wait_for_the_list_of_all_tables() {

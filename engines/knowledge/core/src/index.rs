@@ -117,6 +117,17 @@ impl ExactVectors {
         (ids, bytes)
     }
 
+    /// The vectors of a paper by their ids.
+    #[must_use]
+    pub fn of(&self, paper: &str) -> std::collections::HashMap<String, Vec<f32>> {
+        let at = self.papers.iter().enumerate().filter(|(_, p)| *p == paper);
+        at.map(|(i, _)| {
+            let v = &self.data[i * self.dim..(i + 1) * self.dim];
+            (self.ids[i].clone(), v.iter().map(|h| h.to_f32()).collect())
+        })
+        .collect()
+    }
+
     /// Put vectors kept by [`Self::export`].
     pub fn import(&mut self, paper: &str, ids: &[String], bytes: &[u8]) {
         if ids.is_empty() {

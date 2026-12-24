@@ -108,9 +108,13 @@ fn holds(text: &str, expect: &[String]) -> bool {
             _ => {}
         }
     }
-    expect
-        .iter()
-        .all(|e| e.split('|').any(|w| stands_in(&plain, w)))
+    let said = |text: &str, e: &String| e.split('|').any(|w| stands_in(text, w));
+    // An answer that ends in another value is wrong, also when the right one stands before it.
+    let last = plain
+        .to_lowercase()
+        .rfind("answer:")
+        .and_then(|at| plain.get(at..));
+    expect.iter().all(|e| said(&plain, e)) && last.is_none_or(|l| expect.iter().any(|e| said(l, e)))
 }
 
 #[test]
@@ -120,6 +124,11 @@ fn a_number_is_only_found_by_itself() {
     assert!(stands_in("It is 4.", "4") && stands_in("the 30,000 epochs", "30,000"));
     assert!(stands_in("It took 20309.8s.", "20309.8") && !stands_in("It is 0.0043.", "0.004"));
     assert!(!holds("The error is small [4].", &["4".into()]));
+    assert!(!holds(
+        "It is 6.0 in 2055. Final answer: 5.0",
+        &["6.0".into()]
+    ));
+    assert!(holds("Answer: 6.0 [1]", &["6.0".into()]));
 }
 
 #[test]
@@ -225,7 +234,14 @@ async fn reading_the_right_table() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
 async fn answers_with_the_real_model() {
-    let all = cases();
+    // `EP_ASK="Transformer|largest"` keeps the questions that hold one of these; `EP_TIMES=4` asks each so often.
+    let ask = std::env::var("EP_ASK").unwrap_or_default();
+    let times = std::env::var("EP_TIMES").map_or(1, |t| t.parse().unwrap());
+    let all: Vec<Case> = cases()
+        .into_iter()
+        .filter(|c| ask.split('|').any(|a| c.q.contains(a)))
+        .flat_map(|c| vec![c; times])
+        .collect();
     let how = std::env::var("EP_NUMBERS").unwrap_or_else(|_| "tools".into());
     // Before the table check: no table is seen on a page.
     let instead: Instead = if how == "before" {
@@ -386,15 +402,16 @@ async fn ordinary_questions_are_answered_as_well() {
                             "mode": c.mode.as_deref().unwrap_or("facts") });
             let t: ChatTurn = serde_json::from_value(l.ok(command, i).await).unwrap();
             ms[k] += t0.elapsed().as_millis();
-            let low = t.answer.to_lowercase();
+            // "feature-engineered" is "feature engineered".
+            let low = t.answer.to_lowercase().replace('-', " ");
             let page = t
                 .cites
                 .iter()
                 .any(|x| x.page == c.page || c.also.contains(&x.page));
-            let said = c
-                .expect
-                .iter()
-                .all(|e| e.split('|').any(|a| low.contains(&a.to_lowercase())));
+            let said = c.expect.iter().all(|e| {
+                e.split('|')
+                    .any(|a| low.contains(&a.to_lowercase().replace('-', " ")))
+            });
             let no = t.status == TurnStatus::CannotAnswer;
             if c.answerable {
                 pages[k] += usize::from(page);

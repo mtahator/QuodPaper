@@ -63,6 +63,19 @@ pub struct Evidence {
     pub page: u32,
     /// The words.
     pub text: String,
+    /// The caption and header of the table they are a later part of.
+    pub lead: Option<String>,
+}
+
+impl Evidence {
+    /// What the model reads of it.
+    #[must_use]
+    pub fn read(&self) -> String {
+        match &self.lead {
+            Some(l) => format!("{l} {}", self.text),
+            None => self.text.clone(),
+        }
+    }
 }
 
 /// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
@@ -81,9 +94,15 @@ pub fn evidence_block(
 ) -> (String, Vec<u32>) {
     let line = |e: &Evidence| {
         if several_papers {
-            format!("[{}] ({}, p. {}) {}\n", e.n, e.paper_title, e.page, e.text)
+            format!(
+                "[{}] ({}, p. {}) {}\n",
+                e.n,
+                e.paper_title,
+                e.page,
+                e.read()
+            )
         } else {
-            format!("[{}] (p. {}) {}\n", e.n, e.page, e.text)
+            format!("[{}] (p. {}) {}\n", e.n, e.page, e.read())
         }
     };
     let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
@@ -268,6 +287,100 @@ pub fn check_answer(
         wrong,
         uncited,
     }
+}
+
+/// Whether half or more of what a question names stands nowhere in the papers: "How many patients took
+/// part in the clinical trial?" asked of a paper on flow. It may still be answered there in other
+/// words or another language, so this alone refuses nothing.
+#[must_use]
+pub fn unnamed(question: &str, papers: &str) -> bool {
+    let asked: BTreeSet<String> = crate::content(question).collect();
+    let have: std::collections::HashSet<String> = crate::content(papers).collect();
+    let missing = asked.iter().filter(|w| !have.contains(*w)).count();
+    missing >= 2 && missing * 2 >= asked.len()
+}
+
+/// The names a question asks about that the papers never use, written out or as their initials:
+/// "Vision Transformer" of a paper with other models. A name is two or more capitalised words
+/// together; the first word of the question is not one.
+#[must_use]
+pub fn absent_names(question: &str, papers: &str) -> Vec<String> {
+    let words = |t: &str| -> Vec<String> {
+        t.replace('\u{ad}', "")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (mut names, mut now): (Vec<Vec<&str>>, Vec<&str>) = (vec![], vec![]);
+    for w in question.split_whitespace().skip(1) {
+        let name = w.trim_matches(|c: char| !c.is_alphanumeric());
+        let capital = name.starts_with(char::is_uppercase);
+        if capital {
+            now.push(name);
+        }
+        // A small letter, or a mark after the word, ends the name.
+        if !capital || !w.ends_with(name) {
+            names.push(std::mem::take(&mut now));
+        }
+    }
+    names.push(now);
+    names.retain(|n| n.len() > 1);
+    if names.is_empty() {
+        return vec![];
+    }
+    let have = words(papers);
+    let text = format!(" {} ", have.join(" ").to_lowercase());
+    names
+        .into_iter()
+        .filter(|n| {
+            let initials: String = n.iter().filter_map(|w| w.chars().next()).collect();
+            let written = words(&n.join(" ")).join(" ").to_lowercase();
+            !text.contains(&format!(" {written}")) && !have.contains(&initials)
+        })
+        .map(|n| n.join(" "))
+        .collect()
+}
+
+/// Whether an answer says of something that the papers do not give it: "The error of a Vision
+/// Transformer is not stated. The FNO reaches 0.0128." It may be what was asked, or a detail. What
+/// a thing of the paper leaves out ("the model does not include policies") is an answer.
+#[must_use]
+pub fn says_lacking(answer: &str) -> bool {
+    let low = without_cites(answer).to_lowercase();
+    let near = |after: &str, of: &[&str]| {
+        let mut next = after.split_whitespace().take(4);
+        next.any(|w| of.iter().any(|g| w.starts_with(g)))
+    };
+    // "is not stated"; "the paper does not include".
+    let passive = [
+        "specified",
+        "stated",
+        "reported",
+        "mentioned",
+        "provided",
+        "given",
+        "listed",
+    ];
+    let active = [
+        "specif", "state", "report", "mention", "provide", "give", "say", "list", "include",
+        "contain",
+    ];
+    let sources = [
+        "paper", "source", "data", "text", "passage", "document", "table", "evidence", "excerpt",
+    ];
+    sentences(&low).iter().any(|s| {
+        [" not ", "n't ", " no "].iter().any(|n| {
+            s.split_once(n).is_some_and(|(before, after)| {
+                let by_source = before.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                    sources
+                        .iter()
+                        .any(|x| w.strip_suffix('s').unwrap_or(w) == *x)
+                });
+                near(after, &passive) || (by_source && near(after, &active))
+            })
+        })
+    })
 }
 
 /// An answer with what the papers say, without a closing "The paper does not say." the model
@@ -469,6 +582,67 @@ pub fn refuses(answer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_name_the_papers_never_use_is_known() {
+        let of = |q: &str| {
+            absent_names(
+                q,
+                "Finite elements (FEM) and the vision trans\u{ad}formers of PhysReg-MLP.",
+            )
+        };
+        assert_eq!(
+            of("What error does a Swin Transformer reach on the Burgers equation?"),
+            ["Swin Transformer"]
+        );
+        for q in [
+            "What error does a Vision Transformer reach?",
+            "What does the Finite Element Method give?",
+            "Compare PhysReg MLP, Heun and the plain MLP.",
+            "What does Table 2 say of Burgers?",
+        ] {
+            assert!(of(q).is_empty(), "{q}: {:?}", of(q));
+        }
+    }
+
+    #[test]
+    fn an_answer_that_says_something_is_lacking_is_known() {
+        for (a, lacking) in [
+            (
+                "The Vision Transformer does not reach a specified error [1]. PDEformer reaches 0.0128 [1].",
+                true,
+            ),
+            ("The memory of the U-Net is not specified.", true),
+            ("There is no reported value. The FNO needs 12 GB.", true),
+            ("It isn't explicitly stated which one is used.", true),
+            ("The error is 0.0295 [1].", false),
+            ("The method does not converge for sharp fronts.", false),
+            ("The paper does not report the memory [1].", true),
+            // Limits of what is studied are an answer.
+            (
+                "The baseline scenario does not include current policies [4]. The model does not list prices.",
+                false,
+            ),
+        ] {
+            assert_eq!(super::says_lacking(a), lacking, "{a}");
+        }
+    }
+
+    #[test]
+    fn what_a_question_names_is_looked_for_in_the_paper() {
+        let paper = "Water flows in many parts of a cylinder. The training used 25′000 points. A trial function \
+                     is chosen. Two optimizers minimise the loss.";
+        for (q, none) in [
+            ("How many patients took part in the clinical trial?", true),
+            ("How many GPUs were bought for the project?", true),
+            ("How many points did the training take?", false),
+            // One word of another kind is no reason.
+            ("Which optimizers are employed for the loss?", false),
+            ("What is the goal of this paper?", false),
+        ] {
+            assert_eq!(unnamed(q, paper), none, "{q}");
+        }
+    }
+
+    #[test]
     fn a_refusal_added_after_an_answer_is_dropped() {
         assert_eq!(
             without_closing_refusal("- They use PINNs [1].\n\nThe paper does not say."),
@@ -587,6 +761,7 @@ mod tests {
             paper_title: String::new(),
             page: 1,
             text: "x".repeat(len),
+            lead: None,
         };
         let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
         let (text, shown) = evidence_block(&first, false, 9, u32::MAX);
