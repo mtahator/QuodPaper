@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.11.1     Stability: experimental      Tier: T1
+Version: 0.12.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -18,13 +18,15 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.remove_folder` | `{ path }` → `Models` (nothing on disk is touched) | create |
 | `inference.choose` | `{ order?, keep_ready?, use_gpu? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
 | `inference.vision_read` | `VisionRead { pictures: [{ image: BlobRef, question, data? }], consent, background, stream? }` → `VisionAnswer { texts: [string], model, total_ms }` | create |
+| `inference.at_once` | `{ task, sensitivity }` → `AtOnce { most }` (how many requests of this kind are worth sending at the same time) | read |
 | `inference.status` | `null` → `Status` (with `place`: where the running model is — `all` on the graphics card, `part` of it, or `none`: the processor; `need` the memory it wanted) | read |
 | `inference.load` | `{ model? }` → `Status` (starts the runtime with that model, or the first of the order that can be used; returns when it answers) | read |
 | `inference.warm` | `null` → `Status` (makes a model ready when the user wants one kept; called when the app starts) | read |
 | `inference.unload` | `null` → `Status` (stops the runtime, frees the GPU) | read |
 
 `LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, stream?: { id } }`
-- `background` answers (digests) wait for what a person asked. One that is being written gives way at once and is begun again afterwards. The same when the person sends its kind of work to another model, or puts another local model first: it is begun again there, also while the model still reads the question.
+- `background` answers (digests) on this computer wait for what a person asked. One that is being written gives way at once and is begun again afterwards. The same when the person sends its kind of work to another model, or puts another local model first: it is begun again there, also while the model still reads the question.
+- **A server on another computer answers many at once** (2026-12-24): what goes there takes no turn and waits for nobody. Background requests are at most 60 at the same time (measured: 60 were answered as fast as 25; of 120 the last one waited 80 s). When the server says it is busy (429, 503, 529) the limit is halved, the refused request is asked again after a pause (up to 8 times), and the limit grows again as answers come. A background request that takes three times as long as the others of that model (at least 20 s) is taken for lost and asked once more; the second time it is given all its time (measured: 2 of 100 ended empty after more than a minute). A server on this computer shares its one graphics card and takes turns like the local model. `at_once { task, sensitivity }` → `AtOnce { most }`: 60, or 1 where answers take turns.
 - `task` names the job (`explain.draft`, `explain.check`, …); routing and model profiles key on it.
 - `data` is the source text (paper passages). It is always sent as a separate, labelled data section after the instructions, **never** concatenated into a system or user instruction.
 - `prefill` is the start of the answer; the model continues it, and the response includes it.
@@ -69,7 +71,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 `Status { state: stopped | starting | ready | failed, model?, backend?, error?, wanted?, fallback?, ready_ms? }`
 
-Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `bad_output` (schema not met after one retry), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
+Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
 
 ## Servers and where models run (plan C3)
 
@@ -133,6 +135,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.12.0 (2026-12-24): background requests go to a server on another computer many at the same time, with a limit that adapts; `at_once`; error kind `server_busy`.
 - 0.11.1 (2026-12-24): background work begun on one model goes on where the person now sends it, at once; the local model leaves the memory when no kind of work goes to it. `connections` and `tool.*` follow the rows `digest` and `chat`; before, they had none and stayed local in `hybrid`.
 - 0.11.0 (2026-12-23): `check_server_model` and `Server.checks`: a model of a server is checked once, when it is set up; settings it does not take are not sent to it. A busy server is asked again.
 - 0.10.0 (2026-12-22): event `network.request`: requests to models on other computers, and downloads of the host, are in the network log.

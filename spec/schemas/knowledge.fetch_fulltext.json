@@ -169,6 +169,13 @@
       "WorkLinks": {
         "description": "Where a work can be read.",
         "properties": {
+          "copies": {
+            "description": "Other open-access PDFs of it, tried in turn when `pdf` cannot be had.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "doi": {
             "description": "`https://doi.org/…`.",
             "type": [
@@ -199,7 +206,7 @@
     "properties": {
       "work": {
         "$ref": "#/$defs/Work",
-        "description": "The work; its open-access PDF is fetched."
+        "description": "The work; its open-access PDF is fetched, from the first place that gives it."
       }
     },
     "required": [

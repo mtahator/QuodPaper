@@ -43,6 +43,38 @@
   },
   "output": {
     "$defs": {
+      "DigestAtWork": {
+        "description": "A paper whose digest is being made.",
+        "properties": {
+          "paper": {
+            "description": "Its id.",
+            "type": "string"
+          },
+          "section": {
+            "description": "The section it is at, from 1; 0 before it is known.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sections": {
+            "description": "Its sections.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper",
+          "title",
+          "section",
+          "sections"
+        ],
+        "type": "object"
+      },
       "DigestWaiting": {
         "description": "Why making digests waits.",
         "oneOf": [
@@ -57,6 +89,14 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "State of making digests.",
     "properties": {
+      "at_work": {
+        "default": [],
+        "description": "Every paper at work: one with a model on this computer, many at the same time with a server.",
+        "items": {
+          "$ref": "#/$defs/DigestAtWork"
+        },
+        "type": "array"
+      },
       "current": {
         "default": null,
         "description": "Title of the paper at work.",
@@ -93,7 +133,7 @@
       },
       "paper": {
         "default": null,
-        "description": "Id of the paper at work.",
+        "description": "Id of the paper at work (the first one of `at_work`).",
         "type": [
           "string",
           "null"
@@ -105,7 +145,7 @@
       },
       "step": {
         "default": null,
-        "description": "Section at work (`12 / 30`).",
+        "description": "Section at work (`12 / 30`); with several papers, of all their sections.",
         "type": [
           "string",
           "null"

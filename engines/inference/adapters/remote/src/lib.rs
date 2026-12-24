@@ -539,6 +539,7 @@ impl Remote {
                 {
                     tokio::time::sleep(w).await;
                 }
+                None if matches!(status, 429 | 503 | 529) => return Err(BackendError::Busy(why)),
                 _ => return Err(BackendError::Failed(why)),
             }
         }

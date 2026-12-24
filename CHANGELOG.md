@@ -5,6 +5,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ## Unreleased
 
 ### Added
+- From the web (Ctrl+Shift+O) takes a DOI as well as a web address. The paper is found through the
+  scholarly sources, its free legal PDF is downloaded and added with its title and authors. When no
+  free PDF is known, the app says so and offers the paper's page in the browser.
 - First-run setup: theme, AI model, page models and online sources, step by step. It says what a
   small local model can get wrong, and how fast each one would run on this computer.
 - Download a local AI model from inside the app: one that suits the computer, or a GGUF link.
@@ -24,6 +27,13 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   one reads your papers. Other work stays where it goes.
 
 ### Changed
+- Understanding papers in the background now really uses your server when you chose one; before, it
+  stayed with the local model. All sections of all waiting papers go there together, at most 60 at a
+  time and fewer when the server is busy. Papers kept offline are still read on this computer.
+- The map is made while your papers are being understood, so it is there when you open it. With a
+  server, papers are prepared together instead of one after the other, and the strongest links of
+  each paper are explained ahead (at most three short requests a paper, once). Papers still missing
+  are read by themselves when the map opens, and it fills up as they come.
 - Choosing another model while a paper is being understood takes effect at once: the part that is
   being written is begun again with the new model, and what is done stays. When all work goes to a
   server, the local model leaves the memory. In Hybrid, connections between papers now go to the
@@ -45,6 +55,10 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   caption and header kept. Your papers are indexed again once, by themselves, after the update.
 
 ### Fixed
+- From the web: the link of a paper's page, such as arxiv.org/abs/…, now downloads its PDF. Before,
+  the web page itself was saved as the PDF and could not be opened. When a download fails, the window
+  stays open and says why in plain words.
+- Downloading the free copy of a reference tries the other free copies when the first is refused.
 - Without a graphics card, choosing another local model takes effect at once, not at the next start.
 - Reference lists are read far better: many more ways of printing names, titles in quotation marks,
   organisations as authors, lists without a heading and entries with a DOI on a line of its own.

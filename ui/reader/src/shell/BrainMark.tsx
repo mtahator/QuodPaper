@@ -5,13 +5,13 @@ import type { Paper } from "@quodpaper/bindings";
 import { Icon, t } from "@quodpaper/kit";
 import { type JSX, Show } from "solid-js";
 
-import { digestStatus, digests } from "../assistant/ask";
+import { digests, readingStep } from "../assistant/ask";
 import { titleOf } from "../library";
 
 export function BrainMark(props: { paper: Paper; onOpen: (p: Paper) => void }): JSX.Element {
-  const working = (): boolean => !!digestStatus()?.running && digestStatus()?.paper === props.paper.id;
+  const working = (): boolean => readingStep(props.paper.id) !== null;
   const ready = (): boolean => digests().get(props.paper.id)?.ready ?? false;
-  const label = (): string => (working() ? t("brain.working", { step: digestStatus()?.step ?? "" }) : t("brain.ready"));
+  const label = (): string => (working() ? t("brain.working", { step: readingStep(props.paper.id) ?? "" }) : t("brain.ready"));
   return (
     <Show when={working() || ready()}>
       <button

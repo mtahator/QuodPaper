@@ -22,6 +22,12 @@ const [status, setStatus] = createSignal<DigestStatus | null>(null);
 
 export { askOpen, digests, error as askError, library, question, result as askResult, setAskOpen, setQuestion, status as digestStatus, step as askStep };
 
+/** The section a paper is at while it is read (`12 / 30`, or nothing yet); `null` when it is not. */
+export const readingStep = (paper: string): string | null => {
+  const w = status()?.running ? status()?.at_work?.find((x) => x.paper === paper) : undefined;
+  return w ? (w.section ? `${w.section} / ${w.sections}` : "") : null;
+};
+
 export const asking = (): boolean => ["understanding", "related", "searching"].includes(step() ?? "");
 const call = createCall(cancelCall);
 
@@ -34,8 +40,11 @@ void onBusEvent("knowledge.finding", (e) => {
 void onBusEvent("knowledge.digesting", (e) => void setStatus(e.data as DigestStatus));
 let timer: number | undefined;
 void onBusEvent("knowledge.digested", () => {
-  window.clearTimeout(timer);
-  timer = window.setTimeout(() => void refreshDigests().catch(() => {}), 600);
+  // Not put off by the next one: with a server many arrive every second.
+  timer ??= window.setTimeout(() => {
+    timer = undefined;
+    void refreshDigests().catch(() => {});
+  }, 600);
 });
 
 export async function refreshDigests(): Promise<void> {
