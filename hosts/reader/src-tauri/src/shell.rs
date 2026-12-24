@@ -71,11 +71,25 @@ pub fn print_paper(state: State<'_, AppState>, hash: String) -> Result<(), Strin
     state.shell.print(&path).map_err(|e| e.to_string())
 }
 
-/// PDFs waiting to be opened (given at start-up); taking them empties the list.
+/// PDFs waiting to be opened (given at start-up). The window takes them once, when it already
+/// listens for `open-files`.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn take_pending_files(state: State<'_, AppState>) -> Vec<String> {
-    std::mem::take(&mut *state.pending.lock())
+    state.pending.lock().take().unwrap_or_default()
+}
+
+/// Open PDFs in the window: they wait for it at start-up, and go to it later.
+pub fn open_files(app: &tauri::AppHandle, files: Vec<String>) {
+    if files.is_empty() {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if let Some(waiting) = &mut *state.pending.lock() {
+        waiting.extend(files);
+        return;
+    }
+    let _ = app.emit("open-files", files);
 }
 
 /// A second launch (e.g. double-clicking a PDF while the app runs): bring the window forward
@@ -86,9 +100,7 @@ pub fn on_second_instance(app: &tauri::AppHandle, args: &[String]) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
-    if !files.is_empty() {
-        let _ = app.emit("open-files", files);
-    }
+    open_files(app, files);
 }
 
 /// Where downloads wait until they are added to the library (emptied at start-up).

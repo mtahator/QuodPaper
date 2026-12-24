@@ -224,6 +224,11 @@ pub trait Machine: Send + Sync {
     fn memory(&self) -> Option<u64> {
         None
     }
+    /// Memory of the computer that other programs leave, in bytes, where the graphics have none of
+    /// their own (a Mac): there it, not the graphics card, says how large a model may be.
+    fn memory_free(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// App updates.

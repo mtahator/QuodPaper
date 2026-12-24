@@ -34,11 +34,7 @@ fn command(protocols: &str) -> Command {
         "\n%{http_code}",
     ])
     .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::system::without_console(&mut cmd);
     cmd
 }
 

@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "The engines composed on one bus, for every host (and for tests)"
 
+[features]
+# What the end-to-end suites need of the system; never in a released app.
+test-port = ["ep-os-macos/test-input"]
+
 [dependencies]
 ep-bus = { path = "../../foundation/bus" }
 ep-config = { path = "../../foundation/config" }
@@ -29,8 +33,11 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 ep-os-windows = { path = "../../foundation/os-windows" }
 
-[target.'cfg(unix)'.dependencies]
-ep-os-unix = { path = "../../foundation/os-unix" }
+[target.'cfg(target_os = "linux")'.dependencies]
+ep-os-linux = { path = "../../foundation/os-linux" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ep-os-macos = { path = "../../foundation/os-macos" }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -9,8 +9,9 @@ use anyhow::Context;
 
 use crate::{natives, vc_runtime};
 
-/// Files of the archive: where each one comes from, and its name in it.
-fn contents(windows: bool) -> Vec<(String, String)> {
+/// Files of the archive for a system (`std::env::consts::OS`): where each one comes from, and its
+/// name in it.
+fn contents(os: &str) -> Vec<(String, String)> {
     let same = |from: &str, to: &str| (from.to_string(), to.to_string());
     let mut v = vec![
         same("hosts/cli/TOOLS.md", "README.md"),
@@ -18,7 +19,7 @@ fn contents(windows: bool) -> Vec<(String, String)> {
         same("NOTICE", "NOTICE"),
         same(".natives/pdfium/LICENSE", "licenses/pdfium-LICENSE.txt"),
     ];
-    if windows {
+    if os == "windows" {
         v.push(same("target/release/ep.exe", "ep.exe"));
         v.push(same("target/release/ep-mcp.exe", "ep-mcp.exe"));
         v.push(same(".natives/pdfium/bin/pdfium.dll", "pdfium.dll"));
@@ -29,7 +30,12 @@ fn contents(windows: bool) -> Vec<(String, String)> {
     } else {
         v.push(same("target/release/ep", "ep"));
         v.push(same("target/release/ep-mcp", "ep-mcp"));
-        v.push(same(".natives/pdfium/lib/libpdfium.so", "libpdfium.so"));
+        let pdfium = if os == "macos" {
+            "libpdfium.dylib"
+        } else {
+            "libpdfium.so"
+        };
+        v.push(same(&format!(".natives/pdfium/lib/{pdfium}"), pdfium));
     }
     v
 }
@@ -59,7 +65,7 @@ pub fn run(root: &Path) -> anyhow::Result<()> {
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
     }
-    for (from, to) in contents(cfg!(windows)) {
+    for (from, to) in contents(std::env::consts::OS) {
         let to = folder.join(to);
         fs::create_dir_all(to.parent().context("no folder")?)?;
         fs::copy(root.join(&from), to).with_context(|| from.clone())?;
@@ -93,11 +99,12 @@ mod tests {
 
     #[test]
     fn the_tools_come_with_what_they_load() {
-        for (windows, needs) in [
-            (true, ["ep.exe", "ep-mcp.exe", "pdfium.dll"]),
-            (false, ["ep", "ep-mcp", "libpdfium.so"]),
+        for (os, needs) in [
+            ("windows", ["ep.exe", "ep-mcp.exe", "pdfium.dll"]),
+            ("linux", ["ep", "ep-mcp", "libpdfium.so"]),
+            ("macos", ["ep", "ep-mcp", "libpdfium.dylib"]),
         ] {
-            let names: Vec<String> = contents(windows).into_iter().map(|(_, to)| to).collect();
+            let names: Vec<String> = contents(os).into_iter().map(|(_, to)| to).collect();
             for n in needs.into_iter().chain(["README.md", "LICENSE"]) {
                 assert!(names.iter().any(|x| x == n), "{n}");
             }

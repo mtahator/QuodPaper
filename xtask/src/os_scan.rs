@@ -1,7 +1,8 @@
 //! Rule 1 of Draft 2.2 §6.4: OS-specific code lives only in adapters.
 //!
-//! Scans Rust sources under `foundation/` and `engines/` and reports OS-specific
-//! constructs outside adapter crates (`engines/*/adapters/**`, `foundation/os-*`).
+//! Scans Rust sources under `foundation/`, `engines/` and `hosts/` and reports OS-specific
+//! constructs outside adapter crates (`engines/*/adapters/**`, `foundation/os-*`) and the `system`
+//! module of a host, which has a file for each system.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ const PATTERNS: &[&str] = &[
 /// Return one violation per offending line.
 pub fn scan(root: &Path) -> anyhow::Result<Vec<String>> {
     let mut out = Vec::new();
-    for top in ["foundation", "engines"] {
+    for top in ["foundation", "engines", "hosts"] {
         let dir = root.join(top);
         if dir.is_dir() {
             walk(&dir, &mut |file| {
@@ -67,6 +68,7 @@ fn is_adapter_path(file: &Path, root: &Path) -> bool {
     match parts.as_slice() {
         [top, part, ..] if top == "foundation" => part.starts_with("os-"),
         [top, _, role, ..] if top == "engines" => role == "adapters",
+        [top, inside @ ..] if top == "hosts" => inside.iter().any(|p| p == "system"),
         _ => false,
     }
 }
@@ -137,6 +139,11 @@ mod tests {
             &root.join("engines/document/adapters/pdfium/src/lib.rs"),
             root
         ));
+        assert!(is_adapter_path(
+            &root.join("hosts/app/src/system/macos.rs"),
+            root
+        ));
+        assert!(!is_adapter_path(&root.join("hosts/app/src/lib.rs"), root));
         assert!(!is_adapter_path(
             &root.join("engines/document/core/src/lib.rs"),
             root
