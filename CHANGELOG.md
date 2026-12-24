@@ -24,6 +24,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   one reads your papers. Other work stays where it goes.
 
 ### Changed
+- Understanding papers in the background now really uses your server when you chose one; before, it
+  stayed with the local model. All sections of all waiting papers go there together, at most 60 at a
+  time and fewer when the server is busy. Papers kept offline are still read on this computer.
 - Choosing another model while a paper is being understood takes effect at once: the part that is
   being written is begun again with the new model, and what is done stays. When all work goes to a
   server, the local model leaves the memory. In Hybrid, connections between papers now go to the

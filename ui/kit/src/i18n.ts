@@ -754,6 +754,7 @@ const en = {
   "brain.ready": "Understood by AI, ready",
   "brain.working": "Being read by AI, section {step}",
   "brain.status": "Understanding papers: {n} of {total}",
+  "brain.sections": "section {step}",
   "brain.battery": "Understanding papers waits: the battery is low",
   "brain.anyway": "Go on anyway",
   "brain.no_model": "Papers are understood when a language model is chosen.",

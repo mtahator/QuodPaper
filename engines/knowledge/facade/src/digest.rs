@@ -1,15 +1,20 @@
 //! Making the digest of a paper (contract: *The digest*, *How a summary is made right*).
 
+use std::collections::{HashSet, VecDeque};
+
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
     Contents, LinkTarget, ObjectKind, OutlineItem, PageText, PaperPage, PaperText,
 };
-use ep_inference_client::Said;
+use ep_inference_client::{Marked, Said};
+use ep_inference_contract::Sensitivity;
 use ep_knowledge_contract::{
     DIGEST_VERSION, Digest, Kind, Level, ObjectDigest, Quote, Role, SectionDigest, Source, errors,
 };
 use ep_knowledge_core::{check, head, pages, split, squash};
-use ep_types::BlobRef;
+use ep_types::{BlobRef, PaperId};
+use futures::StreamExt as _;
+use futures::stream::FuturesUnordered;
 use serde_json::{Value, json};
 
 use super::{Knowledge, ask};
@@ -46,6 +51,9 @@ const ROLES: [&str; 13] = [
 ];
 /// Another paper goes first.
 pub(crate) const GAVE_WAY: &str = "gave_way";
+/// Told while a paper is read: the section it is at, how many there are and, before another one is
+/// sent, how many may go at the same time. False: stop here, something else goes first.
+pub(crate) type Step<'a> = &'a (dyn Fn(usize, usize, Option<usize>) -> bool + Send + Sync);
 /// Sentences and characters of a section shown to the model.
 const SENTENCES: usize = 60;
 const SENTENCE: usize = 420;
@@ -450,14 +458,39 @@ impl Knowledge {
         Ok(())
     }
 
-    /// Make (or finish) the full digest; it is kept after every section. `step` is told where it is
-    /// and says whether to go on.
+    /// A call of its own within `cx`, marked with this paper: what its text may reach is asked anew
+    /// each time, so a paper kept offline while it is being read stays here from then on.
+    async fn about(&self, cx: &Cx, paper: &str) -> (Cx, Marked) {
+        let mut own = Cx::new(
+            cx.actor.clone(),
+            cx.ids.next(),
+            cx.clock.clone(),
+            cx.ids.clone(),
+        );
+        own.cancel = cx.cancel.clone();
+        let mark = match paper.parse::<PaperId>() {
+            Ok(id) => self.mark(&own, Some(vec![id]), vec![]).await,
+            Err(_) => self.model.mark(&own, Sensitivity::LocalOnly),
+        };
+        (own, mark)
+    }
+
+    /// How many sections of this paper are worth reading at the same time.
+    pub(crate) async fn at_once(&self, cx: &Cx, paper: &str) -> usize {
+        let (own, _mark) = self.about(cx, paper).await;
+        self.model.at_once(&own, "digest.section").await
+    }
+
+    /// Make (or finish) the full digest; it is kept after every section. On this computer the
+    /// sections are read one after the other; a server elsewhere gets them all at once. `step` is
+    /// told where it is and how many go at once, and says whether to go on.
+    #[allow(clippy::too_many_lines)] // sent, received, kept
     pub(crate) async fn full(
         &self,
         cx: &Cx,
         item: &Item,
         old: Option<Digest>,
-        step: &(dyn Fn(usize, usize) -> bool + Send + Sync),
+        step: Step<'_>,
     ) -> Result<Digest, CommandError> {
         let (mut d, pieces) = self.basic(cx, item).await?;
         // Go on where it stopped, when the document is still cut the same way.
@@ -474,38 +507,85 @@ impl Knowledge {
         d.level = Level::Full;
         d.complete = false;
         let total = pieces.len();
-        for (i, piece) in pieces.iter().enumerate() {
-            // What a person wants first goes first; what is made so far is kept.
-            if !step(i + 1, total) {
-                return Err(CommandError::failed(GAVE_WAY, "another paper goes first"));
+        let mut left: VecDeque<usize> = d
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.source == Source::None
+                    && !matches!(s.role, Role::References | Role::Administrative)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let mut asked = FuturesUnordered::new();
+        // A question that failed among many is asked once more, by itself.
+        let (mut many, mut alone, mut again) = (false, false, HashSet::new());
+        let mut ended = None;
+        loop {
+            while ended.is_none()
+                && let Some(&i) = left.front()
+            {
+                let most = if alone {
+                    1
+                } else {
+                    self.at_once(cx, &item.id).await
+                };
+                if asked.len() >= most {
+                    break;
+                }
+                many |= most > 1;
+                // What a person wants first goes first; what is made so far is kept.
+                let at = total - left.len() - asked.len() + 1;
+                if !step(at, total, Some(most)) {
+                    ended = Some(CommandError::failed(GAVE_WAY, "another paper goes first"));
+                    break;
+                }
+                left.pop_front();
+                let (piece, mut s) = (&pieces[i], d.sections[i].clone());
+                asked.push(async move {
+                    let (own, _mark) = self.about(cx, &item.id).await;
+                    let r = self.section(&own, piece, &mut s).await;
+                    (i, s, r)
+                });
             }
-            let s = &mut d.sections[i];
-            let quiet = matches!(s.role, Role::References | Role::Administrative);
-            if s.source != Source::None || quiet {
-                continue;
-            }
-            let model = match self.section(cx, piece, s).await {
-                Ok(m) => m,
+            let Some((i, mut section, said)) = asked.next().await else {
+                break;
+            };
+            match said {
+                Ok(model) => {
+                    if !model.is_empty() {
+                        d.model = Some(model);
+                    }
+                }
                 // One section that cannot be read does not lose the others.
                 Err(CommandError::Failed { kind, .. }) if kind == "bad_output" => {
-                    quote(piece, s);
-                    String::new()
+                    quote(&pieces[i], &mut section);
                 }
-                Err(e) => {
-                    if d.sections.iter().any(|s| s.source != Source::None) {
-                        self.keep(cx, &d).await?;
+                Err(why) => {
+                    let cancelled = matches!(why, CommandError::Cancelled);
+                    if ended.is_none() && many && !cancelled && again.insert(i) {
+                        alone = true;
+                        left.push_back(i);
+                    } else {
+                        ended.get_or_insert(why);
                     }
-                    return Err(e);
+                    continue;
                 }
-            };
-            if !model.is_empty() {
-                d.model = Some(model);
             }
+            d.sections[i] = section;
             // What is made so far is kept, and can be read.
             self.keep(cx, &d).await?;
             self.say_digested(cx, &d);
+            if !asked.is_empty() {
+                step(total - left.len() - asked.len() + 1, total, None);
+            }
         }
-        match self.whole(cx, &mut d).await {
+        drop(asked);
+        if let Some(e) = ended {
+            return Err(e);
+        }
+        let (own, _mark) = self.about(cx, &item.id).await;
+        match self.whole(&own, &mut d).await {
             Ok(()) => {}
             // No card of the whole: what its own sections say.
             Err(CommandError::Failed { kind, message }) if kind == "bad_output" => {

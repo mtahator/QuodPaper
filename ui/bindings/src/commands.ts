@@ -117,6 +117,8 @@ export interface Commands {
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Add a server that runs models; its key goes to the key store */
   "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
+  /** How many questions of a kind are worth asking at the same time */
+  "inference.at_once": { input: T.LlmAtOnceRequest; output: T.LlmAtOnce };
   /** Check once that a model of a server answers, and which settings it takes */
   "inference.check_server_model": { input: T.LlmCheckServerModel; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */

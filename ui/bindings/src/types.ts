@@ -812,6 +812,18 @@ export type Digest = {
   version: number;
 };
 
+/** A paper whose digest is being made. */
+export interface DigestAtWork {
+  /** Its id. */
+  paper: string;
+  /** The section it is at, from 1; 0 before it is known. */
+  section: number;
+  /** Its sections. */
+  sections: number;
+  /** Its title. */
+  title: string;
+}
+
 /** Which digests a search could use. */
 export interface DigestCount {
   /** Basic. */
@@ -897,6 +909,8 @@ export interface DigestRequest {
 
 /** State of making digests. */
 export type DigestStatus = {
+  /** Every paper at work: one with a model on this computer, many at the same time with a server. */
+  at_work?: DigestAtWork[];
   /** Title of the paper at work. */
   current?: string | null;
   /** Papers done. */
@@ -907,11 +921,11 @@ export type DigestStatus = {
   full: boolean;
   /** Papers waiting because they were asked for. */
   next?: string[];
-  /** Id of the paper at work. */
+  /** Id of the paper at work (the first one of `at_work`). */
   paper?: string | null;
   /** Working. */
   running: boolean;
-  /** Section at work (`12 / 30`). */
+  /** Section at work (`12 / 30`); with several papers, of all their sections. */
   step?: string | null;
   /** The person stopped it. */
   stopped?: boolean;
@@ -1986,6 +2000,20 @@ export type LlmAddServer = {
   /** Name shown. */
   name: string;
 };
+
+/** Output of `inference.at_once`. */
+export interface LlmAtOnce {
+  /** One on this computer, where answers take turns; many on a server elsewhere. */
+  most: number;
+}
+
+/** Input of `inference.at_once`. */
+export interface LlmAtOnceRequest {
+  /** Where its text may go. */
+  sensitivity?: LlmSensitivity;
+  /** The task, as in a request. */
+  task: string;
+}
 
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "cpu" | "none";

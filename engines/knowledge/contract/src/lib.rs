@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.21.0";
+pub const VERSION: &str = "0.22.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -399,16 +399,19 @@ pub struct DigestStatus {
     pub done: u32,
     /// Papers.
     pub total: u32,
-    /// Id of the paper at work.
+    /// Id of the paper at work (the first one of `at_work`).
     #[serde(default)]
     pub paper: Option<String>,
+    /// Every paper at work: one with a model on this computer, many at the same time with a server.
+    #[serde(default)]
+    pub at_work: Vec<AtWork>,
     /// Papers waiting because they were asked for.
     #[serde(default)]
     pub next: Vec<String>,
     /// Title of the paper at work.
     #[serde(default)]
     pub current: Option<String>,
-    /// Section at work (`12 / 30`).
+    /// Section at work (`12 / 30`); with several papers, of all their sections.
     #[serde(default)]
     pub step: Option<String>,
     /// Why it waits.
@@ -420,6 +423,20 @@ pub struct DigestStatus {
     /// Why it ended early (an error kind, or a text).
     #[serde(default)]
     pub error: Option<String>,
+}
+
+/// A paper whose digest is being made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DigestAtWork")]
+pub struct AtWork {
+    /// Its id.
+    pub paper: String,
+    /// Its title.
+    pub title: String,
+    /// The section it is at, from 1; 0 before it is known.
+    pub section: u32,
+    /// Its sections.
+    pub sections: u32,
 }
 
 /// Why making digests waits.

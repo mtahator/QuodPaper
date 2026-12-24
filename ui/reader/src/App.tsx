@@ -1087,7 +1087,7 @@ export function App(): JSX.Element {
               {(s) => (
                 <button type="button" class="ep-status-item understanding" data-tone="muted" aria-label={t("brain.menu")} onClick={(e) => understandMenu(e.currentTarget.getBoundingClientRect())}>
                   <Icon name="brain" size={14} />
-                  <span>{s().waiting === "battery" ? t("brain.battery") : t("brain.status", { n: s().done, total: s().total })}</span>
+                  <span>{s().waiting === "battery" ? t("brain.battery") : `${t("brain.status", { n: s().done, total: s().total })}${s().step ? ` · ${t("brain.sections", { step: s().step ?? "" })}` : ""}`}</span>
                 </button>
               )}
             </Show>
