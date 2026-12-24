@@ -20,7 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mtahator/QuodPaper/releases"><b>Download for Windows and Linux</b></a> ·
+  <a href="https://quodlab.dev/"><b>quodlab.dev</b></a><br>
+  <a href="https://quodlab.dev/#get"><b>Download for Windows and Linux</b></a> ·
   <a href="#chat-with-your-papers-every-answer-cites-its-page">See the AI chat</a> ·
   <a href="#use-any-ai-model-cloud-or-local">Use any AI model</a> ·
   <a href="#contributing">Contribute</a>
@@ -139,7 +140,7 @@ They are not part of the installer: get `QuodPaper-tools_…` beside the install
 
 ## Download and install
 
-Download the latest version from [Releases](https://github.com/mtahator/QuodPaper/releases):
+Download the latest version from [quodlab.dev](https://quodlab.dev/#get):
 
 - **Windows 10 or 11:** run `QuodPaper_…_x64-setup.exe`. The installer is not code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**.
 - **Debian or Ubuntu:** `sudo apt install ./QuodPaper_…_amd64.deb`
