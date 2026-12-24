@@ -10,14 +10,14 @@ import { join } from "node:path";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("layout", async (t) => {
-  const { check, scratch } = t;
+  const { check } = t;
   delete process.env.EP_LLM_DIR;
   // The question for the layout model is one of the parts: there is none.
   delete process.env.EP_MODELS_DIR;
   const papers = [t.document("product-manual.pdf"), t.paper("arxiv-2111.12066v2.pdf")];
   // The Zotero sheet must never reach a Zotero running on this computer: port 1 does not answer.
   process.env.EP_ZOTERO_PORT = "1";
-  const llm = join(scratch, "data", "models", "llm");
+  const llm = join(t.dir("data"), "data", "models", "llm");
   mkdirSync(llm, { recursive: true });
   writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.part"), Buffer.alloc(3_000_000));
   writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.link"), "https://example.org/A-Model-With-A-Rather-Long-Name-Q4_K_M.gguf\n9000000");
@@ -140,8 +140,8 @@ await suite("layout", async (t) => {
       ),
       close: escape,
     },
-    // A model download an earlier run did not complete, with its buttons.
-    settings_downloads: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), has(".settings-page:not([hidden]) .download-actions")), close: escape },
+    // A model download an earlier run did not complete, with its buttons; the question before a model is deleted.
+    settings_downloads: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .download-actions"), await has(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), await click(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), has(".settings-page:not([hidden]) .llm-delete")), close: escape },
     settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .runs-card"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
     shortcuts: {
       open: async () => {
@@ -280,7 +280,7 @@ await suite("layout", async (t) => {
   try {
     await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 15 ? true : null`, 25000);
     await sleep(1500);
-    // The longest texts: models with long names, in a folder with a long path.
+    // The longest texts: models with long names, in a folder with a long path; one in the app's own folder, which can be deleted.
     const models = join(t.dir("layout-models"), "a-folder-with-a-long-name-that-cannot-be-broken-anywhere-at-all");
     mkdirSync(models, { recursive: true });
     const text = (t) => Buffer.concat([u64(Buffer.byteLength(t)), Buffer.from(t)]);
@@ -288,7 +288,7 @@ await suite("layout", async (t) => {
     const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
     for (const i of [1, 2, 3]) {
       const pairs = [["general.architecture", "llama"], ["general.name", `A Very Long Model Name Number ${i} Instruct Distilled Long Context Preview`], ["tokenizer.chat_template", "x"]];
-      writeFileSync(join(models, `A_Very_Long_Model_File_Name_${i}-Instruct-Distilled-Long-Context-Preview-Q4_K_M.gguf`), Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), ...pairs.flatMap(([k, v]) => [text(k), u32(8), text(v)])]));
+      writeFileSync(join(i === 3 ? llm : models, `A_Very_Long_Model_File_Name_${i}-Instruct-Distilled-Long-Context-Preview-Q4_K_M.gguf`), Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), ...pairs.flatMap(([k, v]) => [text(k), u32(8), text(v)])]));
     }
     await s.call("inference.add_folder", { path: models });
     const top = await s.call("workspace.create_collection", { name: "A folder with a rather long name that has to be shortened" });

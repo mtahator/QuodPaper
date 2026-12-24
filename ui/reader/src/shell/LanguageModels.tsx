@@ -141,7 +141,7 @@ export function LanguageModels(): JSX.Element {
                 <span class="muted model-state">
                   {m.kind !== "chat" ? t(`llm.kind.${m.kind}` as MessageKey) : m.state === "loaded" ? t("settings.llm_loaded") : m.recommended ? t("llm.suggested") : t("settings.llm_ready")}
                 </span>
-                <Show when={isIn(m.file, ownFolder())}>
+                <Show when={isIn(m.path, ownFolder())}>
                   <Show
                     when={deleting() === m.id}
                     fallback={<IconButton icon="trash" size="sm" label={t("llm.delete", { model: m.name })} disabled={searching()} onClick={() => setDeleting(m.id)} />}
@@ -149,7 +149,7 @@ export function LanguageModels(): JSX.Element {
                     <div class="row llm-delete" role="group" aria-label={t("llm.delete", { model: m.name })}>
                       <span class="muted">{t("llm.delete_note", { size: size(m.size) })}</span>
                       <Button onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>
-                      <Button variant="danger" disabled={searching()} onClick={() => void run(() => removeLlm(m.file)).then(() => setDeleting(null))}>
+                      <Button variant="danger" disabled={searching()} onClick={() => void run(() => removeLlm(m.path)).then(() => setDeleting(null))}>
                         {t("common.delete")}
                       </Button>
                     </div>
