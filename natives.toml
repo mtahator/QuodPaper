@@ -119,3 +119,36 @@ url     = "https://github.com/ggml-org/llama.cpp/releases/download/b11988/llama-
 sha256  = "e7eeafcaf514c44d658d0620c5f8b7e3c2acd928e83118d5fc4ecd7643ecd8dc"
 extract = true
 strip   = 1
+
+# macOS on Apple Silicon (docs/design/macos-2026-12-24.md §2): the same releases again. The ONNX
+# Runtime package has no library for Intel Macs. Checked 2026-12-24: PDFium asks for macOS 13.0,
+# llama.cpp for 13.3 and ONNX Runtime for 14.0, which is what the app asks for.
+[[native]]
+name    = "pdfium"
+version = "chromium/8125"
+os      = "macos-arm64"
+url     = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8125/pdfium-mac-arm64.tgz"
+sha256  = "4939bd935ac83ddc09a3a4f038bc43a19cea1660316a3667f26cb07a070e139d"
+extract = true
+
+[[native]]
+name    = "onnxruntime"
+version = "1.31.1"
+os      = "macos-arm64"
+url     = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.1/microsoft.ml.onnxruntime.1.31.1.nupkg"
+sha256  = "6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a"
+extract = true
+[native.files]
+"onnxruntime-osx-arm64-1.31.1/lib/libonnxruntime.dylib" = "runtimes/osx-arm64/native/libonnxruntime.dylib"
+"onnxruntime-osx-arm64-1.31.1/LICENSE" = "LICENSE"
+"onnxruntime-osx-arm64-1.31.1/ThirdPartyNotices.txt" = "ThirdPartyNotices.txt"
+
+# Runs on Apple's graphics (Metal) and on the processor.
+[[native]]
+name    = "llama-cpp-metal"
+version = "b11988"
+os      = "macos-arm64"
+url     = "https://github.com/ggml-org/llama.cpp/releases/download/b11988/llama-b11988-bin-macos-arm64.tar.gz"
+sha256  = "9041296a223b88943dbef6b244b90079678d99be215d242d884f9ecd516e2caa"
+extract = true
+strip   = 1

@@ -91,6 +91,11 @@
             "type": "string"
           },
           {
+            "const": "metal",
+            "description": "Apple's graphics, which share the computer's memory.",
+            "type": "string"
+          },
+          {
             "const": "cpu",
             "description": "The processor.",
             "type": "string"

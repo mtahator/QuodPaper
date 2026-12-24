@@ -115,6 +115,15 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_s_graphics_are_a_real_card() {
+        let said = "Available devices:\n  MTL0: Apple M2 (10922 MiB, 10922 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        let d = parse(said);
+        let b = best(&d).unwrap();
+        assert_eq!((b.id.as_str(), b.total >> 20), ("MTL0", 10_922));
+        assert!(!b.integrated());
+    }
+
+    #[test]
     fn strange_lines_are_left_out() {
         assert_eq!(
             parse("error: x (y)\n a: b (1, 2)\n : (1 MiB, 2 MiB free)\nAvailable devices:\n"),

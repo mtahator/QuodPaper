@@ -571,6 +571,8 @@ pub enum Backend {
     Cuda,
     /// Any GPU with Vulkan.
     Vulkan,
+    /// Apple's graphics, which share the computer's memory.
+    Metal,
     /// The processor.
     Cpu,
     /// No build found.

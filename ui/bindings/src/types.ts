@@ -2030,7 +2030,7 @@ export interface LlmAtOnceRequest {
 }
 
 /** The llama.cpp build in use. */
-export type LlmBackend = "cuda" | "vulkan" | "cpu" | "none";
+export type LlmBackend = "cuda" | "vulkan" | "metal" | "cpu" | "none";
 
 /** Input of `inference.check_server_model`. */
 export interface LlmCheckServerModel {

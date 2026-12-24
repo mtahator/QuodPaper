@@ -153,6 +153,23 @@ fn has_vulkan() -> bool {
     }
 }
 
+/// Every Mac the app runs on has Metal.
+fn has_metal() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// The build for this system's own graphics, when its driver is there: its kind and its folder.
+/// CUDA before Vulkan, since it is only installed on NVIDIA machines (ADR-005).
+fn graphics_builds() -> impl Iterator<Item = (Backend, &'static str)> {
+    [
+        (Backend::Metal, "llama-cpp-metal", has_metal()),
+        (Backend::Cuda, "llama-cpp-cuda", has_nvidia()),
+        (Backend::Vulkan, "llama-cpp-vulkan", has_vulkan()),
+    ]
+    .into_iter()
+    .filter_map(|(kind, folder, there)| there.then_some((kind, folder)))
+}
+
 /// Folders that may hold the llama.cpp builds: next to the program, else `.natives` above it
 /// (development).
 #[must_use]
@@ -175,7 +192,7 @@ pub fn runtime_dirs() -> Vec<PathBuf> {
 
 impl Inference {
     /// An engine that looks for GGUF models in `model_dirs` and llama.cpp builds
-    /// (`llama-cpp-cuda`, `llama-cpp-vulkan`, `llama-cpp-cpu`) in `runtime_dirs`; the server is
+    /// (`llama-cpp-metal`, `llama-cpp-cuda`, `llama-cpp-vulkan`, `llama-cpp-cpu`) in `runtime_dirs`; the server is
     /// started by `spawner` (tied to the app's lifetime) and logs to `log_file`. The user's folders
     /// and the order of the models are kept in `choices_file`.
     #[must_use]
@@ -350,9 +367,7 @@ impl Inference {
             .unwrap_or_default()
     }
 
-    /// The build that will run: CUDA when an NVIDIA driver is present, else Vulkan, else CPU
-    /// (ADR-005; CUDA is chosen over Vulkan when both are installed, since it is only
-    /// installed on NVIDIA machines).
+    /// The build that will run: the one for this system's graphics, else the processor's.
     #[must_use]
     pub fn runtime(&self) -> (Backend, Option<PathBuf>) {
         let find = |name: &str| {
@@ -364,19 +379,16 @@ impl Inference {
         // The person turned the graphics card off: the processor only.
         let gpu = !self.choices.read().no_gpu;
         if gpu
-            && has_nvidia()
-            && let Some(p) = find("llama-cpp-cuda")
+            && let Some((kind, p)) =
+                graphics_builds().find_map(|(kind, folder)| Some((kind, find(folder)?)))
         {
-            return (Backend::Cuda, Some(p));
+            return (kind, Some(p));
         }
-        if gpu
-            && has_vulkan()
-            && let Some(p) = find("llama-cpp-vulkan")
+        // The packages for graphics hold the CPU code too (no layers on the GPU then).
+        match ["llama-cpp-cpu", "llama-cpp-vulkan", "llama-cpp-metal"]
+            .into_iter()
+            .find_map(find)
         {
-            return (Backend::Vulkan, Some(p));
-        }
-        // The Vulkan package holds the CPU code too (no layers on the GPU then).
-        match find("llama-cpp-cpu").or_else(|| find("llama-cpp-vulkan")) {
             Some(p) => (Backend::Cpu, Some(p)),
             None => (Backend::None, None),
         }
@@ -564,6 +576,12 @@ impl Inference {
         })
     }
 
+    /// The graphics have no memory of their own: they use the computer's (a Mac).
+    #[must_use]
+    pub fn shares_memory(&self) -> bool {
+        self.runtime().0 == Backend::Metal
+    }
+
     /// Memory of the computer (RAM), when the machine says.
     #[must_use]
     pub fn computer_memory(&self) -> Option<u64> {
@@ -578,11 +596,18 @@ impl Inference {
         let d = devices::best(&all)?;
         // Windows promises every program nearly the whole card; what the others use counts.
         let machine = self.machine.read().clone();
-        let used = machine.and_then(|m| m.graphics_used()).unwrap_or(0);
+        let used = machine.as_ref().and_then(|m| m.graphics_used());
+        // A Mac calls its graphics' share free whatever the other programs hold of the same memory.
+        let left = machine
+            .filter(|_| self.shares_memory())
+            .and_then(|m| m.memory_free());
         let m = Memory {
             device: d.name.clone(),
             total: d.total,
-            free: d.free.min(d.total.saturating_sub(used)),
+            free: d
+                .free
+                .min(d.total.saturating_sub(used.unwrap_or(0)))
+                .min(left.unwrap_or(u64::MAX)),
         };
         *self.memory.lock() = Some(m.clone());
         Some((m, d.id.clone()))
