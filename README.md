@@ -14,14 +14,14 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="Platform: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D4">
+  <img alt="Platform: Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
-  <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 <p align="center">
   <a href="https://quodlab.dev/"><b>quodlab.dev</b></a><br>
-  <a href="https://quodlab.dev/#get"><b>Download for Windows and Linux</b></a> ·
+  <a href="https://quodlab.dev/#get"><b>Download for Windows, macOS and Linux</b></a> ·
   <a href="#chat-with-your-papers-every-answer-cites-its-page">See the AI chat</a> ·
   <a href="#use-any-ai-model-cloud-or-local">Use any AI model</a> ·
   <a href="#contributing">Contribute</a>
@@ -30,7 +30,7 @@
 QuodPaper reads scientific papers with you. Ask a question and each point of the answer links to the page it comes from; one click opens the passage, marked. When the papers don't say, it is built to tell you so. Double-click any term, equation or figure for a short explanation in place. Pin figures and tables from several papers while you read, and follow the citation trail into the literature around a paper. It works with OpenAI, Anthropic, Ollama, any OpenAI-compatible server, or a model on your own computer.
 
 > [!NOTE]
-> **Alpha, for Windows and Linux.** Early but usable, and used every day by its author. macOS is on the [roadmap](#roadmap).
+> **Alpha, for Windows, macOS and Linux.** Early but usable, and used every day by its author on Windows. The macOS version is new and tested only by machines so far: please [report](https://github.com/mtahator/QuodPaper/issues) what you find.
 
 ## Chat with your papers. Every answer cites its page.
 
@@ -143,15 +143,15 @@ They are not part of the installer: get `QuodPaper-tools_…` beside the install
 Download the latest version from [quodlab.dev](https://quodlab.dev/#get):
 
 - **Windows 10 or 11:** run `QuodPaper_…_x64-setup.exe`. The installer is not code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**.
+- **Mac with Apple Silicon (M1 or later), macOS 14 or later:** open `QuodPaper_…_aarch64.dmg` and drag QuodPaper to Applications. The app is not notarised by Apple yet, so the first time macOS refuses to open it: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Once is enough.
 - **Debian or Ubuntu:** `sudo apt install ./QuodPaper_…_amd64.deb`
 - **Any Linux:** make `QuodPaper_…_amd64.AppImage` executable and run it. Downloads inside the app need `curl`.
 
-**Requirements:** a 64-bit system with 16 GB RAM. For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: Qwen3-4B took about 20 to 30 seconds an answer with 4 GB of VRAM, and 35 to 45 without. With 8 GB RAM, which we have not tested, connect a model server: models small enough to fit easily [answer badly](docs/accuracy.md).
+**Requirements:** a 64-bit system with 16 GB RAM (on a Mac, Apple Silicon; local models use its graphics through Metal). For AI, a model server you connect or a local GGUF model (for example Qwen3-4B). A GPU is optional: Qwen3-4B took about 20 to 30 seconds an answer with 4 GB of VRAM, and 35 to 45 without. With 8 GB RAM, which we have not tested, connect a model server: models small enough to fit easily [answer badly](docs/accuracy.md).
 
 ## Roadmap
 
-- macOS build
-- A code-signed installer
+- Code-signed packages for Windows and macOS
 - Team, lab and organisation features in **QuodLab**, a separate commercial product built on this open core
 
 ## Contributing
