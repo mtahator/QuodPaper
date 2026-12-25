@@ -195,12 +195,29 @@ impl Model {
     /// How many questions of this task are worth asking at the same time during the call of `cx`:
     /// one when a model on this computer answers them, many when a server elsewhere does.
     pub async fn at_once(&self, cx: &Cx, task: &str) -> usize {
+        let said = self.answers_with(cx, task).await;
+        said.map_or(1, |a| usize::try_from(a.most).unwrap_or(1).max(1))
+    }
+
+    /// How many tokens the model of this task reads at once; 0 when that is not known.
+    pub async fn context(&self, cx: &Cx, task: &str) -> u32 {
+        self.answers_with(cx, task).await.map_or(0, |a| a.context)
+    }
+
+    /// The model that would answer this task now, as an answer names it; empty when that is not
+    /// known. What is kept of a model's work is kept under it.
+    pub async fn who(&self, cx: &Cx, task: &str) -> String {
+        self.answers_with(cx, task)
+            .await
+            .map_or(String::new(), |a| a.model)
+    }
+
+    async fn answers_with(&self, cx: &Cx, task: &str) -> Result<AtOnce, CommandError> {
         let ask = AtOnceRequest {
             task: task.into(),
             sensitivity: self.sensitivity(cx),
         };
-        let said: Result<AtOnce, CommandError> = self.link.call(cx, commands::AT_ONCE, ask).await;
-        said.map_or(1, |a| usize::try_from(a.most).unwrap_or(1).max(1))
+        self.link.call(cx, commands::AT_ONCE, ask).await
     }
 
     /// Ask, and get the answer as it was written.
@@ -307,9 +324,9 @@ impl Model {
     }
 }
 
-/// Whether a model answered, but not with what was asked for. One such answer need not end the
+/// Whether a model answered, but not with what was asked for, or with nothing. One such answer need not end the
 /// work on the others.
 #[must_use]
 pub fn unreadable(e: &CommandError) -> bool {
-    matches!(e, CommandError::Failed { kind, .. } if kind == errors::BAD_OUTPUT)
+    matches!(e, CommandError::Failed { kind, .. } if kind == errors::BAD_OUTPUT || kind == errors::EMPTY_ANSWER)
 }

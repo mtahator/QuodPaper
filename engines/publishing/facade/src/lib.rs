@@ -98,12 +98,13 @@ impl Publishing {
                             .trim_end_matches(".PDF")
                             .to_string()
                     });
-                    ep_publishing_core::of_paper(
+                    let item = ep_publishing_core::of_paper(
                         &title,
                         &p.authors,
                         p.doi.as_deref(),
                         meta.as_ref().and_then(|m| m.subject.as_deref()),
-                    )
+                    );
+                    ep_publishing_core::known(item, p.year, p.venue.as_deref())
                 }
             };
             items.push(item);

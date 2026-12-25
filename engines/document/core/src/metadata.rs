@@ -352,6 +352,35 @@ fn largest_lines(lines: &[FirstLine], page_height: f32) -> Option<String> {
     as_title(&parts)
 }
 
+fn is_an_author(title: &str, authors: &[String]) -> bool {
+    authors.iter().any(|a| a.eq_ignore_ascii_case(title))
+}
+
+/// Whether a page prints a title, however it breaks its lines and words.
+fn prints(page: &str, title: &str) -> bool {
+    let letters = |t: &str| -> String {
+        let t = t.chars().filter(|c| c.is_alphanumeric());
+        t.flat_map(char::to_lowercase).collect()
+    };
+    letters(page).contains(&letters(title))
+}
+
+/// A title that may be the name of a person ("Jane Q. Example"): two to four capitalised words,
+/// or one of the authors. A title can read so too ("Graph Attention Networks"): the page decides.
+#[must_use]
+pub fn looks_like_a_name(title: &str, authors: &[String]) -> bool {
+    if is_an_author(title, authors) {
+        return true;
+    }
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let name = |w: &&str| {
+        w.chars().next().is_some_and(char::is_uppercase)
+            && w.chars()
+                .all(|c| c.is_alphabetic() || matches!(c, '.' | '-' | '\'' | '’'))
+    };
+    (2..=4).contains(&words.len()) && words.iter().all(name)
+}
+
 /// Fill what the Info dictionary lacks from the first page (design connections §20.6): the
 /// arXiv id from its stamp, the DOI (arXiv's own, `10.48550/arxiv.<id>`, when the page names
 /// none), the title from its largest lines.
@@ -367,8 +396,20 @@ pub fn fill_from_page_one(
         m.doi = find_doi(&page.text)
             .or_else(|| m.arxiv.as_ref().map(|a| format!("10.48550/arxiv.{a}")));
     }
-    if m.title.is_none() {
-        m.title = title_from_page_one(&first_lines(page), page_height);
+    // Programs write the author's name into the title: the page knows better. A title the page
+    // prints is right, however much it reads like a name.
+    let author = |t: &str| is_an_author(t, &m.authors);
+    let of_an_author = m.title.as_deref().is_some_and(author);
+    let name = of_an_author
+        || m.title
+            .as_deref()
+            .is_some_and(|t| looks_like_a_name(t, &m.authors) && !prints(&page.text, t));
+    if m.title.is_none() || name {
+        let read = title_from_page_one(&first_lines(page), page_height);
+        // Beside a name that no author has, a page whose largest words are a name says no more.
+        let better = read
+            .filter(|t| !name || !author(t) && (of_an_author || !looks_like_a_name(t, &m.authors)));
+        m.title = better.or_else(|| m.title.take());
     }
 }
 

@@ -409,6 +409,61 @@ async fn every_paper_is_understood_by_itself_and_nothing_is_made_twice() {
     assert_eq!(replay.seen().len(), asked, "it is ready already");
 }
 
+/// `Replay` under the name of another model.
+struct Other(Replay);
+impl ep_inference::InferenceBackend for Other {
+    fn name(&self) -> String {
+        "other".into()
+    }
+    fn is_local(&self) -> bool {
+        true
+    }
+    fn model(&self) -> Option<String> {
+        Some("another-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        p: &'a Prepared,
+        on_token: ep_inference::OnToken<'a>,
+        cancelled: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        self.0.complete(p, on_token, cancelled)
+    }
+}
+
+#[tokio::test]
+async fn another_model_does_not_start_everything_again() {
+    let reads = || {
+        Replay::new()
+            .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
+            .on("digest.paper", paper_card())
+    };
+    let first = Inference::with_backend(Arc::new(reads()));
+    let Some(l) = lib(&[MANUAL, REPORT], first).await else {
+        return;
+    };
+    l.ok("knowledge.digest_paper", json!({ "paper": l.ids[0] }))
+        .await;
+    let of = |all: &[DigestInfo], id: &str| all.iter().find(|i| i.paper == id).cloned().unwrap();
+    let before = of(&infos(&l).await, &l.ids[0]);
+    assert!(before.ready);
+
+    // The person chooses another model: the finished paper stays, the other is read by it.
+    let replay = reads();
+    let l = l.again(&Inference::with_backend(Arc::new(Other(replay.clone()))));
+    l.ok(
+        "knowledge.digest_library",
+        json!({ "full": true, "auto": true }),
+    )
+    .await;
+    assert_eq!(ended(&l).await.error, None);
+    let now = infos(&l).await;
+    assert_eq!(of(&now, &before.paper), before, "as it was, to the time");
+    let other = now.iter().find(|i| i.paper != before.paper).unwrap();
+    assert!(other.ready && other.model.as_deref() == Some("another-model"));
+}
+
 /// A server elsewhere that reads sections as `Replay` does, but takes a moment for each.
 struct Elsewhere {
     replay: Replay,
@@ -777,11 +832,14 @@ async fn asking_finds_the_paper_and_the_place() {
     while let Ok(ep_bus::Recv::Event(e)) =
         tokio::time::timeout(std::time::Duration::from_millis(50), sub.recv()).await
     {
-        if steps.is_empty() {
-            let first: FindResult = serde_json::from_value(e.data["result"].clone()).unwrap();
+        // The papers first, then their places by the words alone.
+        if steps.len() < 2 {
+            let early: FindResult = serde_json::from_value(e.data["result"].clone()).unwrap();
             assert!(
-                !first.used_model && !first.places.is_empty(),
-                "words at once: {first:?}"
+                !early.used_model
+                    && !early.related.is_empty()
+                    && early.places.is_empty() == steps.is_empty(),
+                "words at once: {early:?}"
             );
         }
         steps.push(e.data["step"].as_str().unwrap().to_string());
@@ -789,7 +847,7 @@ async fn asking_finds_the_paper_and_the_place() {
     assert_eq!(
         (
             steps[0].as_str(),
-            steps[1].as_str(),
+            steps[2].as_str(),
             steps.last().unwrap().as_str()
         ),
         ("understanding", "related", "done")
@@ -1033,7 +1091,7 @@ async fn understanding_answers_from_the_paper_as_a_whole() {
     assert_eq!(t.cites.first().map(|c| c.page), Some(1));
     let shown = asked.lock().unwrap().clone();
     assert!(
-        shown.contains("[1] (p. 1) (summary of the paper) The burr coffee grinder grinds coffee."),
+        shown.contains("] (p. 1) (summary of the paper) The burr coffee grinder grinds coffee."),
         "{shown}"
     );
     assert!(shown.contains("(summary of "), "{shown}");

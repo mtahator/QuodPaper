@@ -147,7 +147,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
           </Button>
           <IconButton icon="x" label={t("common.close")} shortcut="Esc" onClick={props.onClose} />
         </header>
-        <Show when={canExplain()}>
+        <Show when={canExplain("reading")}>
           <form
             class="table-ask"
             onSubmit={(e) => {

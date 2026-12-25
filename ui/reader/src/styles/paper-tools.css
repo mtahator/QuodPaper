@@ -157,6 +157,9 @@
   min-width: 160px;
   vertical-align: top;
 }
+.matrix-table .matrix-again {
+  float: inline-end;
+}
 .matrix-table th[scope="row"] {
   /* A paper title is read across, not one word a line. */
   min-width: 160px;

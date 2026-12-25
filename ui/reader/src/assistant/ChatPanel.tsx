@@ -2,11 +2,11 @@
 // §17.14, §17.18). Answers are formatted Markdown; every [n] is a chip — to the passage it stands
 // on, or, in the web colour, to the web page it comes from.
 
-import type { ChatTurn, Cite, LlmStatus, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
-import { Button, Dialog, Icon, IconButton, RunDot, type RunState, sendKey, sends, showToast, t, primary } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import type { ChatTurn, Cite, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
+import { Button, Dialog, Icon, IconButton, RunDot, type RunState, sendKey, sends, t, primary } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createSignal, on, onMount } from "solid-js";
 
-import { bus, openExternal } from "../host";
+import { openExternal } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { setSettingsPage } from "../shell/Settings";
 import { quoteToNotes } from "../notes/state";
@@ -31,7 +31,7 @@ import {
   stopAnswer,
   web,
 } from "./chat";
-import { checking, languageModels, refreshLanguageModels } from "./explain";
+import { checking, followRuntime, languageModels, refreshLanguageModels, runtimeStatus } from "./explain";
 import { modelChoices } from "../shell/model-choice";
 import { lightOf, servedNow } from "../shell/where-models";
 import { chipsByPage } from "../shell/chips";
@@ -124,18 +124,12 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     return first?.name ?? null;
   };
 
-  // Where the model runs (design §17.19): a dot by the model button, looked at every 2 s.
-  const [run, setRun] = createSignal<LlmStatus | null>(null);
-  onMount(() => {
-    const look = (): void => void bus("inference.status", null).then(setRun).catch(() => {});
-    look();
-    const every = setInterval(look, 2000);
-    onCleanup(() => clearInterval(every));
-  });
+  // Where the model runs (design §17.19): a dot by the model button.
+  onMount(followRuntime);
   const where = (): RunState => {
     const s = served();
     if (s) return lightOf(s.server, s.model, checking());
-    const r = run();
+    const r = runtimeStatus();
     if (!r || r.state === "stopped") return "off";
     if (r.state === "starting") return "loading";
     if (r.state === "failed") return "failed";

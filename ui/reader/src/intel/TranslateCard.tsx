@@ -7,7 +7,7 @@ import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall } from "../host";
 import { createCall, needsModel } from "../shell/engine-call";
-import { NoModel } from "../shell/NoModel";
+import { NoModel, why } from "../shell/NoModel";
 
 const W = 420;
 
@@ -42,7 +42,7 @@ export function TranslateCard(props: { paper: string; file: BlobRef; page?: numb
         when={!call.error()}
         fallback={
           <div class="muted">
-            <Show when={needsModel(call.error()?.kind ?? "")} fallback={<p>{call.error()?.message}</p>}>
+            <Show when={needsModel(call.error()?.kind ?? "")} fallback={<Show when={call.error()}>{(e) => <p>{why(e())}</p>}</Show>}>
               <NoModel leave={props.onClose} />
             </Show>
           </div>

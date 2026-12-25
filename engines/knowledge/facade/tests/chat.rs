@@ -236,6 +236,283 @@ async fn a_name_the_paper_never_uses_is_told_to_the_check_of_the_answer() {
     assert_eq!(t.status, TurnStatus::CannotAnswer, "{t:?}");
 }
 
+/// A summary of the manual, so long that it alone would fill the room of a small model.
+async fn with_summary(l: &common::Lib) {
+    let words = "The manual tells how the appliance is used and kept in order at home. ".repeat(13);
+    let section = |n: u32| {
+        json!({ "id": format!("s{n}"), "title": format!("Part {n}"), "level": 1, "pages": [n, n],
+            "role": "other", "summary": words, "tags": [], "terms": [], "support": [], "source": "written" })
+    };
+    let digest = json!({ "version": ep_knowledge::contract::DIGEST_VERSION, "paper": l.ids[0], "pages": 6,
+        "level": "full", "complete": true, "title": "User Manual", "summary": words,
+        "sections": (1..=6).map(section).collect::<Vec<_>>(), "objects": [], "made_ms": 1 });
+    // It is read back as a digest.
+    serde_json::from_value::<ep_knowledge::contract::Digest>(digest.clone()).unwrap();
+    let kept = json!({ "paper": l.ids[0], "data": digest });
+    l.ok("workspace.save_digest", kept).await;
+}
+
+fn is_summary(text: &str) -> bool {
+    text.contains("(summary of")
+}
+
+#[tokio::test]
+async fn passages_are_not_pushed_out_by_the_summary() {
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", None, |p| {
+            let said = shown(p);
+            let n = said.iter().find(|(_, t)| t.contains("every two weeks"));
+            match n {
+                Some((n, _)) => format!("Clean the burrs every two weeks [{n}]."),
+                None => "The paper does not say.".into(),
+            }
+        });
+    let r = replay.clone();
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    with_summary(&l).await;
+    let i = json!({ "question": "How often are the burrs cleaned?", "mode": "understanding", "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", i).await);
+    assert_eq!(t.status, TurnStatus::Supported, "{t:?}");
+    assert!(t.cites[0].quote.contains("every two weeks"));
+    let seen = r.seen();
+    let asked: Vec<_> = seen.iter().filter(|p| p.task == "chat.answer").collect();
+    assert_eq!(asked.len(), 1, "the first try had the passage");
+    let said = shown(asked[0]);
+    let first = said.iter().position(|(_, t)| is_summary(t)).unwrap();
+    assert!(first > 0 && said[..first].iter().all(|(_, t)| !is_summary(t)));
+    let (sums, passages): (Vec<_>, Vec<_>) = said.iter().partition(|(_, t)| is_summary(t));
+    // All of the manual was found: the summaries have only what is left of the room.
+    assert!(sums.len() < 7, "{}", sums.len());
+    assert!(passages.len() >= 3, "{}", passages.len());
+}
+
+#[tokio::test]
+async fn passages_alone_before_giving_up() {
+    let ask = async |second: &'static str| {
+        let replay =
+            Replay::new()
+                .on("chat.step", common::ENOUGH)
+                .on_with("chat.answer", None, move |p| {
+                    let said = shown(p);
+                    if said.iter().any(|(_, t)| is_summary(t)) {
+                        return "The provided passages do not state how often [1].".into();
+                    }
+                    let n = said.iter().find(|(_, t)| t.contains("every two weeks"));
+                    second.replace("{n}", &n.unwrap().0.to_string())
+                });
+        let r = replay.clone();
+        let l = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await?;
+        with_summary(&l).await;
+        let mut said = l.bus.events().subscribe("knowledge.chatting");
+        let i = json!({ "question": "How often are the burrs cleaned?", "mode": "understanding",
+            "scope": { "papers": [l.ids[0]] }, "stream": { "id": "s1" } });
+        let t = turn(l.ok("knowledge.paper_chat", i).await);
+        let mut texts = vec![];
+        while let Ok(ep_bus::Recv::Event(e)) =
+            tokio::time::timeout(std::time::Duration::from_millis(200), said.recv()).await
+        {
+            texts.extend(e.data["text"].as_str().map(str::to_string));
+            if e.data["step"] == "done" {
+                break;
+            }
+        }
+        let asked = r.seen().iter().filter(|p| p.task == "chat.answer").count();
+        Some((t, asked, texts))
+    };
+    let Some((t, asked, texts)) = ask("Clean the burrs every two weeks [{n}].").await else {
+        return;
+    };
+    assert_eq!((t.status, asked), (TurnStatus::Supported, 2), "{t:?}");
+    assert!(t.answer.contains("every two weeks"));
+    // What is shown while it is made is one answer or the other, never both after each other.
+    assert!(
+        texts
+            .iter()
+            .all(|t| !(t.contains("do not state") && t.contains("Clean the")))
+    );
+    // Still nothing: said once, and never as "supported".
+    let (t, asked, _) = ask("The passages do not mention this [{n}].")
+        .await
+        .unwrap();
+    assert_eq!((t.status, asked), (TurnStatus::CannotAnswer, 2), "{t:?}");
+    assert_eq!(t.answer, "The paper does not say.");
+}
+
+#[tokio::test]
+async fn a_search_is_not_made_twice() {
+    let rounds = Arc::new(AtomicUsize::new(0));
+    let r = rounds.clone();
+    let replay = Replay::new()
+        .on_with("chat.step", None, move |_| {
+            r.fetch_add(1, Ordering::SeqCst);
+            // The question in another order, then the same new words again.
+            json!({ "enough": false, "missing": "how", "exact": [], "sections": [],
+                "queries": ["grinder clean", "motor cool", "cool motor"] })
+            .to_string()
+        })
+        .on_with("chat.answer", None, |p| format!("So [{}].", shown(p)[0].0));
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let i = json!({ "question": "How do I clean the grinder?", "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", i).await);
+    let searches: Vec<&str> = t.steps.iter().map(|s| s.input.as_str()).collect();
+    assert_eq!(
+        searches.iter().filter(|q| q.contains("motor")).count(),
+        1,
+        "{searches:?}"
+    );
+    assert!(!searches.contains(&"grinder clean"), "{searches:?}");
+    assert!(rounds.load(Ordering::SeqCst) <= 2);
+}
+
+const TWO: &str = "How often are the burrs cleaned, and what is the rated voltage of the grinder?";
+
+#[tokio::test]
+async fn both_halves_are_searched() {
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", None, |p| {
+            let said = shown(p);
+            let of = |w: &str| said.iter().find(|(_, t)| t.contains(w)).unwrap().0;
+            format!(
+                "The burrs are cleaned every two weeks [{}]. The rated voltage is 220-240 V [{}].",
+                of("every two weeks"),
+                of("Rated voltage")
+            )
+        })
+        .on("chat.parts", r#"{"parts":[{"gives":"every two weeks","is_given":true},{"gives":"220-240 V","is_given":true}]}"#);
+    let r = replay.clone();
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let t = turn(
+        l.ok(
+            "knowledge.paper_chat",
+            json!({ "question": TWO, "scope": { "papers": [l.ids[0]] } }),
+        )
+        .await,
+    );
+    let searched: Vec<&str> = t.steps.iter().map(|s| s.input.as_str()).collect();
+    assert!(
+        searched.contains(&"How often are the burrs cleaned?"),
+        "{searched:?}"
+    );
+    assert!(
+        searched.contains(&"What is the rated voltage of the grinder?"),
+        "{searched:?}"
+    );
+    assert_eq!(t.cites.len(), 2, "{t:?}");
+    assert!(!t.answer.contains("Not in the paper"), "{}", t.answer);
+    let seen = r.seen();
+    let asked = seen.iter().filter(|p| p.task == "chat.answer").count();
+    assert_eq!(asked, 1, "both were answered at once");
+}
+
+#[tokio::test]
+async fn a_missing_half_is_said() {
+    // The first answer drops the second half; asked alone it is there, or it is not.
+    let ask = async |alone: &'static str| {
+        let replay = Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.answer", None, move |p| {
+                let said = shown(p);
+                let of = |w: &str| said.iter().find(|(_, t)| t.contains(w)).map(|(n, _)| *n);
+                if p.messages.iter().any(|m| m.content.contains("Answer only this part")) {
+                    let n = of("Rated voltage").unwrap_or(said[0].0);
+                    return alone.replace("{n}", &n.to_string());
+                }
+                let n = of("every two weeks").unwrap();
+                format!("The burrs are cleaned every two weeks [{n}].")
+            })
+            .on("chat.parts", r#"{"parts":[{"gives":"every two weeks","is_given":true},{"gives":"","is_given":false}]}"#);
+        let l = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await?;
+        let i = json!({ "question": TWO, "scope": { "papers": [l.ids[0]] } });
+        Some(turn(l.ok("knowledge.paper_chat", i).await))
+    };
+    let Some(t) = ask("The passages do not state this [{n}].").await else {
+        return;
+    };
+    assert_eq!(t.status, TurnStatus::Partly, "{t:?}");
+    assert!(
+        t.answer
+            .starts_with("The burrs are cleaned every two weeks")
+    );
+    assert!(
+        t.answer
+            .ends_with("Not in the paper: What is the rated voltage of the grinder?"),
+        "{}",
+        t.answer
+    );
+    let t = ask("The rated voltage is 220-240 V [{n}].").await.unwrap();
+    assert_eq!(
+        (t.status, t.cites.len()),
+        (TurnStatus::Supported, 2),
+        "{t:?}"
+    );
+    assert!(t.answer.contains("220-240 V") && !t.answer.contains("Not in the paper"));
+}
+
+#[tokio::test]
+async fn a_half_taken_out_by_the_check_is_said() {
+    // The second half gets a number that stands nowhere: its sentence goes, and the half is named.
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", None, |p| {
+            let said = shown(p);
+            let n = said.iter().find(|(_, t)| t.contains("every two weeks"));
+            let n = n.unwrap().0;
+            format!("The burrs are cleaned every two weeks [{n}]. The rated voltage is 987 V [{n}].")
+        })
+        .on_with("chat.parts", None, |p| {
+            let second = p.messages.iter().any(|m| m.content.contains("987"));
+            let gives = if second { "987 V" } else { "" };
+            format!(r#"{{"parts":[{{"gives":"every two weeks","is_given":true}},{{"gives":"{gives}","is_given":{second}}}]}}"#)
+        });
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let i = json!({ "question": TWO, "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", i).await);
+    assert_eq!(t.status, TurnStatus::Partly, "{t:?}");
+    assert!(!t.answer.contains("987"), "{}", t.answer);
+    assert!(
+        t.answer.ends_with(
+            "No answer that could be checked: What is the rated voltage of the grinder?"
+        ),
+        "{}",
+        t.answer
+    );
+}
+
+#[tokio::test]
+async fn a_half_that_could_not_be_asked_is_said() {
+    // The model answers the whole question without its second half, and fails when that is asked alone.
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", Some("Its parts:"), |p| {
+            let said = shown(p);
+            let n = said.iter().find(|(_, t)| t.contains("every two weeks"));
+            format!("The burrs are cleaned every two weeks [{}].", n.unwrap().0)
+        })
+        .on("chat.parts", r#"{"parts":[{"gives":"every two weeks","is_given":true},{"gives":"","is_given":false}]}"#);
+    let Some(l) = lib(&[MANUAL], Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let i = json!({ "question": TWO, "scope": { "papers": [l.ids[0]] } });
+    let t = turn(l.ok("knowledge.paper_chat", i).await);
+    assert_eq!(t.status, TurnStatus::Partly, "{t:?}");
+    assert!(
+        t.answer
+            .ends_with("Not answered, the model failed: What is the rated voltage of the grinder?"),
+        "{}",
+        t.answer
+    );
+}
+
 #[tokio::test]
 async fn chats_are_kept_go_on_with_their_history_and_can_be_renamed_and_removed() {
     let replay = Replay::new()
@@ -481,11 +758,16 @@ async fn a_stopped_question_is_kept() {
 
 #[tokio::test]
 async fn the_library_chat_goes_on_without_a_removed_paper() {
-    let replay = Replay::new()
-        .on("chat.step", common::ENOUGH)
-        .on_with("chat.answer", None, |p| {
-            format!("It is explained here [{}].", shown(p)[0].0)
-        });
+    let told = Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = told.clone();
+    let replay =
+        Replay::new()
+            .on("chat.step", common::ENOUGH)
+            .on_with("chat.answer", None, move |p| {
+                let all: Vec<&str> = p.messages.iter().map(|m| m.content.as_str()).collect();
+                seen.lock().unwrap().push_str(&all.join("\n"));
+                format!("It is explained here [{}].", shown(p)[0].0)
+            });
     let inference = Inference::with_backend(Arc::new(replay));
     let Some(l) = lib(&[MANUAL, REPORT], inference.clone()).await else {
         return;
@@ -495,9 +777,18 @@ async fn the_library_chat_goes_on_without_a_removed_paper() {
     }
     l.ok("workspace.remove_papers", json!({ "ids": [l.ids[1]] }))
         .await;
-    // Opened again, the workspace has deleted it for good; the index still has its passages.
-    l.ok("workspace.open_default_library", Value::Null).await;
-    for scope in [json!({}), json!({ "papers": l.ids })] {
+    // At once, and opened again, when the workspace has deleted it for good; the index still has its
+    // passages.
+    for (again, scope) in [
+        (false, json!({})),
+        (false, json!({ "papers": l.ids })),
+        (true, json!({})),
+        (true, json!({ "papers": l.ids })),
+    ] {
+        if again {
+            l.ok("workspace.open_default_library", Value::Null).await;
+        }
+        told.lock().unwrap().clear();
         let t = turn(
             l.ok(
                 "knowledge.paper_chat",
@@ -510,5 +801,9 @@ async fn the_library_chat_goes_on_without_a_removed_paper() {
             t.cites.iter().all(|c| c.paper.to_string() == l.ids[0]),
             "{scope}: {t:?}"
         );
+        // Not one passage of it goes to the model either.
+        let told = told.lock().unwrap().clone();
+        assert!(told.contains("grinder"), "{told}");
+        assert!(!told.contains("Northwind"), "{again} {scope}: {told}");
     }
 }

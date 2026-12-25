@@ -4,7 +4,7 @@
 use ep_text::squash;
 use std::sync::LazyLock;
 
-use ep_publishing_contract::Item;
+use ep_publishing_contract::{Detail, Item, Kind};
 use regex::Regex;
 
 #[allow(clippy::expect_used)] // the patterns are constants
@@ -126,6 +126,35 @@ pub fn complete(item: &mut Item) {
         numbers(item, after);
     }
     numbers(item, &text);
+}
+
+/// What `item` lacks for a citation.
+#[must_use]
+pub fn missing(item: &Item) -> Vec<Detail> {
+    let blank = |v: Option<&String>| v.is_none_or(|v| v.trim().is_empty());
+    let mut out = vec![];
+    if item.authors.iter().all(|a| a.trim().is_empty()) {
+        out.push(Detail::Authors);
+    }
+    if blank(item.year.as_ref()) {
+        out.push(Detail::Year);
+    }
+    if item.kind == Kind::Article && blank(item.container.as_ref()) {
+        out.push(Detail::Container);
+    }
+    out
+}
+
+/// The same item with what the library knows: it says more than the PDF's subject line.
+#[must_use]
+pub fn known(mut item: Item, year: Option<u32>, venue: Option<&str>) -> Item {
+    if let Some(y) = year {
+        item.year = Some(y.to_string());
+    }
+    if let Some(v) = venue.map(str::trim).filter(|v| !v.is_empty()) {
+        item.container = Some(v.to_string());
+    }
+    item
 }
 
 /// An item for a paper of the library, from its record and its PDF's subject line.

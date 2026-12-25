@@ -13,6 +13,7 @@
 import { join } from "node:path";
 
 import { sleep, suite } from "./lib.mjs";
+import { standInModel } from "./lib/model.mjs";
 
 await suite("notes", async (t) => {
   const { check } = t;
@@ -167,6 +168,29 @@ await suite("notes", async (t) => {
       );
     } finally {
       await s.close();
+    }
+  }
+
+  // ---- A model on a server that thinks before its first word ----------------------------------------
+  {
+    const said = "chooses the action with the highest expected reward.";
+    const model = await standInModel({ thinks: 200, answer: () => said });
+    const s = await open("notes-thinks");
+    try {
+      await model.use(s);
+      await s.js(`document.querySelector(".side.right .notes-editor .cm-content").focus()`);
+      await type(s, "This paper plans with a Markov Decision Process, and the agent ");
+      await sleep(1500);
+      await press(s, "j", true);
+      const done = await s.until(`${editor}.querySelector(".cm-ghost-keys") ? true : null`, 20000);
+      const suggested = await s.js(`${editor}.querySelector(".cm-ghost")?.textContent ?? ""`);
+      await press(s, "Tab");
+      await sleep(1200);
+      const kept = await doc(s);
+      check("suggest_gives_a_sentence", !!done && suggested.includes("expected reward") && kept.includes("expected reward"), { suggested, kept, rooms: model.asked.map((q) => q.body.max_tokens) });
+    } finally {
+      await s.close();
+      model.close();
     }
   }
 

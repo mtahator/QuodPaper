@@ -121,7 +121,7 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
               <span class="muted">{t("ask.summaries", { n: written(), total: library().size })}</span>
               <Show when={library().size > written()}>
                 <Show
-                  when={canExplain()}
+                  when={canExplain("digest")}
                   fallback={
                     <Button variant="quiet" icon="settings" onClick={() => setSettingsOpen(true)}>
                       {t("ask.no_model")}
