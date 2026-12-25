@@ -237,10 +237,6 @@ body,
 
   /* The same font as viewer/textfit.ts measures. */
   font-family: var(--font-fit);
-
-  /* A word is as many times wider as its size: on Linux the web view rounds each letter to whole
-   * pixels otherwise, and long words end up to 4 px beside the print. */
-  text-rendering: geometricprecision;
   font-kerning: auto;
   letter-spacing: normal;
   transform-origin: 0 0;

@@ -88,6 +88,7 @@ test("a_double_click_takes_one_word", (t) => {
 
 test("a sign no font has is a space of the same length", () => {
   assert.equal(drawable("a\u0003b"), "a b");
+  assert.equal(drawable("\uf8ebx\uf8f6"), " x ");
   assert.equal(drawable("\u{1FFFE}x").length, 3);
   assert.equal(drawable("∑ε 𝑥 مدل"), "∑ε 𝑥 مدل");
 });

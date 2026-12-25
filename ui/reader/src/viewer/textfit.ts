@@ -3,7 +3,8 @@
 
 /** The font of the text layer; the same as `--font-fit` in tokens.css. */
 const FONT = "sans-serif";
-const AT = 100;
+/** The size (px) a word is measured and laid out at. */
+export const FIT_PX = 100;
 const widths = new Map<string, number>();
 let ctx: CanvasRenderingContext2D | null = null;
 
@@ -13,8 +14,8 @@ function natural(text: string): number {
   if (w === undefined) {
     ctx ??= document.createElement("canvas").getContext("2d");
     if (!ctx) return 0;
-    ctx.font = `${AT}px ${FONT}`;
-    w = ctx.measureText(text).width / AT;
+    ctx.font = `${FIT_PX}px ${FONT}`;
+    w = ctx.measureText(text).width / FIT_PX;
     if (widths.size > 50_000) widths.clear();
     widths.set(text, w);
   }

@@ -11,6 +11,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, onBusEvent, onDropFiles, onOpenFiles, onPrintFailed, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { shutBrowserMenu } from "./shell/browser-menu";
+import { undoInFields } from "./shell/field-undo";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
 import { type Download, percent } from "./downloads/queue";
@@ -552,6 +553,7 @@ export function App(): JSX.Element {
   });
 
   onMount(() => onCleanup(shutBrowserMenu()));
+  onMount(() => onCleanup(undoInFields()));
 
   // A paper that was opened (or added) is understood next, in the background.
   let last = "";

@@ -7,7 +7,7 @@
 
 import type { PageText } from "@quodpaper/bindings";
 
-import { fitX } from "./textfit.ts";
+import { FIT_PX, fitX } from "./textfit.ts";
 
 type Word = PageText["words"][number];
 
@@ -67,10 +67,11 @@ export function keepOneWord(target: EventTarget | null): void {
   sel.setBaseAndExtent(text, from, text, to);
 }
 
-/** `text` with a space for each sign no font has (some papers' formulas hold control characters): the
+/** `text` with a space for each sign no font has (some papers' formulas hold control characters, and
+ *  pieces of tall brackets from a font's private letters): the
  *  browser looks through every font for one, up to 0.4 s, for a letter nobody sees. As long as before,
  *  so that a place in the word stays the same. */
-export const drawable = (text: string): string => text.replace(/[\p{Cc}\p{Cn}]/gu, (c) => " ".repeat(c.length));
+export const drawable = (text: string): string => text.replace(/[\p{Cc}\p{Cn}\p{Co}]/gu, (c) => " ".repeat(c.length));
 
 /** Points as pixels at the layer's scale. */
 const px = (points: number): string => `calc(${points}px * var(--scale))`;
@@ -85,7 +86,12 @@ function wordSpan(page: number, w: Word, text: string): HTMLSpanElement {
   e.dataset.end = String(w.end);
   const h = w.rect.y1 - w.rect.y0;
   const size = h * 0.85;
-  e.style.cssText = `left:${px(w.rect.x0)};top:${px(w.rect.y0)};height:${px(h)};line-height:${px(h)};font-size:${px(size)};transform:scaleX(${fitX(text, size, w.rect.x1 - w.rect.x0)})`;
+  // Laid out at the size it is measured at, then made as small as the print: a web view that rounds the
+  // letters to whole pixels (Linux) would otherwise make a word up to 4 px wider or narrower than its place.
+  const small = size / FIT_PX;
+  const sx = small * fitX(text, size, w.rect.x1 - w.rect.x0);
+  const high = `${h / small}px`;
+  e.style.cssText = `left:${px(w.rect.x0)};top:${px(w.rect.y0)};height:${high};line-height:${high};font-size:${FIT_PX}px;transform:scale(calc(${sx} * var(--scale)), calc(${small} * var(--scale)))`;
   e.textContent = text;
   return e;
 }

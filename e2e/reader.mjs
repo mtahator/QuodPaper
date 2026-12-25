@@ -30,6 +30,7 @@ await suite("reader", async (t) => {
     // Ten steps of a pinch (it comes as Ctrl and the wheel): the page in view is drawn once, at the end.
     const at = await s.js(`(() => { const r = document.querySelector(".pane.focused .scroller").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const calls = await watchCalls(s);
+    await s.js(`(window.__turns = [], addEventListener("wheel", () => window.__turns.push(performance.now()), { capture: true, passive: true }), true)`);
     // Sent together: on a slow computer steps sent one by one are further apart than those of fingers.
     // (With real input, one call turns the wheel ten times.)
     const [turns, deltaY] = s.webkit ? [1, -1200] : [10, -20];
@@ -37,7 +38,9 @@ await suite("reader", async (t) => {
     await sleep(2000);
     const page = await s.js(`Number(document.elementFromPoint(${at.x}, ${at.y})?.closest(".page")?.dataset.page ?? 0)`);
     const drawn = (await calls.take()).filter((c) => c.command === "document.render").map((c) => JSON.parse(c.input)).filter((i) => !i.background).map((i) => i.page);
-    check("a_pinch_draws_once", page > 0 && drawn.filter((p) => p === page).length === 1, { page, drawn });
+    // Where the computer itself draws the window, steps can come so far apart that each is a pinch of its own.
+    const pinches = await s.js(`window.__turns.reduce((n, at, i, all) => n + (i > 0 && at - all[i - 1] > 180 ? 1 : 0), 1)`);
+    check("a_pinch_draws_once", page > 0 && drawn.filter((p) => p === page).length === pinches, { page, drawn, pinches });
 
     // A word a quarter down the view stays in view through every layout.
     await s.js(`(() => { document.querySelector(".zoom-button").click(); [...document.querySelectorAll(".ep-menu-item")].find((b) => b.textContent.trim() === "Fit width").click(); })()`);

@@ -107,9 +107,20 @@ export async function connectWebKit(port, onEvent, screen = process.platform ===
       await sleep(15);
     }
   };
+  /** Wait until the window draws. On a busy computer the page can be ready a second or two before its first
+   *  picture, and a person clicks on what is seen. A window that does not draw at all is said. */
+  const drawn = async () => {
+    const at = Date.now();
+    const r = await evaluate({
+      expression: `new Promise((r) => { const no = setTimeout(() => r(false), 15000); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(no); r(true); })); })`,
+    });
+    if (r.result?.result?.value !== true) throw new Error("the window drew nothing for 15 seconds");
+    if (Date.now() - at > 500) console.log(`(the window drew ${Date.now() - at} ms after the page was ready)`);
+  };
   let down = null;
   const mouse = async ({ type, x, y, button = "left", clickCount = 1, modifiers = 0, deltaX = 0, deltaY = 0 }) => {
     if (screen) {
+      if (type === "mouseWheel" || (type === "mousePressed" && clickCount === 1)) await drawn();
       await screen.mouse({ type, x, y, button, clickCount, modifiers, deltaY });
       await sleep(20);
       return {};
@@ -169,8 +180,10 @@ export async function connectWebKit(port, onEvent, screen = process.platform ===
     "Emulation.clearDeviceMetricsOverride": () => resize(...SIZE),
     "Page.captureScreenshot": async () => {
       const file = join(tmpdir(), `quodpaper-${process.pid}.png`);
-      if (screen) screen.picture(file);
-      else execFileSync("/usr/sbin/screencapture", ["-x", file]);
+      if (screen) {
+        await drawn();
+        screen.picture(file);
+      } else execFileSync("/usr/sbin/screencapture", ["-x", file]);
       const data = readFileSync(file).toString("base64");
       rmSync(file);
       return { result: { data } };
