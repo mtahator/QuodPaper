@@ -2252,6 +2252,8 @@ export type LlmRequest = {
   messages: LlmMessage[];
   /** Start of the answer; the model continues it, and the answer includes it. */
   prefill?: string | null;
+  /** A short answer that is wanted at once: a model that thinks first is asked not to. */
+  quick?: boolean;
   /** JSON Schema the answer must follow. */
   schema?: unknown;
   /** Where the data may go. */

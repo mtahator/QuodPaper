@@ -105,6 +105,8 @@ impl Understanding {
             .data(d.data)
             .prefill(d.prefill)
             .tokens(d.tokens)
+            // An explanation is checked after it is shown; notes are not.
+            .quick(!latex)
             .stream(draft_id);
         let mut said = self.model.text(cx, ask).await?;
         if !latex {

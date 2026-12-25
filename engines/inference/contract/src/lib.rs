@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.14.0";
+pub const VERSION: &str = "0.15.0";
 
 /// Command names.
 pub mod commands {
@@ -222,6 +222,9 @@ pub struct LlmRequest {
     /// Nobody is waiting: what a person asked goes first.
     #[serde(default)]
     pub background: bool,
+    /// A short answer that is wanted at once: a model that thinks first is asked not to.
+    #[serde(default)]
+    pub quick: bool,
     /// Stream the answer as events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
@@ -240,6 +243,7 @@ impl LlmRequest {
             sensitivity: Sensitivity::LocalOnly,
             limits: Limits::default(),
             background: false,
+            quick: false,
             stream: None,
         }
     }

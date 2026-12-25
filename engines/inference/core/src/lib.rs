@@ -32,6 +32,8 @@ pub struct Prepared {
     pub max_tokens: u32,
     /// Sampling temperature.
     pub temperature: f32,
+    /// Answer without thinking first.
+    pub quick: bool,
     /// Pictures that belong to the last question.
     pub images: Vec<Image>,
 }
@@ -73,6 +75,7 @@ pub fn prepare(req: &LlmRequest) -> Prepared {
         schema: req.schema.clone(),
         max_tokens: req.limits.max_tokens,
         temperature: req.limits.temperature,
+        quick: req.quick,
         images: vec![],
     }
 }

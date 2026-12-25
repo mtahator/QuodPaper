@@ -49,6 +49,10 @@ fn answer(head: &str) -> (u16, &'static str, String) {
         );
     }
     if line.starts_with("POST /v1/chat/completions") {
+        if head.contains("model-no-effort") && head.contains("reasoning_effort") {
+            let e = r#"{"error":{"message":"extra inputs are not permitted"}}"#;
+            return (400, "application/json", e.into());
+        }
         if head.contains("model-strict") {
             for s in ["temperature", "response_format", "max_tokens"] {
                 if head.contains(&format!("\"{s}\":")) {
@@ -280,6 +284,32 @@ fn every_answer_has_room_on_a_server() {
     assert_eq!(sent(&req), [Some(2000); 2]);
     req.limits.max_tokens = 3000;
     assert_eq!(sent(&req), [Some(3000); 2]);
+}
+
+/// A draft is wanted at once: the model is asked not to think first. A server that does not take
+/// the setting is asked without it, also when it was set up before the setting was sent.
+#[tokio::test]
+async fn a_quick_answer_is_asked_without_thinking() {
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    let mut req = LlmRequest::new("explain.table", vec![Message::user("Explain")]);
+    let ask = async |r: &Remote, req: &LlmRequest| {
+        r.complete(&prepare(req), &|_| {}, &|| false).await.unwrap()
+    };
+    ask(&r, &req).await;
+    req.quick = true;
+    ask(&r, &req).await;
+    let sent = seen.lock().unwrap().clone();
+    assert!(!sent[0].contains("reasoning_effort"));
+    assert!(sent[1].contains("\"reasoning_effort\":\"none\""));
+
+    r.model = "model-no-effort".into();
+    assert_eq!(ask(&r, &req).await.text, "Hello");
+    assert_eq!(seen.lock().unwrap().len(), 4, "refused, then answered");
+    r.check().await.unwrap();
+    assert_eq!(r.leaves_out, ["reasoning_effort"]);
+    ask(&r, &req).await;
+    assert_eq!(seen.lock().unwrap().len(), 7, "not tried any more");
 }
 
 /// The model thinks for 200 tokens before its first word: a limit of 80 would leave it nothing.

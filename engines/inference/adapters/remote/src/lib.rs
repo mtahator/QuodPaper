@@ -25,13 +25,18 @@ const STALL: Duration = Duration::from_secs(120);
 const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
 /// The least room for an answer. A model that thinks first spends its thinking from the same number.
 const LEAST: u32 = 2000;
+/// How long a model thinks before it answers (`OpenAI`'s name; others took it over).
+const EFFORT: &str = "reasoning_effort";
 /// Settings an answer can do without. Which of them a model takes is found once, when it is set up.
-const OPTIONAL: [&str; 4] = [
+const OPTIONAL: [&str; 5] = [
+    EFFORT,
     "temperature",
     "response_format",
     "stream_options",
     "max_tokens",
 ];
+/// The task of [`Remote::check`].
+const CHECK: &str = "check";
 /// Anthropic's API version this adapter speaks.
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
@@ -140,6 +145,11 @@ fn refused_setting(said: &str, sent: &Value) -> Option<&'static str> {
     OPTIONAL
         .into_iter()
         .find(|s| said.contains(s) && sent.get(s).is_some())
+}
+
+/// The server did not accept the request as it was written.
+fn bad_request(said: &str) -> bool {
+    said.starts_with("HTTP 400") || said.starts_with("HTTP 422")
 }
 
 /// The request without the settings a model does not take. The length of the answer keeps its
@@ -295,6 +305,9 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
         "stream": true,
         "stream_options": { "include_usage": true },
     });
+    if req.quick {
+        body[EFFORT] = json!("none");
+    }
     if let Some(s) = &req.schema {
         body["response_format"] = json!({
             "type": "json_schema",
@@ -491,6 +504,11 @@ impl Remote {
         (without(body, &self.leaves_out), begin, url)
     }
 
+    /// Whether the request says how long to think.
+    fn sends_effort(&self, req: &Prepared) -> bool {
+        self.request(req).0.get(EFFORT).is_some()
+    }
+
     /// Ask one short question with every setting the app uses, and leave out those the model says
     /// it does not take, until it answers. `leaves_out` then holds what was found.
     ///
@@ -498,13 +516,14 @@ impl Remote {
     /// It cannot be reached, refused, or did not answer.
     pub async fn check(&mut self) -> Result<(), String> {
         self.leaves_out.clear();
-        let mut req = LlmRequest::new("check", vec![Message::user("Is water wet? Reply in JSON.")]);
+        let mut req = LlmRequest::new(CHECK, vec![Message::user("Is water wet? Reply in JSON.")]);
         req.schema = Some(json!({
             "type": "object",
             "properties": { "yes": { "type": "boolean" } },
             "required": ["yes"]
         }));
         req.limits.temperature = 0.2;
+        req.quick = true;
         let req = prepare(&req);
         loop {
             let why = match self.generate(&req, &|_| {}, &|| false).await {
@@ -515,6 +534,9 @@ impl Remote {
             // Anthropic's `max_tokens` has no other name.
             let refused = refused_setting(&why, &self.request(&req).0)
                 .filter(|s| *s != "max_tokens" || self.target.kind != ServerKind::Anthropic);
+            // Some refuse how long to think without naming it: the least needed goes first.
+            let refused = refused
+                .or_else(|| (bad_request(&why) && self.sends_effort(&req)).then_some(EFFORT));
             match refused {
                 Some(s) => self.leaves_out.push(s.into()),
                 None => return Err(why),
@@ -590,7 +612,20 @@ impl Remote {
             begun.store(true, Ordering::Relaxed);
             on_token(piece);
         };
-        match self.once(req, &seen, cancelled).await {
+        let mut said = self.once(req, &seen, cancelled).await;
+        // A server set up before `quick` was sent was never asked whether it takes it.
+        if let Err(NoAnswer::Other(BackendError::Failed(why))) = &said
+            && req.task != CHECK
+            && bad_request(why)
+            && self.sends_effort(req)
+        {
+            let slow = Prepared {
+                quick: false,
+                ..req.clone()
+            };
+            said = self.once(&slow, &seen, cancelled).await;
+        }
+        match said {
             Err(NoAnswer::Broke(why))
                 if !begun.load(Ordering::Relaxed)
                     && refused_setting(&why, &self.request(req).0).is_none() =>

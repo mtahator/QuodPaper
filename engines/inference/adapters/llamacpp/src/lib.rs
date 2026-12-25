@@ -784,6 +784,7 @@ mod tests {
             max_tokens: 8,
             temperature: 0.0,
             images: vec![],
+            quick: false,
         }
     }
 

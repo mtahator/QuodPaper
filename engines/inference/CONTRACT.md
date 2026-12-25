@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.14.0     Stability: experimental      Tier: T1
+Version: 0.15.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -24,7 +24,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.warm` | `null` → `Status` (makes a model ready when the user wants one kept; called when the app starts) | read |
 | `inference.unload` | `null` → `Status` (stops the runtime, frees the GPU) | read |
 
-`LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, stream?: { id } }`
+`LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, quick, stream?: { id } }`
 - `background` answers (digests) on this computer wait for what a person asked. One that is being written gives way at once and is begun again afterwards. The same when the person sends its kind of work to another model, or puts another local model first: it is begun again there, also while the model still reads the question.
 - **A server on another computer answers many at once** (2026-12-24): what goes there takes no turn and waits for nobody. Background requests are at most 60 at the same time (measured: 60 were answered as fast as 25; of 120 the last one waited 80 s). When the server says it is busy (429, 503, 529) the limit is halved, the refused request is asked again after a pause (up to 8 times), and the limit grows again as answers come. A background request that takes three times as long as the others of that model (at least 20 s) is taken for lost and asked once more; the second time it is given all its time (measured: 2 of 100 ended empty after more than a minute). A server on this computer shares its one graphics card and takes turns like the local model. `at_once { task, sensitivity }` → `AtOnce { most }`: 60, or 1 where answers take turns.
 - `task` names the job (`explain.draft`, `explain.check`, …); routing and model profiles key on it.
@@ -138,6 +138,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.15.0 (2026-12-25): `LlmRequest.quick`: a short answer wanted at once. A server model that thinks first is asked not to (`reasoning_effort: none`); a server that refuses the setting is asked without it. Measured with `gpt-5.6-luna`: a table explanation begins after 1–1.6 s in place of 3–7 s.
 - 0.14.0 (2026-12-25): event `inference.status_changed` with the new `Status`.
 - 0.13.0 (2026-12-25): every answer of a server model has room for thinking; an empty answer is asked for once more and then fails with `empty_answer`; `AtOnce.context` and `ModelCheck.context`: how much the model reads; `AtOnce.model`: which model would answer.
 - 0.12.0 (2026-12-24): background requests go to a server on another computer many at the same time, with a limit that adapts; `at_once`; error kind `server_busy`.

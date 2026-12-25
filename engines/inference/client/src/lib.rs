@@ -84,6 +84,12 @@ impl Ask {
         self
     }
 
+    /// A short answer that is wanted at once: a model that thinks first is asked not to.
+    pub fn quick(mut self, yes: bool) -> Self {
+        self.0.quick = yes;
+        self
+    }
+
     /// The start of the answer; the model goes on from it.
     pub fn prefill(mut self, start: Option<String>) -> Self {
         self.0.prefill = start;

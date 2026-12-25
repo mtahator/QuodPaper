@@ -272,8 +272,8 @@ impl Scholar {
 
     /// The work a printed reference names, by the title most like its own. Crossref is asked
     /// first (it answers without a daily limit), with the title and then with the whole entry;
-    /// then arXiv, OpenAlex and Semantic Scholar. Only a work whose title, author and year agree
-    /// with the entry is taken.
+    /// then OpenAlex and Semantic Scholar, and arXiv for a preprint or when one of them failed.
+    /// Only a work whose title, author and year agree with the entry is taken.
     ///
     /// # Errors
     /// None was found and a source could not be asked: it may be found another time.
@@ -302,13 +302,18 @@ impl Scholar {
             asks.push((ScholarName::Crossref, url::crossref_search(&start, 5)));
         }
         if let Some(t) = title {
-            asks.push((ScholarName::Arxiv, url::arxiv_title(&searchable(t), 3)));
             let t = searchable(t);
             asks.push((ScholarName::OpenAlex, url::openalex_search(&t, 5, true)));
             let q = format!("{t} {author}");
             asks.push((ScholarName::SemanticScholar, url::s2_search(q.trim(), 5)));
+            asks.push((ScholarName::Arxiv, url::arxiv_title(&t, 3)));
         }
         for (source, u) in asks {
+            // OpenAlex and Semantic Scholar know arXiv's papers, and arXiv is asked once in three
+            // seconds: only what looks like a preprint waits for it, or what they could not say.
+            if source == ScholarName::Arxiv && err.is_none() && !preprint(entry) {
+                continue;
+            }
             let body = match self.get(source, &u).await {
                 Ok(b) => b,
                 Err(e) => {
@@ -627,6 +632,20 @@ fn subject(title: &str) -> String {
         return String::new();
     }
     words.join(" ")
+}
+
+/// A printed entry that says it is a preprint.
+fn preprint(entry: &str) -> bool {
+    let e = entry.to_lowercase();
+    [
+        "arxiv",
+        "preprint",
+        "corr abs",
+        "openreview",
+        "under review",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
 }
 
 /// A title as a search takes it: letters, digits and single spaces (a comma splits OpenAlex's

@@ -94,16 +94,38 @@ async fn a_title_is_taken_only_when_it_matches() {
         year: Some(year),
         ..Lookup::default()
     };
-    // Crossref and arXiv know none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
+    // Crossref knows none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
     // Semantic Scholar's is the one.
     let w = s.find(&vaswani(2017)).await.unwrap().unwrap();
     assert_eq!(w.title, "Attention is All you Need");
     assert_eq!(w.ids.arxiv.as_deref(), Some("1706.03762"));
     assert_eq!(w.sources, vec![ScholarName::SemanticScholar]);
-    assert_eq!(r.asked().len(), 4);
+    assert_eq!(r.asked().len(), 3);
     // Another year is not the same work.
     let (s, _) = scholar();
     assert!(s.find(&vaswani(2024)).await.unwrap().is_none());
+}
+
+/// arXiv answers once in three seconds: twenty entries nobody knows waited a minute for it. It is
+/// asked last, for a preprint or when another source could not say.
+#[tokio::test(start_paused = true)]
+async fn arxiv_is_asked_last_and_only_for_a_preprint() {
+    let asked = async |entry: &str| {
+        let (s, r) = scholar();
+        let l = Lookup {
+            title: Some("A work that no source knows at all".into()),
+            entry: Some(entry.into()),
+            ..Lookup::default()
+        };
+        assert!(s.find(&l).await.unwrap().is_none());
+        r.asked()
+    };
+    let journal = asked("A. Nobody, A work that no source knows at all, Energy 12 (2020).").await;
+    assert_eq!(journal.len(), 4, "{journal:?}");
+    assert!(!journal.iter().any(|u| u.contains("arxiv.org")));
+    let preprint = asked("A. Nobody, A work that no source knows at all, arXiv preprint.").await;
+    assert_eq!(preprint.len(), 5, "{preprint:?}");
+    assert!(preprint[4].contains("arxiv.org"));
 }
 
 #[tokio::test(start_paused = true)]
