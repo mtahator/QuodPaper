@@ -13,16 +13,23 @@ use ep_knowledge_contract::{
 };
 use ep_knowledge_core::{head, rank, squash};
 use ep_text::abbreviations::key;
+use futures::StreamExt;
 use serde_json::{Value, json};
 
 use super::digest::Item;
-use super::meanings::{Group, differ};
+use super::meanings::{Group, differ, own_words};
 use super::{Knowledge, ask};
 
 const RELATED: usize = 6;
 const ASKED: usize = 12;
 const PLACES: usize = 40;
 const NEAREST: usize = 24;
+/// Papers looked through side by side.
+const SIDE_BY_SIDE: usize = 4;
+/// Hits taken from one paper, and of one word in it.
+const HITS: (u32, u32) = (300, 60);
+/// The same for a paper that nothing speaks for: there can be hundreds of them.
+const HITS_FAR: (u32, u32) = (12, 4);
 
 /// One text to look at, with where it stands.
 struct Found {
@@ -41,53 +48,83 @@ impl Knowledge {
         }
     }
 
-    /// Hits of the words in papers (by file), as places.
-    #[allow(clippy::too_many_lines)] // text, captions and sections
+    /// The places of the words in papers, some papers side by side; in the order of the papers. One
+    /// that cannot be read is left out.
     async fn places(
         &self,
         cx: &Cx,
         items: &[&Item],
         digests: &HashMap<String, Digest>,
         terms: &[String],
+        most: (u32, u32),
     ) -> Result<Vec<Found>, CommandError> {
-        let papers: Vec<String> = items.iter().map(|p| p.file.hash.to_string()).collect();
+        let each: Vec<_> = items
+            .iter()
+            .map(|p| self.places_in(cx, p, digests.get(&p.id), terms, most))
+            .collect();
+        let mut each = futures::stream::iter(each).buffered(SIDE_BY_SIDE);
+        let (mut out, mut read, mut failed) = (vec![], false, None);
+        while let Some(of) = each.next().await {
+            match of {
+                Ok(found) => {
+                    read = true;
+                    out.extend(found);
+                }
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                Err(e) => {
+                    tracing::info!(%e, "a paper is not looked through");
+                    failed = Some(e);
+                }
+            }
+        }
+        match failed {
+            Some(e) if !read => Err(e),
+            _ => Ok(out),
+        }
+    }
+
+    /// Hits of the words in one paper, as places.
+    #[allow(clippy::too_many_lines)] // text, captions and sections
+    async fn places_in(
+        &self,
+        cx: &Cx,
+        item: &Item,
+        digest: Option<&Digest>,
+        terms: &[String],
+        most: (u32, u32),
+    ) -> Result<Vec<Found>, CommandError> {
         let words: Vec<Value> = terms.iter().map(|t| json!({ "text": t })).collect();
         let found: SearchResult = self
             .call(
                 cx,
                 "document.search",
                 json!({
-                    "papers": papers,
+                    "papers": [item.file.hash.to_string()],
                     "terms": words,
                     "context": { "unit": "words", "before": 24, "after": 24 },
-                    "limits": { "max_hits": 600, "max_hits_per_term": 120 }
+                    "limits": { "max_hits": most.0, "max_hits_per_term": most.1 }
                 }),
             )
             .await?;
         // Hits of one page and close together are one place.
-        let mut at: HashMap<(String, u32, u32), (Place, HashSet<usize>)> = HashMap::new();
+        let mut at: HashMap<(u32, u32), (Place, HashSet<usize>)> = HashMap::new();
         for h in found.hits {
-            let Some(item) = items.iter().find(|p| p.file.hash.to_string() == h.paper.0) else {
-                continue;
-            };
             let y = h.rects.first().map_or(0.0, |r| r.y0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a band on the page
             let band = (y.max(0.0) / 160.0) as u32;
             let quote = squash(&format!("{}{}{}", h.before, h.matched, h.after));
-            let e = at
-                .entry((item.id.clone(), h.page, band))
-                .or_insert_with(|| {
-                    (
-                        Place {
-                            paper: item.id.clone(),
-                            page: h.page,
-                            y,
-                            quote: String::new(),
-                            ..Place::default()
-                        },
-                        HashSet::new(),
-                    )
-                });
+            let e = at.entry((h.page, band)).or_insert_with(|| {
+                (
+                    Place {
+                        paper: item.id.clone(),
+                        page: h.page,
+                        y,
+                        quote: String::new(),
+                        ..Place::default()
+                    },
+                    HashSet::new(),
+                )
+            });
             e.1.insert(h.term);
             if quote.chars().count() > e.0.quote.chars().count() {
                 e.0.quote = quote;
@@ -103,7 +140,7 @@ impl Knowledge {
                     .filter(|(i, _)| t.contains(i))
                     .map(|(_, t)| t.clone())
                     .collect();
-                let section = digests.get(&place.paper).and_then(|d| {
+                let section = digest.and_then(|d| {
                     d.sections
                         .iter()
                         .rev()
@@ -115,10 +152,7 @@ impl Knowledge {
             })
             .collect();
         // Captions and section summaries are places too.
-        for item in items {
-            let Some(d) = digests.get(&item.id) else {
-                continue;
-            };
+        if let Some(d) = digest {
             for o in &d.objects {
                 let text = format!("{} {}", o.label, o.caption);
                 let met = rank::met(terms, &text);
@@ -223,6 +257,7 @@ impl Knowledge {
                 std::iter::once(t).chain(long).collect()
             })
             .collect();
+        let mut near: Vec<&Item> = vec![];
         if !r.terms.is_empty() {
             let order = ranked(&all, &r.terms);
             r.related = order
@@ -235,17 +270,25 @@ impl Knowledge {
                     meaning: meant(&groups, &known[*n].0.id),
                 })
                 .collect();
-            let near: Vec<&Item> = order
+            near = order
                 .iter()
                 .take(RELATED)
                 .map(|(n, _)| known[*n].0)
                 .collect();
-            if !near.is_empty() {
-                let mut found = self.places(cx, &near, &digests, &r.terms).await?;
-                rank_places(&mut found, &things, &mut r);
-            }
         }
+        // The papers at once; their places while the model is asked.
         self.finding(cx, &i, "understanding", &r);
+        let mut first = r.clone();
+        let by_words = async {
+            let mut found = if near.is_empty() {
+                vec![]
+            } else {
+                self.places(cx, &near, &digests, &first.terms, HITS).await?
+            };
+            rank_places(&mut found, &things, &mut first);
+            self.finding(cx, &i, "understanding", &first);
+            Ok::<_, CommandError>(found)
+        };
 
         // 1. What is looked for, and with which words.
         let schema = json!({ "type": "object", "properties": {
@@ -256,18 +299,15 @@ impl Knowledge {
             }, "required": ["thing", "names"], "additionalProperties": false } }
         }, "required": ["looking_for", "things"], "additionalProperties": false });
         let mut said: Vec<Vec<String>> = vec![];
-        match self
-            .model
-            .json::<Value>(
-                cx,
-                ask(
-                    "find.understand",
-                    format!("Looking for: {question}"),
-                    schema,
-                )?,
-            )
-            .await
-        {
+        let request = ask(
+            "find.understand",
+            format!("Looking for: {question}"),
+            schema,
+        )?;
+        let (early, understood) = futures::join!(by_words, self.model.json::<Value>(cx, request));
+        let early = early?;
+        r = first;
+        match understood {
             Ok(Said { value: v, model }) => {
                 said = v["things"]
                     .as_array()
@@ -320,13 +360,20 @@ impl Knowledge {
             ));
         }
 
-        // 2. The papers it can be in.
+        // 2. The papers it can be in. While the model chooses among them, all of them are looked
+        // through. Without a model the first look was this one.
         let order = ranked(&all, &r.terms);
         let mut picked: Vec<(usize, Option<String>)> = order
             .iter()
             .take(RELATED)
             .map(|(n, _)| (*n, None))
             .collect();
+        let candidates: Vec<&Item> = if r.used_model {
+            order.iter().map(|(n, _)| known[*n].0).collect()
+        } else {
+            near
+        };
+        let mut looked = if r.used_model { vec![] } else { early };
         if r.used_model && !order.is_empty() {
             let lines = order
                 .iter()
@@ -354,11 +401,13 @@ impl Knowledge {
             let schema = json!({ "type": "object", "properties": { "papers": { "type": "array", "maxItems": RELATED, "items": {
                 "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": order.len() }, "why": { "type": "string", "maxLength": 110 }, "fit": { "type": "string", "enum": ["yes", "maybe", "no"] } }, "required": ["n", "why", "fit"], "additionalProperties": false
             } } }, "required": ["papers"], "additionalProperties": false });
-            match self
-                .model
-                .json::<Value>(cx, ask("find.papers", asked.clone(), schema)?.data(lines))
-                .await
-            {
+            let request = ask("find.papers", asked.clone(), schema)?.data(lines);
+            let (places, chosen) = futures::join!(
+                self.places(cx, &candidates, &digests, &r.terms, HITS),
+                self.model.json::<Value>(cx, request)
+            );
+            looked = places?;
+            match chosen {
                 Ok(Said { value: v, .. }) => {
                     let mut seen = HashSet::new();
                     let chosen: Vec<(usize, Option<String>)> = v["papers"]
@@ -385,6 +434,13 @@ impl Knowledge {
                 Err(e) => tracing::info!(%e, "papers ranked by words only"),
             }
         }
+        // An abbreviation in the model's words stands for what the paper says.
+        for (n, why) in &mut picked {
+            if let Some(w) = why {
+                let paper = HashSet::from([known[*n].0.id.clone()]);
+                *w = own_words(w, &self.meanings_of(cx, &st, w, &paper).await);
+            }
+        }
         r.related = picked
             .iter()
             .map(|(n, why)| Related {
@@ -400,17 +456,15 @@ impl Knowledge {
         let near: Vec<&Item> = picked.iter().map(|(n, _)| known[*n].0).collect();
         let far: Vec<&Item> = items
             .iter()
-            .filter(|p| !near.iter().any(|x| x.id == p.id))
+            .filter(|p| !candidates.iter().any(|x| x.id == p.id))
             .collect();
-        let mut found = if near.is_empty() {
-            vec![]
-        } else {
-            self.places(cx, &near, &digests, &r.terms).await?
-        };
+        let (mut found, mut others): (Vec<Found>, Vec<Found>) = looked
+            .into_iter()
+            .partition(|f| near.iter().any(|p| p.id == f.place.paper));
         rank_places(&mut found, &things, &mut r);
         self.finding(cx, &i, "searching", &r);
-        if !far.is_empty() {
-            let others = self.places(cx, &far, &digests, &r.terms).await?;
+        if !far.is_empty() || !others.is_empty() {
+            others.extend(self.places(cx, &far, &digests, &r.terms, HITS_FAR).await?);
             let mut hits: HashMap<String, u32> = HashMap::new();
             for f in &others {
                 *hits.entry(f.place.paper.clone()).or_insert(0) += 1;

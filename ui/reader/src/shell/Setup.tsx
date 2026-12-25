@@ -3,7 +3,7 @@
 // commands as Settings; downloads go on in the background after the setup closes.
 
 import type { LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, RunDot, t, theme, kept } from "@quodpaper/kit";
+import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, dialogKeys, setTheme, showToast, RunDot, t, theme, kept } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
@@ -15,6 +15,7 @@ import { models, refreshModels } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { KINDS, routesFromRows } from "./where-models";
 import { LocalWarning } from "./LocalWarning";
+import { shown, writeChosen } from "./untouched";
 
 const DONE = kept("ep.setup-done", false, (v) => typeof v === "boolean");
 
@@ -112,7 +113,9 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
   const [error, setError] = createSignal<string | null>(null);
   const [layout, setLayout] = createSignal(true);
   const [latex, setLatex] = createSignal(false);
-  const [online, setOnline] = createSignal(network().allowed);
+  /** Null until the person uses the switch: the setting may load later than this page. */
+  const [onlineChoice, setOnline] = createSignal<boolean | null>(null);
+  const online = (): boolean => shown(onlineChoice(), network().allowed);
   const page = (id: string) => models().find((m) => m.id === id);
   const groupSize = (id: string): number => models().filter((m) => m.group === id).reduce((a, m) => a + m.size, 0);
 
@@ -175,7 +178,7 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
 
   const next = async (): Promise<void> => {
     if (step() === "ai" && ai() === "service" && !connected() && !(await connect())) return;
-    if (step() === "online" && online() !== network().allowed) await setNetwork({ allowed: online() }).catch(() => undefined);
+    if (step() === "online") await writeChosen(onlineChoice(), (allowed) => setNetwork({ allowed })).catch((e: unknown) => showToast(String((e as Error).message ?? e)));
     if (step() === "online") start();
     setStep(STEPS[Math.min(at() + 1, STEPS.length - 1)] ?? "ready");
   };
@@ -201,14 +204,20 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
 
   const aiSummary = (): string => {
     if (ai() === "service" && connected()) return [t("setup.ready.ai_service", { name: connected() ?? "" }), keyForNow() ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ");
+    // Nothing new was chosen: a service set up earlier may answer, not the model found here.
+    const answers = languageModels()?.runs === "api" ? languageModels()?.servers?.find((s) => (s.models ?? []).length > 0) : undefined;
+    if (answers && (ai() === "found" || ai() === "later")) return t("setup.ready.ai_service", { name: answers.name });
     if (ai() === "local") return t("setup.ready.ai_local", { name: pick() === CUSTOM ? (ggufName(url()) ?? "") : (chosen()?.name ?? "") });
     if (ai() === "found") return t("setup.ready.ai_local", { name: found() ?? "" });
     return t("setup.ready.ai_none");
   };
 
+  let box!: HTMLDivElement;
+  // Esc does not leave it: *Skip setup* does, in words.
+  const keys = dialogKeys(() => box, () => undefined);
   return (
     <div class="setup-scrim">
-      <div class="setup" role="dialog" aria-modal="true" aria-label={t("setup.title")}>
+      <div class="setup" role="dialog" aria-modal="true" aria-label={t("setup.title")} tabIndex={-1} ref={box} onKeyDown={keys}>
         <nav class="setup-rail" aria-label={t("setup.title")}>
           <div class="setup-brand">
             <QuodMark size={28} />

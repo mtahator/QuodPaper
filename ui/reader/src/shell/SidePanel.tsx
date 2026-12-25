@@ -3,7 +3,7 @@
 
 import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, Segmented, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, paper, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
@@ -14,7 +14,8 @@ import { ObjectPicture } from "../intel/ObjectPicture";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { ReferencesPanel } from "../references/ReferencesPanel";
 import { type FindOptions, find, pickHit, setFind, showFindMarks, stepFind } from "../viewer/find";
-import { previewWidth } from "../viewer/previews";
+import { previewKey, previewWidth } from "../viewer/previews";
+import { pageColors } from "../viewer/Viewer";
 
 export type PanelKind = "outline" | "thumbnails" | "find" | "bookmarks" | "annotations" | "references" | "connected" | "history";
 
@@ -200,11 +201,15 @@ function Thumbnails(props: { paper: Paper; pages: number; current: number; onGoT
   let list!: HTMLDivElement;
   // Keyed by document: another paper starts anew, with its own pages and pictures.
   const [urls, setUrls] = createSignal<Record<string, string>>({});
+  // The small pages have the colours of the large ones.
   const items = createMemo(() => {
     const { file } = props.paper;
-    return Array.from({ length: props.pages }, (_, i) => ({ file, page: i + 1, key: `${file.hash}:${i + 1}` }));
+    paper();
+    const colors = pageColors();
+    const key = previewKey(file.hash, colors);
+    return Array.from({ length: props.pages }, (_, i) => ({ file, colors, page: i + 1, key: `${key}:${i + 1}` }));
   });
-  const shown = new WeakMap<Element, { file: Paper["file"]; page: number; key: string }>();
+  const shown = new WeakMap<Element, ReturnType<typeof items>[number]>();
   let io: IntersectionObserver | undefined;
   onMount(() => {
     io = new IntersectionObserver(
@@ -213,7 +218,7 @@ function Thumbnails(props: { paper: Paper; pages: number; current: number; onGoT
           const it = shown.get(e.target);
           if (!e.isIntersecting || !it) continue;
           io?.unobserve(e.target);
-          void bus("document.render", { file: it.file, page: it.page, width_px: previewWidth() })
+          void bus("document.render", { file: it.file, page: it.page, width_px: previewWidth(), ...(it.colors ? { colors: it.colors } : {}) })
             .then((r) => setUrls((u) => ({ ...u, [it.key]: renderUrl(r.image.hash) })))
             .catch(() => {});
         }
@@ -268,6 +273,7 @@ function Find(props: { openPapers: Paper[]; focus: number; paper: Paper | null }
         ref={input}
         class="ep-input"
         type="search"
+        aria-label={t("find.placeholder")}
         placeholder={t("find.placeholder")}
         value={find.query}
         onInput={(e) => setFind({ query: e.currentTarget.value })}
@@ -337,7 +343,9 @@ function Bookmarks(props: { paper: Paper; current: number; onGoTo: (page: number
     const st = await bus("workspace.get_reading_state", { paper: props.paper.id });
     setList(st.bookmarks ?? []);
   };
-  createEffect(on(() => props.paper.id, () => void load()));
+  // The paper is renewed with every change of it (a found title, a mark): only another one counts.
+  const id = createMemo(() => props.paper.id);
+  createEffect(on(id, () => void load()));
   const add = async (): Promise<void> => {
     await bus("workspace.add_bookmark", { name: "", location: { paper: props.paper.id, page: props.current } });
     await load();

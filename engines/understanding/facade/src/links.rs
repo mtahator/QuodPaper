@@ -4,21 +4,27 @@
 //! The rules of the Document engine find the markers; the model only reads them. (a) Every
 //! author–year, narrative or PDF-link marker is shown with its sentence, the entry it points at
 //! and up to three other entries of the same name or year: the model says right, wrong (with the
-//! better one) or unsure. A "wrong" is asked once more with only the two entries; the link changes
-//! only when both answers agree, otherwise it is marked unsure. (b) Sentences that name an author
+//! better one) or unsure. The "wrong" ones are asked once more with only the two entries; a link
+//! changes only when both answers agree, otherwise it is marked unsure. (b) Sentences that name an author
 //! and a year but have no marker are shown with the entries; a found citation is kept only when
 //! the sentence has the entry's surname and year. Nothing in the detection changes: the results
 //! are link overrides kept by the Document engine (`document.set_link_overrides`), each one with
 //! the model and its reason, and each one can be undone.
+//!
+//! Many items go in one question, one paper is checked at a time, and what this model has looked
+//! at with these prompts is remembered by the Document engine (`document.links_checked`), so a
+//! check that was stopped goes on where it was and a checked paper is not asked about again.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::time::Instant;
 
+use ep_bus::cache::cache_key;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
-    CitationMarker, DocInfo, LinkOverride, LinkTo, MarkerStyle, OverrideKind, PageText, Reference,
-    ReferenceFix,
+    CitationMarker, DocInfo, LinkOverride, LinkTo, MarkerStyle, OverrideKind, PageCitations,
+    PageText, Reference, ReferenceFix,
 };
 use ep_inference_client::{Ask, Said};
 use ep_text::sentences;
@@ -29,8 +35,14 @@ use serde_json::{Value, json};
 use super::prompts::PROMPTS;
 use super::{Understanding, head, ms, squash};
 
-/// Items in one question (plan §4.2: at most 12).
-const BATCH: usize = 12;
+/// Links in one question, and characters of them: with every link at its longest, no more is shown
+/// than when 12 went together (plan §4.2).
+const BATCH: usize = 20;
+const SHOWN: usize = 14_000;
+/// Entries, or disputed links, in one question.
+const FEW: usize = 12;
+/// Sentences of one page that may be missed citations.
+const OF_A_PAGE: usize = 12;
 /// Characters of a sentence and of an entry shown to the model.
 const SENTENCE: usize = 360;
 const ENTRY: usize = 220;
@@ -46,6 +58,64 @@ struct Item {
     sentence: String,
     /// The words just before the marker on the page.
     before: String,
+    /// What the model is shown of it, and what that is remembered by.
+    shown: String,
+    word: String,
+}
+
+/// A sentence that may cite an entry the rules missed.
+struct Missed {
+    /// Which of the texts, and where in it (bytes).
+    text: usize,
+    at: Range<usize>,
+    shown: String,
+    word: String,
+}
+
+/// What a file's links have been asked about. The word of a thing is made of the model, the
+/// prompts and all that is shown of it: when one of them changes it is another word.
+struct Looked {
+    before: HashSet<String>,
+    now: Vec<String>,
+    model: String,
+}
+
+impl Looked {
+    fn word(&self, tasks: &[&str], shown: &str) -> String {
+        let prompts: Vec<String> = tasks.iter().map(|t| PROMPTS.used(t)).collect();
+        let made_of = json!({ "model": self.model, "shown": shown });
+        cache_key("understanding.review_links", &prompts.join(" "), &made_of).to_hex()[..16]
+            .to_owned()
+    }
+
+    fn knows(&self, word: &str) -> bool {
+        self.before.contains(word)
+    }
+}
+
+/// Cut things of these lengths into questions of at most `most` things and `room` characters.
+fn questions(lengths: impl Iterator<Item = usize>, most: usize, room: usize) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut used = 0;
+    for (n, len) in lengths.enumerate() {
+        match out.last_mut() {
+            Some(q) if q.len() < most && used + len <= room => {
+                q.end = n + 1;
+                used += len;
+            }
+            _ => {
+                out.push(n..n + 1);
+                used = len;
+            }
+        }
+    }
+    out
+}
+
+/// The item an answer is about, when it is one of `count`.
+fn item_of(answer: &Value, field: &str, count: usize) -> Option<usize> {
+    let n = usize::try_from(answer[field].as_u64()?).ok()?;
+    (n < count).then_some(n)
 }
 
 /// Letters and digits only, lower case, without accents, to compare names.
@@ -235,11 +305,15 @@ impl Understanding {
         cx: &Cx,
         i: &ReviewLinks,
         refs: &[Reference],
+        looked: &mut Looked,
         out: &mut LinksReviewed,
     ) -> Result<(), CommandError> {
-        let broken: Vec<&Reference> = refs
+        let word = |r: &Reference| looked.word(&["refs.parse"], &r.text);
+        let broken: Vec<(&Reference, String)> = refs
             .iter()
             .filter(|r| r.authors.is_empty() || r.year.is_none())
+            .map(|r| (r, word(r)))
+            .filter(|(_, w)| !looked.knows(w))
             .collect();
         if broken.is_empty() {
             return Ok(());
@@ -249,9 +323,9 @@ impl Understanding {
             .call(cx, "document.reference_fixes", json!({ "file": i.file }))
             .await
             .unwrap_or_default();
-        for batch in broken.chunks(BATCH) {
+        for batch in broken.chunks(FEW) {
             let mut data = String::new();
-            for (n, r) in batch.iter().enumerate() {
+            for (n, (r, _)) in batch.iter().enumerate() {
                 let _ = writeln!(data, "#{n} {}", head(&squash(&r.text), 400));
             }
             let schema = json!({
@@ -276,13 +350,10 @@ impl Understanding {
             out.model.clone_from(&model);
             let mut read = false;
             for e in said["entries"].as_array().into_iter().flatten() {
-                let Some(r) = e["item"]
-                    .as_u64()
-                    .and_then(|n| usize::try_from(n).ok())
-                    .and_then(|n| batch.get(n))
-                else {
+                let Some((r, word)) = item_of(e, "item", batch.len()).map(|n| &batch[n]) else {
                     continue;
                 };
+                looked.now.push(word.clone());
                 if let Some(f) = checked_fix(r, e, &model, cx.clock.now_ms()) {
                     fixes.retain(|x| x.index != f.index);
                     fixes.push(f);
@@ -301,8 +372,26 @@ impl Understanding {
                     )
                     .await?;
             }
+            self.remember(cx, &i.file, looked).await;
         }
         Ok(())
+    }
+
+    /// Remember what was looked at so far. It is only to save questions: when it cannot be kept
+    /// (outside a project), they are asked again another time.
+    async fn remember(&self, cx: &Cx, file: &ep_types::BlobRef, looked: &mut Looked) {
+        if looked.now.is_empty() {
+            return;
+        }
+        let input = json!({ "file": file, "checked": looked.now });
+        let kept: Result<(), _> = self
+            .link()
+            .call(cx, "document.add_links_checked", input)
+            .await;
+        if let Err(e) = kept {
+            tracing::debug!(%e, "what was checked is not remembered");
+        }
+        looked.now.clear();
     }
 
     /// Ask about the items in `data`.
@@ -359,6 +448,11 @@ impl Understanding {
         i: ReviewLinks,
     ) -> Result<LinksReviewed, CommandError> {
         let t0 = Instant::now();
+        // The next one waits, unless its paper is left before its turn.
+        let _one = tokio::select! {
+            one = self.reviewing.lock() => one,
+            () = cx.cancel.cancelled() => return Err(CommandError::Cancelled),
+        };
         let file = json!(i.file);
         let refs: Vec<Reference> = self
             .link()
@@ -386,6 +480,27 @@ impl Understanding {
             .pages
             .clone()
             .unwrap_or_else(|| (1..=info.pages).collect());
+        let mut looked = Looked {
+            before: HashSet::new(),
+            now: Vec::new(),
+            model: self.model.who(cx, "links.check").await,
+        };
+        if !i.again {
+            looked.before = self
+                .link()
+                .call(cx, "document.links_checked", json!({ "file": file }))
+                .await
+                .unwrap_or_default();
+        }
+        let entry_text = |e: u32| {
+            refs.iter()
+                .find(|r| r.index == e)
+                .map_or(String::new(), |r| head(&squash(&r.text), ENTRY).to_string())
+        };
+        let mut found: Vec<PageCitations> = self
+            .link()
+            .call(cx, "document.paper_markers", json!({ "file": file }))
+            .await?;
         let mut items: Vec<Item> = Vec::new();
         let mut texts: Vec<PageText> = Vec::new();
         let mut markers_of: Vec<(u32, Vec<CitationMarker>)> = Vec::new();
@@ -398,14 +513,10 @@ impl Understanding {
                     json!({ "file": file, "page": page, "background": i.background }),
                 )
                 .await?;
-            let markers: Vec<CitationMarker> = self
-                .link()
-                .call(
-                    cx,
-                    "document.citation_markers",
-                    json!({ "file": file, "page": page }),
-                )
-                .await
+            let markers = found
+                .iter_mut()
+                .find(|p| p.page == page)
+                .map(|p| std::mem::take(&mut p.markers))
                 .unwrap_or_default();
             for m in &markers {
                 // Numbers point at their entry by the number itself; names are what can be wrong.
@@ -456,13 +567,28 @@ impl Understanding {
                     if sure {
                         continue;
                     }
+                    let sentence = head(&sentence, SENTENCE).to_string();
+                    let mut shown = format!(
+                        "Sentence: {sentence}\nCitation: {}\nLinked entry: {}\n",
+                        m.text,
+                        entry_text(e)
+                    );
+                    for (k, o) in others.iter().enumerate() {
+                        let _ = writeln!(shown, "Other entry {}: {}", k + 1, entry_text(*o));
+                    }
+                    let word = looked.word(&["links.check", "links.confirm"], &shown);
+                    if looked.knows(&word) {
+                        continue;
+                    }
                     items.push(Item {
                         page,
                         marker: m.clone(),
                         entry: e,
                         others,
-                        sentence: head(&sentence, SENTENCE).to_string(),
+                        sentence,
                         before: before.clone(),
+                        shown,
+                        word,
                     });
                 }
             }
@@ -471,11 +597,6 @@ impl Understanding {
         }
 
         let mut overrides: Vec<LinkOverride> = Vec::new();
-        let entry_text = |e: u32| {
-            refs.iter()
-                .find(|r| r.index == e)
-                .map_or(String::new(), |r| head(&squash(&r.text), ENTRY).to_string())
-        };
         let place = |m: &CitationMarker, page: u32| {
             m.quads.first().map_or(
                 PageRect {
@@ -488,21 +609,35 @@ impl Understanding {
                 PageQuad::bounds,
             )
         };
-        // (a) Check, a batch at a time.
-        for batch in items.chunks(BATCH) {
+        let correction = |it: &Item, kind, after: Option<LinkTo>, model: &str, why: String| {
+            let rect = place(&it.marker, it.page);
+            LinkOverride {
+                id: format!(
+                    "check-{}-{:.0}-{:.0}-{}",
+                    it.page, rect.x0, rect.y0, it.entry
+                ),
+                kind,
+                page: it.page,
+                text: it.marker.text.clone(),
+                rect,
+                citation: true,
+                before: Some(LinkTo::Entries {
+                    entries: it.marker.entries.clone(),
+                }),
+                after,
+                model: model.to_owned(),
+                why,
+                made_ms: cx.clock.now_ms(),
+            }
+        };
+        // (a) Check, many at a time. Those called wrong wait for the second question, with the
+        // better entry.
+        let mut disputed: Vec<(&Item, u32, String)> = Vec::new();
+        for q in questions(items.iter().map(|it| it.shown.len()), BATCH, SHOWN) {
+            let batch = &items[q];
             let mut data = String::new();
             for (n, it) in batch.iter().enumerate() {
-                let _ = write!(
-                    data,
-                    "#{n}\nSentence: {}\nCitation: {}\nLinked entry: {}\n",
-                    it.sentence,
-                    it.marker.text,
-                    entry_text(it.entry)
-                );
-                for (k, o) in it.others.iter().enumerate() {
-                    let _ = writeln!(data, "Other entry {}: {}", k + 1, entry_text(*o));
-                }
-                data.push('\n');
+                let _ = writeln!(data, "#{n}\n{}", it.shown);
             }
             let schema = json!({
                 "type": "object",
@@ -525,35 +660,15 @@ impl Understanding {
                 .await?;
             out.model.clone_from(&model);
             let mut answered = HashSet::new();
+            let mut open = HashSet::new();
             for a in said["answers"].as_array().into_iter().flatten() {
-                let Some(n) = a["item"].as_u64().and_then(|n| usize::try_from(n).ok()) else {
+                let Some(n) = item_of(a, "item", batch.len()).filter(|n| answered.insert(*n))
+                else {
                     continue;
                 };
-                let Some(it) = batch.get(n) else { continue };
-                if !answered.insert(n) {
-                    continue;
-                }
+                let it = &batch[n];
                 out.checked += 1;
                 let why = head(a["why"].as_str().unwrap_or(""), 120).to_string();
-                let rect = place(&it.marker, it.page);
-                let base = |kind: OverrideKind, after: Option<LinkTo>, why: String| LinkOverride {
-                    id: format!(
-                        "check-{}-{:.0}-{:.0}-{}",
-                        it.page, rect.x0, rect.y0, it.entry
-                    ),
-                    kind,
-                    page: it.page,
-                    text: it.marker.text.clone(),
-                    rect,
-                    citation: true,
-                    before: Some(LinkTo::Entries {
-                        entries: it.marker.entries.clone(),
-                    }),
-                    after,
-                    model: model.clone(),
-                    why,
-                    made_ms: cx.clock.now_ms(),
-                };
                 match a["verdict"].as_str() {
                     Some("right") => out.kept += 1,
                     Some("wrong") => {
@@ -562,63 +677,92 @@ impl Understanding {
                             .and_then(|b| usize::try_from(b).ok())
                             .and_then(|b| it.others.get(b.checked_sub(1)?))
                             .copied();
-                        let Some(better) = better else {
-                            out.unsure += 1;
-                            overrides.push(base(OverrideKind::Unsure, None, why));
-                            continue;
-                        };
-                        // Asked once more with only the two entries, the alternative second.
-                        let data = format!(
-                            "Sentence: {}\nCitation: {}\n1) {}\n2) {}\n",
-                            it.sentence,
-                            it.marker.text,
-                            entry_text(it.entry),
-                            entry_text(better)
-                        );
-                        let schema = json!({
-                            "type": "object",
-                            "properties": { "choice": { "enum": [1, 2] }, "why": { "type": "string", "maxLength": 120 } },
-                            "required": ["choice", "why"],
-                            "additionalProperties": false
-                        });
-                        self.confirmed(cx, &file, &mut overrides).await?;
-                        let (again, _) = self
-                            .ask_json(cx, "links.confirm", data, schema, i.background)
-                            .await?;
-                        // The rules' entry stays when it fits the words around the marker, unless
-                        // the rules were unsure (several entries of one name and year).
-                        let fit = |e: u32| {
-                            refs.iter()
-                                .find(|r| r.index == e)
-                                .is_some_and(|r| fits(r, &it.marker.text, &it.before))
-                        };
-                        let fits = fit(better) && (!fit(it.entry) || it.marker.confidence < 0.7);
-                        if again["choice"].as_u64() == Some(2) && fits {
-                            out.changed += 1;
-                            let mut entries: Vec<u32> = it
-                                .marker
-                                .entries
-                                .iter()
-                                .map(|&x| if x == it.entry { better } else { x })
-                                .collect();
-                            entries.dedup();
-                            overrides.push(base(
-                                OverrideKind::Changed,
-                                Some(LinkTo::Entries { entries }),
-                                why,
-                            ));
+                        if let Some(better) = better {
+                            open.insert(n);
+                            disputed.push((it, better, why));
                         } else {
                             out.unsure += 1;
-                            overrides.push(base(OverrideKind::Unsure, None, why));
+                            overrides.push(correction(it, OverrideKind::Unsure, None, &model, why));
                         }
                     }
                     _ => {
                         out.unsure += 1;
-                        overrides.push(base(OverrideKind::Unsure, None, why));
+                        overrides.push(correction(it, OverrideKind::Unsure, None, &model, why));
                     }
                 }
             }
             self.confirmed(cx, &file, &mut overrides).await?;
+            // One left out of the answer was not looked at: it is asked about another time.
+            let decided = batch
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| answered.contains(n) && !open.contains(n));
+            looked.now.extend(decided.map(|(_, it)| it.word.clone()));
+            self.remember(cx, &i.file, &mut looked).await;
+        }
+        // Asked once more with only the two entries, the alternative second.
+        for batch in disputed.chunks(FEW) {
+            let mut data = String::new();
+            for (n, (it, better, _)) in batch.iter().enumerate() {
+                let _ = writeln!(
+                    data,
+                    "#{n}\nSentence: {}\nCitation: {}\n1) {}\n2) {}\n",
+                    it.sentence,
+                    it.marker.text,
+                    entry_text(it.entry),
+                    entry_text(*better)
+                );
+            }
+            let schema = json!({
+                "type": "object",
+                "properties": { "answers": { "type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "item": { "type": "integer", "minimum": 0, "maximum": batch.len() - 1 },
+                        "choice": { "enum": [1, 2] },
+                        "why": { "type": "string", "maxLength": 120 }
+                    },
+                    "required": ["item", "choice", "why"],
+                    "additionalProperties": false
+                } } },
+                "required": ["answers"],
+                "additionalProperties": false
+            });
+            let (said, model) = self
+                .ask_json(cx, "links.confirm", data, schema, i.background)
+                .await?;
+            let answers = said["answers"].as_array().cloned().unwrap_or_default();
+            for (n, (it, better, why)) in batch.iter().enumerate() {
+                let again = answers
+                    .iter()
+                    .find(|a| item_of(a, "item", batch.len()) == Some(n));
+                // The rules' entry stays when it fits the words around the marker, unless the
+                // rules were unsure (several entries of one name and year).
+                let fit = |e: u32| {
+                    refs.iter()
+                        .find(|r| r.index == e)
+                        .is_some_and(|r| fits(r, &it.marker.text, &it.before))
+                };
+                let fits = fit(*better) && (!fit(it.entry) || it.marker.confidence < 0.7);
+                let (kind, after) = if again.is_some_and(|a| a["choice"] == 2) && fits {
+                    out.changed += 1;
+                    let mut entries: Vec<u32> = it
+                        .marker
+                        .entries
+                        .iter()
+                        .map(|&x| if x == it.entry { *better } else { x })
+                        .collect();
+                    entries.dedup();
+                    (OverrideKind::Changed, Some(LinkTo::Entries { entries }))
+                } else {
+                    out.unsure += 1;
+                    (OverrideKind::Unsure, None)
+                };
+                overrides.push(correction(it, kind, after, &model, why.clone()));
+                looked.now.push(it.word.clone());
+            }
+            self.confirmed(cx, &file, &mut overrides).await?;
+            self.remember(cx, &i.file, &mut looked).await;
         }
 
         // (b) Citations the rules missed: a surname and a year in a sentence with no marker.
@@ -636,15 +780,19 @@ impl Understanding {
             let author = r.authors.first().map_or("?", String::as_str);
             let _ = writeln!(list, "{n}) {author} ({})", r.year.as_deref().unwrap_or("?"));
         }
-        for pt in &texts {
-            let markers = markers_of
+        let found_on = |page: u32| {
+            markers_of
                 .iter()
-                .find(|(p, _)| *p == pt.page)
-                .map_or(&[][..], |(_, m)| m.as_slice());
-            let candidates: Vec<(usize, usize)> = sentences(&pt.text)
+                .find(|(p, _)| *p == page)
+                .map_or(&[][..], |(_, m)| m.as_slice())
+        };
+        let mut missed: Vec<Missed> = Vec::new();
+        for (text, pt) in texts.iter().enumerate() {
+            let markers = found_on(pt.page);
+            let candidates = sentences(&pt.text)
                 .into_iter()
-                .map(|r| (r.start, r.end))
-                .filter(|&(a, b)| {
+                .filter(|at| {
+                    let (a, b) = (at.start, at.end);
                     let s = &pt.text[a..b];
                     let year = s
                         .split(|c: char| !c.is_ascii_digit())
@@ -658,23 +806,42 @@ impl Understanding {
                         && !markers.iter().any(|m| s.contains(m.text.trim()))
                         && !in_reference_list(pt, a, b, &refs)
                 })
-                .take(BATCH)
-                .collect();
-            if candidates.is_empty() {
-                continue;
+                .take(OF_A_PAGE);
+            for at in candidates {
+                let shown = head(&squash(&pt.text[at.clone()]), SENTENCE).to_string();
+                // Of the list only the entries it can cite: the others may change.
+                let folded = fold(&pt.text[at.clone()]);
+                let named: Vec<(String, Option<&str>)> = refs
+                    .iter()
+                    .map(|r| (surname(r), r.year.as_deref()))
+                    .filter(|(name, _)| !name.is_empty() && folded.contains(name))
+                    .collect();
+                let word = looked.word(&["links.find"], &format!("{shown} {named:?}"));
+                if !looked.knows(&word) {
+                    missed.push(Missed {
+                        text,
+                        at,
+                        shown,
+                        word,
+                    });
+                }
             }
+        }
+        let room = SHOWN.saturating_sub(list.len());
+        for q in questions(missed.iter().map(|m| m.shown.len()), BATCH, room) {
+            let batch = &missed[q];
             let mut data = String::from("Sentences:\n");
-            for (n, &(a, b)) in candidates.iter().enumerate() {
-                let _ = writeln!(data, "#{n} {}", head(&squash(&pt.text[a..b]), SENTENCE));
+            for (n, m) in batch.iter().enumerate() {
+                let _ = writeln!(data, "#{n} {}", m.shown);
             }
             data.push_str("\nReference list:\n");
             data.push_str(&list);
             let schema = json!({
                 "type": "object",
-                "properties": { "found": { "type": "array", "maxItems": BATCH, "items": {
+                "properties": { "found": { "type": "array", "maxItems": 2 * batch.len(), "items": {
                     "type": "object",
                     "properties": {
-                        "sentence": { "type": "integer", "minimum": 0, "maximum": candidates.len() - 1 },
+                        "sentence": { "type": "integer", "minimum": 0, "maximum": batch.len() - 1 },
                         "entry": { "type": "integer", "minimum": 0, "maximum": refs.len() - 1 }
                     },
                     "required": ["sentence", "entry"],
@@ -688,16 +855,17 @@ impl Understanding {
                 .await?;
             out.model.clone_from(&model);
             for f in said["found"].as_array().into_iter().flatten() {
-                let (Some(s), Some(e)) = (f["sentence"].as_u64(), f["entry"].as_u64()) else {
-                    continue;
-                };
-                let (Some(&(a, b)), Some(r)) = (
-                    usize::try_from(s).ok().and_then(|s| candidates.get(s)),
-                    usize::try_from(e).ok().and_then(|e| refs.get(e)),
+                let (Some(s), Some(e)) = (
+                    item_of(f, "sentence", batch.len()),
+                    item_of(f, "entry", refs.len()),
                 ) else {
                     continue;
                 };
-                let sentence = &pt.text[a..b];
+                let (m, r) = (&batch[s], &refs[e]);
+                let pt = &texts[m.text];
+                let markers = found_on(pt.page);
+                let a = m.at.start;
+                let sentence = &pt.text[m.at.clone()];
                 // Kept only when the sentence has the entry's surname and year.
                 let name = surname(r);
                 let Some(year) = r.year.as_deref() else {
@@ -750,10 +918,12 @@ impl Understanding {
                 });
             }
             self.confirmed(cx, &file, &mut overrides).await?;
+            looked.now.extend(batch.iter().map(|m| m.word.clone()));
+            self.remember(cx, &i.file, &mut looked).await;
         }
 
         // (c) Entries whose authors or year the rules could not read.
-        self.repair(cx, &i, &refs, &mut out).await?;
+        self.repair(cx, &i, &refs, &mut looked, &mut out).await?;
 
         out.total_ms = ms(t0);
         Ok(out)
@@ -763,6 +933,14 @@ impl Understanding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_is_full_by_count_or_by_length() {
+        let cut = |lengths: &[usize]| questions(lengths.iter().copied(), 3, 100);
+        assert_eq!(cut(&[]).len(), 0);
+        assert_eq!(cut(&[10, 10, 10, 10]), [0..3, 3..4]);
+        assert_eq!(cut(&[60, 50, 40, 300, 1]), [0..1, 1..3, 3..4, 4..5]);
+    }
 
     #[test]
     fn sentences_and_their_context() {

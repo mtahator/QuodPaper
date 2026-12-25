@@ -5,10 +5,12 @@
 
 import type { BlobRef } from "@quodpaper/bindings";
 import { AS_TEXT, kept, oneOf } from "@quodpaper/kit";
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
 
 import { canExplain } from "../assistant/explain";
-import { bus, onBusEvent } from "../host";
+import { bus, cancelCall, onBusEvent } from "../host";
+import { openPapers } from "../shell/session";
+import { onceEach } from "./once";
 import { forgetLinks } from "./state";
 
 const KEPT = kept<"on" | "off">("ep.check-links", "on", oneOf(["on", "off"]), AS_TEXT);
@@ -20,16 +22,28 @@ export function setCheckLinksOn(v: boolean): void {
   KEPT.write(v ? "on" : "off");
 }
 
-/** Files reviewed in this session (the engine keeps the results; asking again is not needed). */
-const reviewed = new Set<string>();
+const files = new Map<string, BlobRef>();
+const reviews = onceEach(async (hash, id, again) => {
+  const file = files.get(hash);
+  if (!file) return;
+  try {
+    const r = await bus("understanding.review_links", { file, background: !again, again }, { id });
+    if (r.changed + r.added + r.unsure > 0) forgetLinks(hash);
+  } catch (e) {
+    // What was found before it stopped is kept, and shows.
+    forgetLinks(hash);
+    throw e;
+  }
+}, cancelCall);
 
-/** Review a file's links, once per session unless asked again. */
-export async function reviewLinks(file: BlobRef, again = false): Promise<void> {
-  if (!again && reviewed.has(file.hash)) return;
-  reviewed.add(file.hash);
-  const r = await bus("understanding.review_links", { file, background: !again }).catch(() => null);
-  if (r && r.changed + r.added + r.unsure > 0) forgetLinks(file.hash);
+/** Review a file's links, once per session unless asked again (the engine keeps the results). */
+export function reviewLinks(file: BlobRef, again = false): Promise<void> {
+  files.set(file.hash, file);
+  return reviews.start(file.hash, again);
 }
+
+// Nobody waits for the links of a paper that was left: the rest is checked when it is opened again.
+createRoot(() => createEffect(() => reviews.open(openPapers().map((p) => p.file.hash))));
 
 /** Undo one correction: the link is as the rules found it again. */
 export async function undoOverride(file: BlobRef, id: string): Promise<void> {
@@ -39,5 +53,5 @@ export async function undoOverride(file: BlobRef, id: string): Promise<void> {
 
 void onBusEvent("document.prepared", (e) => {
   const p = e.data as { file: BlobRef };
-  if (on() && canExplain()) void reviewLinks(p.file);
+  if (on() && canExplain("links")) void reviewLinks(p.file);
 }).catch(() => {});

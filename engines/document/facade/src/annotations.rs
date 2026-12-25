@@ -6,22 +6,23 @@
 //! the library's blob store; the host then points the paper at it (`workspace.set_paper_file`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
+use ep_document_adapter_lopdf::{WriteReport, without_marks, write_annotations};
 use ep_document_contract::{
     Annotated, Annotation, AnnotationHistory, AnnotationSet, AnnotationsOf, ApplyAnnotations,
-    GoToStep, HistoryStep, MarkStep, PaperFile, StepAction, StepMark, annotation_errors as aerr,
-    annotation_events, errors,
+    GoToStep, HistoryStep, MarkStep, PaperFile, PapersFiles, PrintCopy, StepAction, StepMark,
+    annotation_errors as aerr, annotation_events, errors,
 };
 use ep_document_core::annotations::{self as core, Change, EditError};
 use ep_store::rusqlite::{self, OptionalExtension, params};
 use ep_store::{Migration, Store};
-use ep_types::{MediaType, PaperId};
+use ep_types::{BlobRef, MediaType, PaperId};
 use serde_json::json;
 
-use crate::{Document, blocking};
+use crate::{Document, backend_err, blocking};
 
 /// File name of the engine's database inside the project folder.
 pub const DATABASE: &str = "document.sqlite";
@@ -128,6 +129,25 @@ pub fn open_store(folder: &Path) -> Result<Store, CommandError> {
         .map_err(|e| CommandError::failed(aerr::NO_PROJECT_OPEN, e))
 }
 
+/// A paper's annotations in reading order, and every id it ever used: what a file written for it
+/// holds, and which marks in the file are ours to replace.
+fn marks_of(
+    store: &Store,
+    paper: &str,
+) -> Result<(Vec<Annotation>, BTreeSet<String>), CommandError> {
+    let (set, seen) = store
+        .read(|c| {
+            let set = load(c, paper)?;
+            let mut st = c.prepare_cached("SELECT id FROM annotation_seen WHERE paper = ?1")?;
+            let seen: BTreeSet<String> = st
+                .query_map([paper], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok::<_, rusqlite::Error>((set, seen))
+        })
+        .map_err(sql)?;
+    Ok((core::ordered(&set), seen))
+}
+
 fn load(c: &rusqlite::Connection, paper: &str) -> rusqlite::Result<BTreeMap<String, Annotation>> {
     let mut st = c.prepare_cached("SELECT data FROM annotation WHERE paper = ?1")?;
     let rows = st.query_map([paper], |r| r.get::<_, String>(0))?;
@@ -197,6 +217,7 @@ fn state(c: &rusqlite::Connection, paper: PaperId) -> rusqlite::Result<Annotatio
         can_undo,
         can_redo,
         unsaved,
+        revision: 0,
     })
 }
 
@@ -430,12 +451,34 @@ impl Document {
         Ok(store)
     }
 
-    fn changed(&self, cx: &Cx, paper: PaperId) {
-        self.changed_with(cx, paper, &[]);
+    /// Read a paper's annotations with their revision: the set is that new, or newer.
+    fn read_set(&self, store: &Store, paper: PaperId) -> Result<AnnotationSet, CommandError> {
+        let revision = self
+            .annotation_revisions
+            .lock()
+            .get(&paper)
+            .copied()
+            .unwrap_or(0);
+        let set = store.read(|c| state(c, paper)).map_err(sql)?;
+        Ok(AnnotationSet { revision, ..set })
+    }
+
+    /// Change a paper's annotations: `work` says whether anything changed, and the revision after
+    /// it comes back. One change at a time, so the revisions follow the order of the changes.
+    fn change_set<T>(
+        &self,
+        paper: PaperId,
+        work: impl FnOnce() -> Result<(T, bool), CommandError>,
+    ) -> Result<(T, u64), CommandError> {
+        let mut revisions = self.annotation_revisions.lock();
+        let (out, changed) = work()?;
+        let revision = revisions.entry(paper).or_insert(0);
+        *revision += u64::from(changed);
+        Ok((out, *revision))
     }
 
     /// `document.annotations_changed`, with what a person's edit changed (for provenance).
-    fn changed_with(&self, cx: &Cx, paper: PaperId, changes: &[core::Change]) {
+    fn changed_with(&self, cx: &Cx, paper: PaperId, revision: u64, changes: &[core::Change]) {
         if let Some(bus) = self.bus.lock().upgrade() {
             let what: Vec<serde_json::Value> = changes
                 .iter()
@@ -458,7 +501,7 @@ impl Document {
                 .collect();
             bus.events().publish(
                 annotation_events::CHANGED,
-                json!({ "paper": paper, "changes": what }),
+                json!({ "paper": paper, "changes": what, "revision": revision }),
                 cx.clock.now_ms(),
             );
         }
@@ -469,61 +512,89 @@ impl Document {
         cx: Cx,
         i: PaperFile,
     ) -> Result<AnnotationSet, CommandError> {
-        let path = self.path(&i.file)?;
         let store = self.annotation_store()?;
-        let me = self.clone();
+        let now = cx.clock.now_ms();
+        blocking(move || self.with_imported(&store, &i, now)).await
+    }
+
+    pub(crate) async fn annotations_of_papers(
+        self: Arc<Self>,
+        cx: Cx,
+        i: PapersFiles,
+    ) -> Result<Vec<AnnotationSet>, CommandError> {
+        let store = self.annotation_store()?;
         let now = cx.clock.now_ms();
         blocking(move || {
-            let p = i.paper.to_string();
-            let hash = i.file.hash.to_string();
-            let known: bool = store
-                .read(|c| {
-                    c.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM annotation_file WHERE paper = ?1 AND hash = ?2)",
-                        params![p, hash],
-                        |r| r.get(0),
-                    )
-                })
-                .map_err(sql)?;
-            if !known {
-                // First time this file is seen for the paper: import what is already in it.
-                let found = match ep_document_adapter_lopdf::read_annotations(&path) {
-                    // The whole paper's page geometry is read only when there is something to
-                    // import (most papers have no annotations), so opening stays fast.
-                    Ok(raws) if raws.is_empty() => Vec::new(),
-                    Ok(raws) => core::import(&raws, &me.geoms(i.file.hash, &path)?.0, now),
-                    Err(e) => {
-                        tracing::warn!(%e, "annotations in the PDF could not be read");
-                        Vec::new()
-                    }
-                };
-                store
-                    .write(|c| {
-                        let existing = load(c, &p)?;
-                        let seen: BTreeSet<String> = {
-                            let mut st = c.prepare_cached(
-                                "SELECT id FROM annotation_seen WHERE paper = ?1",
-                            )?;
-                            st.query_map([&p], |r| r.get(0))?
-                                .collect::<rusqlite::Result<_>>()?
-                        };
-                        for a in &found {
-                            // Ids we know (ours, or deleted by the user) are not imported again.
-                            if !existing.contains_key(&a.id) && !seen.contains(&a.id) {
-                                put(c, &p, &a.id, Some(a))?;
-                            }
-                        }
-                        c.execute(
-                            "INSERT OR IGNORE INTO annotation_file (paper, hash, at_ms) VALUES (?1, ?2, ?3)",
-                            params![p, hash, now],
-                        )?;
-                        Ok::<_, rusqlite::Error>(())
-                    })
-                    .map_err(sql)?;
+            let mut out = Vec::with_capacity(i.papers.len());
+            for p in &i.papers {
+                if cx.is_cancelled() {
+                    return Err(CommandError::Cancelled);
+                }
+                match self.with_imported(&store, p, now) {
+                    Ok(set) => out.push(set),
+                    Err(e) => tracing::warn!(paper = %p.paper, error = %e, "marks left out"),
+                }
             }
-            store.read(|c| state(c, i.paper)).map_err(sql)
+            Ok(out)
         })
         .await
+    }
+
+    /// A paper's annotations; those already in its file are imported when it is first seen.
+    fn with_imported(
+        &self,
+        store: &Store,
+        i: &PaperFile,
+        now: i64,
+    ) -> Result<AnnotationSet, CommandError> {
+        let path = self.path(&i.file)?;
+        let p = i.paper.to_string();
+        let hash = i.file.hash.to_string();
+        let known: bool = store
+            .read(|c| {
+                c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM annotation_file WHERE paper = ?1 AND hash = ?2)",
+                    params![p, hash],
+                    |r| r.get(0),
+                )
+            })
+            .map_err(sql)?;
+        if !known {
+            // First time this file is seen for the paper: import what is already in it.
+            let found = match ep_document_adapter_lopdf::read_annotations(&path) {
+                // The whole paper's page geometry is read only when there is something to
+                // import (most papers have no annotations), so opening stays fast.
+                Ok(raws) if raws.is_empty() => Vec::new(),
+                Ok(raws) => core::import(&raws, &self.geoms(i.file.hash, &path)?.0, now),
+                Err(e) => {
+                    tracing::warn!(%e, "annotations in the PDF could not be read");
+                    Vec::new()
+                }
+            };
+            store
+                .write(|c| {
+                    let existing = load(c, &p)?;
+                    let seen: BTreeSet<String> = {
+                        let mut st =
+                            c.prepare_cached("SELECT id FROM annotation_seen WHERE paper = ?1")?;
+                        st.query_map([&p], |r| r.get(0))?
+                            .collect::<rusqlite::Result<_>>()?
+                    };
+                    for a in &found {
+                        // Ids we know (ours, or deleted by the user) are not imported again.
+                        if !existing.contains_key(&a.id) && !seen.contains(&a.id) {
+                            put(c, &p, &a.id, Some(a))?;
+                        }
+                    }
+                    c.execute(
+                        "INSERT OR IGNORE INTO annotation_file (paper, hash, at_ms) VALUES (?1, ?2, ?3)",
+                        params![p, hash, now],
+                    )?;
+                    Ok::<_, rusqlite::Error>(())
+                })
+                .map_err(sql)?;
+        }
+        self.read_set(store, i.paper)
     }
 
     pub(crate) async fn annotations_apply(
@@ -533,8 +604,10 @@ impl Document {
     ) -> Result<AnnotationSet, CommandError> {
         let store = self.annotation_store()?;
         let now = cx.clock.now_ms();
-        let out = blocking(move || {
+        let me = self.clone();
+        let ((out, changes), revision) = blocking(move || {
             let p = i.paper.to_string();
+            let write = || {
             store
                 .write(|c| -> Result<(AnnotationSet, Vec<core::Change>), Fail> {
                     let mut set = load(c, &p)?;
@@ -579,11 +652,16 @@ impl Document {
                     Ok((state(c, i.paper)?, changes))
                 })
                 .map_err(|f| f.0)
+            };
+            me.change_set(i.paper, || {
+                let written = write()?;
+                let changed = !written.1.is_empty();
+                Ok((written, changed))
+            })
         })
         .await?;
-        let (out, changes) = out;
-        self.changed_with(&cx, out.paper, &changes);
-        Ok(out)
+        self.changed_with(&cx, out.paper, revision, &changes);
+        Ok(AnnotationSet { revision, ..out })
     }
 
     pub(crate) async fn annotations_undo(
@@ -609,29 +687,36 @@ impl Document {
         undo: bool,
     ) -> Result<AnnotationSet, CommandError> {
         let store = self.annotation_store()?;
-        let (out, moved) = blocking(move || {
+        let me = self.clone();
+        let ((out, moved), revision) = blocking(move || {
             let p = paper.to_string();
-            store
-                .write(|c| -> Result<(AnnotationSet, bool), Fail> {
-                    let at = head(c, &p)?;
-                    let to = if undo {
-                        (at != 0).then(|| parent(c, &p, at)).transpose()?.flatten()
-                    } else {
-                        redo_child(c, &p, at)?
-                    };
-                    let Some(to) = to else {
-                        return Ok((state(c, paper)?, false));
-                    };
-                    move_to(c, &p, to)?;
-                    Ok((state(c, paper)?, true))
-                })
-                .map_err(|f| f.0)
+            let write = || {
+                store
+                    .write(|c| -> Result<(AnnotationSet, bool), Fail> {
+                        let at = head(c, &p)?;
+                        let to = if undo {
+                            (at != 0).then(|| parent(c, &p, at)).transpose()?.flatten()
+                        } else {
+                            redo_child(c, &p, at)?
+                        };
+                        let Some(to) = to else {
+                            return Ok((state(c, paper)?, false));
+                        };
+                        move_to(c, &p, to)?;
+                        Ok((state(c, paper)?, true))
+                    })
+                    .map_err(|f| f.0)
+            };
+            me.change_set(paper, || {
+                let (set, moved) = write()?;
+                Ok(((set, moved), moved))
+            })
         })
         .await?;
         if moved {
-            self.changed(&cx, paper);
+            self.changed_with(&cx, paper, revision, &[]);
         }
-        Ok(out)
+        Ok(AnnotationSet { revision, ..out })
     }
 
     pub(crate) async fn annotations_history(
@@ -649,29 +734,36 @@ impl Document {
         i: GoToStep,
     ) -> Result<AnnotationSet, CommandError> {
         let store = self.annotation_store()?;
-        let (out, moved) = blocking(move || {
+        let me = self.clone();
+        let ((out, moved), revision) = blocking(move || {
             let p = i.paper.to_string();
-            store
-                .write(|c| -> Result<(AnnotationSet, bool), Fail> {
-                    if i.step != 0 && parent(c, &p, i.step)?.is_none() {
-                        return Err(Fail(CommandError::failed(
-                            aerr::INVALID,
-                            format!("the paper has no step {}", i.step),
-                        )));
-                    }
-                    let moved = head(c, &p)? != i.step;
-                    if moved {
-                        move_to(c, &p, i.step)?;
-                    }
-                    Ok((state(c, i.paper)?, moved))
-                })
-                .map_err(|f| f.0)
+            let write = || {
+                store
+                    .write(|c| -> Result<(AnnotationSet, bool), Fail> {
+                        if i.step != 0 && parent(c, &p, i.step)?.is_none() {
+                            return Err(Fail(CommandError::failed(
+                                aerr::INVALID,
+                                format!("the paper has no step {}", i.step),
+                            )));
+                        }
+                        let moved = head(c, &p)? != i.step;
+                        if moved {
+                            move_to(c, &p, i.step)?;
+                        }
+                        Ok((state(c, i.paper)?, moved))
+                    })
+                    .map_err(|f| f.0)
+            };
+            me.change_set(i.paper, || {
+                let (set, moved) = write()?;
+                Ok(((set, moved), moved))
+            })
         })
         .await?;
         if moved {
-            self.changed(&cx, i.paper);
+            self.changed_with(&cx, i.paper, revision, &[]);
         }
-        Ok(out)
+        Ok(AnnotationSet { revision, ..out })
     }
 
     pub(crate) async fn annotations_mark(
@@ -711,6 +803,115 @@ impl Document {
         .await
     }
 
+    /// Whose name new annotations carry in a PDF.
+    fn author_name(&self) -> String {
+        let a = self.author.read().clone();
+        if a.is_empty() { "Reader".into() } else { a }
+    }
+
+    /// The file with these annotations written into it.
+    fn with_marks(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        list: &[Annotation],
+        managed: &BTreeSet<String>,
+        author: &str,
+    ) -> Result<(Vec<u8>, WriteReport), CommandError> {
+        let (g, _) = self.geoms(file.hash, path)?;
+        if let Some(a) = list.iter().find(|a| a.page as usize > g.len()) {
+            return Err(CommandError::failed(
+                aerr::INVALID,
+                format!(
+                    "annotation {} is on page {}, which the PDF does not have",
+                    a.id, a.page
+                ),
+            ));
+        }
+        let plan = core::plan(list, &g, managed, author);
+        let mut bytes = Vec::new();
+        let report = write_annotations(path, &plan, &mut bytes)
+            .map_err(|e| CommandError::failed(aerr::WRITE_FAILED, e))?;
+        Ok((bytes, report))
+    }
+
+    /// Some pages (from 1) of the PDF at `path`, as a PDF in the render cache: for a print dialog
+    /// that asks for pages itself.
+    ///
+    /// # Errors
+    /// The file cannot be read, a page is not in it, or no render cache is configured.
+    pub fn pages_of(&self, path: &Path, pages: &[u32]) -> Result<PathBuf, CommandError> {
+        let (renders, _) = self.renders.as_ref().ok_or_else(|| {
+            CommandError::failed(errors::UNREADABLE, "no render cache configured")
+        })?;
+        let backend = self.backend()?;
+        let count = backend.sizes(path).map_err(backend_err)?.0.len();
+        let pages = pages
+            .iter()
+            .map(|p| Self::page_index_of(count, *p))
+            .collect::<Result<Vec<_>, _>>()?;
+        let bytes = backend.copy_pages(path, &pages).map_err(backend_err)?;
+        let kept = renders
+            .put(&bytes[..], MediaType::pdf())
+            .map_err(|e| CommandError::failed("render", e))?;
+        Ok(renders.path_of(&kept.hash))
+    }
+
+    /// The pages to print, as a PDF in the render cache; the paper and its annotations stay as
+    /// they are. The paper's own file where nothing has to change.
+    pub(crate) async fn print_copy(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: PrintCopy,
+    ) -> Result<BlobRef, CommandError> {
+        let path = self.path(&i.file)?;
+        let store = self.annotation_store()?;
+        let me = self.clone();
+        let author = self.author_name();
+        blocking(move || {
+            let (renders, _) = me.renders.as_ref().ok_or_else(|| {
+                CommandError::failed(errors::UNREADABLE, "no render cache configured")
+            })?;
+            let keep = |bytes: &[u8]| {
+                renders
+                    .put(bytes, MediaType::pdf())
+                    .map_err(|e| CommandError::failed("render", e))
+            };
+            let (list, managed) = marks_of(&store, &i.paper.to_string())?;
+            let marked = !list.is_empty() || !managed.is_empty();
+            let mut file = i.file.clone();
+            let mut from = path.clone();
+            if i.annotations && marked {
+                let (bytes, _) = me.with_marks(&i.file, &path, &list, &managed, &author)?;
+                file = keep(&bytes)?;
+                from = renders.path_of(&file.hash);
+            }
+            if i.pages.is_empty() && (i.annotations || !marked) {
+                return Ok(file);
+            }
+            let (sizes, _) = me.sizes(i.file.hash, &path)?;
+            let pages = if i.pages.is_empty() {
+                (0..u32::try_from(sizes.len()).unwrap_or(0)).collect()
+            } else {
+                i.pages
+                    .iter()
+                    .map(|p| Self::page_index_of(sizes.len(), *p))
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            let bytes = me
+                .backend()?
+                .copy_pages(&from, &pages)
+                .map_err(backend_err)?;
+            let bytes = if i.annotations || !marked {
+                bytes
+            } else {
+                without_marks(&bytes).map_err(|e| CommandError::failed(aerr::WRITE_FAILED, e))?
+            };
+            keep(&bytes)
+        })
+        .await
+    }
+
     pub(crate) async fn annotate(
         self: Arc<Self>,
         cx: Cx,
@@ -720,44 +921,17 @@ impl Document {
         let store = self.annotation_store()?;
         let me = self.clone();
         let now = cx.clock.now_ms();
-        let author = {
-            let a = self.author.read().clone();
-            if a.is_empty() {
-                "Reader".to_string()
-            } else {
-                a
-            }
-        };
-        let out = blocking(move || {
+        let author = self.author_name();
+        let (out, revision) = blocking(move || {
             let p = i.paper.to_string();
-            let (set, managed) = store
-                .read(|c| {
-                    let set = load(c, &p)?;
-                    let mut st =
-                        c.prepare_cached("SELECT id FROM annotation_seen WHERE paper = ?1")?;
-                    let seen: BTreeSet<String> = st
-                        .query_map([&p], |r| r.get(0))?
-                        .collect::<rusqlite::Result<_>>()?;
-                    Ok::<_, rusqlite::Error>((set, seen))
-                })
-                .map_err(sql)?;
-            let (g, _) = me.geoms(i.file.hash, &path)?;
-            let list = core::ordered(&set);
-            if let Some(a) = list.iter().find(|a| a.page as usize > g.len()) {
-                return Err(CommandError::failed(
-                    aerr::INVALID,
-                    format!("annotation {} is on page {}, which the PDF does not have", a.id, a.page),
-                ));
-            }
-            let plan = core::plan(&list, &g, &managed, &author);
-            let mut bytes = Vec::new();
-            let report = ep_document_adapter_lopdf::write_annotations(&path, &plan, &mut bytes)
-                .map_err(|e| CommandError::failed(aerr::WRITE_FAILED, e))?;
+            let (list, managed) = marks_of(&store, &p)?;
+            let (bytes, report) = me.with_marks(&i.file, &path, &list, &managed, &author)?;
             let file = me
                 .blobs
                 .put(&bytes, MediaType::pdf())
                 .map_err(|e| CommandError::failed(aerr::WRITE_FAILED, e))?;
             // The new file holds exactly the model: everything is pristine and saved.
+            let ((), revision) = me.change_set(i.paper, || {
             store
                 .write(|c| {
                     for mut a in list {
@@ -772,14 +946,19 @@ impl Document {
                     Ok::<_, rusqlite::Error>(())
                 })
                 .map_err(sql)?;
-            Ok(Annotated {
-                file,
-                written: report.written,
-                kept: report.kept,
-            })
+                Ok(((), true))
+            })?;
+            Ok((
+                Annotated {
+                    file,
+                    written: report.written,
+                    kept: report.kept,
+                },
+                revision,
+            ))
         })
         .await?;
-        self.changed(&cx, i.paper);
+        self.changed_with(&cx, i.paper, revision, &[]);
         Ok(out)
     }
 }

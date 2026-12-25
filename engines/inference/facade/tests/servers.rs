@@ -2,8 +2,8 @@
 //! text that must stay here never reaches a server; keys live only in the key store.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_inference::contract::{LlmResponse, Models, Server, ServerModels};
@@ -208,6 +208,126 @@ async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen(
         .await
         .unwrap();
     assert_eq!(after.checks.keys().collect::<Vec<_>>(), ["good"]);
+}
+
+/// A model on another computer that thinks: it says these texts one after the other, and an empty
+/// one was cut off.
+struct Thinks {
+    says: Vec<&'static str>,
+    rooms: Arc<Mutex<Vec<u32>>>,
+}
+impl ep_inference::InferenceBackend for Thinks {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn least_room(&self) -> u32 {
+        2000
+    }
+    fn complete<'a>(
+        &'a self,
+        p: &'a ep_inference::Prepared,
+        on_token: ep_inference::OnToken<'a>,
+        _: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        let mut rooms = self.rooms.lock().unwrap();
+        let text = self.says.get(rooms.len()).copied().unwrap_or_default();
+        rooms.push(p.max_tokens);
+        if !text.is_empty() {
+            on_token(text);
+        }
+        Box::pin(async move {
+            Ok(ep_inference::Completion {
+                text: text.into(),
+                cut: text.is_empty(),
+                ..Default::default()
+            })
+        })
+    }
+}
+
+/// What a person's *Suggest* gets of a server model that says `says`, and the room of each call.
+async fn suggested(says: Vec<&'static str>) -> (Result<LlmResponse, CommandError>, Vec<u32>) {
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    let rooms = Arc::new(Mutex::new(vec![]));
+    let r = rooms.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Thinks {
+            says: says.clone(),
+            rooms: r.clone(),
+        }) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["big-model"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let _: Models = call(&bus, "inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    let ask = json!({ "task": "notes.continue", "sensitivity": "any", "prefill": "The heat",
+                      "limits": { "max_tokens": 80, "temperature": 0.0 },
+                      "messages": [{ "role": "user", "content": "q" }] });
+    let said = call(&bus, "inference.complete", ask).await;
+    let rooms = rooms.lock().unwrap().clone();
+    (said, rooms)
+}
+
+#[tokio::test]
+async fn an_empty_cut_answer_is_tried_once_more() {
+    let (said, rooms) = suggested(vec!["", " moves on."]).await;
+    assert_eq!(said.unwrap().content, "The heat moves on.");
+    assert_eq!(rooms, [2000, 4000], "once more, with more room");
+    // One that answers at once is asked once.
+    let (said, rooms) = suggested(vec![" stays."]).await;
+    assert_eq!(said.unwrap().content, "The heat stays.");
+    assert_eq!(rooms, [2000]);
+}
+
+#[tokio::test]
+async fn an_answer_that_stays_empty_is_an_error() {
+    let (said, rooms) = suggested(vec![]).await;
+    assert!(
+        matches!(&said, Err(CommandError::Failed { kind, .. }) if kind == "empty_answer"),
+        "{said:?}"
+    );
+    assert_eq!(rooms.len(), 2, "two calls and no more");
+}
+
+/// What a caller may show a model goes by what the model reads.
+#[tokio::test]
+async fn what_the_model_reads_is_known() {
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    engine.register(&bus).unwrap();
+    let reads = async |sensitivity: &str| {
+        let i = json!({ "task": "chat.answer", "sensitivity": sensitivity });
+        let a: Value = call(&bus, "inference.at_once", i).await.unwrap();
+        let who = a["model"].as_str().unwrap().to_owned();
+        (a["context"].as_u64().unwrap(), who)
+    };
+    let here = || (8192, "replay".to_owned());
+    assert_eq!(reads("any").await, here());
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["big-model"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let _: Models = call(&bus, "inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    assert_eq!(reads("any").await, (32_000, "big-model".to_owned()));
+    assert_eq!(reads("local_only").await, here());
 }
 
 /// A system without a key store: what is set is there, and gone with the app.

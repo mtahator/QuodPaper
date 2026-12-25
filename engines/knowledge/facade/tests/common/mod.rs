@@ -158,6 +158,20 @@ impl Lib {
     }
 }
 
+/// The quick summaries of all papers, without a model.
+pub async fn digested(l: &Lib) {
+    l.ok("knowledge.digest_library", json!({ "full": false }))
+        .await;
+    for _ in 0..2400 {
+        let s = l.ok("knowledge.digest_status", Value::Null).await;
+        if s["running"] != true {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the summaries are not made");
+}
+
 /// Inference with no model: every answer fails as when none is installed.
 pub fn no_model() -> Arc<Inference> {
     Inference::with_backend(Arc::new(ep_inference::Replay::new()))

@@ -12,15 +12,16 @@ use std::sync::{Arc, OnceLock};
 use ep_bus::cache::cache_key;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
-    CitationMarker, ClearLinkOverride, Contents, DocObject, Equation, EquationRequest, FileOnly,
-    Furniture, FurnitureLine, Link, LinkOverride, LinkReview, LinkTo, Mention, MentionKind,
-    Missing, ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, OverrideKind, PageColors,
-    PageObjects, PageText, Preparation, PrepareRequest, Reference, ReferenceFix, RegionHit,
-    RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus, Table,
-    TableRequest, TextSource, errors, intel_errors, intel_events,
+    AddLinksChecked, CitationMarker, ClearLinkOverride, Contents, DocObject, Equation,
+    EquationRequest, FileOnly, Furniture, FurnitureLine, Link, LinkOverride, LinkReview, LinkTo,
+    Mention, MentionKind, Missing, ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred,
+    OverrideKind, PageCitations, PageColors, PageObjects, PageText, Preparation, PrepareRequest,
+    Reference, ReferenceFix, RegionHit, RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage,
+    StageState, StageStatus, Table, TableRequest, TextSource, errors, intel_errors, intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
+use ep_document_core::intel::ocr::OcrEngine;
 use ep_document_core::intel::{
     self as core, LayoutModel, Line, facing, formula, furniture, layout, mentions, references,
     tables,
@@ -30,7 +31,8 @@ use ep_types::{BlobRef, Hash, MediaType, PageRect};
 use serde_json::json;
 
 use crate::corrections::Kind;
-use crate::models::{self, LAYOUT};
+use crate::kept::{self, PageMarkers};
+use crate::models::{self, LAYOUT, Lazy};
 use crate::{Document, ReadPage, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
@@ -38,12 +40,12 @@ pub(crate) const INTEL_IMPL: &str = "intel-9";
 /// Version of cached LaTeX. "complete": only formulas whose every line was read are kept (before,
 /// a formula read in part stayed for good).
 const LATEX_IMPL: &str = "intel-9/complete";
-/// Papers whose analysis stays in memory.
-const ANALYSES: usize = 4;
 /// Width the page is rendered at for the layout model.
 const LAYOUT_RENDER_W: u32 = 800;
 /// A page with fewer characters than this has no usable text layer.
 const MIN_CHARS: usize = 20;
+/// The text recognition engine, in the names of cached pages.
+pub(crate) const OCR: &str = "ppocr";
 
 /// The paper-wide analysis: every page's text and lines, headings, reference list.
 pub(crate) struct Analysis {
@@ -57,6 +59,17 @@ pub(crate) struct Analysis {
     pub(crate) heads: Vec<Heading>,
     refs: Vec<Reference>,
     image_only: Vec<u32>,
+    /// Citation markers of the pages asked for so far (they go with the text they come from).
+    markers: Vec<PageMarkers>,
+}
+
+impl Analysis {
+    /// About how much memory it takes, its pages with it.
+    fn weight(&self) -> usize {
+        let line = |l: &Line| std::mem::size_of::<Line>() + l.text.len();
+        self.pages.iter().map(|p| kept::weight(p)).sum::<usize>()
+            + self.lines.iter().flatten().map(line).sum::<usize>()
+    }
 }
 
 /// Mention kinds and object kinds share these keys for looking a number up.
@@ -108,11 +121,22 @@ fn number_key(n: &str) -> String {
 #[derive(Default)]
 pub(crate) struct Models {
     dirs: Vec<PathBuf>,
-    layout: Option<Arc<dyn LayoutModel>>,
-    formula: Option<Arc<dyn FormulaModel>>,
+    layout: Option<Arc<Lazy<dyn LayoutModel>>>,
+    formula: Option<Arc<Lazy<dyn FormulaModel>>>,
 }
 
 static RUNTIME: OnceLock<Result<ep_document_adapter_onnx::Runtime, String>> = OnceLock::new();
+
+fn runtime() -> Result<&'static ep_document_adapter_onnx::Runtime, String> {
+    RUNTIME
+        .get_or_init(|| {
+            let lib = models::find_onnxruntime()
+                .ok_or_else(|| "ONNX Runtime is not installed".to_string())?;
+            ep_document_adapter_onnx::Runtime::load(&lib)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 fn no_object(what: impl std::fmt::Display) -> CommandError {
     CommandError::failed(intel_errors::NO_OBJECT, what)
@@ -136,58 +160,88 @@ fn crop(bmp: &Bitmap, x0: u32, y0: u32, x1: u32, y1: u32) -> Bitmap {
 }
 
 impl Document {
-    /// Folders that hold page models (the app's bundled ones first, then downloaded ones), and
-    /// load every model found there: the layout model and PP-OCR text recognition. Hosts call
-    /// this at start-up and again after a model was downloaded.
+    /// Folders that hold page models (the app's bundled ones first, then downloaded ones): the
+    /// layout model, PP-OCR text recognition and the formula model. Each is loaded when a page
+    /// first needs it. Hosts call this at start-up and again after a model was removed.
+    pub fn use_page_models(&self, dirs: &[PathBuf]) {
+        let mut m = self.models.write();
+        m.dirs = dirs.to_vec();
+        let files = models::find_all(&[LAYOUT], dirs);
+        m.layout = models::renewed(m.layout.take(), LAYOUT.id, files, |f| {
+            Ok(Arc::new(runtime()?.layout(&f[0])?))
+        });
+        let formula = [
+            models::FORMULA_RESIZER,
+            models::FORMULA_ENCODER,
+            models::FORMULA_DECODER,
+            models::FORMULA_TOKENIZER,
+        ];
+        let files = models::find_all(&formula, dirs);
+        m.formula = models::renewed(m.formula.take(), models::FORMULA_ENCODER.id, files, |f| {
+            Ok(Arc::new(runtime()?.latex_ocr(&f[0], &f[1], &f[2], &f[3])?))
+        });
+        drop(m);
+        let recognition = [models::OCR_DET, models::OCR_REC, models::OCR_DICT];
+        let files = models::find_all(&recognition, dirs);
+        let mut ocr = self.ocr.write();
+        let now = ocr.take();
+        *ocr = if files.is_some() {
+            models::renewed(now, OCR, files, |f| {
+                Ok(Arc::new(runtime()?.ppocr(&f[0], &f[1], &f[2])?))
+            })
+        } else {
+            now.filter(|m| m.needs_no_files())
+        };
+    }
+
+    /// [`Self::use_page_models`], and load every model found there now (after a download, to say
+    /// whether it works).
     ///
     /// # Errors
     /// ONNX Runtime or a present model could not be loaded (the engine keeps working without).
     pub fn load_page_models(&self, dirs: &[PathBuf]) -> Result<(), String> {
-        self.models.write().dirs = dirs.to_vec();
-        // A model the user removed is unloaded.
-        if !models::LAYOUT.present(dirs) {
-            self.models.write().layout = None;
+        self.use_page_models(dirs);
+        let (layout, formula) = {
+            let m = self.models.read();
+            (m.layout.clone(), m.formula.clone())
+        };
+        let ocr = self.ocr.read().clone();
+        if let Some(m) = layout {
+            m.get()?;
         }
-        let formula_files = (
-            models::FORMULA_RESIZER.find(dirs),
-            models::FORMULA_ENCODER.find(dirs),
-            models::FORMULA_DECODER.find(dirs),
-            models::FORMULA_TOKENIZER.find(dirs),
-        );
-        let formula_present = matches!(formula_files, (Some(_), Some(_), Some(_), Some(_)));
-        if !formula_present {
-            self.models.write().formula = None;
+        if let Some(m) = ocr {
+            m.get()?;
         }
-        let need = models::LAYOUT.present(dirs) || models::OCR_REC.present(dirs) || formula_present;
-        if !need {
-            return Ok(());
-        }
-        let runtime = RUNTIME
-            .get_or_init(|| {
-                let lib = models::find_onnxruntime()
-                    .ok_or_else(|| "ONNX Runtime is not installed".to_string())?;
-                ep_document_adapter_onnx::Runtime::load(&lib)
-            })
-            .as_ref()
-            .map_err(Clone::clone)?;
-        if let Some(p) = LAYOUT.find(dirs) {
-            self.models.write().layout = Some(Arc::new(runtime.layout(&p)?));
-        }
-        if let (Some(det), Some(rec), Some(dict)) = (
-            models::OCR_DET.find(dirs),
-            models::OCR_REC.find(dirs),
-            models::OCR_DICT.find(dirs),
-        ) {
-            *self.ocr.write() = Some(Arc::new(runtime.ppocr(&det, &rec, &dict)?));
-        }
-        if let (Some(r), Some(e), Some(d), Some(t)) = formula_files {
-            self.models.write().formula = Some(Arc::new(runtime.latex_ocr(&r, &e, &d, &t)?));
+        if let Some(m) = formula {
+            m.get()?;
         }
         Ok(())
     }
 
+    /// Find figures and tables with this model; `load` is called once, when a page first needs it.
+    pub fn use_layout_model(
+        &self,
+        load: impl Fn() -> Result<Arc<dyn LayoutModel>, String> + Send + Sync + 'static,
+    ) {
+        self.models.write().layout = Some(Lazy::new(LAYOUT.id, Vec::new(), load));
+    }
+
+    /// Loads the model when it was not yet, so ask only when there is work for it.
     fn formula_model(&self) -> Option<Arc<dyn FormulaModel>> {
-        self.models.read().formula.clone()
+        let m = self.models.read().formula.clone();
+        m?.get().ok()
+    }
+
+    /// Whether equations can be read, and by which model: nothing is loaded for the answer.
+    fn formula_id(&self) -> Option<&'static str> {
+        let m = self.models.read().formula.clone()?;
+        m.problem().is_none().then(|| m.id())
+    }
+
+    /// Loads the engine when it was not yet, so ask only when there is a page to recognise.
+    fn ocr_engine(&self) -> Option<Arc<dyn OcrEngine>> {
+        let m = self.ocr.read().clone();
+        m?.get().ok()
     }
 
     /// The box is part of the key: after OCR an object of the same id can be another formula.
@@ -201,9 +255,9 @@ impl Document {
 
     fn cached_latex(&self, file: &BlobRef, object: &DocObject) -> Option<String> {
         let (_, index) = self.renders.as_ref()?;
-        let model = self.formula_model()?;
+        let model = self.models.read().formula.as_ref()?.id();
         index
-            .get(&Self::latex_key(file, object, model.id()))
+            .get(&Self::latex_key(file, object, model))
             .and_then(|v| v.as_str().map(str::to_string))
     }
 
@@ -248,12 +302,12 @@ impl Document {
         path: &Path,
         o: &DocObject,
     ) -> Result<Option<String>, CommandError> {
-        let Some(model) = self.formula_model() else {
-            return Ok(None);
-        };
         if let Some(l) = self.cached_latex(file, o) {
             return Ok(Some(l));
         }
+        let Some(model) = self.formula_model() else {
+            return Ok(None);
+        };
         let page = o.rect.page;
         let (sizes, _) = self.sizes(file.hash, path)?;
         let idx = Self::page_index_of(sizes.len(), page)?;
@@ -320,7 +374,7 @@ impl Document {
     /// The OCR text of a page, when it was recognised before.
     pub(crate) fn cached_ocr(&self, hash: &Hash, page: u32) -> Option<PageText> {
         let (_, index) = self.renders.as_ref()?;
-        ["ppocr"].iter().find_map(|e| {
+        [OCR].iter().find_map(|e| {
             index
                 .get(&Self::ocr_key(hash, page, e))
                 .and_then(|v| serde_json::from_value(v).ok())
@@ -348,15 +402,41 @@ impl Document {
         geom: &PageGeom,
         idx: u32,
     ) -> Result<ReadPage, CommandError> {
-        if let Some(t) = self
-            .texts
-            .lock()
-            .iter()
-            .find(|(h, _)| h == hash)
-            .and_then(|(_, v)| v.get(idx as usize).cloned().flatten())
-        {
+        if let Some(t) = self.kept_page(hash, idx) {
             return Ok(t);
         }
+        let place = (*hash, idx, ep_document_core::pdf::is_background());
+        let turn = self.reading.lock().entry(place).or_default().clone();
+        let read = {
+            let _one = turn.lock();
+            match self.kept_page(hash, idx) {
+                Some(t) => Ok(t),
+                None => self.read_anew(hash, path, geom, idx),
+            }
+        };
+        self.reading.lock().remove(&place);
+        read
+    }
+
+    /// A page's text that is in memory.
+    fn kept_page(&self, hash: &Hash, idx: u32) -> Option<ReadPage> {
+        if let Some(t) = self.texts.lock().get(&(*hash, idx)) {
+            return Some(t);
+        }
+        // A long book does not fit there, and its analysis holds every page. (A page unread then
+        // may have been recognised since.)
+        let a = self.analyses.lock().get(hash)?;
+        let source = *a.sources.get(idx as usize)?;
+        (source != TextSource::Unread).then(|| (a.pages[idx as usize].clone(), source))
+    }
+
+    fn read_anew(
+        &self,
+        hash: &Hash,
+        path: &Path,
+        geom: &PageGeom,
+        idx: u32,
+    ) -> Result<ReadPage, CommandError> {
         let raw = self.backend()?.chars(path, idx).map_err(backend_err)?;
         let pt = ep_document_core::pdf::page_text(idx + 1, geom, &raw);
         let read = if pt.text.chars().filter(|c| !c.is_whitespace()).count() >= MIN_CHARS {
@@ -371,32 +451,31 @@ impl Document {
         Ok(read)
     }
 
-    /// Remember a page's text for the other users of it (at most a few files).
+    /// Remember a page's text for the other users of it.
     fn keep_text(&self, hash: Hash, idx: u32, read: ReadPage) {
-        const FILES: usize = 4;
-        let mut cache = self.texts.lock();
-        let pos = cache.iter().position(|(h, _)| *h == hash);
-        let mut entry = match pos {
-            Some(i) => cache.remove(i).unwrap_or((hash, Vec::new())),
-            None => (hash, Vec::new()),
-        };
-        if entry.1.len() <= idx as usize {
-            entry.1.resize(idx as usize + 1, None);
-        }
-        let slot = &mut entry.1[idx as usize];
+        let mut texts = self.texts.lock();
         // A reading that began before the page was recognised must not take its text away.
-        if !(read.1 == TextSource::Unread && slot.as_ref().is_some_and(|s| s.1 == TextSource::Ocr))
+        if read.1 == TextSource::Unread
+            && texts
+                .get(&(hash, idx))
+                .is_some_and(|k| k.1 == TextSource::Ocr)
         {
-            *slot = Some(read);
+            return;
         }
-        cache.push_front(entry);
-        cache.truncate(FILES);
+        let bytes = kept::weight(&read.0);
+        texts.put((hash, idx), read, bytes);
     }
 
     /// Forget what was derived from a file's text: it changed (OCR).
     pub(crate) fn text_changed(&self, hash: &Hash) {
-        self.analyses.lock().retain(|(h, _)| h != hash);
+        self.analyses.lock().retain(|h| h != hash);
         self.indexes.lock().retain(|(h, _)| h != hash);
+    }
+
+    /// Whether scanned pages can be recognised, as far as is known: nothing is loaded.
+    fn has_ocr(&self) -> bool {
+        let m = self.ocr.read().clone();
+        m.is_some_and(|m| m.problem().is_none())
     }
 
     /// Recognise one scanned page and keep its text.
@@ -412,8 +491,9 @@ impl Document {
             self.keep_text(file.hash, idx, (Arc::new(t.clone()), TextSource::Ocr));
             return Ok(t);
         }
-        let engine = self.ocr.read().clone().ok_or_else(|| {
-            CommandError::failed("ocr", "the text recognition models are not downloaded")
+        let engine = self.ocr_engine().ok_or_else(|| {
+            let why = "the text recognition models are not downloaded or cannot be loaded";
+            CommandError::failed("ocr", why)
         })?;
         let idx = Self::page_index(g, page)?;
         let size = g[idx as usize].size();
@@ -438,8 +518,16 @@ impl Document {
         Ok(pt)
     }
 
+    /// Loads the model when it was not yet, so ask only when there is a page for it.
     fn layout_model(&self) -> Option<Arc<dyn LayoutModel>> {
-        self.models.read().layout.clone()
+        let m = self.models.read().layout.clone();
+        m?.get().ok()
+    }
+
+    /// Whether there is a layout model that can be used, as far as is known: nothing is loaded.
+    fn has_layout_model(&self) -> bool {
+        let m = self.models.read().layout.clone();
+        m.is_some_and(|m| m.problem().is_none())
     }
 
     /// The paper-wide analysis of a file (cached in memory). It reads every page, so it runs
@@ -456,8 +544,8 @@ impl Document {
         path: &Path,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<Analysis>, CommandError> {
-        if let Some((_, a)) = self.analyses.lock().iter().find(|(h, _)| *h == file.hash) {
-            return Ok(a.clone());
+        if let Some(a) = self.analyses.lock().get(&file.hash) {
+            return Ok(a);
         }
         let gate = self
             .analysing
@@ -466,15 +554,12 @@ impl Document {
             .or_insert_with(|| Arc::new(parking_lot::Mutex::new(())))
             .clone();
         let _one = gate.lock();
-        if let Some((_, a)) = self.analyses.lock().iter().find(|(h, _)| *h == file.hash) {
-            return Ok(a.clone());
+        if let Some(a) = self.analyses.lock().get(&file.hash) {
+            return Ok(a);
         }
         let a = ep_document_core::pdf::background(|| self.analyse(file, path, cancelled))?;
-        let mut cache = self.analyses.lock();
-        if cache.len() >= ANALYSES {
-            cache.pop_back();
-        }
-        cache.push_front((file.hash, a.clone()));
+        let bytes = a.weight();
+        self.analyses.lock().put(file.hash, a.clone(), bytes);
         Ok(a)
     }
 
@@ -534,6 +619,7 @@ impl Document {
             .collect();
         let heads = headings::headings(&lines);
         let refs = references::references(&lines);
+        let markers = pages.iter().map(|_| PageMarkers::default()).collect();
         Ok(Arc::new(Analysis {
             pages,
             sources,
@@ -542,6 +628,7 @@ impl Document {
             heads,
             refs,
             image_only,
+            markers,
         }))
     }
 
@@ -624,12 +711,12 @@ impl Document {
         page: u32,
         use_model: bool,
     ) -> Result<PageObjects, CommandError> {
-        let model = if use_model { self.layout_model() } else { None };
-        let model_id = if model.is_some() { LAYOUT.id } else { "none" };
         // A page done with the model is always better than text alone.
         if let Some(o) = self.cached_objects(file, page, LAYOUT.id) {
             return Ok(o);
         }
+        let model = if use_model { self.layout_model() } else { None };
+        let model_id = if model.is_some() { LAYOUT.id } else { "none" };
         if model.is_none()
             && let Some(o) = self.cached_objects(file, page, "none")
         {
@@ -682,7 +769,7 @@ impl Document {
     }
 
     fn preparation_state(&self, file: &BlobRef, a: Option<&Analysis>, pages: u32) -> Preparation {
-        let has_model = self.layout_model().is_some();
+        let has_model = self.has_layout_model();
         let done_objects = (1..=pages)
             .filter(|&p| self.cached_objects(file, p, LAYOUT.id).is_some())
             .count();
@@ -725,12 +812,16 @@ impl Document {
                         Stage::Objects,
                         StageStatus::Skipped,
                         0,
-                        Some("The layout model is not downloaded."),
+                        Some(if self.models.read().layout.is_some() {
+                            "The layout model could not be loaded."
+                        } else {
+                            "The layout model is not downloaded."
+                        }),
                     )
                 },
                 if image_only.is_empty() {
                     st(Stage::Ocr, done(analysed), 0, None)
-                } else if self.ocr.read().is_none() {
+                } else if !self.has_ocr() {
                     st(
                         Stage::Ocr,
                         StageStatus::Skipped,
@@ -764,7 +855,7 @@ impl Document {
 
     /// Equations stage: how many equations have their LaTeX.
     fn equations_state(&self, file: &BlobRef, analysed: bool) -> StageState {
-        if self.formula_model().is_none() {
+        if self.formula_id().is_none() {
             return StageState {
                 stage: Stage::Equations,
                 status: StageStatus::Skipped,
@@ -799,7 +890,11 @@ impl Document {
         let Ok((sizes, _)) = self.sizes(file.hash, &path) else {
             return Vec::new();
         };
-        let model = self.layout_model().map_or("none", |_| LAYOUT.id);
+        let model = if self.has_layout_model() {
+            LAYOUT.id
+        } else {
+            "none"
+        };
         (1..=u32::try_from(sizes.len()).unwrap_or(0))
             .filter_map(|p| {
                 self.cached_objects(file, p, model)
@@ -822,12 +917,7 @@ impl Document {
             let pages = u32::try_from(g.len()).unwrap_or(0);
             // One run per file; a second caller gets the state so far.
             let Some(_running) = Preparing::start(&me, i.file.hash) else {
-                let a = me
-                    .analyses
-                    .lock()
-                    .iter()
-                    .find(|(h, _)| *h == i.file.hash)
-                    .map(|(_, a)| a.clone());
+                let a = me.analyses.lock().get(&i.file.hash);
                 return Ok(me.preparation_state(&i.file, a.as_deref(), pages));
             };
             // Preparation is background work: the page in view goes first (review R2).
@@ -873,7 +963,7 @@ impl Document {
             .copied()
             .filter(|&p| self.cached_ocr(&i.file.hash, p).is_none())
             .collect();
-        if !pending.is_empty() && self.ocr.read().is_some() {
+        if !pending.is_empty() && self.ocr_engine().is_some() {
             let (g, _) = self.geoms(i.file.hash, path)?;
             let total = u32::try_from(a.image_only.len()).unwrap_or(0);
             let mut order: Vec<u32> = i
@@ -914,7 +1004,8 @@ impl Document {
             &state(Stage::Outline, StageStatus::Done, pages),
         );
         // Objects: pages in view first, then the rest; each page is stored as it finishes.
-        if self.layout_model().is_some() {
+        let unseen = (1..=pages).any(|p| self.cached_objects(&i.file, p, LAYOUT.id).is_none());
+        if unseen && self.layout_model().is_some() {
             let mut order: Vec<u32> = i
                 .first_pages
                 .iter()
@@ -952,7 +1043,7 @@ impl Document {
         self.publish_prepared(cx, &self.preparation_state(&i.file, Some(&a), pages));
         // Then equations as LaTeX, last (about a second per formula line), one at a time.
         let mut unread = 0;
-        if self.formula_model().is_some() {
+        if self.formula_id().is_some() {
             let eqs: Vec<DocObject> = self
                 .all_objects(&i.file, path)?
                 .into_iter()
@@ -1011,12 +1102,7 @@ impl Document {
         let me = self.clone();
         blocking(move || {
             let (g, _) = me.geoms(i.file.hash, &path)?;
-            let a = me
-                .analyses
-                .lock()
-                .iter()
-                .find(|(h, _)| *h == i.file.hash)
-                .map(|(_, a)| a.clone());
+            let a = me.analyses.lock().get(&i.file.hash);
             Ok(me.preparation_state(&i.file, a.as_deref(), u32::try_from(g.len()).unwrap_or(0)))
         })
         .await
@@ -1266,19 +1352,73 @@ impl Document {
         let me = self.clone();
         blocking(move || {
             let a = me.analysis(&i.file, &path)?;
-            let pt = a
-                .pages
-                .get(i.page.saturating_sub(1) as usize)
-                .ok_or_else(|| CommandError::failed("bad_page", format!("page {}", i.page)))?;
-            let refs = fixed(&a.refs, &me.reference_fixes_of(&i.file));
-            let mut found = mentions::citation_markers(pt, &refs);
-            let links = me.page_links(&i.file, &path, pt.page)?;
-            mentions::add_link_markers(pt, &links, &refs, &mut found);
-            let overrides = me.overrides(&i.file);
-            apply_marker_overrides(i.page, &mut found, &overrides);
+            let fixes = me.reference_fixes_of(&i.file);
+            let mut found = me.markers(&i.file, &path, &a, i.page, &fixes)?;
+            apply_marker_overrides(i.page, &mut found, &me.overrides(&i.file));
             Ok(found)
         })
         .await
+    }
+
+    pub(crate) async fn paper_markers(
+        self: Arc<Self>,
+        cx: Cx,
+        i: FileOnly,
+    ) -> Result<Vec<PageCitations>, CommandError> {
+        let path = self.path(&i.file)?;
+        let me = self.clone();
+        blocking(move || {
+            ep_document_core::pdf::background(|| {
+                let a = me.analysis_until(&i.file, &path, &|| cx.is_cancelled())?;
+                let fixes = me.reference_fixes_of(&i.file);
+                let overrides = me.overrides(&i.file);
+                a.pages
+                    .iter()
+                    .map(|p| {
+                        if cx.is_cancelled() {
+                            return Err(CommandError::Cancelled);
+                        }
+                        let mut markers = me.markers(&i.file, &path, &a, p.page, &fixes)?;
+                        apply_marker_overrides(p.page, &mut markers, &overrides);
+                        Ok(PageCitations {
+                            page: p.page,
+                            markers,
+                        })
+                    })
+                    .collect()
+            })
+        })
+        .await
+    }
+
+    /// The citation markers of a page as the rules find them with these reference fields, looked
+    /// for once and kept with the analysis.
+    fn markers(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        a: &Analysis,
+        page: u32,
+        fixes: &[ReferenceFix],
+    ) -> Result<Vec<CitationMarker>, CommandError> {
+        let idx = page.wrapping_sub(1) as usize;
+        let (Some(pt), Some(place)) = (a.pages.get(idx), a.markers.get(idx)) else {
+            return Err(CommandError::failed("bad_page", format!("page {page}")));
+        };
+        let mut known = place.0.lock();
+        if let Some((with, found)) = known.as_ref()
+            && with == fixes
+        {
+            return Ok(found.clone());
+        }
+        let refs = fixed(&a.refs, fixes);
+        let mut found = mentions::citation_markers(pt, &refs);
+        // Links that cannot be read now may be next time: nothing is kept without them.
+        if let Ok(links) = self.page_links(file, path, pt.page) {
+            mentions::add_link_markers(pt, &links, &refs, &mut found);
+            *known = Some((fixes.to_vec(), found.clone()));
+        }
+        Ok(found)
     }
 
     /// The PDF's own links of one page.
@@ -1290,7 +1430,7 @@ impl Document {
     ) -> Result<Vec<Link>, CommandError> {
         let (g, _) = self.geoms(file.hash, path)?;
         let idx = Self::page_index(&g, page)?;
-        let raw = self.backend()?.links(path, idx).unwrap_or_default();
+        let raw = self.backend()?.links(path, idx).map_err(backend_err)?;
         Ok(raw
             .iter()
             .map(|l| Link {
@@ -1328,13 +1468,8 @@ impl Document {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let px = |v: f32| (v * s).max(0.0).round() as u32;
         let mut part = crop(&bmp, px(r.x0), px(r.y0), px(r.x1), px(r.y1));
-        if let Some(c) = colors
-            && let (Some(bg), Some(fg)) = (
-                ep_document_core::pdf::hex_color(&c.background),
-                ep_document_core::pdf::hex_color(&c.foreground),
-            )
-        {
-            ep_document_core::pdf::recolor(&mut part.rgba, bg, fg);
+        if let Some(c) = colors {
+            ep_document_core::pdf::on_paper(&mut part.rgba, &c.background, c.foreground.as_deref());
         }
         let bytes = png(part.width, part.height, &part.rgba)?;
         store
@@ -1454,7 +1589,7 @@ impl Document {
             let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
             let latex = me.equation_latex(&i.file, &path, &object)?;
             let note = latex.is_none().then(|| {
-                if me.formula_model().is_some() {
+                if me.formula_id().is_some() {
                     "This formula could not be read as LaTeX.".to_string()
                 } else {
                     "Equations are shown as LaTeX once the formula model is downloaded (Settings → Page models).".to_string()
@@ -1593,6 +1728,32 @@ impl Document {
             .await
     }
 
+    pub(crate) async fn links_checked(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: FileOnly,
+    ) -> Result<Vec<String>, CommandError> {
+        blocking(move || self.corrections(&i.file, Kind::Checked)).await
+    }
+
+    pub(crate) async fn add_links_checked(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: AddLinksChecked,
+    ) -> Result<(), CommandError> {
+        /// What an older prompt or model looked at goes first.
+        const MOST: usize = 5000;
+        blocking(move || {
+            self.change_corrections(&i.file, Kind::Checked, |all: &mut Vec<String>| {
+                all.retain(|x| !i.checked.contains(x));
+                all.extend(i.checked);
+                all.drain(..all.len().saturating_sub(MOST));
+            })
+        })
+        .await
+        .map(|_| ())
+    }
+
     pub(crate) async fn link_overrides(
         self: Arc<Self>,
         _cx: Cx,
@@ -1641,8 +1802,25 @@ impl Document {
         _cx: Cx,
         _i: (),
     ) -> Result<Vec<ModelInfo>, CommandError> {
-        let dirs = self.models.read().dirs.clone();
-        Ok(models::ALL.iter().map(|m| m.info(&dirs)).collect())
+        let (dirs, layout, formula) = {
+            let m = self.models.read();
+            (m.dirs.clone(), m.layout.clone(), m.formula.clone())
+        };
+        let ocr = self.ocr.read().clone();
+        let problem = |group: &str| {
+            if group == LAYOUT.folder {
+                layout.as_ref()?.problem()
+            } else if group == models::FORMULA_ENCODER.folder {
+                formula.as_ref()?.problem()
+            } else {
+                ocr.as_ref()?.problem()
+            }
+        };
+        let info = |m: &models::ModelSpec| ModelInfo {
+            problem: problem(m.folder),
+            ..m.info(&dirs)
+        };
+        Ok(models::ALL.iter().map(info).collect())
     }
 }
 
@@ -1927,7 +2105,8 @@ mod tests {
         let pdf = crate::start_pdfium(&dir).unwrap();
         let doc =
             Document::new(Arc::new(OneFile(file.clone())), Some(pdf), Some(tmp.path())).unwrap();
-        doc.models.write().formula = Some(Arc::new(Flaky(true.into())));
+        let flaky: Arc<dyn FormulaModel> = Arc::new(Flaky(true.into()));
+        doc.models.write().formula = Some(Lazy::new("flaky", vec![], move || Ok(flaky.clone())));
         let bytes = std::fs::read(&file).unwrap();
         let blob = BlobRef {
             hash: Hash::of(&bytes),

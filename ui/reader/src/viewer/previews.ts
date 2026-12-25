@@ -1,13 +1,13 @@
 // Page previews and the drawn-page cache, so a page is never blank (P1.M4 polish).
 //
 // - Previews: a small drawing of every page, made in the background right after a paper opens
-//   (pages near the view first). A page shows its preview at once, and the sharp drawing fades in
-//   over it when ready. Previews are cheap (about 10 ms each with PDFium) and shared with the
+//   (pages near the view first). A page shows its preview at once, and the sharp drawing takes its
+//   place when ready. Previews are cheap (about 10 ms each with PDFium) and shared with the
 //   thumbnails panel.
 // - Drawn pages: the last sharp drawing of recently shown pages, so scrolling back to a page shows
 //   it at once instead of asking for it again.
 
-import type { BlobRef } from "@quodpaper/bindings";
+import type { BlobRef, PageColors } from "@quodpaper/bindings";
 import { createStore } from "solid-js/store";
 
 import { bus, renderUrl } from "../host";
@@ -19,11 +19,11 @@ export const previewWidth = (): number => Math.round(160 * (window.devicePixelRa
 const [previews, setPreviews] = createStore<Record<string, Record<number, string>>>({});
 const loading = new Map<string, { users: number; cancel: () => void; done: Promise<void>; ensure: (page: number) => void }>();
 
-type Colors = { background: string; foreground: string } | null;
+type Colors = PageColors | null;
 
-/** Previews are kept per file and paper colours (dark papers have their own). */
+/** Pictures of pages are kept per file and paper colours. */
 export function previewKey(hash: string, colors: Colors): string {
-  return colors ? `${hash}|${colors.background}|${colors.foreground}` : hash;
+  return colors ? `${hash}|${colors.background}|${colors.foreground ?? ""}` : hash;
 }
 
 /** Settles when every preview of a file is made (background work that shares the PDF engine
@@ -106,11 +106,12 @@ export function previewsNear(key: string, page: number): void {
 // ---- drawn pages ---------------------------------------------------------------------------------
 
 const DRAWN_KEEP = 48;
-const drawn = new Map<string, { url: string; width: number }>();
+/** The picture is kept with its address, so that the browser need not load it again. */
+const drawn = new Map<string, { url: string; width: number; img: HTMLImageElement }>();
 
-/** The last sharp drawing of a page (any width), if it was shown recently. */
-export function drawnOf(hash: string, page: number): { url: string; width: number } | undefined {
-  const k = `${hash}:${page}`;
+/** The last sharp drawing of a page (any width) in the colours of `key` (`previewKey`), if it was shown recently. */
+export function drawnOf(key: string, page: number): { url: string; width: number } | undefined {
+  const k = `${key}:${page}`;
   const d = drawn.get(k);
   if (d) {
     // Most recently used last.
@@ -120,10 +121,10 @@ export function drawnOf(hash: string, page: number): { url: string; width: numbe
   return d;
 }
 
-export function keepDrawn(hash: string, page: number, url: string, width: number): void {
-  const k = `${hash}:${page}`;
+export function keepDrawn(key: string, page: number, img: HTMLImageElement, width: number): void {
+  const k = `${key}:${page}`;
   drawn.delete(k);
-  drawn.set(k, { url, width });
+  drawn.set(k, { url: img.src, width, img });
   while (drawn.size > DRAWN_KEEP) {
     const first = drawn.keys().next().value;
     if (first === undefined) break;

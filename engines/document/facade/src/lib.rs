@@ -29,10 +29,12 @@ use serde_json::json;
 mod annotations;
 mod corrections;
 mod intel;
+mod kept;
 mod models;
 mod paper;
 mod renders;
 pub use annotations::DATABASE as ANNOTATION_DATABASE;
+use kept::Kept;
 pub use models::{ModelSpec, bundled_models_dir, find_onnxruntime, group_of};
 pub use renders::Tidied;
 
@@ -70,8 +72,8 @@ type GeomEntry = (Hash, Arc<Vec<PageGeom>>, bool);
 type SizeEntry = (Hash, Arc<Vec<PageSize>>, bool);
 /// A page's text and where it came from.
 type ReadPage = (Arc<PageText>, TextSource);
-/// A file's page texts, by page index.
-type PageTexts = (Hash, Vec<Option<ReadPage>>);
+/// A page of a file, by index, and whether it is read in the background.
+type PageBeingRead = (Hash, u32, bool);
 
 /// The Document engine.
 pub struct Document {
@@ -86,25 +88,30 @@ pub struct Document {
     indexes: Mutex<VecDeque<(Hash, Arc<SearchIndex>)>>,
     /// Running searches by group (a newer one stops the older one).
     searches: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
-    /// Page text of recent files, extracted once and shared by the text layer, search and
-    /// preparation (review R2).
-    texts: Mutex<VecDeque<PageTexts>>,
+    /// Text of the pages read last, by file and page index: extracted once and shared by the text
+    /// layer, search and preparation (review R2).
+    texts: Mutex<Kept<(Hash, u32), ReadPage>>,
+    /// Pages being read now: who asks for the same one waits for it. What a person looks at does
+    /// not wait for background reading, which may stand behind other work.
+    reading: Mutex<std::collections::HashMap<PageBeingRead, Arc<Mutex<()>>>>,
     /// One whole-paper analysis at a time per file (others wait for it, then share it).
     analysing: Mutex<std::collections::HashMap<Hash, Arc<Mutex<()>>>>,
     /// The open project's annotation database, by project id.
     annotation_db: Mutex<Option<(String, Arc<ep_store::Store>)>>,
+    /// Changes of each paper's annotations since the start (`AnnotationSet::revision`).
+    annotation_revisions: Mutex<std::collections::HashMap<ep_types::PaperId, u64>>,
     /// For hub events.
     bus: Mutex<Weak<Bus>>,
     /// Author written on new annotations (`/T`).
     author: RwLock<String>,
     /// Paper-wide analyses (headings, references) of recent files.
-    analyses: Mutex<VecDeque<(Hash, Arc<intel::Analysis>)>>,
+    analyses: Mutex<Kept<Hash, Arc<intel::Analysis>>>,
     /// Files being prepared now.
     preparing: Mutex<HashSet<Hash>>,
     /// Page models.
     models: RwLock<intel::Models>,
     /// OCR engine for scanned pages.
-    ocr: RwLock<Option<Arc<dyn ep_document_core::intel::ocr::OcrEngine>>>,
+    ocr: RwLock<Option<Arc<models::Lazy<dyn ep_document_core::intel::ocr::OcrEngine>>>>,
 }
 
 impl std::fmt::Debug for Document {
@@ -211,12 +218,14 @@ impl Document {
             page_geoms: Mutex::new(VecDeque::new()),
             indexes: Mutex::new(VecDeque::new()),
             searches: Mutex::new(std::collections::HashMap::new()),
-            texts: Mutex::new(VecDeque::new()),
+            texts: Mutex::new(Kept::new(kept::TEXT_LIMIT)),
+            reading: Mutex::new(std::collections::HashMap::new()),
             analysing: Mutex::new(std::collections::HashMap::new()),
             annotation_db: Mutex::new(None),
+            annotation_revisions: Mutex::new(std::collections::HashMap::new()),
             bus: Mutex::new(Weak::new()),
             author: RwLock::new(String::new()),
-            analyses: Mutex::new(VecDeque::new()),
+            analyses: Mutex::new(Kept::new(kept::ANALYSIS_LIMIT)),
             preparing: Mutex::new(HashSet::new()),
             models: RwLock::new(intel::Models::default()),
             ocr: RwLock::new(None),
@@ -229,12 +238,20 @@ impl Document {
 
     /// The OCR engine for scanned pages (the host chooses one for its system).
     pub fn set_ocr(&self, engine: Arc<dyn ep_document_core::intel::ocr::OcrEngine>) {
-        *self.ocr.write() = Some(engine);
+        *self.ocr.write() = Some(models::Lazy::new(intel::OCR, vec![], move || {
+            Ok(engine.clone())
+        }));
     }
 
     /// The name written as the author of new annotations (the host passes the user's name).
     pub fn set_author(&self, name: &str) {
         name.trim().clone_into(&mut self.author.write());
+    }
+
+    /// Bytes of page text in memory now, and the most there may be.
+    #[must_use]
+    pub fn text_kept(&self) -> (usize, usize) {
+        (self.texts.lock().bytes(), kept::TEXT_LIMIT)
     }
 
     /// The image store of the render cache (hosts serve it to the viewer).
@@ -397,6 +414,12 @@ impl Document {
             Permission::create()
         );
         reg!(
+            commands::ANNOTATIONS_OF_PAPERS,
+            "The annotations of many papers at once",
+            annotations_of_papers,
+            Permission::create()
+        );
+        reg!(
             commands::ANNOTATIONS_APPLY,
             "Add, change or remove annotations as one undoable edit",
             apply_annotations,
@@ -461,6 +484,22 @@ impl Document {
             commands::CITATION_MARKERS,
             "Citation markers on a page, linked to the reference list",
             citation_markers
+        );
+        reg!(
+            commands::LINKS_CHECKED,
+            "What of a paper's links a model has looked at",
+            links_checked
+        );
+        reg!(
+            commands::ADD_LINKS_CHECKED,
+            "Remember what of a paper's links a model has looked at",
+            add_links_checked,
+            Permission::create()
+        );
+        reg!(
+            commands::PAPER_MARKERS,
+            "Citation markers of every page at once, linked to the reference list",
+            paper_markers
         );
         reg!(commands::REFERENCES, "The reference list", references);
         reg!(
@@ -537,6 +576,12 @@ impl Document {
             annotate,
             Permission::create()
         );
+        reg!(
+            commands::PRINT_COPY,
+            "Chosen pages of a paper as a PDF to print, with its annotations or without them",
+            print_copy,
+            Permission::read()
+        );
         Ok(())
     }
 
@@ -570,7 +615,11 @@ impl Document {
                 .map_err(|e| CommandError::failed(errors::UNREADABLE, e))?;
             let mut m = ep_document_core::metadata::clean(&raw);
             // What the Info dictionary lacks, from the first page (connections design §20.6).
-            if (m.title.is_none() || m.doi.is_none() || m.arxiv.is_none())
+            let name = m
+                .title
+                .as_deref()
+                .is_some_and(|t| ep_document_core::metadata::looks_like_a_name(t, &m.authors));
+            if (m.title.is_none() || name || m.doi.is_none() || m.arxiv.is_none())
                 && me.pdf.is_some()
                 && let Ok((sizes, _)) = me.sizes(i.file.hash, &path)
                 && let Some(size) = sizes.first()
@@ -664,11 +713,17 @@ impl Document {
             backend.render(path, idx, width_px)
         }
         .map_err(backend_err)?;
-        if let Some(c) = colors {
-            let bad = || CommandError::failed("invalid_colors", "colors must be #rrggbb");
-            let bg = ep_document_core::pdf::hex_color(&c.background).ok_or_else(bad)?;
-            let fg = ep_document_core::pdf::hex_color(&c.foreground).ok_or_else(bad)?;
-            ep_document_core::pdf::recolor(&mut bmp.rgba, bg, fg);
+        if let Some(c) = colors
+            && !ep_document_core::pdf::on_paper(
+                &mut bmp.rgba,
+                &c.background,
+                c.foreground.as_deref(),
+            )
+        {
+            return Err(CommandError::failed(
+                "invalid_colors",
+                "colors must be #rrggbb",
+            ));
         }
         let bytes = png(bmp.width, bmp.height, &bmp.rgba)?;
         let image = store

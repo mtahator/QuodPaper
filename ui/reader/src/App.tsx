@@ -3,19 +3,21 @@
 
 import type { Cite, Hit, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { Banner, Button, Dialog, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer } from "@quodpaper/kit";
+import { Banner, Button, Dialog, dialogOpen, FoldButton, Icon, IconButton, type MenuItem, Panel, StatusItem, StatusLine, PAPERS, TEXT_SIZES, THEMES, density, foldToFit, hideToast, kept, openMenu, paperChoice, setDensity, setPaper, setTextSize, setTheme, showToast, t, textSize, theme, primary, followPointer, tip } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 
 import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
-import { bus, onBusEvent, onDropFiles, onOpenFiles, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { bus, onBusEvent, onDropFiles, onOpenFiles, onPrintFailed, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { shutBrowserMenu } from "./shell/browser-menu";
+import { undoInFields } from "./shell/field-undo";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
 import { type Download, percent } from "./downloads/queue";
 import { downloads, downloadsOpen, fetchModel, onPageModelReady, setDownloadsOpen } from "./downloads/state";
 import { addTextLayer, canAddTextLayer, layoutModel, prepare, refreshModels, running, setPeek, setSettingsOpen as setSettings, settingsOpen as settings } from "./intel/state";
-import { importPdf, openDefaultLibrary, refresh, whyNot } from "./library";
+import { importPdf, lookUpDetails, openDefaultLibrary, project, whyNot } from "./library";
 import { NotesPanel } from "./notes/NotesPanel";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { findReferences, leaveFinding, netBusy, network, startNetwork, useOpener } from "./references/state";
@@ -182,19 +184,18 @@ export function App(): JSX.Element {
 
   // The references of the paper on screen are found and linked by themselves, a moment after it
   // opens, when the person allows the scholarly sources.
+  // A memo: the paper is renewed with every change of it, and that must not begin anew.
+  const findFor = createMemo(() => {
+    const p = paperOnScreen();
+    return p && network().allowed && !network().air_gapped && !p.air_gapped ? p.id : null;
+  });
   createEffect(
-    on(
-      () => {
-        const p = paperOnScreen();
-        return p && network().allowed && !network().air_gapped && !p.air_gapped ? p.id : null;
-      },
-      (id) => {
-        leaveFinding();
-        if (!id) return;
-        const wait = window.setTimeout(() => findReferences(id), 4000);
-        onCleanup(() => window.clearTimeout(wait));
-      },
-    ),
+    on(findFor, (id) => {
+      leaveFinding();
+      if (!id) return;
+      const wait = window.setTimeout(() => findReferences(id), 4000);
+      onCleanup(() => window.clearTimeout(wait));
+    }),
   );
 
   // "Saved" shows for two seconds after each change (guideline §9.3).
@@ -259,7 +260,6 @@ export function App(): JSX.Element {
     setError(null);
     try {
       const { done, failed } = await eachFile(paths, (f) => importPdf(f), whyNot(t("file.not_pdf")));
-      await refresh();
       for (const p of done) openTab(p);
       const [one] = failed;
       if (failed.length === 1 && one) setError(t("library.not_added_one", { name: one.name, why: one.why }));
@@ -339,6 +339,12 @@ export function App(): JSX.Element {
   // A paper named by id (a reference in the library, or a copy just added) opens in a tab.
   useOpener((id) => void openPlace(id, { page: 1, y: 0 }));
   startNetwork();
+  // Details of papers that were never looked up, once sources are allowed and the window is ready.
+  createEffect(() => {
+    if (!network().allowed || !project()) return;
+    const soon = setTimeout(lookUpDetails, 3000);
+    onCleanup(() => clearTimeout(soon));
+  });
 
   // A cited passage (chat): its paper comes forward (opened when needed), the page goes to the
   // passage and it is marked with the find marks until the next search or cite.
@@ -483,7 +489,7 @@ export function App(): JSX.Element {
       title: () => t("annot.undo"),
       keys: "Ctrl+Z",
       // In a paper its last edit; on the Library its last change (a removal, a move), once.
-      enabled: () => !typing() && (reading() || (session.showLibrary && libraryUndo.has())),
+      enabled: () => !typing() && (reading() || (session.showLibrary && !dialogOpen() && libraryUndo.has())),
       run: () => {
         const p = paperOnScreen();
         if (p) void undo(p.id);
@@ -546,6 +552,9 @@ export function App(): JSX.Element {
     onCleanup(() => window.removeEventListener("keydown", stopBrowserPrint, true));
   });
 
+  onMount(() => onCleanup(shutBrowserMenu()));
+  onMount(() => onCleanup(undoInFields()));
+
   // A paper that was opened (or added) is understood next, in the background.
   let last = "";
   createEffect(() => {
@@ -573,22 +582,28 @@ export function App(): JSX.Element {
   };
 
   onMount(async () => {
+    // The library first: nothing on the first screen can be shown without it.
+    const library = openDefaultLibrary().then(
+      () => null,
+      (e: unknown) => ({ e }),
+    );
     startUnderstanding();
     void refreshLanguageModels();
     void refreshModels();
+    // Before the waiting files are taken: from then on they come as events.
+    const opened = await onOpenFiles((paths) => void importAndOpen(paths));
+    onCleanup(opened);
+    onCleanup(await onPrintFailed(report));
     try {
-      await openDefaultLibrary();
+      const failed = await library;
+      if (failed) throw failed.e;
       await restore(async (id) => bus("workspace.get_paper", { id }).catch(() => null));
       await importAndOpen(await takePendingFiles());
     } catch (e) {
       report(e);
     }
     const offs = await Promise.all([
-      onBusEvent("workspace.paper", (e) => {
-        if (e.kind === "workspace.paper_changed") updatePaper(e.data as Paper);
-        void refresh();
-      }),
-      onOpenFiles((paths) => void importAndOpen(paths)),
+      onBusEvent("workspace.paper_changed", (e) => updatePaper(e.data as Paper)),
       onDropFiles((paths) => void importAndOpen(paths), setDragging),
     ]);
     onCleanup(() => offs.forEach((off) => off()));
@@ -713,7 +728,7 @@ export function App(): JSX.Element {
       <header class="topbar" ref={barFold.ref} onPointerLeave={() => setBarShown(false)}>
         <div class="bar-group">
           {/* The one way back from a paper, so it has its word (§17.20). */}
-          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={`${t("library.title")} (Ctrl+L)`} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
+          <Button variant="quiet" icon="library" class="to-library" aria-label={t("library.title")} data-tip={tip(t("library.title"), "Ctrl+L")} aria-pressed={session.showLibrary} onClick={() => setShowLibrary(!session.showLibrary)}>
             <Show when={!folded("word")}>
               <span>{t("library.title")}</span>
             </Show>
@@ -752,10 +767,10 @@ export function App(): JSX.Element {
           <Show when={session.showLibrary}>
             <span class="bar-sep" />
             <div class="bar-group library-bar">
-              <Button variant="primary" icon="file-plus" data-tip={`${t("library.add")} (Ctrl+O)`} disabled={busy()} onClick={() => void addPdfs()}>
+              <Button variant="primary" icon="file-plus" data-tip={tip(t("library.add"), "Ctrl+O")} disabled={busy()} onClick={() => void addPdfs()}>
                 {busy() ? t("library.adding") : t("library.add")}
               </Button>
-              <Button variant="quiet" icon="link" data-tip={`${t("library.open_url")} (Ctrl+Shift+O)`} disabled={busy()} onClick={() => setUrlPrompt(true)}>
+              <Button variant="quiet" icon="link" data-tip={tip(t("library.open_url"), "Ctrl+Shift+O")} disabled={busy()} onClick={() => setUrlPrompt(true)}>
                 {t("library.from_web")}
               </Button>
               <Button variant="quiet" icon="book-down" data-tip={t("zotero.import")} onClick={() => setZoteroOpen(true)}>
@@ -1068,7 +1083,7 @@ export function App(): JSX.Element {
                 </StatusItem>
               )}
             </Show>
-            <Show when={understandOn() && canExplain() && digestStatus()?.running && digestStatus()?.paper ? digestStatus() : null}>
+            <Show when={understandOn() && canExplain("digest") && digestStatus()?.running && digestStatus()?.paper ? digestStatus() : null}>
               {(s) => (
                 <button type="button" class="ep-status-item understanding" data-tone="muted" aria-label={t("brain.menu")} onClick={(e) => understandMenu(e.currentTarget.getBoundingClientRect())}>
                   <Icon name="brain" size={14} />
@@ -1167,7 +1182,6 @@ export function App(): JSX.Element {
           onPaper={(p) => {
             setUrlPrompt(false);
             openTab(p);
-            void refresh();
           }}
         />
       </Show>

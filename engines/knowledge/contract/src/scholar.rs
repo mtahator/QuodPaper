@@ -180,6 +180,16 @@ pub struct FoundWork {
     pub in_library: Option<PaperId>,
 }
 
+/// Output of `knowledge.look_up_paper`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LookedUp {
+    /// Sources were asked: not when they may not be, the paper is kept offline, has no DOI or
+    /// arXiv id, or was looked up before.
+    pub asked: bool,
+    /// They knew the paper, and its details are kept with it.
+    pub found: bool,
+}
+
 /// Input of `knowledge.fetch_fulltext`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FetchFulltext {

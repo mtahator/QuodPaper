@@ -162,14 +162,14 @@ Contributions are welcome. Outside pull requests need a signed contributor licen
 <summary><b>Build from source</b></summary>
 
 ```powershell
-cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime    # native libraries (SHA-256 pinned)
+cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime    # native libraries (SHA-256 pinned); on macOS: pdfium onnxruntime llama-cpp-metal
 cargo xtask fetch-models                        # the OCR models that ship with the app
 pnpm install
 pnpm --filter @quodpaper/reader-host dev        # run with the UI dev server
-pnpm --filter @quodpaper/reader-host bundle     # installer (Windows) or .deb and AppImage (Linux) in target/release/bundle/
+pnpm --filter @quodpaper/reader-host bundle     # installer (Windows), .deb and AppImage (Linux) or .dmg (macOS) in target/release/bundle/
 ```
 
-What you need first (Rust, Node, pnpm, the MSVC Build Tools or the Linux packages) is in [CONTRIBUTING.md](CONTRIBUTING.md#what-you-need-to-build).
+What you need first (Rust, Node, pnpm, the MSVC Build Tools, the Linux packages or Apple's command line tools) is in [CONTRIBUTING.md](CONTRIBUTING.md#what-you-need-to-build).
 
 </details>
 

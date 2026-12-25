@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Recorded, Reply, Scholar, parse, url};
+use ep_knowledge_adapter_scholar::{
+    Fetch, Lookup, OnEntry, Recorded, Reply, Scholar, asks_to_wait, parse, url,
+};
 use ep_knowledge_contract::{NetworkEntry, ScholarName, Work};
 use futures::future::BoxFuture;
 use serde_json::json;
@@ -92,16 +94,38 @@ async fn a_title_is_taken_only_when_it_matches() {
         year: Some(year),
         ..Lookup::default()
     };
-    // Crossref and arXiv know none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
+    // Crossref knows none; OpenAlex answers a different paper ("Is attention all you need for vision?"): passed over;
     // Semantic Scholar's is the one.
     let w = s.find(&vaswani(2017)).await.unwrap().unwrap();
     assert_eq!(w.title, "Attention is All you Need");
     assert_eq!(w.ids.arxiv.as_deref(), Some("1706.03762"));
     assert_eq!(w.sources, vec![ScholarName::SemanticScholar]);
-    assert_eq!(r.asked().len(), 4);
+    assert_eq!(r.asked().len(), 3);
     // Another year is not the same work.
     let (s, _) = scholar();
     assert!(s.find(&vaswani(2024)).await.unwrap().is_none());
+}
+
+/// arXiv answers once in three seconds: twenty entries nobody knows waited a minute for it. It is
+/// asked last, for a preprint or when another source could not say.
+#[tokio::test(start_paused = true)]
+async fn arxiv_is_asked_last_and_only_for_a_preprint() {
+    let asked = async |entry: &str| {
+        let (s, r) = scholar();
+        let l = Lookup {
+            title: Some("A work that no source knows at all".into()),
+            entry: Some(entry.into()),
+            ..Lookup::default()
+        };
+        assert!(s.find(&l).await.unwrap().is_none());
+        r.asked()
+    };
+    let journal = asked("A. Nobody, A work that no source knows at all, Energy 12 (2020).").await;
+    assert_eq!(journal.len(), 4, "{journal:?}");
+    assert!(!journal.iter().any(|u| u.contains("arxiv.org")));
+    let preprint = asked("A. Nobody, A work that no source knows at all, arXiv preprint.").await;
+    assert_eq!(preprint.len(), 5, "{preprint:?}");
+    assert!(preprint[4].contains("arxiv.org"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -247,6 +271,51 @@ async fn europe_pmc_is_read_with_its_free_copy() {
     );
 }
 
+#[tokio::test]
+async fn recorded_answers_can_be_slow_and_stand_for_many_addresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let put = |name: &str, v: serde_json::Value| {
+        std::fs::write(dir.path().join(name), v.to_string()).unwrap();
+    };
+    put("a.json", json!({ "url": "https://a.org/*", "status": 404 }));
+    put(
+        "b.json",
+        json!({ "url": "https://a.org/works*", "status": 200, "body": "b", "ms": 60 }),
+    );
+    put(
+        "c.json",
+        json!({ "url": "https://a.org/works/1", "body": "c" }),
+    );
+    let r = Recorded::new(dir.path());
+    assert_eq!(r.get("https://a.org/x").await.unwrap().status, 404);
+    assert_eq!(r.get("https://a.org/works/1").await.unwrap().body, b"c");
+    let begun = std::time::Instant::now();
+    assert_eq!(r.get("https://a.org/works/2").await.unwrap().body, b"b");
+    assert!(begun.elapsed() >= Duration::from_millis(60));
+}
+
+/// "p < 0.05" is written `&lt;` in an abstract with tags: it is no tag.
+#[test]
+fn a_less_than_sign_in_an_abstract_loses_no_text() {
+    let right = "Yield rose (p < 0.05) in dry fields. It fell elsewhere (n > 20).";
+    let written = "Yield rose (p &lt; 0.05) in <i>dry</i> fields. It fell elsewhere (n &gt; 20).";
+    let crossref = json!({ "message": {
+        "DOI": "10.1000/made.up", "title": ["Ã\u{a0} la carte"],
+        "abstract": format!("<jats:p>{written}</jats:p>"),
+    } });
+    let w = parse::crossref(&crossref["message"]).unwrap();
+    assert_eq!(w.r#abstract.as_deref(), Some(right));
+    // A no-break space is half of a broken letter.
+    assert_eq!(w.title, "à la carte");
+    let pmc = json!({ "id": "1", "source": "MED", "pmid": "1", "title": "Made up", "abstractText": written });
+    let w = parse::europepmc(&pmc).unwrap();
+    assert_eq!(w.r#abstract.as_deref(), Some(right));
+    // Also when the sign is not written as it should be, and nothing closes it.
+    let pmc = json!({ "id": "1", "source": "MED", "pmid": "1", "title": "Made up", "abstractText": "It fell (p < 0.05)." });
+    let w = parse::europepmc(&pmc).unwrap();
+    assert_eq!(w.r#abstract.as_deref(), Some("It fell (p < 0.05)."));
+}
+
 #[test]
 fn works_are_merged() {
     let a = Work {
@@ -304,11 +373,13 @@ impl Fetch for Flaky {
                 return Ok(Reply {
                     status: self.status,
                     body: vec![],
+                    retry_after: None,
                 });
             }
             Ok(Reply {
                 status: 200,
                 body: b"{}".to_vec(),
+                retry_after: None,
             })
         })
     }
@@ -370,6 +441,89 @@ async fn a_failing_source_is_tried_again_then_given_up() {
         None
     );
     assert_eq!(f.tries.load(Ordering::SeqCst), 1);
+}
+
+/// Asks to wait 30 s the first time.
+struct Busy(AtomicU32);
+
+impl Fetch for Busy {
+    fn get<'a>(&'a self, _url: &'a str) -> BoxFuture<'a, Result<Reply, String>> {
+        Box::pin(async move {
+            let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+            Ok(Reply {
+                status: if first { 429 } else { 200 },
+                body: b"{}".to_vec(),
+                retry_after: first.then_some(Duration::from_secs(30)),
+            })
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_is_followed() {
+    let f = Arc::new(Busy(AtomicU32::new(0)));
+    let s = Scholar::new(f.clone(), None);
+    let ask = |doi: &str| {
+        let u = url::crossref_doi(doi);
+        let s = &s;
+        async move { s.get(ScholarName::Crossref, &u).await }
+    };
+    let e = ask("10.1/a").await.unwrap_err();
+    assert!(asks_to_wait(&e) && e.contains("30 s"), "{e}");
+    assert_eq!(
+        f.0.load(Ordering::SeqCst),
+        1,
+        "it is not tried again at once"
+    );
+    // Another question to the same service waits as well.
+    tokio::time::sleep(Duration::from_secs(28)).await;
+    assert!(asks_to_wait(&ask("10.1/b").await.unwrap_err()));
+    assert_eq!(f.0.load(Ordering::SeqCst), 1);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(ask("10.1/b").await.unwrap().is_some(), "then it goes on");
+}
+
+/// Down for a moment, and says to come back in two seconds.
+struct Down;
+
+impl Fetch for Down {
+    fn get<'a>(&'a self, _url: &'a str) -> BoxFuture<'a, Result<Reply, String>> {
+        Box::pin(async {
+            Ok(Reply {
+                status: 503,
+                body: Vec::new(),
+                retry_after: Some(Duration::from_secs(2)),
+            })
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_short_wait_is_waited_once() {
+    let s = Scholar::new(Arc::new(Down), None);
+    let t0 = tokio::time::Instant::now();
+    let u = url::crossref_doi("10.1/a");
+    let e = s.get(ScholarName::Crossref, &u).await;
+    assert_eq!(e.unwrap_err(), "HTTP 503");
+    // Three tries: two waits between them, none after the last.
+    let took = t0.elapsed();
+    let waits = Duration::from_secs(4)..Duration::from_secs(5);
+    assert!(waits.contains(&took), "{took:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_of_one_work_holds_for_the_next() {
+    let f = Arc::new(Flaky {
+        fails: 99,
+        status: 429,
+        tries: AtomicU32::new(0),
+    });
+    let s = Scholar::new(f.clone(), None);
+    for doi in ["10.1/a", "10.1/b", "10.1/c"] {
+        let e = s.get(ScholarName::Crossref, &url::crossref_doi(doi)).await;
+        assert!(asks_to_wait(&e.unwrap_err()));
+    }
+    assert_eq!(f.tries.load(Ordering::SeqCst), 3, "the tries of the first");
 }
 
 #[tokio::test(start_paused = true)]

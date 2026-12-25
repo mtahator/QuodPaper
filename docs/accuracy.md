@@ -3,7 +3,7 @@
 tags: accuracy, evaluation, benchmark, numbers, tables, memory, 8 gb, small model
 
 What was measured, with which model, and what still goes wrong. Measured on 2026-12-22 and 23 on the code after
-0.1.0-alpha, on one laptop (Ryzen 7 5800H, 16 GB RAM, 4 GB graphics card), one run of each. The papers
+0.1.0-alpha (the part on a server: on 0.2.1), on one laptop (Ryzen 7 5800H, 16 GB RAM, 4 GB graphics card), one run of each. The papers
 are open-access; the questions and their expected answers are in the repository.
 
 ## Questions on numbers and tables
@@ -30,6 +30,22 @@ word however the paper sets them ("CO2", "CO₂", "CO 2"), and the 2 in them is 
 64 questions on what papers say, with Qwen3-4B: the page that holds the answer is cited in 52 of 55, the
 expected words are in 53 of 55, and 8 of the 9 the papers cannot answer are refused. The ninth asks how
 many patients took part in a clinical trial, of a paper that has none.
+
+## With a model on a server
+
+Measured on 2026-12-25 on 0.2.1, with `gpt-5.6-luna` on an OpenAI-compatible server: 24 questions on open-access
+papers, of which the papers answer 19 and not the other 5. Each question was asked three times, six at once.
+
+| Way of answering | Right, of 57 | Said that it is not in the paper, of 15 | Middle time of a round | Longest |
+|---|---|---|---|---|
+| *Facts* | 56 | 13 | 7–22 s | 49 s |
+| *Understanding* | 56 | 11 | 8–9 s | 24 s |
+
+- The two that are not right gave one half of a question with two halves, and said that the other half was not found.
+- Of the six that did not say "not in the paper", five answer the question which quantum computer was used with
+  "none: the networks were trained on a laptop", with the page: true, but marked as *supported* like an answer. The
+  sixth says that the paper describes no such algorithm, also marked as *supported*. None made up a fact.
+- The time is mostly the server's: the same question took 7 s in one round and 22 s in another.
 
 ## What still goes wrong
 
@@ -61,7 +77,7 @@ The app, its window and its model servers together, two papers open, the graphic
 
 - The set is small, and the app was improved with these questions in view. New questions would be a
   fairer test, and other papers will give other results.
-- Larger models were not measured.
+- Of larger models only the one on a server above was measured, and only with the 24 questions.
 
 ## Repeat it
 

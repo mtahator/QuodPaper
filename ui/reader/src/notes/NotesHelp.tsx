@@ -1,16 +1,17 @@
 // Help on what can be written in the notebook (notes-writing §8): every command with one sentence,
 // what to type (with Copy) and how it looks, drawn by the shared text engine. A search filters.
 
-import { Button, Dialog, IconButton, showToast, t } from "@quodpaper/kit";
+import { Button, Dialog, IconButton, keyParts, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
-import { RichText, copyText } from "../text/RichText";
+import { copyText } from "../text/copy";
+import { RichText } from "../text/RichText";
 import { HELP_GROUPS, type HelpRow, findHelp } from "./help";
 
 function Keys(props: { keys: string }): JSX.Element {
   return (
     <span class="nh-keys">
-      <For each={props.keys.split("+")}>{(k) => <kbd class="nh-kbd">{k}</kbd>}</For>
+      <For each={keyParts(props.keys)}>{(k) => <kbd class="nh-kbd">{k}</kbd>}</For>
     </span>
   );
 }
@@ -40,10 +41,7 @@ function Row(props: { row: HelpRow }): JSX.Element {
                 icon="copy"
                 size="sm"
                 label={t("notes.help_copy")}
-                onClick={() => {
-                  copyText(r.type);
-                  showToast(t("text.copied"));
-                }}
+                onClick={() => copyText(r.type)}
               />
             </Show>
           </div>

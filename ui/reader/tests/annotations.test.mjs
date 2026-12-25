@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { current } from "../src/annotations/current.ts";
 import { charIndex, citation, citeAuthors, hits, quadsFor, simplify, textFor } from "../src/annotations/geometry.ts";
 
 // "Hello wor-\nld again" on two lines; each character is 5 pt wide and 10 pt tall.
@@ -73,4 +74,85 @@ test("citations (snapshot)", () => {
     "“the  analytical engine” (Lovelace et al., p. 7)",
   );
   assert.equal(citation("text", { title: null, authors: [], original_name: "paper-2024.pdf" }, 1), "“text” (paper-2024, p. 1)");
+});
+
+/** An engine with one paper's marks: it counts what it is asked and tells of every change. */
+function engine() {
+  const calls = [];
+  let revision = 0;
+  let shown = null;
+  const set = () => ({ paper: "p", revision });
+  const soon = (v) => new Promise((ok) => setTimeout(() => ok(v), 0));
+  const marks = current(
+    (paper) => (calls.push("read"), soon({ ...set(), paper })),
+    (s) => (shown = s),
+  );
+  /** A change; the engine says so before its answer is here, as the real one does. */
+  const change = (name) =>
+    marks.change("p", () => {
+      calls.push(name);
+      revision += 1;
+      marks.told("p", revision);
+      return soon(set());
+    });
+  const elsewhere = (n = 1) => {
+    revision += n;
+    marks.told("p", revision);
+  };
+  return { calls, change, elsewhere, marks, set, shown: () => shown };
+}
+const settled = () => new Promise((r) => setTimeout(r, 20));
+
+test("a_mark_is_one_call", async () => {
+  const e = engine();
+  e.marks.hold(e.set());
+  await e.change("apply");
+  await e.change("undo");
+  await e.change("redo");
+  await settled();
+  assert.deepEqual(e.calls, ["apply", "undo", "redo"]);
+  assert.equal(e.shown().revision, 3);
+  // Two at the same time, and one that is told of late.
+  await Promise.all([e.change("apply"), e.change("apply")]);
+  e.marks.told("p", 5);
+  await settled();
+  assert.equal(e.calls.length, 5);
+  assert.equal(e.shown().revision, 5);
+});
+
+test("a_mark_made_elsewhere_is_seen", async () => {
+  const e = engine();
+  e.marks.hold(e.set());
+  e.elsewhere();
+  await settled();
+  assert.deepEqual(e.calls, ["read"], "read once");
+  assert.equal(e.shown().revision, 1);
+  // While one of ours is under way: read once, after it.
+  const mine = e.marks.change("p", async () => {
+    e.elsewhere();
+    const old = { paper: "p", revision: 1 };
+    e.elsewhere();
+    return old;
+  });
+  await mine;
+  await settled();
+  assert.deepEqual(e.calls, ["read", "read"]);
+  assert.equal(e.shown().revision, 3);
+  // An answer that comes late does not bring the old marks back.
+  e.marks.hold({ paper: "p", revision: 2 });
+  assert.equal(e.shown().revision, 3);
+});
+
+test("marks_saved_into_the_file_are_read_once", async () => {
+  const e = engine();
+  e.marks.hold(e.set());
+  assert.equal(
+    await e.marks.after("p", async () => {
+      e.elsewhere();
+      await settled();
+      return "saved";
+    }),
+    "saved",
+  );
+  assert.deepEqual(e.calls, ["read"]);
 });

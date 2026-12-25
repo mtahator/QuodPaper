@@ -1,6 +1,7 @@
 // Design review screenshots (P1.MD.QA.1, guideline §15): the main screens in all five themes,
 // plus the kit gallery, and the accessibility checks of guideline §13 that a DOM can answer:
-// every icon-only control has a name and a tooltip, and the top bar fits on one row.
+// every control has a name (buttons, fields, lists; on every page of the settings too), every icon-only
+// button a tooltip, and the top bar fits on one row.
 //
 //   node e2e/screens.mjs <reader.exe> <scratch-dir> <out-dir>
 
@@ -10,10 +11,16 @@ await suite("screens", async (t) => {
   const { check, report } = t;
   const paper = t.paper("arxiv-2111.12066v2.pdf");
   const themes = { light: "Light", sepia: "Sepia", dark: "Dark", night: "Night", contrast: "High contrast" };
-  /** Icon-only buttons without a name or tooltip; whether the top bar wraps. */
+  /** Controls without a name, icon buttons without a tooltip; whether the top bar wraps. */
   const AUDIT = `(() => {
-    const unnamed = [...document.querySelectorAll("button")].filter((b) => b.offsetParent !== null && !b.textContent.trim()
-      && !(b.getAttribute("aria-label") || "").trim()).map((b) => b.outerHTML.slice(0, 120));
+    // The name a screen reader says; a placeholder is none, it goes with the first letter.
+    const words = (e) => { const c = e.cloneNode(true); c.querySelectorAll("select, input, textarea, [aria-hidden=true]").forEach((x) => x.remove()); return c.textContent.trim(); };
+    const named = (e) => !!((e.getAttribute("aria-label") || "").trim()
+      || (e.getAttribute("aria-labelledby") || "").split(/\\s+/).some((id) => id && document.getElementById(id)?.textContent.trim())
+      || [...(e.labels ?? [])].some(words)
+      || (e.matches("button, [role=button]") && (e.textContent.trim() || (e.title || "").trim())));
+    const unnamed = [...document.querySelectorAll("button, select, input:not([type=hidden]), textarea, [role=button], [contenteditable=true]")]
+      .filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden" && !named(e)).map((e) => e.outerHTML.slice(0, 120));
     const untipped = [...document.querySelectorAll("button.ep-icon-button")].filter((b) => b.offsetParent !== null && !b.dataset.tip).map((b) => b.getAttribute("aria-label"));
     const bar = document.querySelector(".topbar");
     return { unnamed, untipped, topbar_height: bar ? bar.getBoundingClientRect().height : null, topbar_overflows: bar ? bar.scrollWidth > bar.clientWidth + 1 : null };
@@ -82,6 +89,24 @@ await suite("screens", async (t) => {
     await s.shot("md-library.png");
     report.audit_library = await s.js(AUDIT);
     await s.key("l", { ctrl: true });
+    // Every page of the settings, and the side panel's.
+    await s.key(",", { ctrl: true });
+    await s.until(`document.querySelector(".ep-dialog .settings") ? true : null`, 5000);
+    const pages = await s.js(`[...document.querySelectorAll(".settings-tab")].map((b) => b.dataset.page)`);
+    for (const page of pages) {
+      await s.js(`document.querySelector('.settings-tab[data-page="${page}"]').click()`);
+      await sleep(500);
+      report[`audit_settings_${page}`] = await s.js(AUDIT);
+    }
+    await s.press("Escape", "Escape", 27);
+    await s.js(`document.querySelector(".side.left") || document.querySelector('.topbar [aria-label^="Side panel"]').click()`);
+    await s.until(`document.querySelector('.side.left [role="tab"]') ? true : null`, 4000);
+    const tabs = await s.js(`document.querySelectorAll('.side.left [role="tab"]').length`);
+    for (let i = 0; i < tabs; i++) {
+      await s.js(`document.querySelectorAll('.side.left [role="tab"]')[${i}].click()`);
+      await sleep(400);
+      report[`audit_side_${i}`] = await s.js(AUDIT);
+    }
     // The kit gallery.
     await s.js(`location.hash = "#gallery"; location.reload()`);
     await sleep(2500);
@@ -97,5 +122,8 @@ await suite("screens", async (t) => {
     const a = report[k];
     check(`${k}_named`, a && a.unnamed.length === 0 && a.untipped.length === 0, a);
   }
+  const audits = Object.entries(report).filter(([k]) => k.startsWith("audit_"));
+  const settings = audits.filter(([k]) => k.startsWith("audit_settings_")).length;
+  check("every_control_has_a_name", settings >= 6 && audits.every(([, a]) => a?.unnamed?.length === 0), { settings, unnamed: audits.flatMap(([k, a]) => (a?.unnamed ?? ["no audit"]).map((x) => `${k}: ${x}`)).slice(0, 10) });
   check("topbar_one_row", report.audit_reading && report.audit_reading.topbar_overflows === false && report.audit_reading.topbar_height <= 41, report.audit_reading);
 });

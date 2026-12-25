@@ -5,9 +5,9 @@ import type { Digest, MethodsCard, Paper, SectionDigest } from "@quodpaper/bindi
 import { Button, Dialog, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { digestStatus, digests, makeDigests, readingStep, stopDigests } from "../assistant/ask";
+import { digestStatus, digests, makeDigests, readingStep, stopDigests, watchDigest } from "../assistant/ask";
 import { canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
-import { bus, onBusEvent } from "../host";
+import { bus } from "../host";
 import { setSettingsOpen } from "../intel/state";
 import { titleOf } from "../library";
 import { GlossaryPart } from "./GlossaryPart";
@@ -17,24 +17,17 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
   const [digest, setDigest] = createSignal<Digest | null>(null);
   const [loaded, setLoaded] = createSignal(false);
   let open = true;
-  const load = async (): Promise<void> => {
-    const d = await bus("knowledge.get_digest", { paper: props.paper.id });
-    if (!open) return;
-    setDigest(d ?? null);
-    setLoaded(true);
-  };
   const safe = (f: () => Promise<unknown>): void => void f().catch(props.onError);
-  onMount(async () => {
+  onMount(() => {
     onCleanup(() => {
       open = false;
     });
     safe(refreshLanguageModels);
-    safe(load);
-    const stop = await onBusEvent("knowledge.digested", (e) => {
-      if ((e.data as { paper: string }).paper === props.paper.id) safe(load);
-    });
-    if (open) onCleanup(stop);
-    else stop();
+    const show = (d: Digest | null): void => {
+      setDigest(d);
+      setLoaded(true);
+    };
+    onCleanup(watchDigest(props.paper.id, show, props.onError));
   });
   const making = (): boolean => readingStep(props.paper.id) !== null || (!!digestStatus()?.running && (digestStatus()?.next ?? []).includes(props.paper.id));
   const full = (): boolean => digest()?.level === "full";
@@ -87,7 +80,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
                   </For>
                 </dl>
               </Show>
-              <Show when={!m().asked && canExplain()}>
+              <Show when={!m().asked && canExplain("reading")}>
                 <Button icon="sparkles" disabled={asking()} onClick={() => safe(() => loadMethods(true))}>
                   {asking() ? t("methods.asking") : t("methods.ask")}
                 </Button>
@@ -113,7 +106,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
             when={making()}
             fallback={
               <Show
-                when={canExplain()}
+                when={canExplain("digest")}
                 fallback={
                   <Button icon="settings" onClick={() => (props.onClose(), setSettingsOpen(true))}>
                     {t("ask.no_model")}

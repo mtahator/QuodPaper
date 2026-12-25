@@ -219,6 +219,39 @@ fn to_dict(
     out
 }
 
+/// A PDF without the marks on its pages: what readers put there, not its links and form fields.
+///
+/// # Errors
+/// The file cannot be read or written.
+pub fn without_marks(pdf: &[u8]) -> Result<Vec<u8>, ReadError> {
+    let mut doc = Document::load_mem(pdf).map_err(err)?;
+    for page_id in doc.get_pages().into_values() {
+        let Ok(page) = doc.get_object(page_id).and_then(Object::as_dict) else {
+            continue;
+        };
+        let all = annots_of(&doc, page);
+        let own: Vec<Object> = all
+            .iter()
+            .filter(|a| {
+                resolve(&doc, a)
+                    .and_then(|o| o.as_dict().ok())
+                    .and_then(|d| text(&doc, d, b"Subtype"))
+                    .is_some_and(|s| s == "Link" || s == "Widget")
+            })
+            .cloned()
+            .collect();
+        if own.len() < all.len() {
+            doc.get_object_mut(page_id)
+                .and_then(Object::as_dict_mut)
+                .map_err(err)?
+                .set("Annots", own);
+        }
+    }
+    let mut out = Vec::new();
+    doc.save_to(&mut out).map_err(err)?;
+    Ok(out)
+}
+
 /// What [`write_annotations`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WriteReport {

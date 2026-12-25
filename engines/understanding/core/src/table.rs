@@ -454,6 +454,22 @@ impl Grid {
         out.join("\n")
     }
 
+    /// Every row with its cells, for a model that reads much at once: whole rows, at most `most`
+    /// characters.
+    #[must_use]
+    pub fn told(&self, most: usize) -> String {
+        let mut out = String::new();
+        for (row, name) in self.body().iter().zip(self.row_names()) {
+            let cells: Vec<String> = row.iter().map(|c| squash(c)).collect();
+            let line = format!("{name}: {}\n", cells.join(" | "));
+            if out.chars().count() + line.chars().count() > most {
+                break;
+            }
+            out.push_str(&line);
+        }
+        out.trim_end().to_string()
+    }
+
     /// "Smallest Error: 0.31 K (GRU); largest Error: 0.87 K (LSTM)." of at least three numbers.
     fn extremes<'a>(
         &self,

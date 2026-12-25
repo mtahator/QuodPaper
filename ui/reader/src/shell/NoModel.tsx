@@ -4,7 +4,7 @@ import { Button, t } from "@quodpaper/kit";
 import type { JSX } from "solid-js";
 
 import { setSettingsOpen } from "../intel/state";
-import { type Failure, needsModel } from "./engine-call";
+import { type Failure, needsModel, saidNothing } from "./engine-call";
 
 /** `leave` closes what is shown, so that Settings is not behind it. */
 export function NoModel(props: { leave?: () => void }): JSX.Element {
@@ -19,7 +19,8 @@ export function NoModel(props: { leave?: () => void }): JSX.Element {
 }
 
 /** One wording for a failure said in words: nothing for a cancelled call. */
-export function why(f: Failure): string {
+export function why(f: Pick<Failure, "kind" | "message">): string {
   if (needsModel(f.kind)) return t("explain.no_model");
+  if (saidNothing(f.kind)) return t("explain.empty_answer");
   return f.kind === "cancelled" ? "" : f.message;
 }

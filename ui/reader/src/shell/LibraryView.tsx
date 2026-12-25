@@ -3,16 +3,17 @@
 // or by dragging, remove with Undo, and suggested sorting (design language §17.10).
 
 import type { Paper, PaperSort } from "@quodpaper/bindings";
-import { Button, EmptyState, Icon, IconButton, Segmented, openMenu, showToast, t, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { Button, EmptyState, Icon, IconButton, Segmented, dialogOpen, openMenu, showToast, t, tip, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, renderUrl } from "../host";
 
-import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, refresh, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
+import { type FolderGroup, applyFolders, collections, filter, libraryShown, papers, pathOf, project, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
-import { attachFiles, attachmentsOf, detach, notAttached, refreshAttachments, supplementPapers, supplements } from "../intel/attachments";
+import { attachFiles, attachmentsOf, detach, needAttachments, notAttached, supplementPapers, supplements } from "../intel/attachments";
+import { libraryKey } from "./library-keys";
 import { AskView } from "./AskView";
 import { BrainMark } from "./BrainMark";
 import { FolderPath, FolderTiles, FolderTree, dropOn, folderMenu, setDropOn } from "./LibraryFolders";
@@ -27,6 +28,7 @@ import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
 import { exportLibrary, setZoteroOpen, zoteroOpen } from "./library-actions";
 import { libraryUndo } from "./undo-slot";
+import { copyText } from "../text/copy";
 
 // The library map shown (design connections §17, §17.5, §18.7): kept outside the view, so going
 // to a paper and back keeps it, and remembered, so it opens again after a restart. `all` is the
@@ -67,13 +69,14 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   };
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const safe = (f: () => Promise<unknown>): void => void f().catch(props.onError);
-  const act = { safe, confirm: (m: string) => props.confirm(m) };
+  const act = { undoable: (m: string, undo: () => Promise<void>) => undoable(m, undo), safe, confirm: (m: string) => props.confirm(m) };
 
   // ---- selecting several papers ----------------------------------------------------------------
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
   let anchor: string | null = null;
   const chosen = createMemo(() => papers().filter((p) => selected().has(p.id)));
-  onMount(() => void refreshAttachments());
+  createEffect(needAttachments);
+  onMount(libraryShown);
   // An SI PDF is listed under the paper it belongs to, not on its own (plan C7).
   const listed = createMemo(() => {
     const si = supplementPapers();
@@ -137,6 +140,11 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       clear();
       undoable(list.length === 1 ? t("library.removed", { title: titleOf(list[0]) }) : t("library.removed_many", { n: list.length }), undo);
     });
+  const rename = (p: Paper, title: string): void =>
+    safe(async () => {
+      const undo = await renamePaper(p, title);
+      undoable(t("library.renamed", { title }), undo);
+    });
   const [namingFor, setNamingFor] = createSignal<string[] | null>(null);
   const moveMenu = (at: DOMRect, ids: string[]): void => folderMenu(t("library.move_to"), at, (to) => move(ids, to), { top: t("library.no_folder"), make: () => setNamingFor(ids) });
   const intoNew = (name: string): void => {
@@ -157,7 +165,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const summarise = (): void =>
     safe(async () => {
       await refreshLanguageModels();
-      if (!canExplain()) return void showToast(t("explain.no_model"), { label: t("explain.open_settings"), run: () => setSettingsOpen(true) });
+      if (!canExplain("digest")) return void showToast(t("explain.no_model"), { label: t("explain.open_settings"), run: () => setSettingsOpen(true) });
       const ids = [...selected()];
       await makeDigests({ full: false, papers: ids });
       clear();
@@ -169,7 +177,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     safe(async () => {
       const undo = await applyFolders(groups);
       clear();
-      undoable(t("sort.done", { n: groups.reduce((a, g) => a + g.papers.length, 0), folders: groups.length }), undo);
+      undoable(t(groups.length === 1 ? "sort.done_one" : "sort.done", { n: groups.reduce((a, g) => a + g.papers.length, 0), folders: groups.length }), undo);
     });
   };
 
@@ -207,18 +215,18 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
       }, 0);
     };
     const onKey = (e: KeyboardEvent): void => {
-      if (askOpen() || mapOf()) return;
       // A key can come from the window itself, which has no `closest`.
       if (e.target instanceof Element && e.target.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
-      if (e.key === "Escape" && drag()) {
+      const does = libraryKey({ key: e.key, primary: primary(e) }, { covered: askOpen() || !!mapOf() || dialogOpen(), dragging: !!drag(), chosen: selected().size });
+      if (does === "stop_drag") {
         press = null;
         setDrag(null);
         setDropOn(null);
-      } else if (e.key === "Escape" && selected().size > 0) clear();
-      else if (primary(e) && e.key.toLowerCase() === "a") {
+      } else if (does === "clear") clear();
+      else if (does === "all") {
         e.preventDefault();
         setSelected(new Set(papers().map((p) => p.id)));
-      } else if (e.key === "Delete" && selected().size > 0) {
+      } else if (does === "remove") {
         e.preventDefault();
         e.stopPropagation();
         remove(chosen());
@@ -253,7 +261,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         ...(p.external ?? [])
           .filter((e) => e.citekey)
           .slice(0, 1)
-          .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => void navigator.clipboard.writeText(e.citekey ?? "").then(() => showToast(t("cite.copied"))) })),
+          .map((e) => ({ label: t("zotero.copy_citekey", { key: e.citekey ?? "" }), icon: "copy" as const, run: () => copyText(e.citekey ?? "", t("cite.copied")) })),
         { label: t("library.rename"), icon: "pen-line", shortcut: "F2", run: () => setRenaming(p.id) },
         { label: t("library.move_to"), icon: "folder", run: () => moveMenu(at, [p.id]) },
         { label: t("supplement.attach"), icon: "file-plus", run: () => void attach(p).catch(props.onError) },
@@ -307,7 +315,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     <div class="library-view">
       <nav class="library-nav">
         <h2>{project()?.name ?? t("library.title")}</h2>
-        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={`${t("ask.title")} (Ctrl+Shift+L)`} onClick={() => (setMarksOpen(false), setMapOf(null), setAskOpen(true))}>
+        <button type="button" class="nav-item nav-ask" classList={{ active: askOpen() }} title={tip(t("ask.title"), "Ctrl+Shift+L")} onClick={() => (setMarksOpen(false), setMapOf(null), setAskOpen(true))}>
           <span class="nav-name">{t("ask.title")}</span>
           <Icon name="sparkles" size={16} />
         </button>
@@ -440,7 +448,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                           </button>
                         }
                       >
-                        <RenameField paper={p} onDone={() => setRenaming(null)} onError={props.onError} />
+                        <RenameField paper={p} onDone={() => setRenaming(null)} onName={(name) => rename(p, name)} />
                       </Show>
                       <BrainMark paper={p} onOpen={setSummaryOf} />
                       <div class="paper-meta">
@@ -455,6 +463,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                         >
                           <input
                             class="ep-input"
+                            aria-label={t("library.edit_tags")}
                             value={(p.tags ?? []).join(", ")}
                             placeholder={t("library.edit_tags")}
                             ref={(el) => queueMicrotask(() => el.focus())}
@@ -462,7 +471,10 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                               if (e.key === "Enter") {
                                 const v = e.currentTarget.value;
                                 setEditingTags(null);
-                                safe(() => setPaperTags(p.id, v));
+                                safe(async () => {
+                                  const undo = await setPaperTags(p, v);
+                                  if (undo) undoable(t("library.tagged"), undo);
+                                });
                               }
                               if (e.key === "Escape") setEditingTags(null);
                             }}
@@ -510,7 +522,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
                           </span>
                         }
                       >
-                        <RenameField paper={p} onDone={() => setRenaming(null)} onError={props.onError} />
+                        <RenameField paper={p} onDone={() => setRenaming(null)} onName={(name) => rename(p, name)} />
                       </Show>
                       <span class="muted small cover-authors">{(p.authors ?? []).slice(0, 3).join(", ") || (p.pages ? t("library.pages", { n: p.pages }) : "")}</span>
                     </div>
@@ -533,7 +545,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         <Prompt message={t("library.new_folder")} placeholder={t("library.folder_name")} action={t("library.make_and_move")} onAnswer={(name) => (name ? intoNew(name) : setNamingFor(null))} />
       </Show>
       <Show when={zoteroOpen()}>
-        <ZoteroSheet onClose={() => setZoteroOpen(false)} onImported={() => void refresh().catch(props.onError)} />
+        <ZoteroSheet onClose={() => setZoteroOpen(false)} />
       </Show>
       <Show when={projectOf()} keyed>
         {(ids) => <ProjectSheet papers={ids} onClose={() => setProjectOf(null)} onError={props.onError} />}
@@ -565,13 +577,13 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
 }
 
 /** Rename in place: Enter saves, Escape cancels (design language §17.10). */
-function RenameField(props: { paper: Paper; onDone: () => void; onError: (e: unknown) => void }): JSX.Element {
+function RenameField(props: { paper: Paper; onDone: () => void; onName: (name: string) => void }): JSX.Element {
   let done = false;
   const save = (v: string): void => {
     if (done) return;
     done = true;
     props.onDone();
-    if (v.trim() && v.trim() !== (props.paper.title ?? props.paper.original_name)) void renamePaper(props.paper.id, v).catch(props.onError);
+    if (v.trim() && v.trim() !== (props.paper.title ?? props.paper.original_name)) props.onName(v.trim());
   };
   return (
     <input

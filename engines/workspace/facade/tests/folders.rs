@@ -314,6 +314,17 @@ async fn chats_and_references_are_kept_with_the_library() {
     assert_eq!(outlines[0]["paper"], json!(p[1]));
     assert_eq!(outlines[0]["data"]["hash"], json!("h"));
     l.ok(
+        "workspace.save_matrix",
+        json!({ "paper": p[1], "data": { "file": "h", "cells": [] } }),
+    )
+    .await;
+    let cells = l.ok("workspace.get_matrices", json!({})).await;
+    assert_eq!(cells[0]["paper"], json!(p[1]));
+    let none = l
+        .ok("workspace.get_matrices", json!({ "papers": [p[0]] }))
+        .await;
+    assert_eq!(none, json!([]));
+    l.ok(
         "workspace.save_meanings",
         json!({ "paper": p[1], "data": { "MPC": "multi-party computation" } }),
     )
@@ -415,4 +426,63 @@ async fn provenance_is_kept_listed_newest_first_corrected_and_forgotten() {
     l.bus.call(env).await.unwrap();
     let left = l.ok("workspace.provenance", json!({})).await;
     assert_eq!(left.as_array().unwrap().len(), 1);
+}
+
+/// What the folder events said since the last look: the folders and the papers.
+async fn said(sub: &mut ep_bus::Subscription) -> Vec<(usize, Vec<String>)> {
+    let mut out = vec![];
+    let wait = std::time::Duration::from_millis(50);
+    while let Ok(ep_bus::Recv::Event(e)) = tokio::time::timeout(wait, sub.recv()).await {
+        let papers: Vec<String> = serde_json::from_value(e.data["papers"].clone()).unwrap();
+        out.push((e.data["collections"].as_array().unwrap().len(), papers));
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_change_of_folders_is_said_with_its_papers() {
+    let (l, p) = lib(3).await;
+    let mut sub = l.bus.events().subscribe("workspace.folders_changed");
+    let top = l.folder("Energy", None).await;
+    let inside = l.folder("Wind", Some(&top)).await;
+    assert_eq!(said(&mut sub).await, [(1, vec![]), (1, vec![])]);
+
+    l.ok(
+        "workspace.add_to_collection",
+        json!({ "collection": inside, "papers": [p[0]] }),
+    )
+    .await;
+    assert_eq!(said(&mut sub).await, [(1, vec![p[0].clone()])]);
+
+    let done = l
+        .ok(
+            "workspace.apply_folders",
+            json!({ "groups": [{ "papers": [p[1]], "new": { "name": "Sun", "parent": null } }] }),
+        )
+        .await;
+    l.ok("workspace.undo_folders", done).await;
+    let both = said(&mut sub).await;
+    assert_eq!(both, [(1, vec![p[1].clone()]), (1, vec![p[1].clone()])]);
+
+    // A paper that comes back is in its folders again.
+    l.ok("workspace.remove_papers", json!({ "ids": [p[0]] }))
+        .await;
+    l.ok("workspace.restore_papers", json!({ "ids": [p[0]] }))
+        .await;
+    assert_eq!(said(&mut sub).await, [(0, vec![p[0].clone()])]);
+
+    // The papers of the folders inside a deleted one are in none now.
+    let e = l
+        .bus
+        .call(Envelope::new(
+            "workspace.delete_collection",
+            json!({ "id": top }),
+        ))
+        .await;
+    if let Err(CommandError::NeedsApproval { rule, .. }) = e {
+        let mut again = Envelope::new("workspace.delete_collection", json!({ "id": top }));
+        again.approved.insert(rule);
+        l.bus.call(again).await.unwrap();
+    }
+    assert_eq!(said(&mut sub).await, [(1, vec![p[0].clone()])]);
 }

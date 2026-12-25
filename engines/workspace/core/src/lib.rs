@@ -232,6 +232,13 @@ pub const MIGRATIONS: &[(u32, &str, &str)] = &[
         PRIMARY KEY (paper, hash)
     );",
     ),
+    (
+        11,
+        "year and journal of a paper, and when it was looked up",
+        "ALTER TABLE paper ADD COLUMN year INTEGER;
+    ALTER TABLE paper ADD COLUMN venue TEXT;
+    ALTER TABLE paper ADD COLUMN looked_up_ms INTEGER;",
+    ),
 ];
 
 /// Seconds counted from one `record_reading` report at most (the UI reports every few seconds;

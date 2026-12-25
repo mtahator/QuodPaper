@@ -9,7 +9,8 @@ pub mod parse;
 mod sources;
 
 pub use client::{
-    CACHE_FOR, Fetch, OnEntry, REST, Recorded, Reply, Scholar, TIMEOUT, TRIES, spacing,
+    CACHE_FOR, Fetch, OnEntry, REST, Recorded, Reply, Scholar, TIMEOUT, TRIES, asks_to_wait,
+    spacing,
 };
 pub use http::{CLIENT_NAME, Http};
 pub use sources::{Lookup, base, url};

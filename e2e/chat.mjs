@@ -7,12 +7,14 @@
 // chat over all open papers keeps both.
 // The composer (§17.18): Enter sends and Ctrl+Enter adds a line, swapped by Settings → Send with; it
 // grows with its text; Web turns on (allowing the network) and off.
+// The whole library is asked after a paper was removed: it answers from the papers that are left.
 // With a model (EP_LLM_DIR names a folder with a known GGUF): the answer streams, cites page 2 with a
 // chip, and Stop ends an answer that is kept as stopped; with Web on, the answer is formatted and
 // cites the web in its own colour. Scholarly sources and Wikipedia are recorded replies throughout.
 
 import { join } from "node:path";
 
+import { madeOf, standInModel } from "./lib/model.mjs";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("chat", async (t) => {
@@ -177,6 +179,44 @@ await suite("chat", async (t) => {
       check("answer_mode_switch_apart_from_web_and_kept", startMode?.join() === "true,false,false" && !!understood && webStill === "false" && facts === true, { startMode, understood, webStill });
     } finally {
       await s.close();
+    }
+  }
+
+  // ---- the whole library, after a paper was removed --------------------------------------------
+  {
+    process.env.EP_KEYSTORE = "memory";
+    const model = await standInModel({ answer: ({ schema }) => (schema ? JSON.stringify(madeOf(schema)) : "The controller is learned from data of real systems [1].") });
+    let s;
+    try {
+      s = await open("chat-removed", [other, paper]);
+      await model.use(s);
+      const { papers } = await assistant(s, 2);
+      const here = await s.call("workspace.list_papers", {});
+      const removed = here.find((p) => /2311\.07440/.test(p.original_name ?? ""));
+      // Removed by its menu in the Library, as a person does it.
+      await click(s, '.topbar [aria-label^="Library"]');
+      await click(s, '.library-tools [aria-label="List"]');
+      const row = `[...document.querySelectorAll(".paper-item")].find((r) => r.textContent.includes(${JSON.stringify((removed.title ?? removed.original_name).slice(0, 30))}))`;
+      await s.until(`${row} ? true : null`, 8000);
+      await s.js(`${row}.querySelector('[aria-label="More for this paper"]').click()`);
+      await click(s, ".ep-menu-item", "Remove from library");
+      const left = await s.until(`document.querySelectorAll(".paper-item").length === 1 ? true : null`, 8000);
+      await s.js(`document.querySelector(".paper-item .paper-open").click()`);
+      await s.until(`document.querySelector(".pane.focused img.page-canvas") ? true : null`, 20000);
+      if (!(await s.js(`!!document.querySelector(".chat-panel .chat-ask textarea")`))) await s.key("a", { ctrl: true, shift: true });
+      await s.until(`document.querySelector(".chat-panel .chat-ask textarea") ? true : null`, 5000);
+      await click(s, ".chat-head .chat-scope");
+      await click(s, '.chat-about [role="menuitemradio"]', "The whole library");
+      await ask(s, QUESTION);
+      const turn = await lastTurn(s, 30000);
+      const error = await s.js(`document.querySelector(".chat-panel .error, .ep-banner")?.textContent ?? null`);
+      const chat = (await s.call("knowledge.chats", { scope: null }))?.[0];
+      const cited = (await s.call("knowledge.chat", { id: chat?.id }))?.turns.at(-1)?.cites.map((c) => c.paper) ?? [];
+      await s.shot("chat-after-a-removal.png");
+      check("asking_the_library_after_removing_a_paper", papers?.length === 2 && !!left && !!turn && turn.text.length > 20 && turn.chips.length > 0 && cited.length > 0 && !cited.includes(removed.id) && !error, { left, turn, cited: cited.length, error });
+    } finally {
+      await s?.close();
+      model.close();
     }
   }
 

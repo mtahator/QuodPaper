@@ -41,6 +41,18 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Output of `inference.at_once`.",
     "properties": {
+      "context": {
+        "default": 0,
+        "description": "How many tokens the model that answers reads: what it is given and what it writes. As its\nserver says, else a careful guess.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "model": {
+        "default": "",
+        "description": "The model that would answer now, as `LlmResponse.model` names it; empty when there is none.",
+        "type": "string"
+      },
       "most": {
         "description": "One on this computer, where answers take turns; many on a server elsewhere.",
         "format": "uint32",

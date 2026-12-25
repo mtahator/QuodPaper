@@ -31,6 +31,11 @@ const AROUND: usize = 600;
 /// Words inside a figure, and the cells of a table, as the model sees them.
 const WORDS: usize = 300;
 const CELLS: usize = 2500;
+/// A model that reads this many tokens at once is given every cell of a table: a small one mixes
+/// them up, and has what is smallest and largest worked out by code instead.
+const READS_CELLS: u32 = 16_000;
+/// Words inside a table whose cells could not be read.
+const TABLE_WORDS: usize = 2500;
 /// Most abbreviations looked up.
 const ABBREVIATIONS: usize = 12;
 /// The longest paragraph.
@@ -313,11 +318,21 @@ impl Understanding {
             }
             ExplainedKind::Table => {
                 Self::caption(&page, t, &mut known);
-                if let Some(o) = t.reference()
-                    && let Ok(table) = self.table(cx, &i.file, &o).await
-                {
-                    let g = tables::grid(&table);
-                    if g.cells.len() > 1 {
+                // The same reading as "Open as table".
+                let read = match t.reference() {
+                    Some(o) => self.table(cx, &i.file, &o).await,
+                    None => Err(CommandError::failed(
+                        errors::NOT_A_TABLE,
+                        "no table is here",
+                    )),
+                };
+                match read.map(|table| tables::grid(&table)) {
+                    Ok(g) if g.cells.len() > 1 => {
+                        let mut told = head(&g.outline(), CELLS).to_string();
+                        if self.model.context(cx, "explain.table").await >= READS_CELLS {
+                            told = format!("{told}\nCells, row by row:\n{}", g.told(CELLS));
+                        }
+                        tracing::info!(rows = g.cells.len(), "a table is explained from its cells");
                         known.table = CellTable::new(
                             t.label().as_deref().unwrap_or("Table"),
                             t.object
@@ -328,10 +343,16 @@ impl Understanding {
                             g.header_rows,
                         )
                         .map(|c| (c, known.data.len()));
+                        known.add(Basis::Cells, "The table", &format!("\n{told}"));
+                    }
+                    read => {
+                        let why = read.err().map(|e| e.to_string());
+                        tracing::info!(?why, "a table without cells is explained from its words");
+                        let words = inside(&page, &t.rect);
                         known.add(
-                            Basis::Cells,
-                            "The table",
-                            &format!("\n{}", head(&g.outline(), CELLS)),
+                            Basis::Words,
+                            "The words printed in the table (its rows and columns could not be told apart)",
+                            head(&words, TABLE_WORDS),
                         );
                     }
                 }
@@ -492,49 +513,66 @@ impl Understanding {
             self.publish(cx, id, "checking", &out.text);
         }
         let checking = Instant::now();
-        let (status, corrected) = self
-            .check(
-                cx,
-                &format!("explain.{name}.check"),
-                level.told(words.object_check()),
-                format!("Explanation of {what}: {}", out.text),
-                data.clone(),
-                level.check,
-            )
-            .await?;
-        out.status = status;
-        let before = out.text.clone();
-        match corrected {
-            // A single remark is no new explanation.
-            Some(c) if 2 * ep_text::sentences(&c).len() < ep_text::sentences(&out.text).len() => {
-                out.status = ExplainStatus::Unchecked;
-            }
-            Some(c) => out.text = c,
-            None => {}
-        }
-        // What it says of the cells is checked by code: corrected once, else taken out.
-        let mut refuted = 0;
-        if let Some((table, at)) = &known.table {
+        let checked = format!("explain.{name}.check");
+        let check = self.check(
+            cx,
+            &checked,
+            level.told(words.object_check()),
+            format!("Explanation of {what}: {}", out.text),
+            data.clone(),
+            level.check,
+        );
+        // What it says of the cells is checked by code: corrected once, else taken out. The
+        // reader waits for one of the two answers, not for one after the other.
+        let around = known.table.as_ref().map(|(_, at)| known.around(*at));
+        let cells = known.table.as_ref().map(|(t, _)| t).zip(around.as_deref());
+        let correct = async {
+            let Some((table, around)) = cells else {
+                return Ok(None);
+            };
             let ask = Ask::new(
                 format!("explain.{name}"),
                 level.told(words.object_draft(t.kind)),
                 question.clone(),
             )
             .data(data.clone())
-            .tokens(level.draft);
-            let (text, left) = self
-                .agrees_with_the_cells(cx, ask, &out.text, table, &known.around(*at))
-                .await?;
-            if text != out.text {
-                out.text = text;
-                out.status = match out.status {
-                    ExplainStatus::Checked => ExplainStatus::Corrected,
-                    s => s,
-                };
+            .tokens(level.draft)
+            // Code reads the cells of what comes back.
+            .quick(true);
+            self.agrees_with_the_cells(cx, ask, &out.text, table, around)
+                .await
+                .map(Some)
+        };
+        let ((status, corrected), agreed) = tokio::try_join!(check, correct)?;
+        out.status = status;
+        let before = out.text.clone();
+        // A single remark is no new explanation.
+        let corrected = match corrected {
+            Some(c) if 2 * ep_text::sentences(&c).len() < ep_text::sentences(&before).len() => {
+                out.status = ExplainStatus::Unchecked;
+                None
             }
-            refuted = left;
-            out.left_out = left;
+            c => c,
+        };
+        let (text, refuted) = match (corrected, cells) {
+            // The model's own correction is held to the cells as well.
+            (Some(c), Some((table, around))) => {
+                let source = |_: &[u32]| (around.to_string(), vec![table]);
+                match faults(&c, &source) {
+                    wrong if wrong.is_empty() => (c, 0),
+                    wrong => without(&c, &wrong),
+                }
+            }
+            (Some(c), None) => (c, 0),
+            (None, _) => agreed.unwrap_or_else(|| (before.clone(), 0)),
+        };
+        if text != before {
+            out.text = text;
+            if out.status == ExplainStatus::Checked {
+                out.status = ExplainStatus::Corrected;
+            }
         }
+        out.left_out = refuted;
         let (kept, left, changed) = abbreviations::faithful(&out.text, &stand_for);
         let (kept, unknown) = numbers::supported(&kept, &[&data, &question]);
         if changed || unknown > 0 {

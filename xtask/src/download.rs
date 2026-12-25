@@ -57,9 +57,10 @@ fn download(url: &str, to: &Path) -> anyhow::Result<()> {
             "--proto",
             "=https",
         ])
+        // Waits 1, 2, 4… s: about a minute in all, for a server that says it is busy (503).
         .args([
             "--retry",
-            "3",
+            "6",
             "--user-agent",
             "quodpaper-xtask",
             "--output",

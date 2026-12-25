@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     Links,
     /// Fields of reference entries.
     References,
+    /// What a model has looked at, corrected or not.
+    Checked,
 }
 
 impl Kind {
@@ -32,6 +34,7 @@ impl Kind {
         match self {
             Self::Links => "link_overrides",
             Self::References => "reference_fixes",
+            Self::Checked => "links_checked",
         }
     }
 }

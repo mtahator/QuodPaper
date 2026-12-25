@@ -9,6 +9,6 @@ pub mod names;
 pub mod notes;
 pub mod styles;
 
-pub use details::{complete, of_paper};
+pub use details::{complete, known, missing, of_paper};
 pub use export::export;
 pub use styles::cite;

@@ -148,11 +148,6 @@ pub trait ShellOpen: Send + Sync {
     /// # Errors
     /// Another scheme, or the shell refused.
     fn open_url(&self, url: &str) -> Result<()>;
-    /// Print a file with its usual app (the system print dialog or default printer).
-    ///
-    /// # Errors
-    /// The file is missing or the shell refused.
-    fn print(&self, path: &Path) -> Result<()>;
 }
 
 /// Whether a link may be handed to the shell: `http`, `https` or `mailto` only.
@@ -222,6 +217,11 @@ pub trait Machine: Send + Sync {
     fn low_on_power(&self) -> Option<bool>;
     /// Memory of the computer (RAM), in bytes.
     fn memory(&self) -> Option<u64> {
+        None
+    }
+    /// Memory of the computer that other programs leave, in bytes, where the graphics have none of
+    /// their own (a Mac): there it, not the graphics card, says how large a model may be.
+    fn memory_free(&self) -> Option<u64> {
         None
     }
 }

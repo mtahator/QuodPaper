@@ -264,8 +264,8 @@ Rules:
 - Motion explains a change of place (a panel opening, a card appearing next to its mark); it never decorates.
 - Durations: 120 ms for small things (hover, press, tooltips after a 500 ms delay), 180 ms for panels and cards, never above 240 ms. Easing: `cubic-bezier(0.2, 0, 0, 1)` in, linear for progress.
 - **Motion follows the hand** (amended 2026-11-15, founder request; review R8):
-  - pages that are still loading show a preview that blurs **only along the scroll direction**, and **only while the reader flies through several pages** (fast scrolling, more than about a page per 0.4 s, over more than a page). Small or slow movements never blur: the reader must be able to read what moves. At rest nothing blurs (amended 2026-11-15 after founder feedback);
-  - a sharp page fades in over its preview;
+  - a page that is still being drawn shows a small picture of itself, already in the colours of the paper. Nothing is blurred, at any speed (changed 2026-12-25 after founder feedback; before, previews blurred in fast flight);
+  - the sharp page takes the place of the small one at once, without a fade;
   - a jump within about two screens glides; longer jumps are instant;
   - a zoom gesture scales what is shown at once, and the pages are redrawn sharp when the gesture ends.
 - No page-turn effects, no bounces.
@@ -513,23 +513,32 @@ Every app works fully on touch laptops and with precision touchpads, not only wi
 - **Pens and touch:** drawing tools, highlighting, selection and the region tool use pointer events, so mouse, pen and touch behave the same; palm and second fingers do not draw.
 - **Tests:** end-to-end checks use real gestures (DevTools `Input.synthesizePinchGesture` for touchpad and touch, `Input.dispatchTouchEvent` for taps and drags) as well as the mouse.
 
-### 17.9 Printing (revised 2026-11-18)
-**Printing prints the paper, never the window, and works on every machine.** Ctrl+P and Print open the Reader's **print sheet**, then the **standard Windows print dialog** (printer, copies, paper, both sides):
+### 17.9 Printing (revised 2026-12-24)
+**Printing prints the paper, never the window, and works on every machine.** Ctrl+P (⌘P) and Print open the Reader's **print sheet**, then the **print dialog of the system** (printer, copies, paper, both sides):
 - **Pages:** all, the current page, or a range ("1-5, 8, 11-13").
 - **Annotations:** included or not (on by default when the paper has some).
-- **Drawing:** the chosen pages are drawn sharp (about 200 dpi), at the page's own size and orientation, with progress and Cancel in the sheet. The print dialog then shows exactly those pages.
+- **The PDF itself is printed**, never pictures of its pages: `document.print_copy` makes a PDF of the chosen pages, with the annotations as they are now or with none, in well under a second. The paper and its "changes not in PDF" stay as they are.
+- **The dialog shows the pages** where the system has a preview, at once, with the right number of sheets.
 - **Ctrl+P is the Reader's:** the browser's own print of the interface is never reachable.
 
-**Why not the system's "print this file" command** (tried 2026-11-15, failed for the founder): that command asks the default PDF app to print. After installing, the default PDF app is the Reader itself, which registers no print command, so Windows reports an error. On a machine without a PDF app it fails too. The Reader therefore prints its own drawings through the standard dialog and depends on no other app.
+| System | Dialog | How |
+|---|---|---|
+| Windows | the web view's print dialog, with preview; its own link opens the system's dialog | a window over the main one holds the PDF; it goes away with the dialog |
+| macOS | the system's print sheet, with preview | PDFKit |
+| Linux | the desktop's (GTK) dialog; it has no pages of its own, and a Preview button opens the PDF in the usual app | the PDF goes to the printer as it is |
 
-**Checked by:** an end-to-end test prints to PDF through the same path (DevTools `Page.printToPDF`). The result must have exactly the chosen pages, in order, each at its page's size, with the annotations when asked.
+**What was tried and failed:**
+- The system's "print this file" command (2026-11-15): it asks the default PDF app, which after installing is the Reader itself; without a PDF app it fails too.
+- Pages drawn as pictures into a print-only layer of the window (2026-11-18 to 2026-12-24): a fifth of a second for each page before the dialog came, a preview that took many seconds more, sheets left empty where a picture was not loaded yet or was taller than the paper.
+
+**Checked by:** an end-to-end test on Windows opens the real dialog, reads how many sheets it would print, and cancels; on macOS the sheet is opened and photographed; on Linux the dialog prints to a file, which must be the PDF.
 
 **Later (documented, not built — waiting for the founder's go):**
 - **Print a selection or an object:** a figure, table or equation (from its popover), or the selected region only.
 - **Notes and comments:** print the paper with a comments list at the end (each comment with its page and quote), or the paper notebook on its own.
 - **Layout:** pages per sheet (2, 4), booklet, fit to paper or actual size, margins for binding.
 - **Reading aids:** grayscale or "ink saver" (paper colour kept white, dark themes not printed), a header or footer with the citation and page number, line numbers.
-- **Export instead of printing:** save the chosen pages, with or without annotations, as a new PDF (shares the drawing path).
+- **Export instead of printing:** save the chosen pages, with or without annotations, as a new PDF (`document.print_copy` makes it).
 - **Remembered choices:** the last pages, annotations and layout per paper.
 
 ### 17.10 The library (added 2026-11-15)
@@ -743,6 +752,6 @@ Copy into the review of any UI change.
 - [ ] AI (if any): on request, marked with `sparkles`, evidence chips, Stop, short by default.
 - [ ] Answers within 100 ms; results stream; budgets of §17.3 met on the large book while preparation runs.
 - [ ] Transient UI closes on scroll, pointer leave and Esc; splits resizable.
-- [ ] Print prints the paper through the print sheet and the standard dialog, checked by printing to PDF (§17.9); library actions undoable (§17.10).
+- [ ] Print prints the paper through the print sheet and the system's dialog, checked with the real dialog (§17.9); library actions undoable (§17.10).
 - [ ] Works with touch and touchpad (§17.8): pinch zooms the page, taps replace hover, targets large enough on coarse pointers.
 - [ ] End-to-end check added or updated, with **real input** (mouse, wheel, keys, pinch, touch) where the user would use them.

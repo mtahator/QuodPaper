@@ -19,6 +19,9 @@ export function failureOf(e: unknown): Failure {
 
 export const needsModel = (kind: string): boolean => kind === "no_model" || kind === "no_runtime";
 
+/** The model was asked, twice, and wrote nothing. */
+export const saidNothing = (kind: string): boolean => kind === "empty_answer";
+
 export type Outcome<T> = { ok: true; value: T } | { ok: false; failure: Failure };
 
 export interface EngineCall<P> {

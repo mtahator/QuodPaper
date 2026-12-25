@@ -25,3 +25,12 @@ T1 is built, tested and shipped on Windows 10/11 x64 only. The twelve rules of Â
 - Stage 6 (Phase 3 Part A) is mostly new adapters, packaging and CI.
 - A small, permanent CI cost for the Linux and macOS check jobs.
 - Toolchain on this PC: Rust 1.99.1 (MSVC) and Visual Studio 2022 Build Tools (C++ workload), chosen over Build Tools 2026 for the widest crate and Tauri support.
+
+## Addition, 2026-12-24 (three systems, developed together)
+Linux followed with 0.1.0 and macOS with 0.2.0, so "Windows first" is over: every change is built, tested and released on Windows, Linux and macOS together.
+
+- **One place for each system, with the same names in each:** `foundation/os-windows`, `os-linux`, `os-macos` (adapters); `system/{windows,linux,macos}.rs` in a host that has to choose between them; `tauri.{windows,linux,macos}.conf.json` with a folder of the same name for the package. `foundation/os-unix` holds only what Linux and macOS truly share, and `tauri.conf.json` only what all three do.
+- **Rule 1 now covers the hosts too:** `cargo xtask arch-check` accepts code for one system in `engines/*/adapters/`, `foundation/os-*` and a host's `system` module, nowhere else.
+- **A port that one system cannot serve says so** (`OsError::Unsupported`, `None`); it is not left out.
+- **CI is full on each system:** lint, all tests with the real libraries, the package, the installed app and the first end-to-end suites. The macOS job also runs a local model.
+- macOS: Apple Silicon, 14 or later (`docs/design/macos-2026-12-24.md`).

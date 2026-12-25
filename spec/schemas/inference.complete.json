@@ -127,6 +127,11 @@
           "null"
         ]
       },
+      "quick": {
+        "default": false,
+        "description": "A short answer that is wanted at once: a model that thinks first is asked not to.",
+        "type": "boolean"
+      },
       "schema": {
         "description": "JSON Schema the answer must follow."
       },

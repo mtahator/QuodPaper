@@ -30,6 +30,13 @@
             "description": "Present and verified.",
             "type": "boolean"
           },
+          "problem": {
+            "description": "Why the model is present and cannot be used, known once it was needed (a damaged file).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "purpose": {
             "description": "What it does.",
             "type": "string"

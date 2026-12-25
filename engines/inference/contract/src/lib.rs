@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.15.0";
 
 /// Command names.
 pub mod commands {
@@ -64,6 +64,8 @@ pub mod events {
     pub const MODEL_LOADED: &str = "model.loaded";
     /// Another model than the first choice is used: `{ wanted, used, reason }`.
     pub const MODEL_FALLBACK: &str = "model.fallback";
+    /// The state of the runtime changed: the new `Status`.
+    pub const STATUS_CHANGED: &str = "inference.status_changed";
     /// The runtime stopped: `{ model }`.
     pub const MODEL_UNLOADED: &str = "model.unloaded";
     /// A request left this computer, or tried to: `{ purpose, name, url, status, ms }`. Published by
@@ -95,6 +97,8 @@ pub mod errors {
     pub const RUNTIME_FAILED: &str = "runtime_failed";
     /// The answer did not meet the schema after one retry.
     pub const BAD_OUTPUT: &str = "bad_output";
+    /// The model wrote nothing, also when it was asked again.
+    pub const EMPTY_ANSWER: &str = "empty_answer";
     /// Pictures are only looked at with consent.
     pub const CONSENT_NEEDED: &str = "consent_needed";
     /// No model that looks at pictures was found.
@@ -218,6 +222,9 @@ pub struct LlmRequest {
     /// Nobody is waiting: what a person asked goes first.
     #[serde(default)]
     pub background: bool,
+    /// A short answer that is wanted at once: a model that thinks first is asked not to.
+    #[serde(default)]
+    pub quick: bool,
     /// Stream the answer as events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
@@ -236,6 +243,7 @@ impl LlmRequest {
             sensitivity: Sensitivity::LocalOnly,
             limits: Limits::default(),
             background: false,
+            quick: false,
             stream: None,
         }
     }
@@ -473,6 +481,9 @@ pub struct ModelCheck {
     /// How long the answer took.
     #[serde(default)]
     pub ms: u32,
+    /// How many tokens it reads, when its server says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<u32>,
 }
 
 /// Input of `inference.at_once`.
@@ -487,11 +498,18 @@ pub struct AtOnceRequest {
 }
 
 /// Output of `inference.at_once`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "LlmAtOnce")]
 pub struct AtOnce {
     /// One on this computer, where answers take turns; many on a server elsewhere.
     pub most: u32,
+    /// How many tokens the model that answers reads: what it is given and what it writes. As its
+    /// server says, else a careful guess.
+    #[serde(default)]
+    pub context: u32,
+    /// The model that would answer now, as `LlmResponse.model` names it; empty when there is none.
+    #[serde(default)]
+    pub model: String,
 }
 
 /// Input of `inference.check_server_model`.
@@ -571,6 +589,8 @@ pub enum Backend {
     Cuda,
     /// Any GPU with Vulkan.
     Vulkan,
+    /// Apple's graphics, which share the computer's memory.
+    Metal,
     /// The processor.
     Cpu,
     /// No build found.

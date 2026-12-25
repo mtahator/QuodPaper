@@ -3,12 +3,36 @@
 
 use ep_text::numbers::numbers;
 
+/// The digits of Persian and Arabic as those of English, with their marks: `۰٫۵` is `0.5`,
+/// `۱۲٬۳۴۵` is `12,345` and `۴۰٪` is `40%`. A model leaves some of them as they were.
+#[must_use]
+pub fn latin_digits(text: &str) -> String {
+    let digit = |c: char| match c {
+        '\u{6f0}'..='\u{6f9}' => char::from_digit(c as u32 - 0x6f0, 10),
+        '\u{660}'..='\u{669}' => char::from_digit(c as u32 - 0x660, 10),
+        _ => None,
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let is_digit = |c: Option<&char>| c.is_some_and(|c| c.is_ascii_digit() || digit(*c).is_some());
+    let mut out = String::with_capacity(text.len());
+    for (i, c) in chars.iter().enumerate() {
+        let between = i > 0 && is_digit(chars.get(i - 1)) && is_digit(chars.get(i + 1));
+        out.push(match c {
+            '\u{66b}' if between => '.',
+            '\u{66c}' if between => ',',
+            '\u{66a}' => '%',
+            c => digit(*c).unwrap_or(*c),
+        });
+    }
+    out
+}
+
 /// Numbers of the passage that its translation lost.
 #[must_use]
 pub fn numbers_lost(source: &str, translation: &str) -> Vec<String> {
-    let mut have = numbers(translation);
+    let mut have = numbers(&latin_digits(translation));
     let mut lost = vec![];
-    for n in numbers(source) {
+    for n in numbers(&latin_digits(source)) {
         if let Some(i) = have.iter().position(|h| *h == n) {
             have.remove(i);
         } else {

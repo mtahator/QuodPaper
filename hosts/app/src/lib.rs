@@ -13,6 +13,8 @@
 //! ```
 #![deny(missing_docs)]
 
+pub mod system;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -53,43 +55,14 @@ impl BlobAccess for WorkspaceBlobs {
 pub fn app_dirs() -> anyhow::Result<Arc<dyn AppDirs>> {
     match std::env::var_os("EP_DATA_DIR") {
         Some(root) => Ok(Arc::new(ep_os::RootDirs(PathBuf::from(root)))),
-        None => os_dirs(),
+        None => system::dirs(),
     }
-}
-
-#[cfg(windows)]
-fn os_dirs() -> anyhow::Result<Arc<dyn AppDirs>> {
-    Ok(Arc::new(ep_os_windows::WinDirs::new(ep_config::STORAGE)?))
-}
-
-#[cfg(unix)]
-fn os_dirs() -> anyhow::Result<Arc<dyn AppDirs>> {
-    Ok(Arc::new(ep_os_unix::XdgDirs::new(ep_config::STORAGE)?))
 }
 
 /// Where downloaded models live: `EP_MODELS_DIR`, or `models` in the app's data folder.
 #[must_use]
 pub fn models_dir(dirs: &dyn AppDirs) -> PathBuf {
     std::env::var_os("EP_MODELS_DIR").map_or_else(|| dirs.data().join("models"), PathBuf::from)
-}
-
-/// Starts helper processes tied to this program's lifetime (ADR-009).
-#[cfg(windows)]
-fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os_windows::JobSpawner::new()?))
-}
-
-#[cfg(unix)]
-#[allow(clippy::unnecessary_wraps)] // same signature on every system
-fn spawner() -> anyhow::Result<Arc<dyn ep_os::ProcessSpawner>> {
-    Ok(Arc::new(ep_os_unix::GroupSpawner::new()))
-}
-
-fn machine() -> Arc<dyn ep_os::Machine> {
-    #[cfg(windows)]
-    return Arc::new(ep_os_windows::WinMachine);
-    #[cfg(unix)]
-    return Arc::new(ep_os_unix::UnixMachine);
 }
 
 /// No scholarly source is reached: for programs that never go to the network.
@@ -166,7 +139,8 @@ impl Builder {
         self
     }
 
-    /// Load the page models (text recognition, layout, formulas) that are there.
+    /// Use the page models (text recognition, layout, formulas) that are there. Each is loaded when
+    /// a page first needs it: nothing waits for them at the start.
     #[must_use]
     pub fn page_models(mut self) -> Self {
         self.page_models = true;
@@ -245,17 +219,15 @@ impl Builder {
             document.set_author(name);
         }
         document.register(&bus)?;
-        if self.page_models
-            && let Err(e) = document.load_page_models(&model_dirs)
-        {
-            tracing::warn!(%e, "page models could not be loaded");
+        if self.page_models {
+            document.use_page_models(&model_dirs);
         }
 
         let inference = if self.library_only {
             None
         } else {
             let inference = language_models(self.models, dirs.as_ref(), &models_dir)?;
-            inference.use_machine(machine());
+            inference.use_machine(system::machine());
             let shown = document.clone();
             inference.use_pictures(Arc::new(move |h| shown.render_path(h)));
             inference.register(&bus)?;
@@ -263,7 +235,7 @@ impl Builder {
         };
 
         let knowledge = Knowledge::new();
-        knowledge.use_machine(machine());
+        knowledge.use_machine(system::machine());
         knowledge.use_scholar(
             self.scholar.unwrap_or_else(|| Arc::new(Offline)),
             Some(dirs.config().join("knowledge.json")),
@@ -275,6 +247,7 @@ impl Builder {
             ep_understanding::Understanding::new().register(&bus)?;
             // Knowledge packs live in the app's data folder, shared by all projects.
             let c = ep_connections::Connections::for_projects(dirs.data().join("packs"));
+            c.use_machine(system::machine());
             c.register(&bus)?;
             connections = Some(c);
             // Tools over papers, above the other engines (docs/design/harness-2026-12-22.md).
@@ -311,7 +284,7 @@ fn language_models(
         Models::Environment => Inference::new(
             from_env.into_iter().collect(),
             ep_inference::runtime_dirs(),
-            spawner()?,
+            system::spawner()?,
             None,
             None,
         ),
@@ -322,7 +295,7 @@ fn language_models(
                     .chain([models_dir.join("llm")])
                     .collect(),
                 ep_inference::runtime_dirs(),
-                spawner()?,
+                system::spawner()?,
                 Some(dirs.logs().join("llama-server.log")),
                 Some(models_dir.join("llm.json")),
             );
@@ -331,17 +304,12 @@ fn language_models(
                     tracing::warn!(%e, "a model folder could not be taken over");
                 }
             }
-            // Servers' keys live in Windows Credential Manager or the Linux desktop's keyring;
+            // Servers' keys live in the system's own store (Credential Manager, keyring, Keychain);
             // tests keep them in memory instead.
             if std::env::var("EP_KEYSTORE").as_deref() == Ok("memory") {
                 inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
             } else {
-                #[cfg(windows)]
-                inference.use_keys(Arc::new(ep_os_windows::CredentialStore::new(
-                    ep_config::STORAGE,
-                )));
-                #[cfg(unix)]
-                inference.use_keys(Arc::new(ep_os_unix::SecretStore::new(ep_config::STORAGE)));
+                inference.use_keys(system::keys());
             }
             inference
         }

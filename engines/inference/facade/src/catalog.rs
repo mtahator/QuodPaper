@@ -22,7 +22,7 @@ const MEASURED: &str = "qwen3-4b-instruct-2507";
 /// Its file, by which the setup finds it among the models it offers.
 pub const MEASURED_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
 /// Longest context used.
-const CONTEXT: u32 = 8192;
+pub(crate) const CONTEXT: u32 = 8192;
 /// Folders never searched.
 const SKIP: [&str; 6] = [
     "node_modules",
@@ -177,6 +177,25 @@ fn recognise(path: &Path, cache: &mut Cache) -> Option<Found> {
     })
 }
 
+/// The same file in another folder: its name, its size, how it begins (the header names the model) and
+/// how it ends. Two fine-tunes of one model can have the same end.
+fn same_model(a: &Found, b: &Found) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const PART: u64 = 64 * 1024;
+    let ends = |p: &Path| -> Option<(Vec<u8>, Vec<u8>)> {
+        let mut f = fs::File::open(p).ok()?;
+        let (mut first, mut last) = (Vec::new(), Vec::new());
+        f.by_ref().take(PART).read_to_end(&mut first).ok()?;
+        f.seek(SeekFrom::Start(a.size.saturating_sub(PART))).ok()?;
+        f.read_to_end(&mut last).ok()?;
+        Some((first, last))
+    };
+    a.size == b.size
+        && a.architecture == b.architecture
+        && file_name(&a.path).eq_ignore_ascii_case(&file_name(&b.path))
+        && ends(&a.path).is_some_and(|e| ends(&b.path) == Some(e))
+}
+
 /// Search `dir` and its sub-folders, nearest first.
 fn search(
     dir: &Path,
@@ -227,6 +246,11 @@ fn search(
                         continue;
                     }
                     if let Some(mut f) = recognise(&path, cache) {
+                        // A copy of a model already found: listed once, counted in its folder.
+                        if out.iter().any(|o| same_model(o, &f)) {
+                            r.models += 1;
+                            continue;
+                        }
                         // The same name twice: the second one is told apart by its folder.
                         if out.iter().any(|o| o.id == f.id) {
                             let parent = path.parent().map(file_name).unwrap_or_default();

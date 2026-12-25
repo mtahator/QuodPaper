@@ -7,7 +7,7 @@ import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
-import { whyNot } from "../library";
+import { project, whyNot } from "../library";
 import { type Failed, eachFile, listFailed } from "../shell/batch";
 
 const [all, setAll] = createSignal<Attachment[]>([]);
@@ -15,8 +15,15 @@ const [all, setAll] = createSignal<Attachment[]>([]);
 /** Every attached file of the library. */
 export const attachments = all;
 
+let asked = false;
 export async function refreshAttachments(): Promise<void> {
+  asked = true;
   setAll(await bus("workspace.attachments", {}).catch(() => []));
+}
+
+/** For who shows them (in an effect): asked for once a library is open, unless its opening has asked. */
+export function needAttachments(): void {
+  if (project() && !asked) void refreshAttachments();
 }
 
 void onBusEvent("workspace.attachments_changed", () => void refreshAttachments()).catch(() => {});

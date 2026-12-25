@@ -235,6 +235,8 @@ impl Workspace {
             i.collections.into_iter().collect()
         };
         let folders = make_folders(&o, &cx, &lib, &chosen)?;
+        let made: Vec<CollectionId> = folders.values().copied().collect();
+        self.say_folders(&cx, &made, &[]);
         let mut out = ZoteroImported::default();
         for item in &lib.items {
             if !all && !item.collections.iter().any(|c| chosen.contains(c)) {
@@ -286,6 +288,9 @@ impl Workspace {
                 out.added += 1;
                 o.record(&cx, events::PAPER_ADDED, json!({ "paper": paper, "hash": p.file.hash, "size": p.file.size, "from": "zotero" }));
                 self.publish(&cx, events::PAPER_ADDED, &p);
+            }
+            if changed && !in_folders.is_empty() {
+                self.say_folders(&cx, &in_folders, &[paper]);
             }
             out.papers.push(paper);
         }

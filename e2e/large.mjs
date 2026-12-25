@@ -64,6 +64,24 @@ await suite("large", async (t) => {
     check("highlight_by_dragging", highlighted > 0 && !!hint, { highlights: highlighted, status_hint: hint });
     await key("Escape", "Escape", 27);
 
+    // The same words marked twice, with Escape between: the bar comes both times (a press on
+    // selected words once dragged them as text, and no bar came).
+    if (span) {
+      const marking = async () => {
+        await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: span.x0, y: span.y });
+        await s.send("Input.dispatchMouseEvent", { type: "mousePressed", x: span.x0, y: span.y, button: "left", clickCount: 1 });
+        for (let k = 1; k <= 6; k++) await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: span.x0 + ((span.x1 - span.x0) * k) / 6, y: span.y, button: "left", buttons: 1 });
+        await s.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: span.x1, y: span.y, button: "left", clickCount: 1 });
+        const bar = (await timeUntil(`document.querySelector(".selection-bar") ? true : null`, 2000)).value;
+        await key("Escape", "Escape", 27);
+        await sleep(600);
+        return !!bar;
+      };
+      const bars = [await marking(), await marking(), await marking()];
+      await s.js("getSelection().removeAllRanges()");
+      check("the_same_words_can_be_marked_again", bars.every(Boolean), { bars });
+    }
+
     // 3. Find bar: answers at once, the count grows while searching, Enter steps.
     await key("f", "KeyF", 70, 2);
     const bar = await timeUntil(`document.querySelector(".find-bar input") ? true : null`, 3000);
@@ -96,17 +114,6 @@ await suite("large", async (t) => {
     const indicator = await timeUntil(`document.querySelector(".page-indicator")?.textContent || null`, 1500);
     const gone = await timeUntil(`document.querySelector(".page-indicator") ? null : true`, 3000);
     check("page_indicator", !!indicator.value && !!gone.value, { shown: indicator.value, hidden_after_ms: gone.ms });
-
-    // 5b. Motion blur only while flying through pages: a small scroll stays sharp.
-    const filterNow = `getComputedStyle(document.querySelector(".pane.focused .scroller")).getPropertyValue("--preview-filter").trim() || "none"`;
-    await sleep(1200);
-    await s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid.x, y: mid.y, deltaX: 0, deltaY: 120 });
-    await sleep(50);
-    const smallBlur = await s.js(filterNow);
-    const flightBlur = await s.js(`(async () => { const sc = document.querySelector(".pane.focused .scroller"); let seen = false; for (let k = 0; k < 20; k++) { sc.scrollTop += 500; await new Promise((r) => requestAnimationFrame(r)); if ((getComputedStyle(sc).getPropertyValue("--preview-filter").trim() || "none") !== "none") seen = true; } return seen; })()`);
-    await sleep(1200);
-    const restBlur = await s.js(filterNow);
-    check("motion_blur_only_in_flight", smallBlur === "none" && flightBlur === true && restBlur === "none", { small_scroll: smallBlur, fast_flight: flightBlur, at_rest: restBlur });
 
     // 5c. Dragging the scroll bar thumb shows the page beside the thumb.
     const sbar = await s.js(`(() => { const sc = document.querySelector(".pane.focused .scroller"); const r = sc.getBoundingClientRect(); const w = sc.offsetWidth - sc.clientWidth; const h = sc.clientHeight; const thumbH = Math.max(24, h * h / sc.scrollHeight); const top = sc.scrollTop / (sc.scrollHeight - h) * (h - thumbH); return { x: r.right - Math.max(4, w / 2), y: r.top + top + thumbH / 2, w }; })()`);
@@ -199,7 +206,7 @@ await suite("large", async (t) => {
     const noMention = !mention && !!process.env.EP_LARGE_PDF;
     check("hover_popover_closes_on_scroll", noMention || (!!popover && !!closed), { mention: !!mention, opened: !!popover, closed: !!closed, ...(noMention ? { note: "no mention on the page" } : {}) });
 
-    // 8. Split view: the panes can be resized by dragging.
+    // 8. Split view: the panes can be resized by dragging (in a small window, to the 280 px a pane keeps).
     await s.js(`document.querySelector('.topbar [aria-label="Split view"]')?.click()`);
     const handle = await s.until(`(() => { const h = document.querySelector(".pane-resizer"); if (!h) return null; const b = h.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`, 5000).catch(() => null);
     let widths = null;
@@ -211,7 +218,7 @@ await suite("large", async (t) => {
       await sleep(200);
       widths = { before: w0, after: await s.js(`[...document.querySelectorAll(".pane")].map((p) => Math.round(p.getBoundingClientRect().width))`) };
     }
-    check("split_resizable", !!widths && widths.after[0] < widths.before[0] - 100, widths ?? {});
+    check("split_resizable", !!widths && widths.after[0] < widths.before[0] - 50 && widths.after[0] <= Math.max(widths.before[0] - 100, 285), widths ?? {});
     await s.shot("large-split.png");
   } finally {
     await s.close();

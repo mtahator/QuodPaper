@@ -7,7 +7,7 @@ import { Button, Icon, IconButton, t } from "@quodpaper/kit";
 import { For, Index, type JSX, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Entry, type Work, byline, citing, fetchCopy, findReferences, finding, googleScholar, known, matched, network, openPaper, referencesOf, related, search, setNetwork, stopFinding, whole } from "./state";
+import { type Entry, type Work, byline, citing, fetchCopy, findReferences, finding, gaveUp, googleScholar, known, matched, network, openPaper, referencesOf, related, search, setNetwork, stopFinding, whole } from "./state";
 import { WorkView } from "./WorkView";
 
 /** The open paper as sources know it: found by DOI or by its exact title. */
@@ -20,10 +20,12 @@ async function thisWork(p: Paper): Promise<Work | null> {
 }
 
 export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+  // The paper is renewed with every change of it (a found title, a mark): only another one counts.
+  const id = createMemo(() => props.paper.id);
   const [version, setVersion] = createSignal(0);
   const [refs] = createResource(
-    () => [props.paper.id, version(), matched()] as const,
-    ([id]) => referencesOf(id),
+    () => [id(), version(), matched()] as const,
+    ([paper]) => referencesOf(paper),
   );
   const [open, setOpen] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal<number | null>(null);
@@ -35,10 +37,12 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
   const lookingAll = createMemo(() => (finding()?.paper === props.paper.id ? finding() : null));
   const linked = (): number => (refs() ?? []).filter((r) => r.in_library || known(props.paper.id, r).resolved).length;
   const left = (): boolean => (refs() ?? []).some((r) => !known(props.paper.id, r).resolved && !known(props.paper.id, r).unknown);
+  /** The finding gave up before the end of this paper's list: why. */
+  const waitsFor = createMemo(() => (gaveUp()?.paper === props.paper.id && !lookingAll() && left() ? (gaveUp()?.why ?? null) : null));
   // At the end the list is read again: a paper found may be in the library.
   createEffect(on(() => !!lookingAll(), (now, before) => before && !now && setVersion(version() + 1), { defer: true }));
 
-  createEffect(on(() => props.paper.id, () => setOpen(null), { defer: true }));
+  createEffect(on(id, () => setOpen(null), { defer: true }));
 
   const openOne = async (r: Entry): Promise<void> => {
     if (r.in_library) return openPaper(r.in_library);
@@ -98,6 +102,17 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
           </Show>
         </Show>
       </div>
+      <Show when={network().allowed && waitsFor()}>
+        {(why) => (
+          <div class="refs-wait row" role="status">
+            <span class="small">{t(why() === "wait" ? "refs.sources_wait" : "refs.sources_unreached", { found: linked(), of: refs()?.length ?? 0 })}</span>
+            <span class="grow" />
+            <Button variant="quiet" onClick={() => findReferences(props.paper.id, true)}>
+              {t("refs.go_on")}
+            </Button>
+          </div>
+        )}
+      </Show>
       <div class="refs-others row">
         <Button variant="quiet" icon="arrow-up-right" aria-pressed={others()?.kind === "citing"} disabled={!network().allowed} onClick={() => void showOthers("citing")}>
           {t("refs.citing_this")}

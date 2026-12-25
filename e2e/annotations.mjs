@@ -238,15 +238,17 @@ await suite("annotations", async (t) => {
     const overlap = await s.js(`(() => { const r = [...document.querySelectorAll(".pane.focused .margin-card")].map((c) => c.getBoundingClientRect()).sort((a, b) => a.top - b.top); return r.some((x, i) => i > 0 && x.top < r[i - 1].bottom); })()`);
     await s.key("m", { ctrl: true, shift: true });
     check("margin_view", cards >= 2 && overlap === false, { cards, overlap });
-    await s.key("h", { ctrl: true });
+    const hide = { ctrl: true, shift: s.mac }; // Cmd+H hides the app on a Mac
+    await s.key("h", hide);
     const hidden = await s.until(`document.querySelectorAll(".pane.focused .annot-layer g[data-annotation]").length === 0 && document.querySelector(".ep-status").textContent.includes("Annotations hidden") ? true : null`);
-    await s.key("h", { ctrl: true });
+    await s.key("h", hide);
     const shownAgain = await s.until(`document.querySelectorAll(".pane.focused .annot-layer g[data-annotation]").length > 0 ? true : null`);
     check("hide_marks", !!hidden && !!shownAgain, { hidden, shownAgain });
     await s.key("F11");
     const focus = await s.until(`document.querySelector(".app.focus-mode") && !document.querySelector(".tool-rail")?.offsetParent ? true : null`);
     // Its top bar comes back at the top edge, and the page stays where it is.
-    const pageAt = await s.js(`(() => { const r = document.querySelector(".pane.focused .page").getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; })()`);
+    // (It first grows to the wider pane.)
+    const pageAt = await settled(s, `(() => { const r = document.querySelector(".pane.focused .page").getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; })()`);
     await s.js(`document.querySelector(".bar-zone").dispatchEvent(new PointerEvent("pointerenter"))`);
     const barBack = await s.until(`document.querySelector(".app.bar-shown") && getComputedStyle(document.querySelector(".topbar")).transform === "none" ? (() => { const a = document.querySelector(".app").getBoundingClientRect(); const r = document.querySelector(".pane.focused .page").getBoundingClientRect(); return { app: Math.round(a.width), win: innerWidth, page: [Math.round(r.x), Math.round(r.width)] }; })() : null`);
     check("focus_mode_top_bar_keeps_the_page", !!barBack && barBack.app === barBack.win && barBack.page[0] === pageAt[0] && barBack.page[1] === pageAt[1], { pageAt, barBack });

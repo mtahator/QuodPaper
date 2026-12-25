@@ -64,6 +64,85 @@ async fn a_selection_comes_back_in_english_with_its_numbers() {
 }
 
 #[tokio::test]
+async fn digits_become_latin() {
+    let persian = "خطای این روش ۰٫۵ درصد است و ۱۲۳ نمونه در آن بررسی شد.";
+    let half = model(
+        "Persian",
+        "The error of this method is ۰٫۵ percent, and ۱۲۳ samples were studied in it.",
+    );
+    let t = translate(&half, persian).await.unwrap();
+    assert_eq!(
+        t.text,
+        "The error of this method is 0.5 percent, and 123 samples were studied in it."
+    );
+    assert!(t.lost_numbers.is_empty(), "{t:?}");
+    let arabic = model(
+        "Arabic",
+        "The error of the method reached ٤٫٢ in this study.",
+    );
+    let t = translate(&arabic, "بلغ خطأ الطريقة ٤٫٢ في هذه الدراسة")
+        .await
+        .unwrap();
+    assert_eq!(t.text, "The error of the method reached 4.2 in this study.");
+    assert!(t.lost_numbers.is_empty(), "{t:?}");
+}
+
+#[tokio::test]
+async fn no_number_is_lost() {
+    let persian = "در سال ۲۰۱۹ تعداد ۱۲۰ توربین با توان ۲٫۵ مگاوات، بازده ۴۰٪، خطای ۰٫۰۳ و هزینه ۱۲٬۳۴۵ دلار بررسی شد.";
+    let all = "In 2019, ۱۲۰ turbines with a power of 2.5 MW, a yield of ۴۰٪, an error of ۰٫۰۳ and a cost of ۱۲٬۳۴۵ dollars were studied.";
+    let t = translate(&model("Persian", all), persian).await.unwrap();
+    assert!(t.lost_numbers.is_empty(), "{t:?}");
+    for n in ["2019", "120", "2.5", "40%", "0.03", "12,345"] {
+        assert!(t.text.contains(n), "{n}: {}", t.text);
+    }
+    let less = "In 2019, 120 turbines with a power of 2.5 MW, a yield of 40% and a cost of 12,345 dollars were studied.";
+    let t = translate(&model("Persian", less), persian).await.unwrap();
+    assert_eq!(t.lost_numbers, ["0.03"], "the card says to check it");
+}
+
+#[tokio::test]
+async fn the_title_of_the_paper_tells_what_a_word_means() {
+    let replay = Replay::new().on(
+        "translate.selection",
+        &says(
+            "French",
+            "Passage: The yield reaches 3.5% in 2019 for 120 turbines.",
+        ),
+    );
+    let bus = bus(replay.clone());
+    bus.register(
+        Spec {
+            name: "workspace.get_paper",
+            summary: "a paper",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_: Cx, _: Value| async move {
+            Ok::<_, CommandError>(json!({ "id": "P", "title": "Wind farms in 7 countries" }))
+        },
+    )
+    .unwrap();
+    let input = json!({ "text": FRENCH, "paper": "P" });
+    let v = bus
+        .call(Envelope::new("understanding.translate", input))
+        .await
+        .unwrap();
+    let t: Translation = serde_json::from_value(v).unwrap();
+    assert_eq!(t.text, "The yield reaches 3.5% in 2019 for 120 turbines.");
+    assert!(
+        t.lost_numbers.is_empty(),
+        "the title's numbers do not count"
+    );
+    let sent = &replay.seen()[0].messages;
+    assert!(!sent[0].content.contains("Wind farms"), "it is data");
+    assert!(
+        sent.iter()
+            .any(|m| m.content.contains("Title of the paper: Wind farms"))
+    );
+}
+
+#[tokio::test]
 async fn english_is_given_back_without_a_model() {
     // No recording: a question to the model would fail.
     let none = bus(Replay::new());

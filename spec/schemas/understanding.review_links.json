@@ -40,6 +40,11 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Input of `understanding.review_links`.",
     "properties": {
+      "again": {
+        "default": false,
+        "description": "Ask again about what this model has already looked at.",
+        "type": "boolean"
+      },
       "background": {
         "default": false,
         "description": "Run as background work, giving way to a person's questions.",

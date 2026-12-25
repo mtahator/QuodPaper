@@ -34,7 +34,7 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
     return why ? t(`web.why.${why}`) : String((e as Error | null)?.message ?? e);
   };
 
-  const byDoi = async (doi: string): Promise<Paper | null> => {
+  const byDoi = async (doi: string, pdf?: string): Promise<Paper | null> => {
     let page = `https://doi.org/${doi}`;
     let known = false;
     try {
@@ -49,6 +49,8 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
       setStep("downloading");
       return await bus("workspace.get_paper", { id: await fetchCopy(work) });
     } catch (e) {
+      // Its free PDF is known: a source that does not answer is no reason to come back with nothing.
+      if (pdf && !left) return byAddress(pdf);
       setFailed({ why: words(e, known ? "copy_failed" : undefined), page: whyOf(e) === "unknown_work" ? null : page });
       return null;
     }
@@ -73,14 +75,15 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
     setFailed(null);
     setPaper(null);
     const what = given(text);
-    if ("doi" in what && !network().allowed) {
+    const direct = "doi" in what && !network().allowed && what.arxiv?.address ? what.arxiv.pdf : null;
+    if ("doi" in what && !network().allowed && !direct) {
       // Air-gapped is the person's own choice for the whole app: it is not turned off from here.
       if (network().air_gapped) setFailed({ why: t("web.why.air_gapped"), page: null });
       else setAsking(true);
       return;
     }
     setAsking(false);
-    const got = await ("doi" in what ? byDoi(what.doi) : byAddress(what.url));
+    const got = await (direct ? byAddress(direct) : "doi" in what ? byDoi(what.doi, what.arxiv?.pdf) : byAddress(what.url));
     setStep(null);
     if (got && !left) props.onPaper(got);
   };

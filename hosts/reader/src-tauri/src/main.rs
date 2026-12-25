@@ -11,6 +11,9 @@ mod downloads;
 mod models;
 mod self_test;
 mod shell;
+mod system;
+#[cfg(feature = "test-port")]
+mod test_port;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -36,8 +39,8 @@ struct AppState {
     shell: Arc<dyn ep_os::ShellOpen>,
     /// Model downloads under way.
     downloads: downloads::Downloads,
-    /// PDFs given on the command line, until the window takes them.
-    pending: parking_lot::Mutex<Vec<String>>,
+    /// PDFs to open, until the window has taken them; from then on (`None`) it is told of new ones.
+    pending: parking_lot::Mutex<Option<Vec<String>>>,
 }
 
 /// Call a bus command from the window.
@@ -143,22 +146,16 @@ fn main() -> anyhow::Result<()> {
 
     // `--self-test <pdf>`: prepare a paper and exit, without a window (plan C11).
     if let Some(pdf) = self_test::arg(&std::env::args().collect::<Vec<_>>()) {
-        let code = tauri::async_runtime::block_on(self_test::run(&bus, &pdf))?;
+        let code =
+            tauri::async_runtime::block_on(self_test::run(&bus, &document, &model_dirs, &pdf))?;
         std::process::exit(code);
     }
 
-    #[cfg(windows)]
-    let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_windows::WinShell);
-    #[cfg(unix)]
-    let os_shell: Arc<dyn ep_os::ShellOpen> = Arc::new(ep_os_unix::XdgShell);
     shell::clean_downloads();
     let startup_files = shell::pdf_args(&std::env::args().collect::<Vec<_>>());
     // Which program started the app and with what: a file that opens at launch can be traced
     // to whatever passed it (a shortcut, Explorer, another app).
-    #[cfg(windows)]
-    let started_by = ep_os_windows::parent_program();
-    #[cfg(unix)]
-    let started_by: Option<String> = None;
+    let started_by = ep_app::system::started_by();
     tracing::info!(
         started_by = started_by.as_deref().unwrap_or("?"),
         files = ?startup_files,
@@ -170,7 +167,7 @@ fn main() -> anyhow::Result<()> {
     let events_bus = bus.clone();
     let warm_bus = bus.clone();
     let listening = knowledge.clone();
-    let mut builder = tauri::Builder::default();
+    let mut builder = system::menu(tauri::Builder::default());
     // One window per user; a run with its own data folder (tests, EP_DATA_DIR) is separate, so
     // it can run next to the user's own Reader.
     if std::env::var_os("EP_DATA_DIR").is_none() {
@@ -188,9 +185,9 @@ fn main() -> anyhow::Result<()> {
             model_dirs,
             allowed: allowed_commands()?,
             workspace: workspace.clone(),
-            shell: os_shell,
+            shell: ep_app::system::shell(),
             downloads: downloads::Downloads::default(),
-            pending: parking_lot::Mutex::new(startup_files),
+            pending: parking_lot::Mutex::new(Some(startup_files)),
         })
         .register_asynchronous_uri_scheme_protocol("ep", move |_ctx, request, responder| {
             let (ws, doc) = (protocol_ws.clone(), protocol_doc.clone());
@@ -218,6 +215,8 @@ fn main() -> anyhow::Result<()> {
             host_bridges
         ])
         .setup(move |app| {
+            #[cfg(feature = "test-port")]
+            test_port::start(app.handle())?;
             // Explanations and annotation edits are kept as provenance (M6 PRV.1), from the runtime.
             tauri::async_runtime::spawn(async move { listening.listen() });
             // Papers are prepared for the map while they are read for understanding.
@@ -266,19 +265,15 @@ fn main() -> anyhow::Result<()> {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<AppState>().downloads.stop_all();
             }
+            system::on_event(app, &event);
         });
     Ok(())
 }
 
-/// The app's configuration. On Windows the window lets a touchpad's pinch through to the page, which
-/// zooms the paper with it; without this `WebView2` drops the gesture. It is not in `tauri.conf.json`:
-/// elsewhere Tauri answers it with a script that zooms the whole interface.
+/// The app's configuration: `tauri.conf.json`, the file of this system beside it, and what neither
+/// can say.
 fn context() -> tauri::Context {
-    #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
-    #[cfg(windows)]
-    for window in &mut context.config_mut().app.windows {
-        window.zoom_hotkeys_enabled = true;
-    }
+    system::configure(context.config_mut());
     context
 }

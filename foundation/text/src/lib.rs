@@ -4,8 +4,8 @@
 //! where its sentences end ([`sentences`]), whether a quote stands in it ([`quote`]), which
 //! numbers it names ([`numbers`]), when two spellings are the same ([`fold()`]; [`formulas`] for "CO₂"), which work an id
 //! means ([`ids`]), which language it is in ([`language()`]), what a model was really shown ([`evidence`]), and whether what it says of a
-//! table agrees with the cells ([`tables`]), and whether a download is a PDF or a page that names one
-//! ([`webpage`]).
+//! table agrees with the cells ([`tables`]), whether a download is a PDF or a page that names one
+//! ([`webpage`]), and what signs broken on their way were ([`repaired()`]).
 //!
 //! Positions are **byte** ranges, so `&text[range]` is always the text found.
 #![deny(missing_docs)]
@@ -23,6 +23,7 @@ pub mod numbers;
 pub mod quote;
 pub mod senses;
 mod sentences;
+mod signs;
 pub mod tables;
 pub mod webpage;
 pub mod words;
@@ -30,6 +31,7 @@ pub mod words;
 pub use fold::fold;
 pub use language::{Language, language};
 pub use sentences::{sentence_at, sentences, sentences_whole};
+pub use signs::repaired;
 
 /// Collapse runs of white space.
 #[must_use]

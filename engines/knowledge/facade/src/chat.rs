@@ -2,6 +2,7 @@
 //! for exact words (`find_in_paper`) or passages by meaning (`search`) up to three times, then
 //! answers from the numbered evidence only; code checks the cites and the numbers.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,7 +16,8 @@ use ep_knowledge_contract::{
     ScholarSearch, Scope, SearchPlan, Step, Tool, TurnStatus, WebSource, Work, errors, events,
 };
 use ep_knowledge_core::chat::{
-    Evidence, check_answer, cites, evidence_block, exact_terms, refuses, without_closing_refusal,
+    Evidence, check_answer, cites, evidence_block, exact_terms, refuses, room,
+    without_closing_refusal,
 };
 use ep_knowledge_core::tables::faults as table_faults;
 use ep_knowledge_core::{content, head};
@@ -25,7 +27,8 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::digest::Item;
-use super::meanings::text_of;
+use super::meanings::{own_words, text_of};
+use super::settle::{Asked, Question, Reply};
 use super::tables;
 use super::{Knowledge, PROMPTS};
 
@@ -40,6 +43,10 @@ const SECTION_PASSAGES: usize = 6;
 const SECTION_CHARS: usize = 6000;
 /// Passages found before the model looks further.
 const PLANNED_MOST: usize = 12;
+/// The same for a question that asks several things, and those found for each of them.
+const PARTS_MOST: usize = 16;
+const PART_MOST: usize = 6;
+const PART_SECTIONS: usize = 3;
 /// Exact hits per look.
 const EXACT: usize = 12;
 /// Facts taken with a question.
@@ -150,6 +157,31 @@ pub(super) struct Found {
     pub(super) tables: Vec<Arc<tables::TableRead>>,
 }
 
+/// A search in its own words, however they are put: the same one is not made twice.
+fn search_key(words: &str) -> String {
+    let mut w: Vec<String> = content(words).collect();
+    w.sort_unstable();
+    w.dedup();
+    if w.is_empty() {
+        words.trim().to_lowercase()
+    } else {
+        w.join(" ")
+    }
+}
+
+/// The first of each list, then the second of each: every part has its best passages first.
+fn in_turns(lists: Vec<Vec<Found>>) -> Vec<Found> {
+    let mut out = vec![];
+    let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+    loop {
+        let more: Vec<Found> = lists.iter_mut().filter_map(Iterator::next).collect();
+        if more.is_empty() {
+            return out;
+        }
+        add_new(&mut out, more, usize::MAX);
+    }
+}
+
 /// "1 passage", "7 passages".
 fn passages_said(n: usize) -> String {
     format!("{n} passage{}", if n == 1 { "" } else { "s" })
@@ -234,7 +266,7 @@ impl Knowledge {
     }
 
     /// A step with what is being done, for the person.
-    fn say_detail(
+    pub(super) fn say_detail(
         &self,
         cx: &Cx,
         stream: Option<&str>,
@@ -385,6 +417,7 @@ impl Knowledge {
                             h.before, h.matched, h.after
                         )),
                         lead: None,
+                        summary: false,
                     },
                     paper,
                     passage: None,
@@ -447,6 +480,7 @@ impl Knowledge {
                         page: page.max(1),
                         text,
                         lead: None,
+                        summary: true,
                     },
                     paper,
                     passage: None,
@@ -548,6 +582,7 @@ impl Knowledge {
                         page: p.pages[0],
                         text: p.text.clone(),
                         lead: p.lead.clone(),
+                        summary: false,
                     },
                     paper,
                     passage: Some(p.id.clone()),
@@ -607,6 +642,7 @@ impl Knowledge {
                         page: h.passage.pages[0],
                         text: h.passage.text.clone(),
                         lead: h.passage.lead.clone(),
+                        summary: false,
                     },
                     paper: h.passage.paper,
                     passage: Some(h.passage.id.clone()),
@@ -717,7 +753,7 @@ impl Knowledge {
             let turn = ChatTurn {
                 question,
                 answer: if answer.is_empty() {
-                    "The paper does not address this.".to_string()
+                    "Not found in the passages read.".to_string()
                 } else {
                     answer
                 },
@@ -737,7 +773,13 @@ impl Knowledge {
         let mut items = vec![];
         let mut turn_steps: Vec<Step> = vec![];
         if let Some(ps) = &papers {
+            // One paper that is gone does not end a question to several.
             for p in ps.iter().take(EXACT_PAPERS) {
+                if let Some(i) = self.item_there(cx, *p).await? {
+                    items.push(i);
+                }
+            }
+            if let (true, Some(p)) = (items.is_empty(), ps.first()) {
                 items.push(self.item(cx, *p).await?);
             }
         }
@@ -748,7 +790,48 @@ impl Knowledge {
         let mut found = vec![];
         // Found before the question was asked: only of this chat's papers.
         let mut given = given(&i.facts, papers.as_deref());
-        let read_sections = !plan.roles.is_empty();
+        // The searches made, so that none is made twice.
+        let mut searched: HashSet<String> = HashSet::from([search_key(&question)]);
+        // A question that asks several things is searched thing by thing: one search for all of
+        // it finds the passages of its first half.
+        let mut parts: Vec<Asked> = vec![];
+        let mut lists: Vec<Vec<Found>> = vec![];
+        for part in ep_knowledge_core::plan::parts(&question) {
+            self.say_detail(
+                cx,
+                sid,
+                &chat.id,
+                ChatStep::Searching,
+                Some(format!("Searching \"{}\"", head(&part.text, 60))),
+            );
+            let own = ep_knowledge_core::plan::plan(&part.text);
+            let mut list = if own.roles.is_empty() {
+                vec![]
+            } else {
+                self.read_sections(cx, &items, &own).await
+            };
+            list.truncate(PART_SECTIONS);
+            searched.insert(search_key(&part.query));
+            let more = self
+                .find_passages(cx, &part.query, &chat.scope, &items, 1, FIRST, understand)
+                .await?;
+            add_new(&mut list, more, PART_MOST);
+            turn_steps.push(Step {
+                tool: Tool::Search,
+                input: part.text.clone(),
+                hits: u32::try_from(list.len()).unwrap_or(0),
+            });
+            let passages = list.iter().filter_map(|f| f.passage.clone()).collect();
+            parts.push(Asked { part, passages });
+            lists.push(list);
+        }
+        let most = if parts.is_empty() {
+            PLANNED_MOST
+        } else {
+            found = in_turns(lists);
+            PARTS_MOST
+        };
+        let read_sections = parts.is_empty() && !plan.roles.is_empty();
         if read_sections {
             let names = role_names(&plan.roles);
             self.say_detail(
@@ -775,10 +858,13 @@ impl Knowledge {
         let hits = self
             .find_passages(cx, &question, &chat.scope, &items, 1, FIRST, understand)
             .await?;
-        add_new(&mut found, hits, PLANNED_MOST);
+        add_new(&mut found, hits, most);
         for q in plan.queries.iter().skip(1) {
-            if found.len() >= PLANNED_MOST {
+            if found.len() >= most {
                 break;
+            }
+            if !searched.insert(search_key(q)) {
+                continue;
             }
             self.say_detail(
                 cx,
@@ -790,7 +876,7 @@ impl Knowledge {
             let more = self
                 .find_passages(cx, q, &chat.scope, &items, 1, 4, false)
                 .await?;
-            let hits = add_new(&mut found, more, PLANNED_MOST);
+            let hits = add_new(&mut found, more, most);
             turn_steps.push(Step {
                 tool: Tool::Search,
                 input: q.clone(),
@@ -800,19 +886,22 @@ impl Knowledge {
         if items.is_empty() {
             // The whole library: exact words in the papers the passages came from.
             let mut seen = vec![];
+            let mut gone = vec![];
             for f in given.iter().chain(&found) {
-                if !seen.contains(&f.paper) && seen.len() < 5 {
-                    seen.push(f.paper);
-                    items.push(self.item(cx, f.paper).await?);
+                if !seen.contains(&f.paper) && !gone.contains(&f.paper) && seen.len() < 5 {
+                    if let Some(i) = self.item_there(cx, f.paper).await? {
+                        seen.push(f.paper);
+                        items.push(i);
+                    } else {
+                        gone.push(f.paper);
+                    }
                 }
             }
-        }
-        // Understanding: the paper as a whole comes first (its digest, else its opening).
-        if understand {
-            let overview = self.overview(cx, &chat.scope, &items).await?;
-            found = overview.into_iter().chain(found).collect();
+            given.retain(|f| !gone.contains(&f.paper));
+            found.retain(|f| !gone.contains(&f.paper));
         }
         let exact = exact_terms(&question);
+        searched.extend(exact.iter().map(|w| format!("exact: {}", w.to_lowercase())));
         let more = self.find_exact(cx, &items, &exact, 0).await?;
         add_new(&mut found, more, usize::MAX);
         if !given.is_empty() {
@@ -827,8 +916,15 @@ impl Knowledge {
             let rest = std::mem::replace(&mut found, given);
             add_new(&mut found, rest, usize::MAX);
         }
+        // Understanding knows the paper as a whole too (its digest, else its opening): after the
+        // passages, which hold the answer.
+        if understand {
+            let overview = self.overview(cx, &chat.scope, &items).await?;
+            add_new(&mut found, overview, usize::MAX);
+        }
         renumber(&mut found);
         let several = items.len() > 1;
+        let room = room(self.model.context(cx, "chat.answer").await);
         let mut turn = ChatTurn {
             question: question.clone(),
             asked_ms: asked,
@@ -856,16 +952,7 @@ impl Knowledge {
             vec![]
         };
         if found.is_empty() && web.is_empty() {
-            turn.answer = NOT_SAID.into();
-            turn.status = TurnStatus::CannotAnswer;
-            if i.outside {
-                // Stopped while asking outside: what the papers gave is kept.
-                if let Err(e) = self.outside(cx, sid, &chat.id, &mut turn).await {
-                    let _ = self.finish(cx, sid, chat, turn, papers).await;
-                    return Err(e);
-                }
-            }
-            return self.finish(cx, sid, chat, turn, papers).await;
+            return self.not_said(cx, sid, chat, turn, papers, i.outside).await;
         }
         // 2. Until the passages are enough (B4): the model says what is missing and how to find
         // it (searches, exact words, sections), at most three rounds and a time budget.
@@ -902,7 +989,7 @@ impl Knowledge {
             let mut msgs = vec![Message::system(step.system.as_str())];
             msgs.extend(history.clone());
             msgs.push(Message::user(format!("Question: {question}")));
-            let (data, read) = evidence_block(&evs(&found), several, wanted, u32::MAX);
+            let (data, read) = evidence_block(&evs(&found), several, wanted, u32::MAX, room);
             self.say_detail(
                 cx,
                 sid,
@@ -944,8 +1031,14 @@ impl Knowledge {
             };
             model = Some(out.model.clone());
             let v: Value = serde_json::from_str(&out.content).unwrap_or_default();
-            let look = Look::of(&v);
-            if look.enough {
+            let mut look = Look::of(&v);
+            // What was looked for already is not looked for again.
+            look.queries.retain(|q| searched.insert(search_key(q)));
+            look.exact
+                .retain(|w| searched.insert(format!("exact: {}", w.to_lowercase())));
+            look.roles
+                .retain(|r| searched.insert(format!("section: {r:?}")));
+            if look.enough || look.nothing() {
                 break;
             }
             let before = found.len();
@@ -1020,7 +1113,7 @@ impl Knowledge {
         self.with_tables(cx, &mut reading, &items, &mut found).await;
         turn.looked.append(&mut reading.looked);
         let has_tables = found.iter().any(|f| !f.tables.is_empty());
-        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted, named);
+        let (data, seen) = evidence_block(&tables::shown(&found), several, wanted, named, room);
         let table_names = tables::names(&found);
         // 4. The answer, streamed.
         let from = match (seen.len(), table_names.as_str()) {
@@ -1036,39 +1129,55 @@ impl Knowledge {
             Some(format!("Writing the answer from {from}")),
         );
         let text = Arc::new(Mutex::new(String::new()));
-        let _forward = self.forward_tokens(cx, sid, &chat.id, &text);
+        let answer_id = sid.map(|s| format!("{s}:answer"));
+        let _forward = answer_id
+            .as_ref()
+            .and_then(|id| self.forward_tokens(cx, sid, id, &chat.id, &text));
         // Web texts are numbered after every passage found.
         for (k, w) in web.iter_mut().enumerate() {
             w.n = u32::try_from(found.len() + k).unwrap_or(0) + 1;
         }
-        let base = PROMPTS.get(if understand {
-            "chat.understand"
-        } else {
-            "chat.answer"
-        })?;
-        let mut system = base.system.clone();
+        let mut notes = String::new();
         if has_tables {
-            system.push_str(&PROMPTS.get("chat.table_note")?.system);
+            notes.push_str(&PROMPTS.get("chat.table_note")?.system);
         }
         if !web.is_empty() {
-            system.push_str(&PROMPTS.get("chat.web_note")?.system);
+            notes.push_str(&PROMPTS.get("chat.web_note")?.system);
         }
         // An abbreviation stands for what each paper says, not for what the model thinks of first.
         let (meanings, differ) = self.told_meanings(cx, &question, &items).await;
         if !meanings.is_empty() {
-            system.push_str(&PROMPTS.get("chat.meaning_note")?.system);
+            notes.push_str(&PROMPTS.get("chat.meaning_note")?.system);
         }
         if differ {
-            system.push_str(&PROMPTS.get("chat.meanings_note")?.system);
+            notes.push_str(&PROMPTS.get("chat.meanings_note")?.system);
         }
-        let mut msgs = vec![Message::system(&system)];
-        msgs.extend(history);
-        msgs.push(Message::user(format!("Question: {question}")));
-        let ask = Ask::messages("chat.answer", msgs)
-            .data(format!("{data}{}\n{meanings}", web_block(&web)))
-            .tokens(base.tokens.unwrap_or(600))
-            .temperature(0.1)
-            .stream(sid.map(|s| format!("{s}:answer")));
+        let after = format!("{}\n{meanings}", web_block(&web));
+        let asked_for = Question {
+            sid,
+            chat: &chat.id.clone(),
+            text: &question,
+            parts: &parts,
+            history: &history,
+            notes: &notes,
+            after: &after,
+            items: &items,
+            found: &found,
+            several,
+            wanted,
+            named,
+            room,
+            web: !web.is_empty(),
+            understand,
+        };
+        let prompt = if understand {
+            "chat.understand"
+        } else {
+            "chat.answer"
+        };
+        let ask = asked_for
+            .ask(prompt, &data, None)?
+            .stream(answer_id.clone());
         let reply = self.model.text(cx, ask.clone()).await;
         let out = match reply {
             Ok(s) => s,
@@ -1090,7 +1199,7 @@ impl Knowledge {
             }
             Err(e) => return Err(e),
         };
-        turn.model = Some(out.model);
+        turn.model = Some(out.model.clone());
         // 5. Checked by code.
         let against = if table_names.is_empty() {
             "the passages".to_string()
@@ -1104,32 +1213,36 @@ impl Knowledge {
             ChatStep::Checking,
             Some(format!("Checking every number against {against}")),
         );
-        let answer = without_closing_refusal(out.content.trim());
-        let refused = refuses(&answer)
-            // The web, or the paper as a whole, may answer in words of its own.
-            || web.is_empty() && !understand && {
-                match self.misses_question(cx, &question, &answer, &items).await {
-                    Ok(misses) => misses,
-                    Err(e) => {
-                        turn.answer = answer;
-                        turn.status = TurnStatus::Stopped;
-                        kept.store(true, Ordering::Relaxed);
-                        let _ = self.finish(cx, sid, chat, turn, papers).await;
-                        return Err(e);
-                    }
-                }
-            };
+        // Before "not in the paper": the passages alone, and each part of the question.
+        let mut reply = Reply {
+            answer: without_closing_refusal(out.content.trim()),
+            refused: false,
+            seen,
+            ask,
+            model: out.model,
+            missing: vec![],
+            not_asked: vec![],
+        };
+        let settled = self.settle(cx, &asked_for, &mut reply).await;
+        let Reply {
+            answer,
+            refused,
+            seen,
+            ask,
+            model,
+            missing,
+            not_asked,
+        } = reply;
+        turn.model = Some(model);
+        if let Err(e) = settled {
+            turn.answer = answer;
+            turn.status = TurnStatus::Stopped;
+            kept.store(true, Ordering::Relaxed);
+            let _ = self.finish(cx, sid, chat, turn, papers).await;
+            return Err(e);
+        }
         if refused {
-            turn.answer = NOT_SAID.into();
-            turn.status = TurnStatus::CannotAnswer;
-            if i.outside {
-                // Stopped while asking outside: what the papers gave is kept.
-                if let Err(e) = self.outside(cx, sid, &chat.id, &mut turn).await {
-                    let _ = self.finish(cx, sid, chat, turn, papers).await;
-                    return Err(e);
-                }
-            }
-            return self.finish(cx, sid, chat, turn, papers).await;
+            return self.not_said(cx, sid, chat, turn, papers, i.outside).await;
         }
         // Only what the model was shown can be cited and counts as a source.
         let shown: Vec<&Found> = found.iter().filter(|f| seen.contains(&f.ev.n)).collect();
@@ -1183,6 +1296,28 @@ impl Knowledge {
             }
         };
         let checked = check_answer(&answer, &text_of, &faults);
+        // What is left may only say that nothing is given: that is never "supported".
+        if !checked.answer.is_empty() && refuses(&checked.answer) {
+            return self.not_said(cx, sid, chat, turn, papers, i.outside).await;
+        }
+        // A sentence that was taken out may have been the whole answer to a part.
+        let mut taken_out: Vec<String> = vec![];
+        if !parts.is_empty() && !checked.wrong.is_empty() && !checked.answer.is_empty() {
+            match self.unanswered(cx, &asked_for, &checked.answer).await {
+                Ok(open) => taken_out.extend(
+                    open.iter()
+                        .map(|k| parts[*k].part.text.clone())
+                        .filter(|p| !missing.contains(p) && !not_asked.contains(p)),
+                ),
+                Err(e) => {
+                    turn.answer = checked.answer;
+                    turn.status = TurnStatus::Stopped;
+                    kept.store(true, Ordering::Relaxed);
+                    let _ = self.finish(cx, sid, chat, turn, papers).await;
+                    return Err(e);
+                }
+            }
+        }
         let named = cites(&answer);
         turn.cites = named
             .iter()
@@ -1201,25 +1336,69 @@ impl Knowledge {
             })
             .collect();
         turn.uncited = checked.uncited;
-        let kept = checked.answer;
+        let mut kept = checked.answer;
+        // An abbreviation the model wrote out stands for what the papers say.
+        if web.is_empty()
+            && let Ok(st) = self.store(cx).await
+        {
+            let papers = shown.iter().map(|f| f.paper.to_string()).collect();
+            kept = own_words(&kept, &self.meanings_of(cx, &st, &kept, &papers).await);
+        }
         turn.status = if (turn.cites.is_empty() && turn.web.is_empty()) || kept.is_empty() {
             TurnStatus::Unsupported
         } else if found.is_empty() {
             // The papers had nothing: answered from the web alone, labelled so.
             TurnStatus::Outside
-        } else if !checked.wrong.is_empty() || checked.uncited > 0 {
+        } else if !checked.wrong.is_empty()
+            || checked.uncited > 0
+            || !missing.is_empty()
+            || !not_asked.is_empty()
+        {
             TurnStatus::Partly
         } else {
             TurnStatus::Supported
         };
         turn.answer = if kept.is_empty() { answer } else { kept };
+        let whose = if several { "papers" } else { "paper" };
+        for part in &missing {
+            turn.answer = format!("{}\n\nNot in the {whose}: {part}", turn.answer);
+        }
+        // The model gave a number that its passages do not hold: that says nothing of the paper.
+        for part in &taken_out {
+            turn.answer = format!("{}\n\nNo answer that could be checked: {part}", turn.answer);
+        }
+        for part in &not_asked {
+            turn.answer = format!("{}\n\nNot answered, the model failed: {part}", turn.answer);
+        }
+        self.finish(cx, sid, chat, turn, papers).await
+    }
+
+    /// The papers do not say: said so, or answered from outside when that was asked for.
+    async fn not_said(
+        &self,
+        cx: &Cx,
+        sid: Option<&str>,
+        chat: Chat,
+        mut turn: ChatTurn,
+        papers: Option<Vec<PaperId>>,
+        outside: bool,
+    ) -> Result<ChatTurn, CommandError> {
+        turn.answer = NOT_SAID.into();
+        turn.status = TurnStatus::CannotAnswer;
+        if outside {
+            // Stopped while asking outside: what the papers gave is kept.
+            if let Err(e) = self.outside(cx, sid, &chat.id, &mut turn).await {
+                let _ = self.finish(cx, sid, chat, turn, papers).await;
+                return Err(e);
+            }
+        }
         self.finish(cx, sid, chat, turn, papers).await
     }
 
     /// Whether an answer tells of something else than what was asked. Looked at only when half of
     /// what the question names stands nowhere in its papers, or the answer says that something is
     /// not given; the model then says so, and without its word the answer stays. An error only when the person stopped it.
-    async fn misses_question(
+    pub(super) async fn misses_question(
         &self,
         cx: &Cx,
         question: &str,
@@ -1465,20 +1644,20 @@ impl Knowledge {
         out
     }
 
-    /// Forward the answer's tokens as `knowledge.chatting`.
-    fn forward_tokens(
+    /// Forward the tokens of the answer `id` as `knowledge.chatting`.
+    pub(super) fn forward_tokens(
         &self,
         cx: &Cx,
         sid: Option<&str>,
+        id: &str,
         chat: &str,
         text: &Arc<Mutex<String>>,
     ) -> Option<Task> {
         let sid = sid?.to_string();
         let (link, cx) = (self.model.link().clone(), cx.clone());
         let (text, chat) = (text.clone(), chat.to_string());
-        let id = format!("{sid}:answer");
         self.model
-            .tokens(id, move |more| {
+            .tokens(id.to_string(), move |more| {
                 let now = {
                     let mut t = text.lock();
                     t.push_str(more);
@@ -1546,6 +1725,7 @@ fn given(facts: &[ChatFact], papers: Option<&[PaperId]>) -> Vec<Found> {
                     None => f.quote.clone(),
                 },
                 lead: None,
+                summary: false,
             },
             paper: f.paper,
             passage: None,
@@ -1619,6 +1799,11 @@ struct Look {
 }
 
 impl Look {
+    /// Nothing is asked for.
+    fn nothing(&self) -> bool {
+        self.queries.is_empty() && self.exact.is_empty() && self.roles.is_empty()
+    }
+
     fn of(v: &Value) -> Self {
         let strings = |k: &str, most: usize| -> Vec<String> {
             v[k].as_array()
@@ -1645,7 +1830,7 @@ impl Look {
             roles,
         };
         // "Not enough" with nothing to look for is enough: answer with what there is.
-        if look.queries.is_empty() && look.exact.is_empty() && look.roles.is_empty() {
+        if look.nothing() {
             Self {
                 enough: true,
                 ..look

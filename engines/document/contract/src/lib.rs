@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.9.1";
+pub const VERSION: &str = "0.12.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -395,6 +395,8 @@ pub mod commands {
     pub const SEARCH: &str = "document.search";
     /// The annotations of a paper (imports those already in its PDF the first time).
     pub const ANNOTATIONS: &str = "document.annotations";
+    /// The annotations of many papers at once.
+    pub const ANNOTATIONS_OF_PAPERS: &str = "document.annotations_of_papers";
     /// Add, change or remove annotations as one undoable edit.
     pub const ANNOTATIONS_APPLY: &str = "document.annotations_apply";
     /// Undo the last annotation edit of a paper.
@@ -409,6 +411,8 @@ pub mod commands {
     pub const ANNOTATIONS_MARK: &str = "document.annotations_mark";
     /// Write a paper's annotations into a new version of its PDF (incremental update).
     pub const ANNOTATE: &str = "document.annotate";
+    /// Chosen pages of a paper as a PDF to print, with its annotations or without them.
+    pub const PRINT_COPY: &str = "document.print_copy";
     /// Prepare a file in the background (text, outline, objects, OCR, links); streams progress.
     pub const PREPARE: &str = "document.prepare";
     /// How far preparation of a file has come.
@@ -423,6 +427,12 @@ pub mod commands {
     pub const MENTIONS: &str = "document.mentions";
     /// In-text citation markers on a page, linked to the reference list.
     pub const CITATION_MARKERS: &str = "document.citation_markers";
+    /// What of a paper's links a model has looked at.
+    pub const LINKS_CHECKED: &str = "document.links_checked";
+    /// Add to what a model has looked at.
+    pub const ADD_LINKS_CHECKED: &str = "document.add_links_checked";
+    /// The citation markers of every page at once.
+    pub const PAPER_MARKERS: &str = "document.paper_markers";
     /// The reference list.
     pub const REFERENCES: &str = "document.references";
     /// An equation as LaTeX and image.

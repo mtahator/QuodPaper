@@ -75,8 +75,8 @@ impl Workspace {
                     .write(|t| {
                         // Details the person set there are kept; empty ones come from here.
                         t.execute(
-                            "UPDATE paper SET title = coalesce(title, ?2), authors = CASE WHEN authors IS NULL OR authors = '[]' THEN ?3 ELSE authors END, doi = coalesce(doi, ?4), original_name = ?5, metadata_source = coalesce(metadata_source, ?6) WHERE id = ?1",
-                            params![target, p.title, authors, p.doi, p.original_name, p.metadata_source],
+                            "UPDATE paper SET title = coalesce(title, ?2), authors = CASE WHEN authors IS NULL OR authors = '[]' THEN ?3 ELSE authors END, doi = coalesce(doi, ?4), original_name = ?5, metadata_source = coalesce(metadata_source, ?6), year = coalesce(year, ?7), venue = coalesce(venue, ?8), looked_up_ms = coalesce(looked_up_ms, ?9) WHERE id = ?1",
+                            params![target, p.title, authors, p.doi, p.original_name, p.metadata_source, p.year, p.venue, p.looked_up_ms],
                         )?;
                         for tag in &tags {
                             t.execute(

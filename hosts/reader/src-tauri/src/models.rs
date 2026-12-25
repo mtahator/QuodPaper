@@ -163,7 +163,7 @@ pub fn remove_model(state: State<'_, AppState>, id: String) -> Result<(), String
         }
         let _ = std::fs::remove_dir(path.parent().unwrap_or(&state.models_dir));
     }
-    state.document.load_page_models(&state.model_dirs)?;
+    state.document.use_page_models(&state.model_dirs);
     Ok(())
 }
 
@@ -239,7 +239,7 @@ const OFFERS: [Offer; 7] = [
     offer(
         "qwen3-8b",
         "Qwen3 8B",
-        "Better answers; needs a graphics card to be quick.",
+        "Better answers; slow without a good GPU.",
         "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/a6adef130ffb23ddaf1a62fec9dced968c9bc482/Qwen3-8B-Q4_K_M.gguf",
         "Qwen3-8B-Q4_K_M.gguf",
         "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4",
@@ -249,7 +249,7 @@ const OFFERS: [Offer; 7] = [
     offer(
         "qwen3-14b",
         "Qwen3 14B",
-        "Strong answers for a large graphics card.",
+        "Strong answers; needs a GPU with much memory.",
         "https://huggingface.co/unsloth/Qwen3-14B-GGUF/resolve/a04a82c4739b3ef5fa6da7d10261db2c67dd1985/Qwen3-14B-Q4_K_M.gguf",
         "Qwen3-14B-Q4_K_M.gguf",
         "5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66",
@@ -309,8 +309,9 @@ const GIB: u64 = 1 << 30;
 /// How a model of `size` bytes would run on a computer with `ram` and a graphics card with `gpu`
 /// bytes of memory: `gpu` (all of it on the card), `good` (on the processor, small enough to be
 /// usable: under 1.5 GiB), `slow`, `no` (it does not fit), or `unknown`. A model needs about its size, a fifth
-/// more for the conversation, and some room for the runtime.
-fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
+/// more for the conversation, and some room for the runtime. `shared`: the graphics use the
+/// computer's own memory (a Mac), so the two are not added.
+fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>, shared: bool) -> &'static str {
     let need = size + size / 5 + GIB / 2;
     if gpu.is_some_and(|g| need <= g / 10 * 9) {
         return "gpu";
@@ -319,7 +320,12 @@ fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
         return "unknown";
     };
     // The system and other programs keep part of the memory.
-    let room = gpu.map_or(0, |g| g / 10 * 9) + ram / 10 * 7;
+    let (on_card, beside) = (gpu.map_or(0, |g| g / 10 * 9), ram / 10 * 7);
+    let room = if shared {
+        on_card.max(beside)
+    } else {
+        on_card + beside
+    };
     if need > room {
         "no"
     } else if size <= GIB / 2 * 3 {
@@ -359,10 +365,11 @@ pub async fn llm_offer(state: State<'_, AppState>) -> Result<serde_json::Value, 
     let ram = state.inference.computer_memory();
     let card = state.inference.graphics_card().await;
     let gpu = card.as_ref().map(|c| c.total);
+    let shared = state.inference.shares_memory();
     let dirs = std::slice::from_ref(&state.models_dir);
     let fits: Vec<(&str, &str)> = OFFERS
         .iter()
-        .map(|o| (o.spec.id, fit(o.spec.size, ram, gpu)))
+        .map(|o| (o.spec.id, fit(o.spec.size, ram, gpu, shared)))
         .collect();
     let best = best(&fits, ram);
     let models: Vec<serde_json::Value> = OFFERS
@@ -510,6 +517,21 @@ pub async fn fetch_llm_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A computer whose graphics card has memory of its own.
+    fn fit(size: u64, ram: Option<u64>, gpu: Option<u64>) -> &'static str {
+        super::fit(size, ram, gpu, false)
+    }
+
+    #[test]
+    fn a_mac_s_graphics_do_not_add_memory() {
+        // 8 GB, of which the graphics may use 5.3; 16 GB, of which 10.7.
+        let mac = |size, ram: u64, gpu| super::fit(size, Some(ram * GIB), Some(gpu), true);
+        assert_eq!(mac(5 * GIB / 2, 8, 16 * GIB / 3), "gpu");
+        assert_eq!(mac(5 * GIB, 8, 16 * GIB / 3), "no");
+        assert_eq!(mac(5 * GIB, 16, 32 * GIB / 3), "gpu");
+        assert_eq!(mac(9 * GIB, 16, 32 * GIB / 3), "no");
+    }
 
     #[test]
     fn a_model_that_fits_the_card_runs_there() {

@@ -346,6 +346,7 @@
 }
 .pin-pane.dragging {
   box-shadow: var(--shadow-raise, var(--shadow-2));
+  -webkit-user-select: none;
   user-select: none;
 }
 .pin-head {

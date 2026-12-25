@@ -2,7 +2,32 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
-## Unreleased
+## 0.2.1-alpha
+
+### Faster
+- Scrolling: fast scrolling drops far fewer frames, and a page seen before is sharp at once. Pages no longer
+  blur while they fly by, and every page has the colour of your paper (Sepia, Dark, Night, High contrast)
+  from its first picture.
+- The map keeps what it worked out, shows its parts as they are made, and no longer shows removed papers.
+- *Discover* shows its first works after seconds, not after minutes; the Connected panel, a matrix opened
+  again, clicks in the library and changes of the layout answer at once or nearly so.
+- References that were looked up are not looked up again each time.
+
+### Fixed
+- The chat over the whole library answers; the second half of a question is no longer dropped; the
+  explanation of a table sees its cells; AI buttons that gave nothing give a text or say why not.
+- AI buttons work when only a model server is set up.
+- The setup no longer switches the online sources off.
+- Citations of papers with a DOI have their authors and year. "arXiv:1706.03762" is accepted when you add a paper.
+- Escape and Tab work in every dialog, keys no longer reach the library behind one, copying says that it
+  copied, and a rename can be undone.
+- The Zotero sheet opens at once and says that it is looking for Zotero.
+- Printing is quick and shows the paper: the print dialog gets the PDF itself, with the chosen pages and
+  annotations, instead of a picture of each page. Before, the dialog came after seconds, its preview
+  stayed empty for longer, and some sheets were blank. On Linux the desktop's print dialog opens.
+- Printing with annotations no longer marks changes as saved in the PDF when they are not.
+- Linux: copying something the app has to prepare first (a reference, a figure) starts in the click, as
+  the system's web view asks; before, it could be refused.
 
 ## 0.2.0-alpha (2026-12-24)
 
@@ -21,6 +46,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   is connected or is not, with the reason. Settings the model does not take are left out by themselves.
 - The chat's model button lists the models of your servers (a cloud) beside those of this computer
   (a laptop). Picking one there moves the chat alone; other work stays where it goes.
+- macOS: the app for Macs with Apple Silicon (macOS 14 or later), with the same engines, local models
+  on Apple's graphics, keys in the Keychain and Mac shortcuts. Added to this release on the same day.
 - The command line (`ep`) and the MCP server (`ep-mcp`) as an archive beside the installers.
 - Linux: keys of AI services are kept in the desktop's keyring. Without a keyring a key is held
   until the app closes, and the app says so.

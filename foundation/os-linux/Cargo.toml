@@ -1,0 +1,45 @@
+[package]
+name = "ep-os-linux"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Linux adapters of the ep-os ports: folders, desktop, machine, keyring"
+
+[features]
+# The print dialog, for the host with a window.
+print = ["dep:gtk"]
+
+[dependencies]
+ep-os = { path = "../os" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ep-os-unix = { path = "../os-unix" }
+serde.workspace = true
+# The window is GTK's (Tauri).
+gtk = { version = "0.18.2", optional = true }
+# Already in the tree through Tauri; the keyring speaks D-Bus.
+zbus = "5.19.0"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[test]]
+name = "print"
+harness = false
+required-features = ["print"]
+
+# Boundary crate: `unsafe` is denied (not forbidden) so that each system call can be allowed one
+# item at a time, with a SAFETY comment. Everything else matches the workspace lints.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"

@@ -22,16 +22,18 @@ pub(crate) enum Kept {
     References,
     Outlines,
     Meanings,
+    Matrices,
 }
 
 impl Kept {
     /// Both, for what is done to all of them.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Digests,
         Self::Figures,
         Self::References,
         Self::Outlines,
         Self::Meanings,
+        Self::Matrices,
     ];
 
     /// Folder in the library.
@@ -42,6 +44,7 @@ impl Kept {
             Self::References => "references",
             Self::Outlines => "outlines",
             Self::Meanings => "meanings",
+            Self::Matrices => "matrices",
         }
     }
 }
@@ -115,6 +118,22 @@ impl Workspace {
         i: GetDigests,
     ) -> Result<Vec<PaperDigest>, CommandError> {
         self.kept(Kept::Meanings, i).await
+    }
+
+    pub(crate) async fn save_matrix(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: PaperDigest,
+    ) -> Result<(), CommandError> {
+        self.keep(Kept::Matrices, i).await
+    }
+
+    pub(crate) async fn get_matrices(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: GetDigests,
+    ) -> Result<Vec<PaperDigest>, CommandError> {
+        self.kept(Kept::Matrices, i).await
     }
 
     pub(crate) async fn save_references(
@@ -264,15 +283,23 @@ impl Workspace {
         self.require()?;
         let dir = self.kept_dir(kept)?;
         tokio::task::spawn_blocking(move || {
-            let read = |paper: PaperId| -> Option<PaperDigest> {
-                let text = std::fs::read(dir.join(format!("{paper}.json"))).ok()?;
+            let read = |paper: PaperId| -> std::io::Result<Option<PaperDigest>> {
+                let text = match std::fs::read(dir.join(format!("{paper}.json"))) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    text => text?,
+                };
                 // A broken file is a missing one: it is made again.
-                Some(PaperDigest {
-                    paper,
-                    data: serde_json::from_slice(&text).ok()?,
-                })
+                let data = serde_json::from_slice(&text).ok();
+                Ok(data.map(|data| PaperDigest { paper, data }))
             };
-            match i.papers {
+            // Whoever adds a cell to a matrix writes all of them again: there "cannot be read"
+            // must not look like "none there".
+            if let (Kept::Matrices, Some(papers)) = (kept, &i.papers) {
+                let all: std::io::Result<Vec<_>> = papers.iter().map(|p| read(*p)).collect();
+                return Ok(all?.into_iter().flatten().collect());
+            }
+            let read = |paper| read(paper).ok().flatten();
+            Ok(match i.papers {
                 Some(p) => p.into_iter().filter_map(read).collect(),
                 None => std::fs::read_dir(&dir)
                     .into_iter()
@@ -283,9 +310,10 @@ impl Workspace {
                     .into_iter()
                     .filter_map(read)
                     .collect(),
-            }
+            })
         })
         .await
-        .map_err(|e| CommandError::failed(errors::IO, e))
+        .map_err(|e| CommandError::failed(errors::IO, e))?
+        .map_err(|e: std::io::Error| CommandError::failed(errors::IO, e))
     }
 }

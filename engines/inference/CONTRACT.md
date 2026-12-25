@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.12.0     Stability: experimental      Tier: T1
+Version: 0.15.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -18,18 +18,20 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.remove_folder` | `{ path }` → `Models` (nothing on disk is touched) | create |
 | `inference.choose` | `{ order?, keep_ready?, use_gpu? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
 | `inference.vision_read` | `VisionRead { pictures: [{ image: BlobRef, question, data? }], consent, background, stream? }` → `VisionAnswer { texts: [string], model, total_ms }` | create |
-| `inference.at_once` | `{ task, sensitivity }` → `AtOnce { most }` (how many requests of this kind are worth sending at the same time) | read |
+| `inference.at_once` | `{ task, sensitivity }` → `AtOnce { most, context, model }` (how many requests of this kind are worth sending at the same time, how many tokens the model that answers them reads, and which one that is now: what was made with another model can be told from what was made with this one) | read |
 | `inference.status` | `null` → `Status` (with `place`: where the running model is — `all` on the graphics card, `part` of it, or `none`: the processor; `need` the memory it wanted) | read |
 | `inference.load` | `{ model? }` → `Status` (starts the runtime with that model, or the first of the order that can be used; returns when it answers) | read |
 | `inference.warm` | `null` → `Status` (makes a model ready when the user wants one kept; called when the app starts) | read |
 | `inference.unload` | `null` → `Status` (stops the runtime, frees the GPU) | read |
 
-`LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, stream?: { id } }`
+`LlmRequest { task, messages: [Message { role: system | user | assistant, content }], data?, schema?, prefill?, sensitivity: local_only | any, limits: { max_tokens, temperature }, background, quick, stream?: { id } }`
 - `background` answers (digests) on this computer wait for what a person asked. One that is being written gives way at once and is begun again afterwards. The same when the person sends its kind of work to another model, or puts another local model first: it is begun again there, also while the model still reads the question.
 - **A server on another computer answers many at once** (2026-12-24): what goes there takes no turn and waits for nobody. Background requests are at most 60 at the same time (measured: 60 were answered as fast as 25; of 120 the last one waited 80 s). When the server says it is busy (429, 503, 529) the limit is halved, the refused request is asked again after a pause (up to 8 times), and the limit grows again as answers come. A background request that takes three times as long as the others of that model (at least 20 s) is taken for lost and asked once more; the second time it is given all its time (measured: 2 of 100 ended empty after more than a minute). A server on this computer shares its one graphics card and takes turns like the local model. `at_once { task, sensitivity }` → `AtOnce { most }`: 60, or 1 where answers take turns.
 - `task` names the job (`explain.draft`, `explain.check`, …); routing and model profiles key on it.
 - `data` is the source text (paper passages). It is always sent as a separate, labelled data section after the instructions, **never** concatenated into a system or user instruction.
-- `prefill` is the start of the answer; the model continues it, and the response includes it.
+- `prefill` is the start of the answer; the model continues it, and the response includes it. It is not streamed again.
+- **Room for the answer** (0.13.0). A model that thinks before it writes spends its thinking from `max_tokens`. A model on a server therefore gets at least 2 000, whatever was asked; a model on this computer gets what was asked. An answer without a word (a `prefill` alone is none) is no answer: a server is asked once more, with twice the room when it was cut off; what stays empty fails with `empty_answer`.
+- **What the model reads** (0.13.0): `AtOnce.context`, in tokens, for what it is given and what it writes. On a server it is what the server says in its list of models (kept in `checks[model].context` when the model is set up), else 32 000 on another computer and 8 192 for Ollama and on this computer. A caller shows no more than fits.
 - `schema` (JSON Schema): the runtime is made to follow it (llama-server `json_schema`); the result is parsed and checked; on failure the call is retried once — with twice the room when it was cut off, else a little less rigid — then fails with `bad_output`. The answer starts with the JSON at once: a model cannot "think" first and use up its room (founder report, 2026-11-24).
 
 `LlmResponse { content, model, route_reason, usage: { prompt_tokens, completion_tokens, first_token_ms, total_ms } }`
@@ -71,7 +73,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 `Status { state: stopped | starting | ready | failed, model?, backend?, error?, wanted?, fallback?, ready_ms? }`
 
-Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
+Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `empty_answer` (the model wrote nothing, also when asked again), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
 
 ## Servers and where models run (plan C3)
 
@@ -84,7 +86,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.set_server_models` | `{ id, models }` → `Server` (the models offered beside the local ones) | create |
 
 - `Server { id, kind, name, address, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
-- **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
+- **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
 - **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
 - Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures are never sent to a server (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
@@ -104,6 +106,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - `route.decided` `{ task, backend, model, reason }`.
 - `inference.vision` `{ id, done, total, text }` — a picture was read.
 - `network.request` `{ purpose: model | download, name, url, status, ms }` — a request left this computer, or tried to (`status` 0: no answer). `name` is the host; `url` has no query, user or password. Requests to a server on this computer are not reported. The host reports its downloads with `ep_inference::report_request`; Knowledge keeps the log.
+- `inference.status_changed` `Status` — the state of the runtime is another one (it starts, is ready, failed, was stopped). Who shows the state asks `inference.status` once and follows this event; nobody asks by timer.
 - `inference.models_changed` `{}` — folders, choices or models changed.
 
 ## Ports
@@ -135,6 +138,9 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.15.0 (2026-12-25): `LlmRequest.quick`: a short answer wanted at once. A server model that thinks first is asked not to (`reasoning_effort: none`); a server that refuses the setting is asked without it. Measured with `gpt-5.6-luna`: a table explanation begins after 1–1.6 s in place of 3–7 s.
+- 0.14.0 (2026-12-25): event `inference.status_changed` with the new `Status`.
+- 0.13.0 (2026-12-25): every answer of a server model has room for thinking; an empty answer is asked for once more and then fails with `empty_answer`; `AtOnce.context` and `ModelCheck.context`: how much the model reads; `AtOnce.model`: which model would answer.
 - 0.12.0 (2026-12-24): background requests go to a server on another computer many at the same time, with a limit that adapts; `at_once`; error kind `server_busy`.
 - 0.11.1 (2026-12-24): background work begun on one model goes on where the person now sends it, at once; the local model leaves the memory when no kind of work goes to it. `connections` and `tool.*` follow the rows `digest` and `chat`; before, they had none and stayed local in `hybrid`.
 - 0.11.0 (2026-12-23): `check_server_model` and `Server.checks`: a model of a server is checked once, when it is set up; settings it does not take are not sent to it. A busy server is asked again.

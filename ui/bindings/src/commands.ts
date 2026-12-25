@@ -43,6 +43,8 @@ export interface Commands {
   "connections.status": { input: T.StatusQuery; output: T.Status };
   /** Read the sources cited where a paper names a method (network) */
   "connections.trace": { input: T.TraceMention; output: T.MethodSource[] };
+  /** Remember what of a paper's links a model has looked at */
+  "document.add_links_checked": { input: T.AddLinksChecked; output: null };
   /** Write a paper's annotations into a new version of its PDF */
   "document.annotate": { input: T.PaperFile; output: T.Annotated };
   /** The annotations of a paper (imports those already in its PDF the first time) */
@@ -55,6 +57,8 @@ export interface Commands {
   "document.annotations_history": { input: T.AnnotationsOf; output: T.AnnotationHistory };
   /** Name a step of a paper's annotation history, or take its name off */
   "document.annotations_mark": { input: T.MarkStep; output: T.AnnotationHistory };
+  /** The annotations of many papers at once */
+  "document.annotations_of_papers": { input: T.PapersFiles; output: T.AnnotationSet[] };
   /** Redo the last undone annotation edit of a paper */
   "document.annotations_redo": { input: T.AnnotationsOf; output: T.AnnotationSet };
   /** Undo the last annotation edit of a paper */
@@ -75,6 +79,8 @@ export interface Commands {
   "document.link_overrides": { input: T.FileOnly; output: T.LinkOverride[] };
   /** Link areas of a page and where they go */
   "document.links": { input: T.PageRequest; output: T.Link[] };
+  /** What of a paper's links a model has looked at */
+  "document.links_checked": { input: T.FileOnly; output: string[] };
   /** Mentions of figures, tables, equations and sections on a page */
   "document.mentions": { input: T.ObjectsRequest; output: T.Mention[] };
   /** Title, authors, DOI and page count from a stored PDF */
@@ -87,12 +93,16 @@ export interface Commands {
   "document.ocr": { input: T.FileOnly; output: T.Ocred };
   /** The PDF's bookmarks */
   "document.outline": { input: T.FileRequest; output: T.OutlineItem[] };
+  /** Citation markers of every page at once, linked to the reference list */
+  "document.paper_markers": { input: T.FileOnly; output: T.PageCitations[] };
   /** The text of every page at once, with furniture and section headings */
   "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
   "document.prepare": { input: T.PrepareRequest; output: T.Preparation };
+  /** Chosen pages of a paper as a PDF to print, with its annotations or without them */
+  "document.print_copy": { input: T.PrintCopy; output: T.BlobRef };
   /** Fields of reference entries read by the language model */
   "document.reference_fixes": { input: T.FileOnly; output: T.ReferenceFix[] };
   /** The reference list */
@@ -191,10 +201,14 @@ export interface Commands {
   "knowledge.kept_outline": { input: T.KeptOutlineRequest; output: T.AiOutline | null };
   /** The exact place of a quote on the page */
   "knowledge.locate": { input: T.LocateRequest; output: T.Located | null };
+  /** Look the details of a paper up by its DOI, once, and keep them with it */
+  "knowledge.look_up_paper": { input: T.PaperRequest; output: T.LookedUp };
   /** Match a paper's whole reference list with the works the sources say it cites */
   "knowledge.match_references": { input: T.PaperRequest; output: number };
   /** One cell of the cross-paper matrix, from its paper, with a located quote */
   "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
+  /** The cells of a matrix that are there already; none is made */
+  "knowledge.matrix_kept": { input: T.MatrixKeptRequest; output: T.MatrixKept };
   /** What the abbreviations of a paper stand for in it */
   "knowledge.meanings": { input: T.MeaningsRequest; output: T.AbbreviationMeaning[] };
   /** What was asked of scholarly sources */
@@ -205,6 +219,8 @@ export interface Commands {
   "knowledge.outline": { input: T.OutlineRequest; output: T.AiOutline };
   /** Ask a chat with papers; the answer cites the passages it stands on */
   "knowledge.paper_chat": { input: T.ChatRequest; output: T.ChatTurn };
+  /** The vectors a paper's passages have, and their model; none is made */
+  "knowledge.passage_vectors": { input: T.PaperRequest; output: T.PassageVectors };
   /** The passages of a paper, with their place on the page */
   "knowledge.passages": { input: T.PaperRequest; output: T.Passage[] };
   /** Quick Read: for a question, what the paper answers, how, and its caveats, with quotes */
@@ -321,6 +337,8 @@ export interface Commands {
   "workspace.get_digests": { input: T.GetDigests; output: T.PaperDigest[] };
   /** What was seen in the figures of papers */
   "workspace.get_figures": { input: T.GetDigests; output: T.PaperDigest[] };
+  /** The cells of the matrix kept with papers */
+  "workspace.get_matrices": { input: T.GetDigests; output: T.PaperDigest[] };
   /** The meanings persons gave to the abbreviations of papers */
   "workspace.get_meanings": { input: T.GetDigests; output: T.PaperDigest[] };
   /** The notebook of a paper */
@@ -379,6 +397,8 @@ export interface Commands {
   "workspace.save_digest": { input: T.PaperDigest; output: null };
   /** Keep what was seen in a paper's figures with it */
   "workspace.save_figures": { input: T.PaperDigest; output: null };
+  /** Keep a paper's cells of the matrix with it */
+  "workspace.save_matrix": { input: T.PaperDigest; output: null };
   /** Keep the meanings a person gave to a paper's abbreviations with it */
   "workspace.save_meanings": { input: T.PaperDigest; output: null };
   /** Save the notebook of a paper (a new version; earlier ones stay in the history) */

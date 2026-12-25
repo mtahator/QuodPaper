@@ -155,7 +155,7 @@ async fn review_score() {
         let r = call(
             &bus,
             "understanding.review_links",
-            json!({ "file": file, "background": false }),
+            json!({ "file": file, "background": false, "again": true }),
         )
         .await;
         let review_ms = t1.elapsed().as_millis();

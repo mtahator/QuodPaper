@@ -1,15 +1,13 @@
-// Printing prints the paper, never the window, and needs no other app (design language §17.9).
-// The sheet asks which pages and whether to include the annotations; the chosen pages are
-// drawn sharp at their own size, placed in a print-only layer, and the standard print dialog
-// then shows exactly those pages.
+// Printing prints the paper, never the window (design language §17.9). The sheet asks which pages and
+// whether to include the annotations; the system's print dialog then gets the PDF itself, with exactly
+// those pages: nothing is drawn as a picture, so it is there at once, sharp, and with its text.
 
-import type { BlobRef, Paper } from "@quodpaper/bindings";
+import type { Paper } from "@quodpaper/bindings";
 import { Button, Dialog, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal, onCleanup } from "solid-js";
-import { Portal } from "solid-js/web";
+import { type JSX, Show, createSignal } from "solid-js";
 
 import { annotationsOf } from "../annotations/state";
-import { bus, renderUrl } from "../host";
+import { bus, printPdf } from "../host";
 
 /** "1-5, 8, 11-13" → page numbers within 1..n, in order; null when it cannot be read. */
 export function parseRange(text: string, n: number): number[] | null {
@@ -25,33 +23,19 @@ export function parseRange(text: string, n: number): number[] | null {
   return out.size > 0 ? [...out].sort((x, y) => x - y) : null;
 }
 
-/** Pixels across a printed page: about 200 dpi on letter or A4; less for very long prints so
- *  memory stays reasonable. */
-const widthFor = (pages: number): number => (pages <= 100 ? 1700 : 1200);
-
 export function PrintSheet(props: { paper: Paper; pages: number; current: number; onClose: () => void }): JSX.Element {
   const hasMarks = (): boolean => (annotationsOf(props.paper.id)?.annotations.length ?? 0) > 0;
   const [which, setWhich] = createSignal<"all" | "current" | "range">("all");
   const [range, setRange] = createSignal("");
   const [withMarks, setWithMarks] = createSignal(hasMarks());
-  const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
-  const [images, setImages] = createSignal<string[]>([]);
+  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  let cancelled = false;
-  onCleanup(() => {
-    cancelled = true;
-  });
 
+  /** The pages to print; none stands for all of them. */
   const chosen = (): number[] | null => {
-    if (which() === "all") return Array.from({ length: props.pages }, (_, i) => i + 1);
+    if (which() === "all") return [];
     if (which() === "current") return [props.current];
     return parseRange(range(), props.pages);
-  };
-
-  const close = (): void => {
-    cancelled = true;
-    setImages([]);
-    props.onClose();
   };
 
   const print = async (): Promise<void> => {
@@ -60,100 +44,60 @@ export function PrintSheet(props: { paper: Paper; pages: number; current: number
       setError(t("print.bad_range", { n: props.pages }));
       return;
     }
-    cancelled = false;
     setError(null);
-    setProgress({ done: 0, total: pages.length });
+    setBusy(true);
     try {
-      // With annotations: an annotated copy of the file is drawn; the paper is not changed.
-      const marks = withMarks() && hasMarks();
-      const file: BlobRef = marks ? (await bus("document.annotate", { paper: props.paper.id, file: props.paper.file })).file : props.paper.file;
-      const width = widthFor(pages.length);
-      const urls: string[] = [];
-      for (const p of pages) {
-        if (cancelled) return;
-        const r = await bus("document.render", { file, page: p, width_px: width, annotations: marks });
-        const url = renderUrl(r.image.hash);
-        const img = new Image();
-        img.src = url;
-        await img.decode().catch(() => {});
-        urls.push(url);
-        setProgress({ done: urls.length, total: pages.length });
-      }
-      if (cancelled) return;
-      setImages(urls);
-      // The print layer is in the page now: open the standard print dialog, then close.
-      requestAnimationFrame(() => {
-        const done = (): void => {
-          window.removeEventListener("afterprint", done);
-          close();
-        };
-        window.addEventListener("afterprint", done);
-        window.print();
-      });
+      const copy = await bus("document.print_copy", { paper: props.paper.id, file: props.paper.file, pages, annotations: withMarks() || !hasMarks() });
+      await printPdf(copy.hash, props.paper.title ?? t("print.title"));
+      props.onClose();
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
-      setProgress(null);
+      setBusy(false);
     }
   };
 
   return (
-    <>
-      <Dialog
-        title={t("print.title")}
-        onCancel={close}
-        actions={
-          <>
-            <Button onClick={close}>{t("common.cancel")}</Button>
-            <Button variant="primary" icon="printer" disabled={progress() !== null} onClick={() => void print()}>
-              {t("print.print")}
-            </Button>
-          </>
-        }
-      >
-        <div class="print-sheet">
-          <label class="check">
-            <input type="radio" name="print-pages" checked={which() === "all"} onChange={() => setWhich("all")} />
-            {t("print.all", { n: props.pages })}
-          </label>
-          <label class="check">
-            <input type="radio" name="print-pages" checked={which() === "current"} onChange={() => setWhich("current")} />
-            {t("print.current", { n: props.current })}
-          </label>
-          <label class="check print-range">
-            <input type="radio" name="print-pages" checked={which() === "range"} onChange={() => setWhich("range")} />
-            {t("print.range")}
-            <input
-              class="ep-input"
-              placeholder="1-5, 8, 11-13"
-              value={range()}
-              onFocus={() => setWhich("range")}
-              onInput={(e) => setRange(e.currentTarget.value)}
-              aria-label={t("print.range")}
-            />
-          </label>
-          <label class="check">
-            <input type="checkbox" checked={withMarks()} disabled={!hasMarks()} onChange={(e) => setWithMarks(e.currentTarget.checked)} />
-            {t("print.annotations")}
-          </label>
-          <Show when={progress()}>
-            {(p) => (
-              <p class="muted print-progress">
-                <span class="spinner" aria-hidden="true" /> {t("print.preparing", { done: p().done, total: p().total })}
-              </p>
-            )}
-          </Show>
-          <Show when={error()}>
-            <p class="error">{error()}</p>
-          </Show>
-        </div>
-      </Dialog>
-      <Show when={images().length > 0}>
-        <Portal>
-          <div class="print-root" aria-hidden="true">
-            <For each={images()}>{(src) => <img class="print-page" src={src} alt="" />}</For>
-          </div>
-        </Portal>
-      </Show>
-    </>
+    <Dialog
+      title={t("print.title")}
+      onCancel={props.onClose}
+      actions={
+        <>
+          <Button onClick={props.onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" icon="printer" disabled={busy()} onClick={() => void print()}>
+            {t("print.print")}
+          </Button>
+        </>
+      }
+    >
+      <div class="print-sheet">
+        <label class="check">
+          <input type="radio" name="print-pages" checked={which() === "all"} onChange={() => setWhich("all")} />
+          {t("print.all", { n: props.pages })}
+        </label>
+        <label class="check">
+          <input type="radio" name="print-pages" checked={which() === "current"} onChange={() => setWhich("current")} />
+          {t("print.current", { n: props.current })}
+        </label>
+        <label class="check print-range">
+          <input type="radio" name="print-pages" checked={which() === "range"} onChange={() => setWhich("range")} />
+          {t("print.range")}
+          <input
+            class="ep-input"
+            placeholder="1-5, 8, 11-13"
+            value={range()}
+            onFocus={() => setWhich("range")}
+            onInput={(e) => setRange(e.currentTarget.value)}
+            aria-label={t("print.range")}
+          />
+        </label>
+        <label class="check">
+          <input type="checkbox" checked={withMarks()} disabled={!hasMarks()} onChange={(e) => setWithMarks(e.currentTarget.checked)} />
+          {t("print.annotations")}
+        </label>
+        <Show when={error()}>
+          <p class="error">{error()}</p>
+        </Show>
+      </div>
+    </Dialog>
   );
 }

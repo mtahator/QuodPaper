@@ -9,7 +9,7 @@ import { type BlobRef, type Evidence } from "@quodpaper/bindings";
 import { showToast, t } from "@quodpaper/kit";
 
 import { bus, cancelCall, onBusEvent } from "../host";
-import { failureOf, needsModel } from "../shell/engine-call";
+import { failureOf, needsModel, saidNothing } from "../shell/engine-call";
 import { chip } from "./state";
 import { joined, nextWord } from "./writing";
 
@@ -82,6 +82,7 @@ void onBusEvent("understanding.explaining", (e) => {
 function problem(e: unknown): string {
   const { kind } = failureOf(e);
   if (needsModel(kind)) return t("explain.no_model");
+  if (saidNothing(kind)) return t("explain.empty_answer");
   if (kind === "nothing_to_continue") return t("notes.nothing_to_continue");
   if (kind === "cancelled") return "";
   return t("notes.continue_failed");

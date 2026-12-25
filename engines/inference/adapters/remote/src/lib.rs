@@ -6,8 +6,8 @@
 
 pub mod http;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ep_inference_contract::{LlmRequest, Message, Role, ServerKind};
@@ -23,15 +23,20 @@ use crate::http::Client;
 const STALL: Duration = Duration::from_secs(120);
 /// Waits before a busy server is asked again.
 const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
-/// The least room for a structured answer.
-const STRUCTURED: u32 = 2000;
+/// The least room for an answer. A model that thinks first spends its thinking from the same number.
+const LEAST: u32 = 2000;
+/// How long a model thinks before it answers (`OpenAI`'s name; others took it over).
+const EFFORT: &str = "reasoning_effort";
 /// Settings an answer can do without. Which of them a model takes is found once, when it is set up.
-const OPTIONAL: [&str; 4] = [
+const OPTIONAL: [&str; 5] = [
+    EFFORT,
     "temperature",
     "response_format",
     "stream_options",
     "max_tokens",
 ];
+/// The task of [`Remote::check`].
+const CHECK: &str = "check";
 /// Anthropic's API version this adapter speaks.
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
@@ -142,6 +147,11 @@ fn refused_setting(said: &str, sent: &Value) -> Option<&'static str> {
         .find(|s| said.contains(s) && sent.get(s).is_some())
 }
 
+/// The server did not accept the request as it was written.
+fn bad_request(said: &str) -> bool {
+    said.starts_with("HTTP 400") || said.starts_with("HTTP 422")
+}
+
 /// The request without the settings a model does not take. The length of the answer keeps its
 /// limit, by its newer name.
 fn without(mut body: Value, leaves_out: &[String]) -> Value {
@@ -158,11 +168,8 @@ fn without(mut body: Value, leaves_out: &[String]) -> Value {
     body
 }
 
-/// The models a server has.
-///
-/// # Errors
-/// The server cannot be reached or refused.
-pub async fn list_models(client: &Client, t: &Target) -> Result<Vec<String>, String> {
+/// What a server says of its models: each with its name.
+async fn models_said(client: &Client, t: &Target) -> Result<Vec<(String, Value)>, String> {
     check_secure(&t.address)?;
     let (url, list, field) = match t.kind {
         ServerKind::Ollama => (format!("{}/api/tags", t.address), "models", "name"),
@@ -180,16 +187,24 @@ pub async fn list_models(client: &Client, t: &Target) -> Result<Vec<String>, Str
         return Err(said(status, &text));
     }
     let v: Value = serde_json::from_str(&text).map_err(|e| format!("not a list of models: {e}"))?;
-    let mut models: Vec<String> = v
-        .get(list)
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|m| m.get(field).and_then(Value::as_str))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    let models = v.get(list).and_then(Value::as_array);
+    Ok(models
+        .into_iter()
+        .flatten()
+        .filter_map(|m| Some((m.get(field)?.as_str()?.to_string(), m.clone())))
+        .collect())
+}
+
+/// The models a server has.
+///
+/// # Errors
+/// The server cannot be reached or refused.
+pub async fn list_models(client: &Client, t: &Target) -> Result<Vec<String>, String> {
+    let mut models: Vec<String> = models_said(client, t)
+        .await?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     models.sort();
     models.dedup();
     Ok(models)
@@ -227,6 +242,10 @@ impl InferenceBackend for Remote {
         Some(self.model.clone())
     }
 
+    fn least_room(&self) -> u32 {
+        LEAST
+    }
+
     fn complete<'a>(
         &'a self,
         req: &'a Prepared,
@@ -244,15 +263,11 @@ fn schema_note(schema: &Value) -> String {
     )
 }
 
-/// How long the answer may be. A server does not hold a structured answer to the lengths in its
-/// schema while it writes, and a model that thinks first spends its thinking from the same
-/// number: cut short, the answer is lost. Only what is written costs anything.
+/// How long the answer may be. A model that thinks first spends its thinking from the same number,
+/// and a server does not hold a structured answer to the lengths in its schema while it writes:
+/// cut short, the answer is lost. Only what is written costs anything.
 fn room(req: &Prepared) -> u32 {
-    if req.schema.is_some() {
-        req.max_tokens.max(STRUCTURED)
-    } else {
-        req.max_tokens
-    }
+    req.max_tokens.max(LEAST)
 }
 
 /// The request body for an OpenAI-style server, and a beginning the answer was asked to have.
@@ -290,6 +305,9 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
         "stream": true,
         "stream_options": { "include_usage": true },
     });
+    if req.quick {
+        body[EFFORT] = json!("none");
+    }
     if let Some(s) = &req.schema {
         body["response_format"] = json!({
             "type": "json_schema",
@@ -440,6 +458,15 @@ pub fn unfenced(text: &str) -> String {
     rest.trim_end().trim_end_matches("```").trim().to_string()
 }
 
+/// The answer without the beginning it was asked to have; nothing when it did not get past it.
+fn after_begin<'t>(text: &'t str, begin: &str) -> Option<&'t str> {
+    let t = text.trim_start();
+    if begin.starts_with(t.trim_end()) {
+        return Some("");
+    }
+    t.strip_prefix(begin)
+}
+
 /// Why there is no answer.
 enum NoAnswer {
     /// The server had accepted the question; then it said it failed, or the connection broke.
@@ -477,6 +504,11 @@ impl Remote {
         (without(body, &self.leaves_out), begin, url)
     }
 
+    /// Whether the request says how long to think.
+    fn sends_effort(&self, req: &Prepared) -> bool {
+        self.request(req).0.get(EFFORT).is_some()
+    }
+
     /// Ask one short question with every setting the app uses, and leave out those the model says
     /// it does not take, until it answers. `leaves_out` then holds what was found.
     ///
@@ -484,13 +516,14 @@ impl Remote {
     /// It cannot be reached, refused, or did not answer.
     pub async fn check(&mut self) -> Result<(), String> {
         self.leaves_out.clear();
-        let mut req = LlmRequest::new("check", vec![Message::user("Is water wet? Reply in JSON.")]);
+        let mut req = LlmRequest::new(CHECK, vec![Message::user("Is water wet? Reply in JSON.")]);
         req.schema = Some(json!({
             "type": "object",
             "properties": { "yes": { "type": "boolean" } },
             "required": ["yes"]
         }));
         req.limits.temperature = 0.2;
+        req.quick = true;
         let req = prepare(&req);
         loop {
             let why = match self.generate(&req, &|_| {}, &|| false).await {
@@ -501,11 +534,32 @@ impl Remote {
             // Anthropic's `max_tokens` has no other name.
             let refused = refused_setting(&why, &self.request(&req).0)
                 .filter(|s| *s != "max_tokens" || self.target.kind != ServerKind::Anthropic);
+            // Some refuse how long to think without naming it: the least needed goes first.
+            let refused = refused
+                .or_else(|| (bad_request(&why) && self.sends_effort(&req)).then_some(EFFORT));
             match refused {
                 Some(s) => self.leaves_out.push(s.into()),
                 None => return Err(why),
             }
         }
+    }
+
+    /// How many tokens the model reads, when its server says so in its list of models (`vLLM`, LM
+    /// Studio, `OpenRouter` and others do, each by its own name).
+    pub async fn context(&self) -> Option<u32> {
+        let models = models_said(&self.client, &self.target).await.ok()?;
+        let (_, said) = models.into_iter().find(|(name, _)| *name == self.model)?;
+        [
+            "max_model_len",
+            "loaded_context_length",
+            "context_length",
+            "context_window",
+            "max_input_tokens",
+        ]
+        .iter()
+        .find_map(|k| said.get(k)?.as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0)
     }
 
     /// Ask until the answer begins: a little later when the server is busy.
@@ -558,7 +612,20 @@ impl Remote {
             begun.store(true, Ordering::Relaxed);
             on_token(piece);
         };
-        match self.once(req, &seen, cancelled).await {
+        let mut said = self.once(req, &seen, cancelled).await;
+        // A server set up before `quick` was sent was never asked whether it takes it.
+        if let Err(NoAnswer::Other(BackendError::Failed(why))) = &said
+            && req.task != CHECK
+            && bad_request(why)
+            && self.sends_effort(req)
+        {
+            let slow = Prepared {
+                quick: false,
+                ..req.clone()
+            };
+            said = self.once(&slow, &seen, cancelled).await;
+        }
+        match said {
             Err(NoAnswer::Broke(why))
                 if !begun.load(Ordering::Relaxed)
                     && refused_setting(&why, &self.request(req).0).is_none() =>
@@ -586,6 +653,26 @@ impl Remote {
         let anthropic = self.target.kind == ServerKind::Anthropic;
         let (body, begin, url) = self.request(req);
         let mut res = self.begin(&url, &body, cancelled).await?;
+        let begin = begin
+            .map(|b| b.trim().to_string())
+            .filter(|b| !b.is_empty());
+        // The reader has the beginning already: it is not streamed again.
+        let held = Mutex::new(begin.as_ref().map(|_| String::new()));
+        let fresh = |piece: &str| {
+            let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+            let (Some(so_far), Some(b)) = (held.as_mut(), begin.as_deref()) else {
+                return on_token(piece);
+            };
+            so_far.push_str(piece);
+            let rest = match after_begin(so_far, b) {
+                Some("") => return,
+                Some(rest) => rest.to_string(),
+                None => std::mem::take(so_far),
+            };
+            *held = None;
+            on_token(&rest);
+        };
+        let on_token: OnToken<'_> = &fresh;
         let mut out = Answer::default();
         let mut pending: Vec<u8> = Vec::new();
         let mut heard = Instant::now();
@@ -634,8 +721,8 @@ impl Remote {
             ));
         }
         let mut done = out.done;
-        if let Some(b) = begin.as_deref().map(str::trim).filter(|b| !b.is_empty())
-            && let Some(rest) = done.text.trim_start().strip_prefix(b)
+        if let Some(b) = begin.as_deref()
+            && let Some(rest) = after_begin(&done.text, b)
         {
             done.text = rest.to_string();
         }

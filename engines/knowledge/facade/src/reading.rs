@@ -22,8 +22,10 @@ use crate::{Knowledge, ask};
 const SECTIONS: usize = 7;
 /// Passages of a section shown to the model.
 const PER_SECTION: usize = 5;
-/// Passages shown for a Quick Read.
-const FOR_QUESTION: u32 = 8;
+/// Passages shown for a Quick Read at a time.
+const FOR_QUESTION: usize = 8;
+/// Times it reads on, when what it read does not answer.
+const LOOKS: usize = 2;
 /// Characters of one passage shown.
 const SHOWN: usize = 1_200;
 /// A section shorter than this (characters) has nothing to outline.
@@ -283,16 +285,33 @@ impl Knowledge {
                         papers: Some(vec![i.paper]),
                         collection: None,
                     },
-                    limit: Some(FOR_QUESTION),
+                    limit: u32::try_from(FOR_QUESTION * LOOKS).ok(),
                     kinds: vec![],
                 },
             )
             .await?
             .hits;
-        if hits.is_empty() {
-            return Ok(none(String::new()));
+        // The best passages first. What answers may stand a little further down (a table whose
+        // words are few): it is read before the answer is "not found".
+        let mut read = none(String::new());
+        for some in hits.chunks(FOR_QUESTION) {
+            let ps: Vec<&Passage> = some.iter().map(|h| &h.passage).collect();
+            read = self.read_for(cx, i.paper, &question, &ps).await?;
+            if read.addressed {
+                break;
+            }
         }
-        let ps: Vec<&Passage> = hits.iter().map(|h| &h.passage).collect();
+        Ok(read)
+    }
+
+    /// What these passages of a paper say about a question.
+    async fn read_for(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        question: &str,
+        ps: &[&Passage],
+    ) -> Result<QuickRead, CommandError> {
         let schema = json!({
             "type": "object",
             "properties": {
@@ -307,14 +326,23 @@ impl Knowledge {
         });
         let told = ask("quick_read", format!("Question: {question}"), schema)?;
         let Said { value: said, model } =
-            self.model.json::<Value>(cx, told.data(shown(&ps))).await?;
-        let answers = checked(&said["answers"], &ps, 4);
+            self.model.json::<Value>(cx, told.data(shown(ps))).await?;
+        let answers = checked(&said["answers"], ps, 4);
         if !said["addressed"].as_bool().unwrap_or(false) || answers.is_empty() {
-            return Ok(none(model));
+            return Ok(QuickRead {
+                paper,
+                question: question.to_string(),
+                addressed: false,
+                overview: String::new(),
+                answers: vec![],
+                approach: vec![],
+                considerations: vec![],
+                model,
+            });
         }
         Ok(QuickRead {
-            paper: i.paper,
-            question: question.clone(),
+            paper,
+            question: question.to_string(),
             addressed: true,
             overview: drop_wrong(
                 &squash(said["overview"].as_str().unwrap_or_default()),
@@ -324,8 +352,8 @@ impl Knowledge {
                     .join("\n"),
             ),
             answers,
-            approach: checked(&said["approach"], &ps, 3),
-            considerations: checked(&said["considerations"], &ps, 3),
+            approach: checked(&said["approach"], ps, 3),
+            considerations: checked(&said["considerations"], ps, 3),
             model,
         })
     }

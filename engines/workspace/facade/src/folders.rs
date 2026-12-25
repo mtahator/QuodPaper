@@ -128,6 +128,7 @@ impl Workspace {
             "workspace.collection_moved",
             json!({ "collection": i.id, "parent": i.parent }),
         );
+        self.say_folders(&cx, &[i.id], &[]);
         self.collection(i.id)
     }
 
@@ -213,6 +214,8 @@ impl Workspace {
             "workspace.folders_applied",
             json!({ "created": created, "papers": before.len() }),
         );
+        let moved: Vec<PaperId> = before.iter().map(|b| b.paper).collect();
+        self.say_folders(&cx, &created, &moved);
         let created = created
             .into_iter()
             .map(|c| self.collection(c))
@@ -259,6 +262,9 @@ impl Workspace {
             "workspace.folders_undone",
             json!({ "papers": i.before.len() }),
         );
+        let gone: Vec<CollectionId> = i.created.iter().map(|c| c.id).collect();
+        let moved: Vec<PaperId> = i.before.iter().map(|b| b.paper).collect();
+        self.say_folders(&cx, &gone, &moved);
         Ok(())
     }
 

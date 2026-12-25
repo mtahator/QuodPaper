@@ -15,6 +15,7 @@ import { bus, cancelCall } from "../host";
 import { createCall, needsModel } from "../shell/engine-call";
 import { NoModel, why } from "../shell/NoModel";
 import { EXTENSION, TABLE_FORMATS, type TableFormat, exportTable } from "./table-export";
+import { copyText } from "../text/copy";
 
 /** A row with its place in the table, kept through sorting. */
 interface Row {
@@ -96,7 +97,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
   const [format, setFormat] = createSignal<TableFormat>("csv");
   const copyAs = (f: TableFormat): void => {
     setFormat(f);
-    void navigator.clipboard.writeText(as(f)).then(() => showToast(t("table.copied_as", { format: t(`table.format.${f}`) })));
+    copyText(as(f), t("table.copied_as", { format: t(`table.format.${f}`) }));
   };
   const saveAs = async (f: TableFormat): Promise<void> => {
     const tb = t0();
@@ -146,7 +147,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
           </Button>
           <IconButton icon="x" label={t("common.close")} shortcut="Esc" onClick={props.onClose} />
         </header>
-        <Show when={canExplain()}>
+        <Show when={canExplain("reading")}>
           <form
             class="table-ask"
             onSubmit={(e) => {

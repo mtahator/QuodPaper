@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ep_workspace_contract::{ZoteroApi, ZoteroFrom};
 use ep_workspace_zotero::{api::Api, sqlite};
@@ -148,10 +149,34 @@ async fn the_local_api_gives_the_same_library() {
         Some("C:/Users/a/Zotero/storage/ATT1/lovelace notes.pdf")
     );
     assert_eq!(ada.citekey.as_deref(), Some("lovelace1843notes"));
+}
 
-    // Nothing answers on a closed port.
+#[tokio::test]
+async fn a_closed_zotero_is_known_quickly() {
     let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = closed.local_addr().unwrap().port();
     drop(closed);
+    let began = Instant::now();
     assert_eq!(Api { port }.status().await, ZoteroApi::NotRunning);
+    assert!(
+        began.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn a_slow_zotero_is_waited_for() {
+    // It takes the connection at once and thinks for two seconds.
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        let _ = s.read(&mut [0u8; 4096]).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]")
+            .await;
+    });
+    assert_eq!(Api { port }.status().await, ZoteroApi::On);
 }

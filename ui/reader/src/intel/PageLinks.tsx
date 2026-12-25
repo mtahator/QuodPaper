@@ -8,6 +8,7 @@ import type { BlobRef, CitationMarker, Mention, PageQuad } from "@quodpaper/bind
 import { t, primary, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
+import { paperMoves } from "../viewer/rest";
 import { hoverLeave, hoverStay, linksOf, setPeek } from "./state";
 import { HOVER_MS } from "./symbol-hover";
 import { firstShown, worthShowing } from "./targets";
@@ -27,13 +28,24 @@ export function PageLinks(props: { file: BlobRef; page: number; scale: number })
   const [mentions, setMentions] = createSignal<Mention[]>([]);
   const [citations, setCitations] = createSignal<CitationMarker[]>([]);
   let timer: number | undefined;
+  let gone = false;
   onMount(() => {
-    void linksOf(props.file, props.page).then((l) => {
-      setMentions(l.mentions.filter((m) => worthShowing(m.targets)));
-      setCitations(l.citations);
+    const calledOff = paperMoves.atRest(() => {
+      void linksOf(props.file, props.page).then((l) => {
+        // Answered while the next page is already scrolled to: shown when that comes to rest.
+        paperMoves.atRest(() => {
+          if (gone) return;
+          setMentions(l.mentions.filter((m) => worthShowing(m.targets)));
+          setCitations(l.citations);
+        });
+      });
     });
+    onCleanup(calledOff);
   });
-  onCleanup(() => window.clearTimeout(timer));
+  onCleanup(() => {
+    gone = true;
+    window.clearTimeout(timer);
+  });
 
   // The popover opens at once on the first thing the mention names that is in this paper.
   const openMention = (m: Mention, at: DOMRect, hover = false): void => {

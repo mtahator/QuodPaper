@@ -22,6 +22,99 @@ pub struct Plan {
     pub cues: Vec<String>,
 }
 
+/// One of the things a question asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// As it was asked: "How were the cases chosen?"
+    pub text: String,
+    /// What to search for: with the part before it when it only points to that ("why is it used").
+    pub query: String,
+}
+
+/// Words a question begins with.
+const ASKS: [&str; 17] = [
+    "how", "what", "which", "why", "when", "where", "who", "whose", "whether", "does", "do", "did",
+    "is", "are", "was", "were", "can",
+];
+/// Words between two parts of one question: "the difference between how … and how …".
+const ONE: [&str; 8] = [
+    "between", "both", "compare", "compared", "versus", "vs", "relation", "relate",
+];
+/// Words that point to something named before.
+const POINTS: [&str; 10] = [
+    "it", "its", "they", "them", "their", "this", "that", "these", "those", "he",
+];
+/// Most parts of a question that are looked at on their own.
+const PARTS: usize = 4;
+
+/// The things a question asks, when they are several: "What are the limits, and how were the cases
+/// chosen?" are two; "The effect of heat and pressure on yield" is one. Empty when it is one.
+#[must_use]
+pub fn parts(question: &str) -> Vec<Part> {
+    let bare = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let asks = |w: &str| ASKS.contains(&bare(w).as_str());
+    let mut texts: Vec<String> = vec![];
+    for sentence in question.split_inclusive(['?', '؟', ';']) {
+        let words: Vec<&str> = sentence.split_whitespace().collect();
+        // "The difference between how … and how …": said before the "and".
+        let one = |to: usize| words[..to].iter().any(|w| ONE.contains(&bare(w).as_str()));
+        let mut from = 0;
+        for at in 1..words.len().saturating_sub(1) {
+            // Three words on each side make a question; fewer ("how and why") are one, but
+            // "which optimizer" before the "and" asks for a thing of its own.
+            let thing = at - from == 2
+                && ["which", "what", "whose"].contains(&bare(words[from]).as_str())
+                && !asks(words[from + 1]);
+            let joins = bare(words[at]) == "and"
+                && !one(at)
+                && asks(words[at + 1])
+                && (at - from >= 3 || thing)
+                && words.len() - at > 3;
+            if joins {
+                texts.push(words[from..at].join(" "));
+                from = at + 1;
+            }
+        }
+        let last = words[from..].join(" ");
+        // "…? Please be brief." asks nothing more.
+        let question = last.ends_with(['?', '؟']) || words.first().is_some_and(|w| asks(w));
+        if question && words.len() - from >= 3 {
+            texts.push(last);
+        }
+    }
+    if texts.len() > PARTS {
+        let rest = texts.split_off(PARTS - 1).join(" ");
+        texts.push(rest);
+    }
+    if texts.len() < 2 {
+        return vec![];
+    }
+    let mut out: Vec<Part> = vec![];
+    for t in texts {
+        let t = t.trim_end_matches([',', ';', '.', '?', '؟', ' ']);
+        let mut c = t.chars();
+        let text = c
+            .next()
+            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+            .unwrap_or_default();
+        let points = t
+            .split_whitespace()
+            .any(|w| POINTS.contains(&bare(w).as_str()));
+        let query = match out.first() {
+            Some(first) if points => format!("{text} ({})", first.text),
+            _ => text.clone(),
+        };
+        out.push(Part {
+            text: format!("{text}?"),
+            query,
+        });
+    }
+    out
+}
+
 /// Words of a question with the words that mark the passages answering it.
 const CUES: &[(&[&str], &[&str])] = &[
     (
@@ -261,6 +354,47 @@ pub fn plan(question: &str) -> Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_question_stays_one() {
+        for q in [
+            "The effect of heat and pressure on yield",
+            "What is the effect of heat and pressure on yield?",
+            "How and why does it fail?",
+            "What is and what does it do?",
+            "What is the difference between how the first is trained and how the second is trained?",
+            "Which data and models are used? Please be brief.",
+            "What are the limits?",
+            "",
+        ] {
+            assert_eq!(parts(q), [], "{q}");
+        }
+    }
+
+    #[test]
+    fn the_parts_of_a_question_are_told_apart() {
+        let texts = |q: &str| parts(q).into_iter().map(|p| p.text).collect::<Vec<_>>();
+        assert_eq!(
+            texts("What are the limits, and how were the cases chosen?"),
+            ["What are the limits?", "How were the cases chosen?"]
+        );
+        assert_eq!(
+            texts("What is the main goal? Which data are used? Answer briefly."),
+            ["What is the main goal?", "Which data are used?"]
+        );
+        assert_eq!(
+            texts("Which optimizer and how many epochs were used?"),
+            ["Which optimizer?", "How many epochs were used?"]
+        );
+        // What only points to the first part is searched with it.
+        let p = parts("What is the attention mask and why is it needed?");
+        assert_eq!(p[1].text, "Why is it needed?");
+        assert_eq!(p[1].query, "Why is it needed (What is the attention mask?)");
+        assert_eq!(
+            texts("What is a? Who is b? Why is c so? How is d done? When is e due?").len(),
+            4
+        );
+    }
 
     #[test]
     fn the_goal_of_a_paper_reads_its_opening_and_searches_its_words() {

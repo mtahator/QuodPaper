@@ -56,7 +56,7 @@ tags: commit, push, hook, ci
 connects: #start #commands
 practice: release
 - Remote `mtahator/QuodPaper` (public, renamed from `electrolab`; the private `mtahator/QuodLab` is ADR-018), branch `main`. Never skip the hooks (`--no-verify`).
-- CI: Windows full, Ubuntu and macOS compile + core tests. A job "not acquired by a runner" is capacity: re-run it.
+- CI: Windows, Linux and macOS in full, each with its packages. A job "not acquired by a runner" is capacity: re-run it.
 - best: an installer comes only from committed code that passed every check — `test:a_release_stops_at_the_first_failure` `test:every_suite_is_part_of_a_release`
 - best: the product name lives in one place — `test:slug_and_templates`
 check: `cargo deny check` · `cargo xtask practices`
@@ -110,6 +110,7 @@ practice: fact longwork
 - Bump `INTEL_IMPL` when results change, or old caches are served.
 - Right-to-left lines are read again from where their letters stand (`engines/document/core/src/rtl.rs`, ADR-003): PDFium gives most Persian words with their letters reversed, English inside them word by word from the right, both brackets as `)`, and ends a line around a raised citation. Anything that walks along a line (hit boxes, quads, the text layer) goes both ways.
 - Was wrong until 2026-12-17: Persian text came in PDFium's order, so find, copy, quotes and passages of Persian papers were garbled. Passages indexed before keep the old text until the paper is indexed again.
+- Page text, analyses and citation marks are kept in memory by the file's hash, up to a number of bytes, and two askers share one reading: `engines/document/facade/src/kept.rs`; `document.paper_markers` gives the marks of a whole paper — `test:a_page_is_read_once` `test:two_askers_share_one_run` `test:what_is_kept_has_a_limit`
 - best: text is in reading order whatever its direction, with numbers, English and brackets inside — `test:right_to_left_text_is_read_in_logical_order` `test:numbers_and_english_in_a_persian_line_keep_their_order` `test:a_raised_citation_keeps_its_place_in_the_line` `test:persian_text_is_read_in_order_and_found`
 - best: text can be selected on a large book at once — `test:text_selectable`
 - best: a whole paper's text comes at once, with each page's source, furniture and the headings, and a new version once a page is recognised — `test:paper_text_gives_every_page_with_furniture_and_headings`
@@ -164,6 +165,7 @@ practice: fact
 - Markers: `engines/document/core/src/intel/mentions.rs` — brackets and "Refs.", raised small numbers from character boxes (not units, not author marks), author–year groups (year letters, several years, organisations by `Reference.aliases`, second author when two share a name), narrative "Smith et al. (2020)", then the PDF's own links (`add_link_markers`) fix a guess or add a marker. Names compare by `fold()` (accents and marks dropped).
 - Mentions: every number is a `MentionTarget` with its panel; supplementary and past-the-last numbers say `missing`; a caption's own label is not a mention. The facade (`engines/document/facade/src/intel.rs`, `mentions()`) fills each target's object.
 - References end at end matter (acknowledgements, data availability …) and know year letters and aliases: `engines/document/core/src/intel/references.rs`.
+- Checking links stops when the paper is left and goes on from there the next time: `ui/reader/src/intel/once.ts`, `intel/review.ts`; what was checked is kept by the Document engine (`document.links_checked`) — `test:leaving_the_paper_stops_the_check` `test:leaving_the_paper_stops_its_review` `test:a_checked_paper_is_not_checked_again`
 - best: running heads, page numbers and side strips are furniture — `test:headers_page_numbers_and_side_strips_are_furniture`
 - best: author–year groups with year letters, organisations and second authors — `test:author_year_groups_with_letters_organisations_and_second_authors`
 - best: raised small numbers are citations, units and affiliations are not — `test:raised_small_numbers_are_citations_but_units_and_affiliations_are_not`
@@ -237,18 +239,21 @@ practice: file release
 check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime`
 
 ## #viewer Pages, previews, zoom, motion
-tags: viewer, scroll, zoom, pinch, touch, blur, preview, thumb, restore
+tags: viewer, scroll, zoom, pinch, touch, preview, thumb, restore, sepia, paper colour
 connects: #pdfium #annotations #search #explain
 practice: page longwork fact
 - `ui/reader/src/viewer/Viewer.tsx`; previews ±40 pages in the background lane (`previews.ts`), two interactive and two background slots (`queue.ts`).
-- Blur only when flying over pages (speed over 100 ms and more than a page); none at rest.
+- Nothing is blurred or faded: a page shows its small picture, then the sharp one in its place. Every picture of a page comes from the engine in the colours of the paper (`pageColors()` → `PageColors`; sepia has no ink, so it only tints), and pictures are kept per file and colours (`previewKey`). Never colour a page with CSS: a picture that misses it flashes white.
+- `ui/reader/src/viewer/rest.ts`: while the paper moves only pictures are made; words, links and marks wait until it rests (90 ms), and a page that flies by is not drawn sharp.
 - Zoom keeps the point under the pointer; pinch on touchpad (Ctrl+wheel) and touch. `ui/reader/src/viewer/zoom.ts` tells a pinch from Ctrl with a wheel and refuses the browser's zoom of the interface. The window must let the pinch through: `zoom_hotkeys_enabled` in `hosts/reader/src-tauri/src/main.rs`; until 2026-12-23 it was off and Windows dropped every touchpad pinch, which wheel events sent by a test do not show. Touch laptops are always supported (design language §17.8).
 - `.link-layer` must not take pointer events, or highlighting breaks. Restoring a place waits for the layout (`restoreTo`).
 - best: zoom keeps the point under the pointer — `test:wheel_zoom_at_pointer` `test:pinch_zoom_touchpad` `test:pinch_zoom_touch_screen` `test:a_touchpad_pinch_follows_the_fingers` `test:the_window_lets_pinches_through`
-- best: blur only in flight — `test:motion_blur_only_in_flight`
+- best: a page has the colour of its paper from the first picture — `test:a_page_has_its_colour_from_its_first_picture` `test:a_paper_without_ink_only_tints_the_page`
+- best: only pictures are made while the paper moves — `test:side work waits until the paper rests` `test:no_long_task_while_scrolling` `test:no_page_is_blank_while_scrolling`
+- best: sharp and selectable soon after the hand rests, at once for a page seen before — `test:sharp_soon_after_the_scroll` `test:words_soon_after_the_scroll` `test:a_page_seen_before_is_sharp_at_once`
 - best: nothing covers the text — `test:text_not_covered`
 - best: pages are kept by their number; scrolling, zooming and a new window size never make them anew — `test:a_selection_survives_scrolling`
-check: `node e2e/large.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/reader.mjs <reader.exe> <scratch> <out>` · `node e2e/perf.mjs <reader.exe> <scratch> <out>`
+check: `node e2e/large.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/reader.mjs <reader.exe> <scratch> <out>` · `node e2e/perf.mjs <reader.exe> <scratch> <out>` · `node e2e/scroll.mjs <reader.exe> <scratch> <out>`
 
 ## #selection Selecting and copying text
 tags: select, selection, copy, blue, text layer, caret, font
@@ -273,6 +278,7 @@ practice: popup panel data
 - Notes and "Add to notes" chips: `ui/reader/src/notes/state.ts`. A quote waits in `ui/reader/src/notes/quotes.ts` until the notes editor of its paper takes it, once. Until 2026-12-17 the last quote stayed in a signal and every editor that opened (the panel closed and opened, another paper and back) added it again.
 - Keys pressed in the page go to the page only when `pageTakes` (`ui/reader/src/viewer/keys.ts`) says so: a comment, reply or free text keeps typing and caret keys (as `fieldKeeps` in `ui/kit/src/keymap.ts`), a focused button keeps Space. Until 2026-12-17 the page took Space, Home, End and the page keys from a comment being typed.
 - Commands (keys, the palette, the More menu) act on the paper on screen, `paperOnScreen()` in `ui/reader/src/shell/session.ts`: none behind the Library. A mark's card closes when its paper is no longer shown in a pane (`papersShown()`) and a peek card when another paper comes on screen (`App.tsx`), so Delete never removes a mark nobody sees. Until 2026-12-17 they acted on the active tab behind the Library (Ctrl+Z undid a highlight unseen, Ctrl+P printed the hidden book), and Delete removed a mark picked in a tab left behind.
+- Which set of marks is the newest is decided by its `revision` (`ui/reader/src/annotations/current.ts`): the answer of a change is used, and only a change made elsewhere is read — `test:a_mark_is_one_call` `test:a_mark_made_elsewhere_is_seen`
 - best: a mark is stored at once and survives a restart — `test:annotations_after_restart`
 - best: a field in the page keeps its keys — `test:a_field_in_the_page_keeps_its_keys`
 - best: a comment is stored after a pause and when its card closes, however it closes (`ui/reader/src/annotations/draft.ts`); until 2026-12-17 only on leaving the field, so Esc lost it — `test:a_comment_is_kept_when_the_card_closes`
@@ -333,11 +339,15 @@ check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `
 tags: print, ctrl+p, dialog
 connects: #viewer #annotations
 practice: dialog fact
-- `ui/reader/src/shell/Print.tsx`: pages are drawn as images into a print-only layer, then the standard dialog. Never print the window.
-- The Windows "print" verb fails (the Reader is the default PDF app and registers only "open").
+- `ui/reader/src/shell/Print.tsx` asks for pages and annotations; `document.print_copy` (`engines/document/facade/src/annotations.rs`) makes the PDF to print in the render cache; `print_paper` in `hosts/reader/src-tauri/src/shell.rs` gives it to `system::print` of this system. The PDF itself is printed, never pictures of pages, never the window.
+- Windows, `hosts/reader/src-tauri/src/system/windows.rs`: a web view window with the PDF (`/print/<hash>`) and `window.print()`. The web view tells nobody when the dialog closes; it is seen as a second page inside the window (`windows_in` in `foundation/os-windows`). The window is ended later than it is hidden, so a job under way is not cut off.
+- macOS, `foundation/os-macos/src/print.rs`: PDFKit's sheet. Linux, `foundation/os-linux/src/print.rs` (feature `print`): GTK's Unix dialog, which the `gtk` crate leaves out; chosen pages are for the app to pick.
+- What failed before is in design language §17.9: the Windows "print" verb, pictures in a print-only layer (slow, empty sheets).
 - More print features are written down (design language §17.9) and not built until asked.
-- best: exactly the chosen pages are printed — `test:print_prints_the_chosen_pages`
-check: `node e2e/library.mjs <reader.exe> <scratch> <out>`
+- best: exactly the chosen pages are printed, in the real dialog, and its window goes with it — `test:print_prints_the_chosen_pages` `test:the_print_window_goes_with_its_dialog` `test:the_app_goes_on_after_printing`
+- best: what is printed is the PDF with the marks as they are now, or with none, and printing changes neither the paper nor what is saved — `test:a_print_copy_holds_the_chosen_pages`
+- best: the Linux dialog prints the PDF itself — `test:the_dialogs_ranges_are_pages`
+check: `node e2e/library.mjs <reader.exe> <scratch> <out>` · on Linux `xvfb-run -a cargo test -p ep-os-linux --features print --test print`
 
 ## #library Library
 tags: library, covers, rename, remove, undo, add pdf, import, drop, open with, attach, not a pdf
@@ -346,6 +356,7 @@ practice: page data file
 - `ui/reader/src/shell/LibraryView.tsx`: list and cover views, rename, remove with Undo. Removed papers are purged when the library is next opened and no other program has it open (`purge_removed` in `engines/workspace/facade/src/lib.rs`, `holders.rs`).
 - Undo of a removal (and of a move or a sort) is offered 10 s in a toast that waits while it is pointed at or focused (`countdown` in `ui/kit/src/countdown.ts`, `showToast(text, action, ms)`); Ctrl+Z on the Library undoes the last change too, once (`libraryUndo` in `ui/reader/src/shell/undo-slot.ts`, the `annot.undo` action in `App.tsx`). Until 2026-12-17 every toast went after 5 s, even while pointed at, and Ctrl+Z did nothing there.
 - Adding PDFs (Add PDF, a drop, open-with, files waiting at start: `importAndOpen` in `App.tsx`) and attaching files (`attachFiles` in `ui/reader/src/intel/attachments.ts`) take each file on its own (`eachFile` in `ui/reader/src/shell/batch.ts`); the files that failed are named in one message with why (`whyNot` in `ui/reader/src/library.ts`). Until 2026-12-17 the first bad file stopped the rest, nothing opened, and the message was the engine's, with the full path.
+- The lists follow the events of the workspace, which say what changed (`workspace.paper_changed`, `workspace.folders_changed`): `ui/reader/src/library-refresh.ts` renews those papers only, joins events that come together, and reads all again only after `bus.missed` — `test:one_change_renews_one_paper` `test:many_events_are_joined` `test:bus_missed_renews_everything`
 - best: a removed paper can be brought back until the library is next opened — `test:remove_restore_and_purge_on_next_open`
 - best: deleting removed papers takes their attachments and leaves those of others — `test:a_removed_paper_with_attachments_is_deleted_and_others_keep_theirs`
 - best: adding the file of a removed paper brings it back — `test:adding_a_removed_paper_brings_it_back`
@@ -406,7 +417,7 @@ check: `cargo test -p ep-workspace --test projects` · `node e2e/layout.mjs …`
 tags: highlights, comments, annotations library, filter by colour, category, search highlights
 connects: #notes-export
 practice: panel
-- `ui/reader/src/shell/HighlightsView.tsx` (library nav *Highlights*: every paper's `document.annotations`, filter by paper, colour, category, words; a click opens the paper at the passage), filter in `ui/reader/src/shell/highlights.ts`.
+- `ui/reader/src/shell/HighlightsView.tsx` (library nav *Highlights*: the marks of all papers in one call, `document.annotations_of_papers`, filter by paper, colour, category, words; a click opens the paper at the passage), filter in `ui/reader/src/shell/highlights.ts`.
 - best: highlights are filtered by paper, colour, category and words, in reading order — `test:highlights are filtered by paper, colour, category and words, in reading order`
 check: `node --test ui/reader/tests/highlights.test.mjs` · `node e2e/library.mjs …` (step `all_highlights_in_one_place`) · `node e2e/layout.mjs …` (part `highlights_view`)
 
@@ -433,24 +444,43 @@ practice: engine
 - best: the glossary is the paper's own words where it defines them — `test:the_glossary_is_the_paper_s_own_words_where_it_defines_them`
 check: `cargo test -p ep-understanding-core glossary` · `cargo test -p ep-understanding --test glossary` · `node e2e/intel.mjs …` (step `glossary_is_the_paper_s_words`) · `node e2e/meanings.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-knowledge --test meanings` · `cargo test -p ep-text meanings`
 
-## #linux Linux (C11)
-tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, self-test, xvfb, ctrl cmd, natives
-connects: #library-files
+## #systems Windows, Linux and macOS
+tags: windows, linux, macos, mac, unix, port, system, platform, adapter, cfg, os-windows, os-linux, os-macos, os-unix, bundle, installer, self-test
+connects: #linux #macos #library-files #harness
 practice: engine
-- `foundation/os-unix`: XDG folders (`XdgDirs`), children in their own process group, ended with the app (`GroupSpawner`: `process_group`, `PR_SET_PDEATHSIG`, `killpg`), `xdg-open`/`lp` (`XdgShell`), battery from `/sys/class/power_supply` (`UnixMachine`). The hosts use them on Unix.
-- Installed files: `ep_config::installed_dirs` (beside the executable, or `../lib/<product>` where `.deb`/AppImage bundles put them); PDFium, ONNX Runtime, llama.cpp and the bundled models are looked for there.
-- Bundles: `hosts/reader/src-tauri/tauri.linux.conf.json` (`.deb`, `.AppImage`, PNG icons, Linux libraries). Natives: `natives.toml` entries per `os`; `fetch-natives` takes only this system's, and unpacks zips with `unzip` on Linux.
-- `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI job `linux` runs it under `xvfb-run`.
-- One place maps Ctrl/Cmd: `primary(e)` in `ui/kit/src/keymap.ts`.
+- One app on three systems, grown together (ADR-002, addition of 2026-12-24). What differs has one place for each system, with the same names in each:
+  `foundation/os-<system>` (folders, memory and battery, keys, opening, the print dialog), `hosts/app/src/system/<system>.rs` (which of them the hosts use), `hosts/reader/src-tauri/src/system/<system>.rs` (the window: menu, events), `hosts/reader/src-tauri/tauri.<system>.conf.json` (the package; `tauri.conf.json` holds what all share), `hosts/reader/src-tauri/<system>/` (images and package files), `.github/scripts/check-*` and one job each in `ci.yml` and `release.yml`.
+- `foundation/os-unix` holds only what Linux and macOS truly share: children in a process group that ends with the app (`GroupSpawner`).
+- Outside these places no code names a system: `cargo xtask arch-check` looks (`xtask/src/os_scan.rs`). The interface asks `IS_MAC` in `ui/kit/src/platform.ts` only.
+- Copying something that is fetched first goes through `ui/kit/src/clipboard.ts`: WebKit (macOS, Linux) allows it only when the write starts in the click itself.
+- Installed files: `ep_config::installed_dirs` (beside the program, `../lib/<product>` on Linux, `../Resources` on a Mac). Natives: `natives.toml`, entries per `os`; `fetch-natives` takes only this system's.
+- `--self-test <pdf>` (`hosts/reader/src-tauri/src/self_test.rs`): engines only, add and prepare a paper, exit 0/1. CI runs it on each system.
+- best: an installed app's files are found where each system puts them — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
+check: `cargo xtask arch-check` · `cargo test -p ep-config -p ep-app` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
+
+## #linux Linux (C11)
+tags: linux, unix, xdg, process group, killpg, setpgid, AppImage, deb, xvfb, keyring, natives
+connects: #systems #library-files
+practice: engine
+- `foundation/os-linux`: XDG folders (`XdgDirs`), `xdg-open` (`XdgShell`), memory and battery from `/proc` and `/sys` (`LinuxMachine`), keys (`SecretStore`, `keyring.rs`): the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2). Children: `foundation/os-unix`, ended by the kernel with the app (`PR_SET_PDEATHSIG`).
+- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
 - best: folders follow the XDG rules — `test:folders_follow_the_xdg_rules`
 - best: stopping a child stops what it started — `test:stopping_a_child_stops_what_it_started`
-- best: an installed app's files are beside it or in its lib folder — `test:an_installed_app_s_files_are_beside_it_or_in_its_lib_folder`
-check: `cargo test -p ep-os-unix` (process groups on Linux only) · `cargo clippy -p ep-os-unix --target x86_64-unknown-linux-gnu` · `quodpaper-reader --self-test fixtures/documents/product-manual.pdf` with `EP_DATA_DIR` set
-- Keys of model servers: `SecretStore` (`foundation/os-unix/src/secrets.rs`), the desktop's keyring over D-Bus; without one a key is held until the app closes and Settings says so (`KeyStore::lasts`, `Server.key_until_closed`; design `docs/design/install-2026-12-22.md` §2).
-- What the packages need is declared (`depends`) or inside; `.github/scripts/check-deb.sh` and `check-appimage.sh` use them in a bare container, in CI and before a release.
 - best: a key without a keyring is held in memory, never in a file — `test:without_a_keyring_a_key_is_held_until_the_app_closes`
 - best: a key is kept in a real keyring (CI starts one) — `test:a_key_is_kept_in_the_keyring`
-- best: a key that will not last is said so — `test:a_key_that_will_not_last_is_said_so`
+check: `cargo test -p ep-os-unix -p ep-os-linux` (on Linux) · `cargo check -p ep-os-linux --target x86_64-unknown-linux-gnu`
+
+## #macos macOS
+tags: macos, mac, apple silicon, metal, dmg, keychain, gatekeeper, codesign, webkit, test-port, cmd, finder, pdfkit
+connects: #systems #linux #harness
+practice: engine
+- Design and results: `docs/design/macos-2026-12-24.md`. Apple Silicon, macOS 14 or later.
+- `foundation/os-macos`: folders of `~/Library` (`MacDirs`), memory that is really free and battery (`MacMachine`), the Keychain (`Keychain`), `open` (`MacShell`) and the print sheet (`print`). Children: `foundation/os-unix`; a shell on a pipe ends them however the app ends.
+- Local models: llama.cpp's Metal build. The graphics use the computer's memory, so it is counted once (`shares_memory`, `Machine::memory_free`).
+- Shortcuts: `primary(e)` is Cmd on a Mac; `shortcut()` and `tip()` of `ui/kit/src/platform.ts` write them the Mac way.
+- WebKit has no DevTools protocol: a build with the feature `test-port` (never released) answers the suites (`hosts/reader/src-tauri/src/test_port.rs`, `e2e/lib/webkit.mjs`). The same build serves the suites on Linux, where `e2e/lib/x11.mjs` moves the real mouse and keys (`xdotool`).
+- best: shortcuts are written the way each system writes them — `test:shortcuts_are_written_the_way_of_each_system`
+check: on a Mac: `cargo test -p ep-os-unix -p ep-os-macos` · `bash .github/scripts/check-dmg.sh <dmg> <pdf>` · `node e2e/macos.mjs …`; elsewhere: `cargo check -p ep-os-macos --target aarch64-apple-darwin`
 
 ## #library-files The library as files (C10)
 tags: export library, files, folder, PDF with annotations, notes Markdown, highlights, bib, BibTeX, Git, your files stay yours
@@ -467,8 +497,10 @@ tags: matrix, compare papers, datasets, metrics, baselines, hyperparameters, PIC
 connects: #methods-card #tables-exact
 practice: engine
 - Engine: `engines/knowledge/facade/src/matrix.rs` (`knowledge.matrix_cell`, task `matrix.cell`: that paper's nearest passages only; kept only with a quote that stands in the passage it names, else *Not stated*), contract `engines/knowledge/contract/src/matrix.rs` (knowledge contract 0.10.0).
-- UI: `ui/reader/src/shell/MatrixSheet.tsx` (from the library selection: *Compare in a matrix*; columns, your own question, fill one cell at a time, stop, copy Markdown, save CSV), `intel/matrix.ts` (the table to export).
+- UI: `ui/reader/src/shell/MatrixSheet.tsx` (from the library selection: *Compare in a matrix*; columns, your own question, the cells kept show at once, the others are filled a few at a time, *Try again* and *Make again* for one cell, stop, copy Markdown, save CSV), `intel/matrix.ts` (the table to export).
 - best: cells come from their paper with quotes that stand — `test:cells_come_from_their_paper_with_quotes_that_stand`
+- Kept: a cell goes with its paper (`workspace.save_matrix`, `matrices/<paper>.json`) under the paper's file, the question, the model and the prompt's version; `knowledge.matrix_kept` gives what is there and how many to ask for side by side; *Not stated* only after a second look at the next passages.
+- best: a matrix opened again asks the model nothing; one cell that fails does not lose the rest — `test:a_matrix_opened_again_asks_nothing` `test:one_failed_cell_does_not_lose_the_rest`
 - best: the matrix exports as CSV and Markdown, with Not stated and pages — `test:the matrix exports as CSV and Markdown, with Not stated and pages`
 check: `cargo test -p ep-knowledge --test matrix` · `node --test ui/reader/tests/matrix.test.mjs` · `node e2e/find.mjs …` with `EP_LLM_DIR` (step `matrix_cells_rest_on_quotes`)
 
@@ -586,10 +618,11 @@ check: `cargo test -p ep-workspace -p ep-understanding` · `node e2e/folders.mjs
 tags: understood, brain, background, automatic, resume, ask, question, search library, summary, digest, section, tags, related papers, nearest, figure, npv, topics
 connects: #library #folders #inference #search #labels #layout
 practice: page dialog longwork ai command engine data
-- Contract `engines/knowledge/CONTRACT.md`. Cutting a paper into sections, checks and ranking are pure (`engines/knowledge/core/src/split.rs`, `check.rs`, `rank.rs` beside it); making summaries `engines/knowledge/facade/src/digest.rs`; asking `engines/knowledge/facade/src/find.rs`.
+- Contract `engines/knowledge/CONTRACT.md`. Cutting a paper into sections, checks and ranking are pure (`engines/knowledge/core/src/split.rs`, `check.rs`, `rank.rs` beside it); making summaries `engines/knowledge/facade/src/digest.rs`; asking `engines/knowledge/facade/src/find.rs`; an answer before it is given (passages alone before "not in the paper", each part of the question) `engines/knowledge/facade/src/settle.rs`; details of papers looked up quietly `look_up_paper` in `engines/knowledge/facade/src/references.rs`, one after the other from `ui/reader/src/lookups.ts`.
 - It uses other engines over the bus: text, outline, captions, search and pictures from Document; storage from Workspace (`workspace.save_digest`, `engines/workspace/facade/src/digests.rs`); answers from Inference (tasks `digest` and `find`, `background` for summaries).
 - A question becomes 1–4 **things**, each with its other names; a place counts by how many things are named there, not by how many words. That, and the model's grade, order the places.
 - Page: `ui/reader/src/shell/AskView.tsx`, `ui/reader/src/shell/SummarySheet.tsx`; state outside the view: `ui/reader/src/assistant/ask.ts`.
+- The state of all summaries is one store (`ui/reader/src/assistant/digests.ts`): a finished part names its paper and only that summary is read — `test:a_finished_part_reads_one_summary` `test:another_model_does_not_start_everything_again`
 - best: a number in a summary stands in its section — `test:summaries_are_checked_against_their_section` `test:wrong_numbers_are_seen_and_dropped`
 - best: what the section does not carry is replaced by its own words — `test:a_made_up_summary_is_not_grounded`
 - best: what the words find is shown before any model answers — `test:words_find_at_once` `test:results_appear_at_once_and_grow`
@@ -822,9 +855,11 @@ tags: connections, edges, graph, related papers, methods, equations, other names
 connects: #golden #knowledge #references #equations #inference
 practice: engine command data panel dialog setting ai longwork
 - Design `docs/design/connections-2026-12-16.md`; plan §8b of `docs/design/plan-2026-12-12-m6-m8.md` (steps E0–E12). Contract `engines/connections/CONTRACT.md`.
-- Crates under `engines/connections/`: `contract` (types and command names), `core` (pure: `ports.rs`, `fake.rs`, `conformance.rs`, `graph.rs`, `signature/`, `pack/`, `names.rs`, `profile.rs`, `registry.rs`, `fuse.rs`, `card.rs`, `explain.rs`, `own.rs`, `ladder.rs`), `adapters/store` (the engine's SQLite tables, per project), `adapters/pack` (writes and reads one knowledge pack; `shelf.rs`, the installed packs), `facade` (`gather.rs` reads a paper through the other engines, `link.rs` makes the registry and the edges, `model.rs` cards and explanations, `sources.rs` the source ladder). On the buses of the Reader and the CLI.
+- Built (2026-12-25): a faster library map and Discover made ahead — the problems and their solutions in `docs/design/faster-map-2026-12-24.md`; the rest of the app, tried control by control (problems 8–37), in `docs/design/app-audit-2026-12-25.md` and `docs/design/app-audit-controls-2026-12-25.md`; rules, test cases and phases for all 37, and the state of each, in `docs/design/app-fix-plan-2026-12-25.md`; every control again after the fixes in `docs/design/app-controls-after-fixes-2026-12-25.md`.
+- Crates under `engines/connections/`: `contract` (types and command names), `core` (pure: `ports.rs`, `fake.rs`, `conformance.rs`, `graph.rs`, `signature/`, `pack/`, `names.rs`, `profile.rs`, `registry.rs`, `fuse.rs`, `card.rs`, `explain.rs`, `own.rs`, `ladder.rs`), `adapters/store` (the engine's SQLite tables, per project), `adapters/pack` (writes and reads one knowledge pack; `shelf.rs`, the installed packs), `facade` (`gather.rs` reads a paper through the other engines, `link.rs` makes the registry and the edges, `kept.rs` keeps the maps that were made, `model.rs` cards and explanations, `sources.rs` the source ladder). On the buses of the Reader and the CLI.
 - It sits above Document, Understanding, Knowledge, Inference and Workspace (`xtask/src/layout.rs`): it reads them through their contracts, and none of them may use it.
 - Every port has a fake in `core/src/fake.rs`, and one conformance suite (`core/src/conformance.rs`) runs against the fake and the real adapter.
+- Pack pages near a paper (`engines/connections/facade/src/near.rs`): one pass over a pack for all paragraphs (`Pack::nearest_all`), kept per paper with its profile and the content of each pack; only a new or replaced pack is searched — `test:one_pass_finds_the_same` `test:the_panel_opened_again_searches_nothing` `test:a_new_pack_is_searched`
 - best: the engine sits above the engines it reads, and none of them may use it — `test:connections_sits_above_the_engines_it_reads`
 - best: fakes and real adapters keep the same promises — `test:memory_tables_keep_the_tables_promises` `test:store_tables_keep_the_tables_promises` `test:fixed_packs_keep_the_shelf_promises` `test:the_pack_folder_lists_packs_by_their_manifests`
 - best: the engine's tables survive a restart — `test:store_tables_survive_a_reopen`
@@ -854,10 +889,13 @@ practice: engine command data panel dialog setting ai longwork
 - best: through the bus with fake engines: the library is profiled offline, explanations are kept and not asked twice, sources only with the network — `test:profiling_the_library_finds_bem_and_steady_heat_on_one_equation` `test:an_explanation_is_kept_only_with_its_quotes_and_cards_drop_made_up_lines` `test:sources_are_read_only_with_the_network_and_kept_when_they_name_the_method` `test:a_folder_that_is_no_pack_is_refused_and_near_pages_need_a_profile`
 - Window (E10): the Connected side panel (`ui/reader/src/connections/ConnectedPanel.tsx`: the papers it connects to with kind, strength and quotes, Explain, methods with their other names, sources and a method card, pack pages near it), Settings → Knowledge packs (`KnowledgePacks.tsx`). End-to-end `e2e/connections.mjs`.
 - The library map (design §17, §17.5, founder request 2026-12-17): `connections.map` (`core/src/map.rs`: topic words of titles and openings by TF-IDF, meaning vectors as fallback, MDS into 3D and a force layout, a flat layout by stress majorisation (`place_flat`), fields cut at the best silhouette and named by what their papers present, shared methods and equations as marks; `facade/src/link.rs`). In the library under Ask the library, and in the selection bar: `ui/reader/src/connections/MapView.tsx` (flat by default: fit, pan, zoom at the pointer; topics as shapes with names; names that cover nothing; strongest links; 3D one click away; a pane with the topics, and for a paper, link, mark or topic what it connects to and why), the flat view's math in `view2d.ts` (tests `ui/reader/tests/connections-view2d.test.mjs`), the 3D view's in `scene.ts`.
+- A map is made once: `facade/src/kept.rs` keeps the last four in memory and in the library's database with everything they were made from (`MadeFrom`); whatever writes a profile or a link goes through `Connections::changing`; a new rule of the map raises `MAP_VERSION`, a new thing it is made of goes into `MadeFrom` and gets a case in `each_change_makes_a_new_map`. What the channels need of a paper is worked out once (`Library::read` in `fuse.rs`).
+- best: a map is read when nothing changed and made anew when anything did, and quicker ways give the same links — `test:a_second_opening_makes_nothing` `test:each_change_makes_a_new_map` `test:a_map_overtaken_by_a_change_is_not_kept` `test:another_library_has_its_own_map` `test:the_links_are_the_same` `test:the_quick_search_finds_the_same_names` `test:vectors_that_are_there_are_taken`
 - best: the map places the same papers the same way, near in meaning near in space, fields of two or more named by what they share, marks with every use, only the papers asked — `test:the_same_papers_give_the_same_map_inside_the_unit_ball` `test:papers_of_one_topic_sit_nearer_than_papers_of_two` `test:a_field_needs_two_papers_and_is_named_by_what_they_share` `test:shared_methods_and_equations_are_marks_with_every_use` `test:only_the_papers_asked_and_the_edges_between_them` `test:the_map_has_only_the_papers_asked_and_says_which_are_not_profiled`
 - best: the 3D view turns, projects and picks the front-most thing under the pointer — `test:turning keeps a point's distance from the centre` `test:the centre is drawn in the middle, and nearer is bigger` `test:the camera stays within its limits` `test:the front-most dot under the pointer is picked` `test:far things are drawn first and fade` `test:a point's distance to a connection is measured to its nearest part`
 - Discover from one paper (design §18, §18.8, founder request 2026-12-17): `connections.discover` reads the paper's own bibliography (`knowledge.references`, resolved), its references (`knowledge.work_references`) and citing works (`knowledge.citing`) as many levels as chosen, embeds "title. abstract", keeps the 60 most alike to the paper, links each to its nearest in meaning, tells its kind (simulation, experimental, …), groups them as the map does and names the groups by the phrases their works share, and lays them out in 3D and flat (`core/src/discover.rs`, `facade/src/discover.rs`); the walk is kept, and brought up to date when read. In the Connected panel: `DiscoverView.tsx` (flat by default, groups as shapes, a short name per work, a pane with the groups, the works in the library and, for a work, its abstract and nearest; colour by kind, size by citation rank among neighbours, filters, short names in `discoverLook.ts`; what links them (`connections.discover_links`) and discover more from a work (`connections.discover_more`), design §18.9, tests `ui/reader/tests/connections-discover.test.mjs`).
 - best: shared neighbours and meaning bring works together, the same walk gives the same places, groups are named by their titles, one work has one key — `test:shared_neighbours_pull_two_works_together` `test:close_in_meaning_is_close_in_space` `test:the_same_walk_gives_the_same_places_inside_the_ball` `test:groups_are_named_by_the_words_their_titles_share` `test:one_work_has_one_key_whatever_record_it_came_from` `test:the_most_alike_works_are_kept_and_linked_by_meaning` `test:the_kind_of_a_work_comes_from_its_words`
+- Discover side by side and ahead (`docs/design/faster-map-2026-12-24.md` §7): `facade/src/gate.rs` lets four questions out at a time, one after a source asked to wait; `facade/src/ahead.rs` makes the walk Discover opens with, and what its links are about, before it is opened (`Walks`, `walk_ahead`, started by `prepare_ahead`); `DiscoverView.tsx` lists the works as they come and joins a walk that is being made. The suites make up slow sources with `e2e/lib/replay.mjs`.
 - best: a walk goes as many levels as asked, takes the count per work, asks nothing with the network off or when kept, and marks the library's papers — `test:discover_walks_as_many_levels_as_asked_and_keeps_the_walk` `test:the_works_a_paper_cites_come_from_openalex`
 - best: Discover draws size by a work's citation rank among its neighbours, one colour per kind, the paper never small, filters by phrase, years, citations, reach and library — `test:size is a work's rank among its neighbours, not a share of the most cited` `test:the paper itself is never drawn small` `test:every kind has its own colour and the legend lists the kinds present` `test:a filter keeps the works with a phrase chosen, in the years, cited enough, reached so, in the library`
 - best: what links them and more from here (design §18.9): each link is named by the phrase both works use and few others do, and a walk from one work adds what it finds to the kept walk — `test:a_link_is_about_the_phrase_both_works_use_and_few_others_do` `test:phrases_that_run_into_each_other_are_told_as_one` `test:more_is_walked_from_one_work_and_added_and_every_link_says_what_it_is_about`
@@ -906,8 +944,11 @@ practice: test release
 - best: a part that fails leaves the next to run, and a check that failed once stays failed — `test:a_failing_phase_leaves_the_next_one_to_run` `test:a_check_that_failed_once_stays_failed`
 - best: only a file that calls `suite(` is run as a suite — `test:a_tool_in_e2e_is_not_a_suite` `test:a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer`
 - best: a check must be able to fail: a measurement that failed is over budget, page code keeps its backslashes, a tool gives the quotes there are — `test:a_measurement_that_failed_is_over_budget` `test:no_pattern_loses_its_backslash_in_page_code` `test:a_newline_is_looked_for_as_a_newline` `test:the_fixtures_tool_carries_the_quotes_of_the_methods`
+- `e2e/controls.mjs` presses what the other suites leave out: a library of hundreds of papers, the matrix's copy and page chip, a server and a page model taken away, a section in *Contents*, Discover at its largest.
+- `e2e/speed.mjs` times the steps of a person on made-up papers (`e2e/lib/papers.mjs`) and counts the commands each one asks (`e2e/lib/calls.mjs`); `SPEED` in `e2e/lib/budgets.mjs` holds its budgets. Suites that need a model but not its wisdom use the stand-in one (`e2e/lib/model.mjs`), which can use up its room with thinking.
+- best: a step that was not measured is too slow, and the stand-ins do what they say — `test:a_step_that_was_not_measured_is_too_slow` `test:the_stand_in_model_uses_up_its_room_with_thinking` `test:a_made_up_paper_is_the_same_every_time`
 - best: CI runs every check of the list — `test:ci_runs_every_check_of_the_list` `test:every_check_runs_and_the_failed_ones_are_named`
-check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs`
+check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs` · `node e2e/speed.mjs <reader.exe> <scratch> <out>` · `node e2e/controls.mjs <reader.exe> <scratch> <out>`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha

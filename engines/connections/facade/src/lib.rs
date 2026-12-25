@@ -2,14 +2,18 @@
 //! (E3), cards (E4), the registry (E5), packs (E6), sources (E7), edges (E8) and explanations
 //! (E9), over the engine's tables and the pack shelf.
 
+mod ahead;
 mod discover;
+mod gate;
 mod gather;
+mod kept;
 mod link;
 mod model;
+mod near;
 mod prepare;
 mod sources;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -54,6 +58,16 @@ pub struct Connections {
     /// The bus, and the language models on it.
     model: Model,
     registry: Mutex<Option<Arc<Registry>>>,
+    /// The maps made last.
+    maps: Arc<Mutex<kept::KeptMaps>>,
+    /// Maps are made by one task at a time.
+    mapping: tokio::sync::Mutex<()>,
+    maps_made: std::sync::atomic::AtomicUsize,
+    /// Packs are searched by one task at a time.
+    nearing: tokio::sync::Mutex<()>,
+    packs_searched: std::sync::atomic::AtomicUsize,
+    /// Changes are counted one at a time.
+    counting: Mutex<()>,
     /// The links are made, or one of them changed, by one task at a time.
     work: tokio::sync::Mutex<()>,
     /// Links are explained ahead by one task at a time.
@@ -62,6 +76,8 @@ pub struct Connections {
     profiling: Mutex<BTreeMap<PaperId, Arc<tokio::sync::Mutex<()>>>>,
     /// What this computer does itself while many papers are profiled.
     pub(crate) turns: Turns,
+    /// Who walks from which paper (Discover).
+    pub(crate) walks: ahead::Walks,
 }
 
 /// Turns of the work done on this computer (design §21).
@@ -81,6 +97,15 @@ impl Default for Turns {
             reading: tokio::sync::Semaphore::new(2),
             vectors: tokio::sync::Semaphore::new(1),
         }
+    }
+}
+
+impl Turns {
+    /// No paper is being profiled here.
+    pub(crate) fn idle(&self) -> bool {
+        self.here.available_permits() == 1
+            && self.reading.available_permits() == 2
+            && self.vectors.available_permits() == 1
     }
 }
 
@@ -124,11 +149,23 @@ impl Connections {
             packs,
             model: Model::default(),
             registry: Mutex::new(None),
+            maps: Arc::default(),
+            mapping: tokio::sync::Mutex::new(()),
+            maps_made: std::sync::atomic::AtomicUsize::new(0),
+            nearing: tokio::sync::Mutex::new(()),
+            packs_searched: std::sync::atomic::AtomicUsize::new(0),
+            counting: Mutex::new(()),
             work: tokio::sync::Mutex::new(()),
             explaining: tokio::sync::Mutex::new(()),
             profiling: Mutex::default(),
             turns: Turns::default(),
+            walks: ahead::Walks::default(),
         })
+    }
+
+    /// Ask `machine` whether it is low on power.
+    pub fn use_machine(&self, machine: Arc<dyn ep_os::Machine>) {
+        *self.walks.machine.lock() = Some(machine);
     }
 
     /// The turn of this paper: whoever profiles it keeps others from doing so.
@@ -168,6 +205,13 @@ impl Connections {
                 return Ok(all);
             }
         }
+    }
+
+    /// Which papers are in the library. What is made of a removed paper is kept, for it can be
+    /// restored, but nothing that leaves the engine names it.
+    pub(crate) async fn in_library(&self, cx: &Cx) -> Result<BTreeSet<PaperId>, CommandError> {
+        let all = self.library_papers(cx).await?;
+        Ok(all.into_iter().map(|p| p.id).collect())
     }
 
     /// The tables of the open project.
@@ -232,8 +276,10 @@ impl Connections {
             Permission::read(),
             |me, cx, i: GraphQuery| {
                 me.fresh_edges(cx).await?;
-                graph::graph(me.tables(cx).await?.edges().map_err(store_failed)?, &i)
-                    .map_err(bad_input)
+                let mut edges = me.tables(cx).await?.edges().map_err(store_failed)?;
+                let there = me.in_library(cx).await?;
+                edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
+                graph::graph(edges, &i).map_err(bad_input)
             }
         );
         reg!(
@@ -242,15 +288,13 @@ impl Connections {
             Permission::read(),
             |me, cx, i: RelatedQuery| {
                 me.fresh_edges(cx).await?;
-                graph::related(
-                    me.tables(cx)
-                        .await?
-                        .edges_of(i.paper)
-                        .map_err(store_failed)?,
-                    i.paper,
-                    i.limit,
-                )
-                .map_err(bad_input)
+                let t = me.tables(cx).await?;
+                let mut edges = t.edges_of(i.paper).map_err(store_failed)?;
+                if !edges.is_empty() {
+                    let there = me.in_library(cx).await?;
+                    edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
+                }
+                graph::related(edges, i.paper, i.limit).map_err(bad_input)
             }
         );
         reg!(
@@ -381,8 +425,11 @@ impl Connections {
 
     async fn status(&self, cx: &Cx, q: &StatusQuery) -> Result<Status, CommandError> {
         let t = self.tables(cx).await?;
-        let profiled = t.profiled().map_err(store_failed)?;
-        let edges = t.edges().map_err(store_failed)?;
+        let mut profiled = t.profiled().map_err(store_failed)?;
+        let mut edges = t.edges().map_err(store_failed)?;
+        let there = self.in_library(cx).await?;
+        profiled.retain(|p| there.contains(p));
+        edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
         let (profiled, edges) = match &q.papers {
             None => (profiled.len(), edges.len()),
             Some(p) => (
@@ -410,11 +457,15 @@ impl Connections {
     }
 
     async fn method(&self, cx: &Cx, id: &str) -> Result<MethodNode, CommandError> {
-        self.tables(cx)
+        let mut n = self
+            .tables(cx)
             .await?
             .node(id)
             .map_err(store_failed)?
-            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))?;
+        let there = self.in_library(cx).await?;
+        n.papers.retain(|p| there.contains(p));
+        Ok(n)
     }
 
     /// Profile one paper and make the edges again.

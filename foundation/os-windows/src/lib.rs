@@ -12,6 +12,7 @@ mod launch;
 mod machine;
 mod process;
 mod shell;
+mod windows_in;
 
 pub use dirs::WinDirs;
 pub use ipc::NamedPipes;
@@ -20,6 +21,7 @@ pub use launch::parent_program;
 pub use machine::WinMachine;
 pub use process::JobSpawner;
 pub use shell::WinShell;
+pub use windows_in::windows_in;
 
 /// UTF-16, NUL-terminated, for Win32 `W` functions.
 fn wide(s: &std::ffi::OsStr) -> Vec<u16> {

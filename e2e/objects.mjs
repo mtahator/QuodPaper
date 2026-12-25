@@ -14,6 +14,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { sleep, suite } from "./lib.mjs";
+import { standInModel } from "./lib/model.mjs";
 
 await suite("objects", async (t) => {
   const { check, report, scratch, consoleLog } = t;
@@ -205,6 +206,34 @@ await suite("objects", async (t) => {
       const noted = await s.until(`document.querySelector(".side.right, aside[aria-label*='otes']")?.textContent.length > 60 ? true : null`, 6000);
       check("a_paragraph_goes_to_the_notes", noted === true);
     });
+
+    // A model on a server that thinks: it tells of the first cells it was given.
+    const model = await standInModel({
+      thinks: 200,
+      answer: ({ system, user }) => {
+        const cells = /Cells, row by row:\n([^\n]+)/.exec(user)?.[1] ?? "";
+        const number = /\d+\.\d+/.exec(cells)?.[0];
+        return /check/i.test(system) && /Explanation of/.test(user) ? "OK" : number ? ` values of the models. One of its cells is ${number}.` : " nothing that could be read.";
+      },
+    });
+    try {
+      await run("server", { modelsDir: models }, async (s, h) => {
+        await model.use(s);
+        await h.objects();
+        const c = await s.call("document.contents", { file: h.file });
+        const o = c.tables.find((x) => x.label === "Table 2") ?? c.tables[0];
+        const table = await s.call("document.table", { file: h.file, object: { page: o.rect.page, id: o.id } });
+        const cells = table.rows.flat().map((x) => x.text).join(" ");
+        await h.menu(await h.point(o.rect));
+        await h.choose(`Explain ${o.label}`);
+        await h.answered(30000);
+        const card = await h.card();
+        const numbers = (card?.text ?? "").replace(o.label, "").match(/\d+(\.\d+)?/g) ?? [];
+        check("explained_numbers_stand_in_the_table", numbers.length > 0 && numbers.every((n) => cells.includes(n)), { text: card?.text, numbers });
+      });
+    } finally {
+      model.close();
+    }
 
     if (llm) {
       await run("explain", { modelsDir: models, llmDir: llm }, async (s, h) => {

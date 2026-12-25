@@ -23,7 +23,7 @@ type Answer<'a> = std::pin::Pin<
 >;
 
 /// A model that quotes the first passage it is shown, adds one made-up point, and counts calls.
-struct Quoting(Arc<AtomicUsize>);
+struct Quoting(Arc<AtomicUsize>, AtomicUsize);
 impl ep_inference::InferenceBackend for Quoting {
     fn name(&self) -> String {
         "quoting".into()
@@ -61,9 +61,11 @@ impl ep_inference::InferenceBackend for Quoting {
             v.as_object_mut().unwrap().remove("details");
             v
         };
+        // Answered by what is read next, not by the first passages.
+        let later = all.contains("dragon") && self.1.fetch_add(1, Ordering::SeqCst) == 0;
         let text = if all.contains("You outline one section") {
             json!({ "bullets": [bare(real), bare(fake)] })
-        } else if all.contains("unicorn") {
+        } else if later || all.contains("unicorn") {
             json!({ "addressed": false, "overview": "", "answers": [], "approach": [], "considerations": [] })
         } else {
             json!({ "addressed": true, "overview": "The manual says how.", "answers": [real.clone(), fake.clone()], "approach": [bare(real)], "considerations": [bare(fake)] })
@@ -80,7 +82,7 @@ impl ep_inference::InferenceBackend for Quoting {
 #[tokio::test]
 async fn outline_and_quick_read_rest_on_quotes() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let inference = Inference::with_backend(Arc::new(Quoting(calls.clone())));
+    let inference = Inference::with_backend(Arc::new(Quoting(calls.clone(), AtomicUsize::new(0))));
     let Some(l) = lib(&[MANUAL], inference).await else {
         return;
     };
@@ -173,4 +175,32 @@ async fn outline_and_quick_read_rest_on_quotes() {
             .unwrap_or("")
             .contains("**Answers**")
     );
+}
+
+/// Not in the best passages: the next ones are read before it says so (a paper's table stood
+/// thirteenth for a question about it, and Quick Read said the paper did not have it).
+#[tokio::test]
+async fn quick_read_reads_on_before_it_says_not_found() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let inference = Inference::with_backend(Arc::new(Quoting(calls.clone(), AtomicUsize::new(0))));
+    let Some(l) = lib(&[".fixtures/papers/gcbb-13013.pdf"], inference).await else {
+        return;
+    };
+    let read = async |question: &str| -> (QuickRead, usize) {
+        let before = calls.load(Ordering::SeqCst);
+        let q = l
+            .ok(
+                "knowledge.quick_read",
+                json!({ "paper": l.ids[0], "question": question }),
+            )
+            .await;
+        let made = calls.load(Ordering::SeqCst) - before;
+        (serde_json::from_value(q).unwrap(), made)
+    };
+    let (first, n) = read("How does forest carbon change with demand?").await;
+    assert!(first.addressed && n == 1, "{n} {first:?}");
+    let (later, n) = read("How does forest carbon change with dragon demand?").await;
+    assert!(later.addressed && n == 2, "{n} {later:?}");
+    let (none, n) = read("How does forest carbon change with unicorn demand?").await;
+    assert!(!none.addressed && n == 2, "{n} {none:?}");
 }

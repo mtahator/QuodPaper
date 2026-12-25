@@ -1,7 +1,7 @@
 // Command palette and keyboard-shortcut settings (P1.M2.SH.6), and a one-line prompt; built on
 // the kit's dialog (guideline §8).
 
-import { Button, Dialog, Icon, Kbd, chord, t } from "@quodpaper/kit";
+import { Button, Dialog, Icon, Kbd, chord, dialogKeys, shortcut, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { type Action, actions, keysOf, setKeys } from "./actions";
@@ -25,9 +25,11 @@ export function Palette(props: { onClose: () => void }): JSX.Element {
     props.onClose();
     queueMicrotask(a.run);
   };
+  let box!: HTMLDivElement;
+  const keys = dialogKeys(() => box, () => props.onClose());
   return (
     <div class="ep-scrim" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div class="palette" role="dialog" aria-label={t("palette.title")}>
+      <div class="palette" role="dialog" aria-modal="true" aria-label={t("palette.title")} tabIndex={-1} ref={box} onKeyDown={keys}>
         <div class="palette-input">
           <Icon name="command" size={16} />
           <input
@@ -39,8 +41,7 @@ export function Palette(props: { onClose: () => void }): JSX.Element {
               setSel(0);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") props.onClose();
-              else if (e.key === "ArrowDown") setSel(Math.min(sel() + 1, list().length - 1));
+              if (e.key === "ArrowDown") setSel(Math.min(sel() + 1, list().length - 1));
               else if (e.key === "ArrowUp") setSel(Math.max(sel() - 1, 0));
               else if (e.key === "Enter") run(list()[sel()]);
               else return;
@@ -88,12 +89,12 @@ export function KeymapSettings(props: { onClose: () => void }): JSX.Element {
                   <tr>
                     <td>{a.title()}</td>
                     <td>
-                      <button type="button" class="key-button" onClick={() => setCapturing(a.id)}>
-                        {capturing() === a.id ? t("keymap.press") : pretty(keysOf(a)) || "—"}
+                      <button type="button" class="key-button" aria-label={`${a.title()}: ${capturing() === a.id ? t("keymap.press") : shortcut(pretty(keysOf(a))) || "—"}`} onClick={() => setCapturing(a.id)}>
+                        {capturing() === a.id ? t("keymap.press") : shortcut(pretty(keysOf(a))) || "—"}
                       </button>
                     </td>
                     <td>
-                      <Button variant="quiet" onClick={() => setKeys(a.id, null)}>
+                      <Button variant="quiet" aria-label={`${t("keymap.reset")}: ${a.title()}`} onClick={() => setKeys(a.id, null)}>
                         {t("keymap.reset")}
                       </Button>
                     </td>

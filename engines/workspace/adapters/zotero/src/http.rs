@@ -10,6 +10,10 @@ use tokio::net::TcpStream;
 
 const MAX: usize = 32 << 20;
 
+/// How long Zotero has to take the connection. On this computer that is done at once, also by a
+/// busy Zotero; Windows tries a closed port for two seconds before it says so.
+const CONNECT: Duration = Duration::from_millis(300);
+
 /// An answer.
 #[derive(Debug)]
 pub struct Answer {
@@ -67,12 +71,9 @@ pub async fn call(
     path: &str,
     body: Option<&str>,
 ) -> std::io::Result<Answer> {
-    let mut stream = tokio::time::timeout(
-        Duration::from_secs(3),
-        TcpStream::connect(("127.0.0.1", port)),
-    )
-    .await
-    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "connect"))??;
+    let mut stream = tokio::time::timeout(CONNECT, TcpStream::connect(("127.0.0.1", port)))
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "connect"))??;
     let mut head = format!(
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nZotero-API-Version: 3\r\nAccept: application/json\r\n"
     );
@@ -84,10 +85,10 @@ pub async fn call(
         );
     }
     head.push_str("\r\n");
+    // In one piece: a server that answers from the head alone may be gone before a second one, and
+    // on macOS its answer is then lost.
+    head.push_str(body.unwrap_or_default());
     stream.write_all(head.as_bytes()).await?;
-    if let Some(b) = body {
-        stream.write_all(b.as_bytes()).await?;
-    }
     stream.flush().await?;
     let mut raw = Vec::new();
     let read = async {

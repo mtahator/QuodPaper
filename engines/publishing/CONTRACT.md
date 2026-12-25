@@ -1,6 +1,6 @@
 # Publishing engine — contract
 
-Version: 0.3.0      Stability: experimental      Tier: T1
+Version: 0.4.0      Stability: experimental      Tier: T1
 Crates: `ep-publishing-contract` (types), `ep-publishing-core` (pure: names, styles, export formats), `ep-publishing` (facade)
 
 ## Purpose
@@ -12,13 +12,13 @@ files and no network.
 
 | Command | Input → Output | Permission |
 |---|---|---|
-| `publishing.cite` | `CiteRequest { sources, style }` → `Cited { entries: [{ text, html }] }` | read |
+| `publishing.cite` | `CiteRequest { sources, style }` → `Cited { entries: [{ text, html, missing? }] }` (`missing`: `authors`, `year`, `container` that are not known) | read |
 | `publishing.export` | `ExportRequest { sources, format }` → `Exported { text, extension, keys }` | read |
 | `publishing.export_notes` | `NotesExport { paper, format }` → `NotesExported { text, extension, bib, key }` | read |
 | `publishing.export_library` | `LibraryExport { folder, papers? }` → `LibraryExported { folder, papers, annotated, notes, files }` | create |
 
-A source is a paper of the library (`{ paper }`: its record, and the journal and year read from
-the PDF's subject line), an entry of a paper's reference list (`{ paper, index }`: the fields the
+A source is a paper of the library (`{ paper }`: its record with year and journal; what that lacks is
+read from the PDF's subject line), an entry of a paper's reference list (`{ paper, index }`: the fields the
 Document engine read from it), or an item given whole (`{ item }`: a reference with the work it
 was matched to and the entry as printed).
 
@@ -75,6 +75,7 @@ everything else is escaped. Nothing is changed in the library.
 papers to export), `io` (the folder cannot be written).
 
 ## Changelog
+- 0.4.0 (2026-12-25) — a paper's year and journal come from the library (`Paper.year`, `venue`); `Entry.missing` says what is not known.
 - 0.3.0 — `export_notes`: highlights and notes as Markdown or Typst, with citations and pages (C12, PUB.1).
 - 0.2.0 — `export_library`: the library as a folder of files (C10).
 - 0.1.0 — `cite` and `export` (C1).

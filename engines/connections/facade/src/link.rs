@@ -1,18 +1,19 @@
-//! E5, E6, E8: the registry from the packs and the profiles, the edges, and pack pages near a
-//! paper (design §16.4, §16.5, §16.7).
+//! E5, E6, E8: the registry from the packs and the profiles, and the edges (design §16.4, §16.5,
+//! §16.7).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
-use ep_connections_contract::profile::{ParagraphRole, Profile};
-use ep_connections_contract::work::{LibraryMap, MapQuery, PackNear, PackNearQuery};
-use ep_connections_contract::{Edge, MethodUse, PaperId, errors, events};
-use ep_connections_core::profile::{self, same_embedder};
+use ep_connections_contract::profile::Profile;
+use ep_connections_contract::work::{LibraryMap, MapQuery};
+use ep_connections_contract::{Edge, MethodUse, PaperId, events};
+use ep_connections_core::profile;
 use ep_connections_core::registry::Registry;
 use ep_connections_core::{fuse, map};
 use serde_json::json;
 
+use crate::kept::heavy;
 use crate::{Connections, store_failed};
 
 /// Memo kind of the fusion rules the kept edges were made by.
@@ -53,25 +54,29 @@ impl Connections {
         cx: &Cx,
     ) -> Result<(Registry, Vec<Profile>), CommandError> {
         let t = self.tables(cx).await?;
-        let mut reg = (*self.registry(cx).await?).clone();
-        let mut profiles = t.profiles().map_err(store_failed)?;
-        // Names the papers learn first, so every paper's mentions see them.
-        for p in &profiles {
-            for m in &p.mentions {
-                reg.add_mention(p.paper, m);
+        let packs = self.registry(cx).await?;
+        heavy(move || {
+            let mut reg = (*packs).clone();
+            let mut profiles = t.profiles().map_err(store_failed)?;
+            // Names the papers learn first, so every paper's mentions see them.
+            for p in &profiles {
+                for m in &p.mentions {
+                    reg.add_mention(p.paper, m);
+                }
             }
-        }
-        for p in &profiles {
-            reg.learn_from(p);
-        }
-        let known = reg.known();
-        for p in &mut profiles {
-            profile::relearn(p, &known);
-            for m in &p.mentions {
-                reg.add_mention(p.paper, m);
+            for p in &profiles {
+                reg.learn_from(p);
             }
-        }
-        Ok((reg, profiles))
+            let known = reg.known();
+            for p in &mut profiles {
+                profile::relearn(p, &known);
+                for m in &p.mentions {
+                    reg.add_mention(p.paper, m);
+                }
+            }
+            Ok((reg, profiles))
+        })
+        .await
     }
 
     /// Edges made by older rules are made again, once, before they are read (design §19.4):
@@ -90,16 +95,14 @@ impl Connections {
         self.relink(cx).await.map(|_| ())
     }
 
-    /// The map of the papers asked for, or of every profiled paper (design §17.2).
-    pub(crate) async fn library_map(
-        &self,
-        cx: &Cx,
-        i: &MapQuery,
-    ) -> Result<LibraryMap, CommandError> {
-        self.fresh_edges(cx).await?;
+    /// The map of the papers asked for, or of every profiled paper, made anew.
+    pub(crate) async fn make_map(&self, cx: &Cx, i: &MapQuery) -> Result<LibraryMap, CommandError> {
         let t = self.tables(cx).await?;
-        let (reg, profiles) = self.library_registry(cx).await?;
-        let edges = t.edges().map_err(store_failed)?;
+        let (reg, mut profiles) = self.library_registry(cx).await?;
+        let mut edges = t.edges().map_err(store_failed)?;
+        let there = self.in_library(cx).await?;
+        profiles.retain(|p| there.contains(&p.paper));
+        edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
         let (chosen, missing) = match &i.papers {
             None => (profiles.clone(), Vec::new()),
             Some(ids) => {
@@ -111,15 +114,20 @@ impl Connections {
                 for id in ids.iter().filter(|id| seen.insert(**id)) {
                     match by.get(id) {
                         Some(p) => chosen.push((*p).clone()),
-                        None => missing.push(*id),
+                        None if there.contains(id) => missing.push(*id),
+                        // Removed: neither on the map nor "not prepared".
+                        None => {}
                     }
                 }
                 (chosen, missing)
             }
         };
-        let mut m = map::library_map(&chosen, &profiles, &reg, &edges);
-        m.not_profiled = missing;
-        Ok(m)
+        heavy(move || {
+            let mut m = map::library_map(&chosen, &profiles, &reg, &edges);
+            m.not_profiled = missing;
+            Ok(m)
+        })
+        .await
     }
 
     /// Make every edge, node and method use again (design §16.7). Explanations of edges whose
@@ -127,7 +135,11 @@ impl Connections {
     pub(crate) async fn relink(&self, cx: &Cx) -> Result<usize, CommandError> {
         let t = self.tables(cx).await?;
         let (reg, profiles) = self.library_registry(cx).await?;
-        let mut edges = fuse::edges(&profiles, &reg);
+        let (reg, profiles, mut edges) = heavy(move || {
+            let edges = fuse::edges(&profiles, &reg);
+            Ok((reg, profiles, edges))
+        })
+        .await?;
         let old: BTreeMap<String, Edge> = t
             .edges()
             .map_err(store_failed)?
@@ -174,7 +186,10 @@ impl Connections {
             n.relations.retain(|r| ids.contains(&r.node));
         }
         t.replace_methods(&nodes, &uses).map_err(store_failed)?;
-        t.replace_edges(&edges).map_err(store_failed)?;
+        // The same links again change nothing: a kept map stays.
+        if edges.len() != old.len() || edges.iter().any(|e| old.get(&e.id) != Some(e)) {
+            self.changing(t.as_ref(), || t.replace_edges(&edges))?;
+        }
         t.put_memo(FUSED, "version", &fuse::FUSE_VERSION.to_string())
             .map_err(store_failed)?;
         self.publish(
@@ -183,82 +198,5 @@ impl Connections {
             json!({ "edges": edges.len(), "papers": profiles.len() }),
         );
         Ok(edges.len())
-    }
-
-    /// Pack pages near a paper's method and abstract paragraphs, by meaning (design §16.5).
-    pub(crate) async fn pack_near(
-        &self,
-        cx: &Cx,
-        q: &PackNearQuery,
-    ) -> Result<Vec<PackNear>, CommandError> {
-        let limit = q.limit.unwrap_or(5).clamp(1, 50);
-        let t = self.tables(cx).await?;
-        let p = t
-            .profile_data(q.paper)
-            .map_err(store_failed)?
-            .ok_or_else(|| CommandError::failed(errors::NO_PROFILE, "profile the paper first"))?;
-        let Some(model) = p.embedder.clone() else {
-            return Ok(Vec::new());
-        };
-        let telling: Vec<usize> = p
-            .paragraphs
-            .iter()
-            .enumerate()
-            .filter(|(i, x)| {
-                p.vectors.get(*i).is_some_and(|v| !v.is_empty())
-                    && matches!(x.role, ParagraphRole::Method | ParagraphRole::Abstract)
-            })
-            .map(|(i, _)| i)
-            .take(30)
-            .collect();
-        let mut best: BTreeMap<(String, u32), PackNear> = BTreeMap::new();
-        for pack in self.packs.packs().map_err(store_failed)? {
-            if !self
-                .packs
-                .embedder(&pack.id)
-                .map_err(store_failed)?
-                .is_some_and(|e| same_embedder(&e, &model))
-            {
-                continue;
-            }
-            let pages = self.packs.pages(&pack.id).map_err(store_failed)?;
-            for &i in &telling {
-                for (n, score) in self
-                    .packs
-                    .nearest(&pack.id, &p.vectors[i], 3)
-                    .map_err(store_failed)?
-                {
-                    let Some(par) = self.packs.paragraph(&pack.id, n).map_err(store_failed)? else {
-                        continue;
-                    };
-                    let Some(page) = pages.get(par.page as usize) else {
-                        continue;
-                    };
-                    let k = (pack.id.clone(), par.page);
-                    if best.get(&k).is_none_or(|b| score > b.score) {
-                        best.insert(
-                            k,
-                            PackNear {
-                                pack: pack.id.clone(),
-                                title: page.title.clone(),
-                                url: page.url.clone(),
-                                paragraph: par.text,
-                                score,
-                                from: p.paragraphs[i].n,
-                                page: p.paragraphs[i].pages[0],
-                            },
-                        );
-                    }
-                }
-            }
-        }
-        let mut v: Vec<PackNear> = best.into_values().collect();
-        v.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.title.cmp(&b.title))
-        });
-        v.truncate(limit);
-        Ok(v)
     }
 }

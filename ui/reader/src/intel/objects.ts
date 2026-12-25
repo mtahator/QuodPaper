@@ -2,7 +2,7 @@
 // popover, the right-click menu and the Explain card).
 
 import type { BlobRef, DocObject } from "@quodpaper/bindings";
-import { showToast, t } from "@quodpaper/kit";
+import { copyPictureLater, t } from "@quodpaper/kit";
 
 import type { ThingKind } from "../assistant/explain";
 import { bus, renderUrl } from "../host";
@@ -38,16 +38,17 @@ export function objectAt(objects: DocObject[], x: number, y: number): DocObject 
   return least(under.filter((o) => MAIN.includes(o.kind))) ?? least(captions) ?? least(ofCaption) ?? least(under.filter((o) => kindOf(o) === "paragraph"));
 }
 
+const picture = async (hash: string): Promise<Blob> => (await fetch(renderUrl(hash))).blob();
+
 /** Copy a picture kept by the app. */
 export async function copyImage(hash: string): Promise<void> {
-  const blob = await (await fetch(renderUrl(hash))).blob();
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-  showToast(t("intel.copied_image"));
+  await copyPictureLater(picture(hash));
 }
 
 /** Copy a part of a page as a picture. */
 export async function copyPart(file: BlobRef, rect: DocObject["rect"]): Promise<void> {
   const colors = pageColors();
-  const hit = await bus("document.region", { file, page: rect.page, rect, exact: true, width_px: 1200, ...(colors ? { colors } : {}) });
-  await copyImage(hit.image.hash);
+  // A copy leaves the app: only a dark paper, whose ink is light, goes with it.
+  const hit = bus("document.region", { file, page: rect.page, rect, exact: true, width_px: 1200, ...(colors?.foreground ? { colors } : {}) });
+  await copyPictureLater(hit.then((h) => picture(h.image.hash)));
 }
