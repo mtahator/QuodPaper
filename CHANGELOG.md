@@ -2,7 +2,7 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
-## 0.2.1-alpha
+## 0.2.1-alpha (2026-12-25)
 
 ### Faster
 - Scrolling: fast scrolling drops far fewer frames, and a page seen before is sharp at once. Pages no longer
