@@ -4,7 +4,7 @@
 
 import type { ModelInfo } from "@quodpaper/bindings";
 import { Button, Dialog, Icon, type MessageKey, PAPERS, type PaperChoice, type SendKey, TEXT_SIZES, THEMES, type TextSize, type Theme, density, paperChoice, sendKey, setDensity, setPaper, setSendKey, setTextSize, setTheme, t, textSize, theme } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal } from "solid-js";
+import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
 import { type ChatMode, mode, setMode } from "../assistant/chat";
 import { setUnderstandOn, understandOn } from "../assistant/understand";
@@ -12,7 +12,7 @@ import { checkLinksOn, setCheckLinksOn } from "../intel/review";
 
 import { DownloadList } from "../downloads/Downloads";
 import { downloads, fetchModel } from "../downloads/state";
-import { models, removeModel } from "../intel/state";
+import { models, refreshModels, removeModel } from "../intel/state";
 import { KnowledgePacks } from "../connections/KnowledgePacks";
 import { ScholarlySources } from "../references/ScholarlySources";
 import { LanguageModels } from "./LanguageModels";
@@ -24,7 +24,7 @@ const shown = (ms: ModelInfo[]): ModelInfo[] =>
     .filter((m) => m.id === m.group)
     .map((m) => {
       const files = ms.filter((f) => f.group === m.group);
-      return { ...m, size: files.reduce((a, f) => a + f.size, 0), present: files.every((f) => f.present) };
+      return { ...m, size: files.reduce((a, f) => a + f.size, 0), present: files.every((f) => f.present), problem: files.find((f) => f.problem)?.problem };
     });
 
 export type Page = "appearance" | "assistant" | "llm" | "models" | "sources" | "packs";
@@ -57,6 +57,8 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
     setPage(next);
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-page="${next}"]`)?.focus();
   };
+  // Whether a model works is known once a page needed it.
+  onMount(() => void refreshModels());
   const [busy, setBusy] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const mb = (n: number): number => Math.max(1, Math.round(n / 1e6));
@@ -147,12 +149,13 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
                 <For each={shown(models())}>
                   {(m) => (
                     <li class="model-row">
-                      <Icon name={m.present ? "circle-check" : "circle"} size={16} />
+                      <Icon name={m.present && !m.problem ? "circle-check" : "circle"} size={16} />
                       <div class="model-text">
                         <strong>{t(`model.${m.id}` as MessageKey)}</strong>
                         <span class="muted">
                           {m.purpose} · {mb(m.size)} MB · {m.licence}
                         </span>
+                        <Show when={m.problem}>{(why) => <span class="error">{t("settings.model_problem", { why: why() })}</span>}</Show>
                       </div>
                       <Show
                         when={!m.bundled}

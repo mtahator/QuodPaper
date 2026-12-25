@@ -3,9 +3,11 @@
 //! system (on Linux under `xvfb-run`) to show the build starts and its native libraries load.
 //! Point `EP_DATA_DIR` at an empty folder so the user's library is not touched.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ep_bus::{Bus, Envelope};
+use ep_document::Document;
 use serde_json::{Value, json};
 
 /// The PDF after `--self-test`, if the flag is given.
@@ -25,13 +27,24 @@ async fn call(bus: &Bus, c: &str, i: Value) -> anyhow::Result<Value> {
 ///
 /// # Errors
 /// A command failed.
-pub async fn run(bus: &Arc<Bus>, pdf: &str) -> anyhow::Result<i32> {
+pub async fn run(
+    bus: &Arc<Bus>,
+    document: &Document,
+    models: &[PathBuf],
+    pdf: &str,
+) -> anyhow::Result<i32> {
+    // The app loads them when a page needs them; here each one is tried.
+    let loaded = document.load_page_models(models);
+    println!(
+        "models     {}",
+        loaded.as_ref().map_or_else(String::as_str, |()| "ok")
+    );
     call(bus, "workspace.open_default_library", Value::Null).await?;
     let added = call(bus, "workspace.add_file", json!({ "path": pdf })).await?;
     let file = added["paper"]["file"].clone();
     let p = call(bus, "document.prepare", json!({ "file": file })).await?;
     let stages = p["stages"].as_array().cloned().unwrap_or_default();
-    let mut ok = !stages.is_empty();
+    let mut ok = loaded.is_ok() && !stages.is_empty();
     for s in &stages {
         let status = s["status"].as_str().unwrap_or("?");
         println!(

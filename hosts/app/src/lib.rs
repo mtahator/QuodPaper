@@ -139,7 +139,8 @@ impl Builder {
         self
     }
 
-    /// Load the page models (text recognition, layout, formulas) that are there.
+    /// Use the page models (text recognition, layout, formulas) that are there. Each is loaded when
+    /// a page first needs it: nothing waits for them at the start.
     #[must_use]
     pub fn page_models(mut self) -> Self {
         self.page_models = true;
@@ -218,10 +219,8 @@ impl Builder {
             document.set_author(name);
         }
         document.register(&bus)?;
-        if self.page_models
-            && let Err(e) = document.load_page_models(&model_dirs)
-        {
-            tracing::warn!(%e, "page models could not be loaded");
+        if self.page_models {
+            document.use_page_models(&model_dirs);
         }
 
         let inference = if self.library_only {
@@ -248,6 +247,7 @@ impl Builder {
             ep_understanding::Understanding::new().register(&bus)?;
             // Knowledge packs live in the app's data folder, shared by all projects.
             let c = ep_connections::Connections::for_projects(dirs.data().join("packs"));
+            c.use_machine(system::machine());
             c.register(&bus)?;
             connections = Some(c);
             // Tools over papers, above the other engines (docs/design/harness-2026-12-22.md).

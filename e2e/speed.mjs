@@ -14,8 +14,9 @@ import { createServer } from "node:http";
 import { sleep, suite } from "./lib.mjs";
 import { SPEED, judgeSpeed, middle } from "./lib/budgets.mjs";
 import { watchCalls } from "./lib/calls.mjs";
-import { standInModel } from "./lib/model.mjs";
+import { madeOf, standInModel } from "./lib/model.mjs";
 import { madeUpPapers, madeUpPdf } from "./lib/papers.mjs";
+import { openAlexWork, replayOf } from "./lib/replay.mjs";
 
 await suite("speed", async (t) => {
   const { check, report } = t;
@@ -238,6 +239,53 @@ await suite("speed", async (t) => {
     }
   });
 
+  // Discover, with sources that take a second for each answer; three of four works the paper cites
+  // are in the list one source gives, the others are looked up one by one.
+  await t.phase("discover", async () => {
+    const paper = t.paper("arxiv-2111.12066v2.pdf");
+    const dirs = { data: t.dir("discover"), webview: t.dir("discover-webview") };
+    let s = await t.launch({ args: [paper], ...dirs });
+    await s.until(`document.querySelector(".pane.focused img.page-canvas") ? true : null`, 30_000);
+    const added = (await s.call("workspace.list_papers", {}))[0];
+    const entries = await s.call("knowledge.references", { paper: added.id });
+    const cited = entries.map((e) => e.work?.title).filter((title, n) => title && n % 4 !== 3);
+    await s.close();
+    await sleep(1000);
+    const slow = (url, body) => ({ url, body, ms: 1000, status: body ? 200 : 404 });
+    const own = openAlexWork(0, added.title ?? "Thermal Modeling of Buildings");
+    const api = "https://api.openalex.org/works";
+    const was = process.env.EP_SCHOLAR_REPLAY;
+    process.env.EP_SCHOLAR_REPLAY = replayOf(t.dir("replay-discover"), [
+      slow("https://*"),
+      slow(`${api}/doi:*`, own),
+      slow(`${api}/W*`, own),
+      slow(`${api}?filter=title.search:*`, { results: [own] }),
+      slow(`${api}?filter=cited_by:*`, { results: cited.map((title, n) => openAlexWork(n + 1, title)) }),
+      slow(`${api}?filter=cites:*`, { results: Array.from({ length: 10 }, (_, n) => openAlexWork(n + 500, `A later study, number ${n + 1}`)) }),
+    ]);
+    try {
+      s = await t.launch({ args: [paper], ...dirs, quickSetup: true });
+      await s.until(`document.querySelector(".pane.focused img.page-canvas") ? true : null`, 30_000);
+      await s.call("knowledge.set_network", { allowed: true, air_gapped: false });
+      await s.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`);
+      await s.until(`document.querySelector('.side.left [role="tab"][aria-label^="Connected"]') ? true : null`, 4000);
+      await s.js(`document.querySelector('.side.left [role="tab"][aria-label^="Connected"]').click()`);
+      await s.until(`${pick(".connected-actions button", "Discover")} ? true : null`, 10_000);
+      await s.js(`${pick(".connected-actions button", "Discover")}.click()`);
+      await s.until(`document.querySelector(".discover-dialog .map-empty") ? true : null`, 10_000);
+      const t0 = Date.now();
+      const first = await timed(s, `${pick(".discover-walk button", "Discover")}.click()`, `document.querySelector(".discover-coming li")`, 120_000);
+      const works = await s.js(`document.querySelectorAll(".discover-coming li").length`);
+      const done = await s.until(`document.querySelector(".discover-stage .map-legend") ? true : null`, 180_000).catch(() => null);
+      time("discover_first_work", first, { works, entries: entries.length, in_the_list: cited.length });
+      time("discover", done ? Date.now() - t0 : null, { asked: (await s.call("knowledge.network_log", { limit: 500 }))?.length });
+      await s.close();
+    } finally {
+      if (was === undefined) delete process.env.EP_SCHOLAR_REPLAY;
+      else process.env.EP_SCHOLAR_REPLAY = was;
+    }
+  });
+
   if (!process.env.EP_SPEED_SMALL) {
     await t.phase("large library", async () => {
       const { s } = await library("speed-150", 150, true);
@@ -254,15 +302,3 @@ await suite("speed", async (t) => {
   // Read so that a suite moved without its helpers fails here, not in the middle.
   readFileSync(t.file("e2e/lib/budgets.mjs"));
 });
-
-/** A value that fits a JSON schema: the given fields where it has them, else something short. */
-function madeOf(schema, given, root = schema) {
-  if (schema.$ref) return madeOf(root.$defs?.[schema.$ref.split("/").at(-1)] ?? {}, given, root);
-  if (schema.enum) return Object.values(given).find((v) => schema.enum.includes(v)) ?? schema.enum[0];
-  const type = [schema.type].flat().find((x) => x !== "null");
-  if (type === "object") return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, v]) => [k, k in given ? given[k] : madeOf(v, given, root)]));
-  if (type === "array") return [];
-  if (type === "boolean") return true;
-  if (type === "integer" || type === "number") return schema.minimum ?? 1;
-  return "the study";
-}

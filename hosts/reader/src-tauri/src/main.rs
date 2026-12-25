@@ -146,7 +146,8 @@ fn main() -> anyhow::Result<()> {
 
     // `--self-test <pdf>`: prepare a paper and exit, without a window (plan C11).
     if let Some(pdf) = self_test::arg(&std::env::args().collect::<Vec<_>>()) {
-        let code = tauri::async_runtime::block_on(self_test::run(&bus, &pdf))?;
+        let code =
+            tauri::async_runtime::block_on(self_test::run(&bus, &document, &model_dirs, &pdf))?;
         std::process::exit(code);
     }
 

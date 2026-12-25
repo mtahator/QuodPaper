@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use ep_bus::{Bus, CommandError, Envelope};
+use ep_bus::{Bus, CommandError, Envelope, Recv};
 use ep_inference::Inference;
 use ep_inference::contract::{
     Backend, Fallback, LlmResponse, Models, Place, RunState, Server, Status, VisionAnswer,
@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Servers {
     started: parking_lot::Mutex<Vec<String>>,
+    /// Times the build was asked for its graphics cards.
+    cards_asked: AtomicUsize,
     /// Free memory said by `--list-devices`, MiB (0: it says nothing).
     free: AtomicU64,
     /// How long an answer takes.
@@ -35,6 +37,8 @@ struct Servers {
     answers: Arc<AtomicUsize>,
     /// Answers begun (warm-ups left out).
     begun: Arc<AtomicUsize>,
+    /// What was asked (warm-ups left out).
+    asked: Arc<parking_lot::Mutex<Vec<String>>>,
 }
 
 struct Child(Arc<AtomicBool>);
@@ -80,6 +84,7 @@ fn read_request(s: &mut std::net::TcpStream) -> String {
 impl ProcessSpawner for Servers {
     fn spawn(&self, spec: &ProcessSpec) -> ep_os::Result<Box<dyn ChildProcess>> {
         if spec.args.iter().any(|a| a == "--list-devices") {
+            self.cards_asked.fetch_add(1, Ordering::SeqCst);
             let free = self.free.load(Ordering::SeqCst);
             if free > 0 {
                 let said =
@@ -103,6 +108,7 @@ impl ProcessSpawner for Servers {
         let (slow, stop) = (self.slow_ms.load(Ordering::SeqCst), dead.clone());
         let reads = self.reads_ms.load(Ordering::SeqCst);
         let (answers, begun) = (self.answers.clone(), self.begun.clone());
+        let asked = self.asked.clone();
         std::thread::spawn(move || {
             for s in listener.incoming() {
                 let Ok(mut s) = s else { return };
@@ -110,6 +116,7 @@ impl ProcessSpawner for Servers {
                     return;
                 }
                 let (answers, begun) = (answers.clone(), begun.clone());
+                let asked = asked.clone();
                 std::thread::spawn(move || {
                     let head = read_request(&mut s);
                     if head.starts_with("GET") {
@@ -118,6 +125,7 @@ impl ProcessSpawner for Servers {
                     }
                     let warmup = head.contains("Say OK.");
                     if !warmup {
+                        asked.lock().push(head);
                         begun.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(Duration::from_millis(reads));
                     }
@@ -287,6 +295,33 @@ async fn one_model_answers_every_task_and_stays_loaded() {
     }
     assert_eq!(a.started(), ["first"], "loaded once");
     assert_eq!(a.status().await.state, RunState::Ready);
+}
+
+/// Nobody has to ask by timer: starting, ready and stopped are told as they happen.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_state_of_the_model_comes_by_event() {
+    let a = app(&[("first", 900)]);
+    let mut sub = a.bus.events().subscribe("inference.status_changed");
+    let _: Status = a.call("inference.load", json!({})).await.unwrap();
+    // A model that is ready already changes nothing.
+    let _: Status = a.call("inference.load", json!({})).await.unwrap();
+    let _: Status = a.call("inference.unload", Value::Null).await.unwrap();
+    let mut told = Vec::new();
+    while let Ok(Recv::Event(e)) =
+        tokio::time::timeout(Duration::from_millis(300), sub.recv()).await
+    {
+        let s: Status = serde_json::from_value(e.data.clone()).unwrap();
+        told.push((s.state, s.model));
+    }
+    let first = Some("first".to_string());
+    assert_eq!(
+        told,
+        [
+            (RunState::Starting, first.clone()),
+            (RunState::Ready, first),
+            (RunState::Stopped, None)
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -479,6 +514,22 @@ impl ep_inference::InferenceBackend for OnServer {
             })
         })
     }
+}
+
+/// The room a server model needs for its thinking would only make a local one slower.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_answer_keeps_its_length() {
+    let a = app(&[("first", 900)]);
+    let input = json!({ "task": "notes.continue", "limits": { "max_tokens": 80, "temperature": 0.0 },
+                        "messages": [{ "role": "user", "content": "q" }] });
+    let _: LlmResponse = a.call("inference.complete", input).await.unwrap();
+    let asked = a.servers.asked.lock().clone();
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].contains(":80,") || asked[0].contains(":80}"),
+        "{}",
+        asked[0]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -889,4 +940,24 @@ async fn the_graphics_card_can_be_turned_off_and_the_status_says_where_the_model
         .await
         .unwrap();
     assert!(m.use_gpu);
+}
+
+/// The settings page searches again whenever it is opened; asking the build for its card takes a second.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_graphics_card_is_asked_for_once_also_when_there_is_none() {
+    for free in [0, 3000] {
+        let a = app(&[("first", 900)]);
+        if !a.on_gpu() {
+            return;
+        }
+        a.servers.free.store(free, Ordering::SeqCst);
+        for _ in 0..3 {
+            let _: Models = a
+                .call("inference.search_models", Value::Null)
+                .await
+                .unwrap();
+        }
+        let asked = a.servers.cards_asked.load(Ordering::SeqCst);
+        assert_eq!(asked, 1, "{free} MiB free");
+    }
 }

@@ -5,7 +5,7 @@ import type { NetworkEntry, NetworkSetting, ReferenceEntry, ScholarName, Work as
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
-import { type Progress, createFinding } from "./find";
+import { type GaveUp, type Progress, createFinding } from "./find";
 
 /** A work with every list and group present (the engine leaves empty ones out). */
 export type Work = WorkData & { ids: WorkIds; links: WorkLinks; authors: string[]; sources: ScholarName[]; open_access: boolean };
@@ -37,6 +37,7 @@ export function startNetwork(): void {
     .then((s) => setNetworkSignal(setting(s)))
     .catch(() => undefined);
   void onBusEvent("knowledge.network", (e) => {
+    if (e.kind === "knowledge.network_changed") return void setNetworkSignal(setting(e.data as NetworkSetting));
     const entry = e.data as NetworkEntry;
     setNetLog((l) => [entry, ...l].slice(0, 500));
     if (!entry.cached && (entry.purpose ?? "source") === "source") {
@@ -85,11 +86,13 @@ export async function resolve(paper: string, index: number): Promise<Work> {
 
 /** How far the finding of a paper's references is; null when none are being found. */
 const [finding, setFinding] = createSignal<Progress | null>(null);
+/** The last run that gave up before its end, and why. */
+const [gaveUp, setGaveUp] = createSignal<GaveUp | null>(null);
 /** What was found since the list was read, by paper and entry (null: no source knows it). */
 const [found, setFound] = createSignal<ReadonlyMap<string, Work | null>>(new Map());
 /** Counts the lists matched as a whole: a list on screen is read again. */
 const [matched, setMatched] = createSignal(0);
-export { finding, matched };
+export { finding, gaveUp, matched };
 
 /** An entry as it is known now. */
 export function known(paper: string, r: Entry): Entry {
@@ -112,6 +115,7 @@ const finder = createFinding({
     await resolve(paper, index);
   },
   progress: setFinding,
+  gaveUp: setGaveUp,
 });
 
 /** Find every reference of a paper; `asked` when the person pressed the button. */

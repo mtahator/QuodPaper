@@ -8,7 +8,7 @@ import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 import { bus, pickFolder } from "../host";
 import { tree } from "./zotero-tree";
 
-export function ZoteroSheet(props: { onClose: () => void; onImported: () => void }): JSX.Element {
+export function ZoteroSheet(props: { onClose: () => void }): JSX.Element {
   const [status, setStatus] = createSignal<ZoteroStatus | null>(null);
   const [dataDir, setDataDir] = createSignal<string | null>(null);
   const [lib, setLib] = createSignal<ZoteroLibrary | null>(null);
@@ -17,6 +17,7 @@ export function ZoteroSheet(props: { onClose: () => void; onImported: () => void
   const [busy, setBusy] = createSignal(false);
   const [done, setDone] = createSignal<ZoteroImported | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
+  const [reading, setReading] = createSignal(false);
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
   const load = async (dir: string | null): Promise<void> => {
@@ -24,10 +25,13 @@ export function ZoteroSheet(props: { onClose: () => void; onImported: () => void
     setLib(null);
     setDone(null);
     setFailure(null);
+    setReading(true);
     try {
       setLib(await bus("workspace.zotero_library", { data_dir: dir }));
     } catch (e) {
       setFailure(why(e));
+    } finally {
+      setReading(false);
     }
   };
   const look = async (): Promise<void> => {
@@ -59,7 +63,6 @@ export function ZoteroSheet(props: { onClose: () => void; onImported: () => void
     try {
       const r = await bus("workspace.zotero_import", { data_dir: dataDir(), collections: everything() ? [] : [...chosen()] });
       setDone(r);
-      props.onImported();
     } catch (e) {
       setFailure(why(e));
     } finally {
@@ -100,12 +103,15 @@ export function ZoteroSheet(props: { onClose: () => void; onImported: () => void
               {t("zotero.use_running")}
             </Button>
           </Show>
-          <Show when={!lib() && status()}>
+          <Show when={!lib() && status() && !reading()}>
             <Button variant="quiet" onClick={() => void look()}>
               {t("zotero.retry")}
             </Button>
           </Show>
         </div>
+        <Show when={reading()}>
+          <p class="muted">{t("zotero.reading")}</p>
+        </Show>
         <Show when={failure()}>{(f) => <p class="error small">{t("zotero.failed", { reason: f() })}</p>}</Show>
         <Show when={lib()}>
           {(l) => (

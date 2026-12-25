@@ -65,8 +65,14 @@ interface Unfinished {
   total: number;
 }
 
-/** Look for downloads an earlier run did not complete. */
-export async function lookForUnfinished(): Promise<void> {
+let looking: Promise<void> | null = null;
+/** Look for downloads an earlier run did not complete (lists shown together ask once). */
+export function lookForUnfinished(): Promise<void> {
+  looking ??= askUnfinished().finally(() => (looking = null));
+  return looking;
+}
+
+async function askUnfinished(): Promise<void> {
   try {
     const r = await invoke<{ folder: string; unfinished: Unfinished[] }>("unfinished_downloads");
     setOwnFolder(r.folder);

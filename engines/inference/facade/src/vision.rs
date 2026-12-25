@@ -149,7 +149,7 @@ impl Inference {
             place: None,
             need: None,
         };
-        *self.status.lock() = status(RunState::Starting, None, None);
+        self.set_status(&status(RunState::Starting, None, None), cx);
         self.publish(events::MODEL_LOADING, json!({ "model": model.id }), cx);
         let measured = if backend == Backend::Cpu {
             None
@@ -188,7 +188,7 @@ impl Inference {
                 Ok(took) => {
                     let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
                     *self.sidecar.write() = Some(sidecar.clone());
-                    *self.status.lock() = status(RunState::Ready, None, Some(ms));
+                    self.set_status(&status(RunState::Ready, None, Some(ms)), cx);
                     self.publish(
                         events::MODEL_LOADED,
                         json!({ "model": model.id, "backend": backend, "ms": ms }),
@@ -203,7 +203,7 @@ impl Inference {
             }
         }
         let err = from_backend(last);
-        *self.status.lock() = status(RunState::Failed, Some(err.to_string()), None);
+        self.set_status(&status(RunState::Failed, Some(err.to_string()), None), cx);
         Err(err)
     }
 

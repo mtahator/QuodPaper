@@ -15,8 +15,15 @@ const [all, setAll] = createSignal<Attachment[]>([]);
 /** Every attached file of the library. */
 export const attachments = all;
 
+let asked = false;
 export async function refreshAttachments(): Promise<void> {
+  asked = true;
   setAll(await bus("workspace.attachments", {}).catch(() => []));
+}
+
+/** For who shows them: the opening of the library has asked for them already. */
+export function needAttachments(): void {
+  if (!asked) void refreshAttachments();
 }
 
 void onBusEvent("workspace.attachments_changed", () => void refreshAttachments()).catch(() => {});

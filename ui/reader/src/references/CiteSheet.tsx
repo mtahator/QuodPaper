@@ -34,6 +34,9 @@ export function CiteSheet(props: { title: string; sources: Source[]; onClose: ()
     }),
   );
 
+  /** What no entry should be without, once each. */
+  const missing = (): string[] => [...new Set((entries() ?? []).flatMap((e) => e.missing ?? []))].map((d) => t(`cite.missing.${d}` as MessageKey));
+
   const copy = async (): Promise<void> => {
     const list = entries() ?? [];
     const text = list.map((e) => e.text).join("\n");
@@ -98,6 +101,9 @@ export function CiteSheet(props: { title: string; sources: Source[]; onClose: ()
           )}
         </For>
       </div>
+      <Show when={missing().length > 0}>
+        <p class="cite-missing muted small">{t("cite.missing", { what: missing().join(", ") })}</p>
+      </Show>
     </Dialog>
   );
 }
