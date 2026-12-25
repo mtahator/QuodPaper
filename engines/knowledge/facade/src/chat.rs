@@ -753,7 +753,7 @@ impl Knowledge {
             let turn = ChatTurn {
                 question,
                 answer: if answer.is_empty() {
-                    "The paper does not address this.".to_string()
+                    "Not found in the passages read.".to_string()
                 } else {
                     answer
                 },

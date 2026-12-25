@@ -211,7 +211,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     const status = (): string | null => {
       switch (p.turn.status) {
         case "cannot_answer":
-          return t("chat.not_found");
+          return t(p.turn.mode === "quick_read" ? "chat.not_found_quick" : "chat.not_found");
         case "partly":
           return t("chat.partly");
         case "unsupported":

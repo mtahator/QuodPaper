@@ -76,9 +76,15 @@ export function createFinding(f: Finder): Finding {
           await f.one(paper, index);
           failed = 0;
         } catch (e) {
+          // One source that asks to wait is left alone by the engine; the others may still know
+          // the entries that follow, so the list is gone through to its end.
+          if (asksToWait(e)) {
+            why = "wait";
+            continue;
+          }
           failed += 1;
           if (failed >= FAILURES || i === waiting.length - 1) {
-            why = asksToWait(e) ? "wait" : "unreached";
+            why ??= "unreached";
             break;
           }
         }

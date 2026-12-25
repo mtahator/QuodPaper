@@ -87,3 +87,20 @@ test("a run that gave up says why, and is taken up again", async () => {
   await f.start("a");
   assert.deepEqual(told.at(-1), null);
 });
+
+test("one source that waits does not hold back the entries the others know", async () => {
+  const told = [];
+  const known = [];
+  const f = createFinding({
+    waiting: async () => [0, 1, 2, 3, 4, 5],
+    one: async (_p, index) => {
+      if (index < 4) throw { error: { kind: "sources_wait" } };
+      known.push(index);
+    },
+    progress: () => undefined,
+    gaveUp: (g) => told.push(g),
+  });
+  await f.start("a");
+  assert.deepEqual(known, [4, 5]);
+  assert.deepEqual(told, [null, { paper: "a", why: "wait" }]);
+});
