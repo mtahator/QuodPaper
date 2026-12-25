@@ -112,6 +112,9 @@ export function fillWords(layer: HTMLElement, pt: PageText, priority: () => numb
         part.append(wordSpan(pt.page, w, drawable(chars.slice(w.start, w.end).join("").replace("\u00ad", ""))));
       }
       layer.append(part);
+      // Laid out here, a few at a time: left for later, the words of several pages were laid out in one go in the
+      // middle of a scroll (156 ms).
+      void layer.offsetWidth;
       return at >= pt.words.length;
     },
   });
