@@ -1,6 +1,6 @@
 # Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **in the app and checked on GitHub runners, some goals not reached (9, 15, 24)**; phase 8, items 2–5, is open (state of each problem: §1) · Problems 1–7:
+Date: 2026-12-25 · Status: **in the app and checked on GitHub runners, some goals not reached (15, 24)**; phase 8, items 3–5 and the API model of item 2, is open (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -40,7 +40,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 6 | An empty window while the map is made | passed on the built app (2026-12-25) |
 | 7 | Discover starts only when it is asked | done, checked below the app; not watched with real sources |
 | 8 | The chat over the whole library fails | passed on the built app (2026-12-25); the check of a chat over several papers failed in one of two runs (no answer within 15 s), cause not found |
-| 9 | *Understanding* misses answers | better, goal not proven: with the real Qwen3-4B 15 of the 17 questions asked so far are right (2 of 19 not asked yet), and 4 of 4 refusals are right |
+| 9 | *Understanding* misses answers | done, goal reached with the real Qwen3-4B (2026-12-25): 17 of 19 right and 5 of 5 refusals right, the same as *Facts*; it was 16 of 19 and 4 of 5 for both. Two are still missed: the neurons of the Y-shaped mixer, and of the hidden layers relative to each other |
 | 10 | AI buttons that give nothing | passed on the built app (2026-12-25) with a stand-in model; not tried with a real API model |
 | 11 | References are looked up again and again | passed on the built app (2026-12-25) |
 | 12 | The setup switches online sources off | passed on the built app (2026-12-25) |
@@ -62,7 +62,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 28 | Calls that are not needed | passed on the built app (2026-12-25) |
 | 29 | Escape and Tab stop working in a dialog | passed on the built app (2026-12-25) |
 | 30 | Copy says nothing | passed on the built app (2026-12-25) |
-| 31 | The second half of a question is dropped | done, checked below the app; the two-part questions were not asked of a real model |
+| 31 | The second half of a question is dropped | done, checked below the app; with the real Qwen3-4B both halves are answered in 5 of 6 two-part questions |
 | 32 | The explanation of a table does not see its cells | done, checked below the app |
 | 33 | Wrong or unclear texts | passed on the built app (2026-12-25) |
 | 34 | "arXiv:1706.03762" is refused | done, checked below the app |
@@ -697,7 +697,7 @@ source.
 | Zotero closed, sheet seen | 2.1 s | | not measured | 0.1 s | 27 |
 | Zoom out | 1.1 s | | 0.14 s | 0.5 s | 25 |
 | Fast scrolling, frames over 50 ms | 21 % | | at most 1.3 % | 5 % | 24 |
-| *Understanding*, right of 19 | 12 | | 15 of 17 asked | as many as *Facts*, or one fewer | 9 |
+| *Understanding*, right of 19 | 12 | | 17 | as many as *Facts*, or one fewer | 9 |
 | *Suggest*, tries with a text | 0 of 5 | | a text each time in the check, stand-in model | 5 of 5 | 10 |
 | List calls for one added paper | 5 | 7 * | 1 | 1 | 19 |
 
