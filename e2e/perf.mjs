@@ -152,9 +152,13 @@ await suite("perf", { outOptional: true }, async (t) => {
     await s.js(`(() => { const sc = document.querySelector(".pane.focused .scroller"); sc.scrollTop = sc.scrollHeight / 2; })()`);
     await sleep(2500);
     const calls = await watchCalls(s);
-    await s.js(`document.querySelector('.topbar [aria-label^="Zoom in"]').click()`);
-    await sleep(2000);
-    const drawn = (await calls.take()).filter((c) => c.command === "document.render").map((c) => JSON.parse(c.input)).filter((i) => !i.background).map((i) => i.page);
+    // A picture that is large enough already is not drawn again: larger until one is.
+    let drawn = [];
+    for (let k = 0; k < 4 && drawn.length === 0; k++) {
+      await s.js(`document.querySelector('.topbar [aria-label^="Zoom in"]').click()`);
+      await sleep(2000);
+      drawn = (await calls.take()).filter((c) => c.command === "document.render").map((c) => JSON.parse(c.input)).filter((i) => !i.background).map((i) => i.page);
+    }
     // The page that holds the middle of the view.
     const inView = await s.js(`(() => {
       const v = document.querySelector(".pane.focused .scroller").getBoundingClientRect();

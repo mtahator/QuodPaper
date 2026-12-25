@@ -191,13 +191,15 @@ pub struct RenderRequest {
     pub annotations: bool,
 }
 
-/// Page colours (`#rrggbb`) for drawing a page on a dark paper.
+/// Page colours (`#rrggbb`) for drawing a page on a coloured paper.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PageColors {
     /// The page.
     pub background: String,
-    /// Text and lines.
-    pub foreground: String,
+    /// Text and lines, for a dark paper. Without it the page is drawn like ink on a paper of the
+    /// `background`: all its colours stay, tinted by the paper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
 }
 
 /// A rendered page image (PNG in the render cache).

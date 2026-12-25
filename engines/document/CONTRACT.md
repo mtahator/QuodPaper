@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.11.0     Stability: experimental      Tier: T1
+Version: 0.12.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -40,7 +40,7 @@ All positions are in page space (points, top-left origin, rotation applied; ADR-
 | `document.info` | `{ file }` → `DocInfo { pages, sizes: [PageSize], encrypted }` (every page size before anything is drawn) |
 | `document.text` | `{ file, page }` → `PageText { page, text, boxes, words, lines, unknown }` (layout level 0; `\n` line ends, U+00AD soft hyphens; a line with right-to-left letters in reading order) |
 | `document.paper_text` | `{ file, text_only?, background? }` → `PaperText { text_version, pages: [PaperPage], headings: [PaperHeading] }`: the whole paper at once (see *The whole text* below); cancellable |
-| `document.render` | `{ file, page, width_px, colors?, background?, annotations? }` (`annotations: true` draws the annotations stored in the file, for printing an annotated copy) → `Rendered { page, image: BlobRef (PNG), width_px, height_px }` (render cache: one entry per file, page, colours and annotations, holding a few sizes. A picture is drawn at fixed widths, each about 1.41 times the one before, and a kept picture serves every request up to half its width, so the result's `width_px` is at least the width asked and at most twice it; a new, wider picture drops the kept ones between half its width and its width. At start, once a day, pictures no entry names and older than an hour are removed). `colors: { background, foreground }` (`#rrggbb`) draws the page for a dark paper: greys (paper, text, lines) are mapped from white → background to black → foreground; coloured figures keep their colours |
+| `document.render` | `{ file, page, width_px, colors?, background?, annotations? }` (`annotations: true` draws the annotations stored in the file, for printing an annotated copy) → `Rendered { page, image: BlobRef (PNG), width_px, height_px }` (render cache: one entry per file, page, colours and annotations, holding a few sizes. A picture is drawn at fixed widths, each about 1.41 times the one before, and a kept picture serves every request up to half its width, so the result's `width_px` is at least the width asked and at most twice it; a new, wider picture drops the kept ones between half its width and its width. At start, once a day, pictures no entry names and older than an hour are removed). `colors: { background, foreground }` (`#rrggbb`) draws the page for a dark paper: greys (paper, text, lines) are mapped from white → background to black → foreground; coloured figures keep their colours. Without `foreground` the page is only tinted: white → background, black stays, every other colour as ink on that paper |
 | `document.thumbnails` | `{ file, pages?, width_px ≤ 512 }` → `[Rendered]`, streaming one item per page |
 | `document.outline` | `{ file }` → `[OutlineItem { title, target?, children }]` (the PDF's bookmarks; generated outlines come in M4) |
 | `document.links` | `{ file, page }` → `[Link { rect, target }]`; `target` is `page { page, top? }`, `url { url }` (http, https, mailto only) or `unsupported` (launch, script, other files: never followed) |
@@ -180,6 +180,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.12.0 (2026-12-25): `PageColors.foreground` may be left out: the page is then only tinted by the `background` (sepia), in `document.render` and `document.region`.
 - 0.11.0 (2026-12-25): page models are loaded when a page first needs them, not at the start of the app; `ModelInfo.problem` (problem 14). `document.paper_markers`; page text, analyses and citation markers are kept by the file's hash up to a number of bytes, and two askers share one reading (problem 21). `document.links_checked` and `document.add_links_checked` (problem 16). `document.annotations_of_papers`; `AnnotationSet.revision`, also in `document.annotations_changed` (problem 26).
 - 0.10.0 (2026-12-24): `document.print_copy`, the PDF that is printed (design language §17.9).
 - 0.9.1 (2026-12-24): `document.references` reads each entry by the way its names are printed (`intel/entry.rs`), finds lists without a heading and labels such as "[Name et al., 2021]" and "(12)", and leaves running heads out of the list.

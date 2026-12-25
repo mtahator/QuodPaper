@@ -239,18 +239,21 @@ practice: file release
 check: `cargo test -p xtask` · `cargo xtask fetch-natives pdfium onnxruntime llama-cpp-vulkan vc-runtime`
 
 ## #viewer Pages, previews, zoom, motion
-tags: viewer, scroll, zoom, pinch, touch, blur, preview, thumb, restore
+tags: viewer, scroll, zoom, pinch, touch, preview, thumb, restore, sepia, paper colour
 connects: #pdfium #annotations #search #explain
 practice: page longwork fact
 - `ui/reader/src/viewer/Viewer.tsx`; previews ±40 pages in the background lane (`previews.ts`), two interactive and two background slots (`queue.ts`).
-- Blur only when flying over pages (speed over 100 ms and more than a page); none at rest.
+- Nothing is blurred or faded: a page shows its small picture, then the sharp one in its place. Every picture of a page comes from the engine in the colours of the paper (`pageColors()` → `PageColors`; sepia has no ink, so it only tints), and pictures are kept per file and colours (`previewKey`). Never colour a page with CSS: a picture that misses it flashes white.
+- `ui/reader/src/viewer/rest.ts`: while the paper moves only pictures are made; words, links and marks wait until it rests (90 ms), and a page that flies by is not drawn sharp.
 - Zoom keeps the point under the pointer; pinch on touchpad (Ctrl+wheel) and touch. `ui/reader/src/viewer/zoom.ts` tells a pinch from Ctrl with a wheel and refuses the browser's zoom of the interface. The window must let the pinch through: `zoom_hotkeys_enabled` in `hosts/reader/src-tauri/src/main.rs`; until 2026-12-23 it was off and Windows dropped every touchpad pinch, which wheel events sent by a test do not show. Touch laptops are always supported (design language §17.8).
 - `.link-layer` must not take pointer events, or highlighting breaks. Restoring a place waits for the layout (`restoreTo`).
 - best: zoom keeps the point under the pointer — `test:wheel_zoom_at_pointer` `test:pinch_zoom_touchpad` `test:pinch_zoom_touch_screen` `test:a_touchpad_pinch_follows_the_fingers` `test:the_window_lets_pinches_through`
-- best: blur only in flight — `test:motion_blur_only_in_flight`
+- best: a page has the colour of its paper from the first picture — `test:a_page_has_its_colour_from_its_first_picture` `test:a_paper_without_ink_only_tints_the_page`
+- best: only pictures are made while the paper moves — `test:side work waits until the paper rests` `test:no_long_task_while_scrolling` `test:no_page_is_blank_while_scrolling`
+- best: sharp and selectable soon after the hand rests, at once for a page seen before — `test:sharp_soon_after_the_scroll` `test:words_soon_after_the_scroll` `test:a_page_seen_before_is_sharp_at_once`
 - best: nothing covers the text — `test:text_not_covered`
 - best: pages are kept by their number; scrolling, zooming and a new window size never make them anew — `test:a_selection_survives_scrolling`
-check: `node e2e/large.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/reader.mjs <reader.exe> <scratch> <out>` · `node e2e/perf.mjs <reader.exe> <scratch> <out>`
+check: `node e2e/large.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/reader.mjs <reader.exe> <scratch> <out>` · `node e2e/perf.mjs <reader.exe> <scratch> <out>` · `node e2e/scroll.mjs <reader.exe> <scratch> <out>`
 
 ## #selection Selecting and copying text
 tags: select, selection, copy, blue, text layer, caret, font

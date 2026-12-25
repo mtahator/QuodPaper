@@ -3,7 +3,7 @@
 // from the Document engine; reading position and reading time saved per paper; annotations
 // (P1.M3): the selection bar, text-mark tools and the annotation keys.
 
-import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
+import type { DocInfo, DocObject, Link, PageColors, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
 import { type MenuItem, copyTextLater, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
@@ -33,6 +33,8 @@ import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
 import { loadPreviews, previewKey, previewsDone, previewsNear } from "./previews";
+import { afterDrawing } from "./queue";
+import { paperMoves } from "./rest";
 import { copyText, copying } from "../text/copy";
 
 /** What the shell can do with a viewer. */
@@ -86,12 +88,14 @@ const MENU_WAIT = 300;
 /** Pages around the view whose text and links stay loaded. */
 const KEEP_NEAR = 10;
 
-/** Page colours of the paper setting (dark papers), or null for pages as printed. */
-export function pageColors(): { background: string; foreground: string } | null {
+/** Page colours of the paper setting, or null for pages as printed. Without a `foreground` the page is only
+ *  tinted (sepia). The engine draws every picture of a page in them, so none is ever seen without. */
+export function pageColors(): PageColors | null {
   const css = getComputedStyle(document.documentElement);
   const ink = css.getPropertyValue("--page-ink").trim();
   const bg = css.getPropertyValue("--page-bg").trim();
-  return ink ? { background: bg || "#000", foreground: ink } : null;
+  if (ink) return { background: bg || "#000000", foreground: ink };
+  return bg && bg.toLowerCase() !== "#ffffff" ? { background: bg } : null;
 }
 
 
@@ -121,34 +125,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [selBar, setSelBar] = createSignal<DOMRect | null>(null);
   const [scrolling, setScrolling] = createSignal(false);
   let scrollIdle: number | undefined;
-  let lastScroll = { top: 0, at: 0 };
-  // Motion blur of previews (design language §7): vertical only, and only while the reader
-  // flies through several pages — fast (about a page per 0.4 s or more) and far (more than a
-  // page in this movement). Small or slow movements stay sharp so they can be read.
-  const blurId = `ep-motion-${Math.random().toString(36).slice(2, 8)}`;
-  let blurNow = 0;
-  let samples: { at: number; dy: number }[] = []; // the last 100 ms of movement
-  let flight = 0; // px travelled since the movement became fast
-  const FAST = 2.5;
-  const setBlur = (amount: number): void => {
-    const node = document.getElementById(`${blurId}-fe`);
-    if (amount === blurNow || !node) return;
-    blurNow = amount;
-    node.setAttribute("stdDeviation", `0 ${amount}`);
-    // A class, not a new value of the variable: a variable reaches every word of the pages, and
-    // changing it made the browser work out the style of all of them in the middle of a scroll.
-    scroller.classList.toggle("flying", amount > 0);
-  };
-  const motion = (dy: number, now: number): void => {
-    if (dy === 0) return;
-    samples.push({ at: now, dy: Math.abs(dy) });
-    samples = samples.filter((x) => now - x.at <= 100);
-    const span = Math.max(16, now - (samples[0]?.at ?? now) + 16);
-    const speed = samples.reduce((a, x) => a + x.dy, 0) / span;
-    flight = speed > FAST ? flight + Math.abs(dy) : 0;
-    const pageH = lay().slots[0]?.height ?? scroller.clientHeight;
-    setBlur(speed > FAST && flight > pageH ? Math.min(8, Math.round((speed - FAST) * 2) + 1) : 0);
-  };
+  let lastTop = 0;
   // Where the scroll bar's thumb is, for the page label beside it (design language §17.5).
   const [thumb, setThumb] = createSignal({ y: 0, right: 14 });
   const [thumbDrag, setThumbDrag] = createSignal(false);
@@ -177,8 +154,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // must not rebuild (and redraw) every page.
   const layoutPage = createMemo(() => (mode() === "single" ? current() : 1));
   const lay = createMemo<Layout>(() => layout(sizes(), scale(), mode(), viewW() - margin(), layoutPage()));
-  // Pages mounted around the view: more ahead than behind, so pages are drawn before they arrive.
-  const shown = createMemo(() => visible(lay(), view().top - view().h, view().top + 3 * view().h));
+  // Pages mounted around the view, two views each way, so pages are drawn before they arrive.
+  const shown = createMemo(() => visible(lay(), view().top - 2 * view().h, view().top + 3 * view().h));
   // Pages are kept by their number: a new size (zoom, window, panel) moves and scales them, it does
   // not make them anew, so what is selected in them stays.
   const shownPages = createMemo(() => shown().map((s) => s.page));
@@ -692,21 +669,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   // Save the place a moment after scrolling stops.
   const onScroll = (): void => {
-    const now = performance.now();
     // Read once, before anything is changed: reading it after would lay the pages out in the middle of the work.
     const { scrollTop: top, clientHeight: height } = scroller;
-    const dy = top - lastScroll.top;
-    lastScroll = { top, at: now };
     measureThumb();
-    motion(dy, now);
+    paperMoves.moved(top - lastTop);
+    lastTop = top;
     setScrolling(true);
     window.clearTimeout(scrollIdle);
-    scrollIdle = window.setTimeout(() => {
-      setScrolling(false);
-      samples = [];
-      flight = 0;
-      setBlur(0);
-    }, 900);
+    scrollIdle = window.setTimeout(() => setScrolling(false), 900);
     if (preview()) setPreview(null);
     setView((v) => ({ ...v, top }));
     place = here();
@@ -730,19 +700,20 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const p = s.page;
       if (!(p in texts)) {
         setTexts(p, { page: p, text: "", boxes: [], words: [], lines: [], unknown: 0 });
-        // Soon, not "when idle": a busy app is never idle, and text tools need the text
-        // (design language §17.3: selectable within 1.5 s).
+        // When the paper rests, and after the pictures of the pages in view. But soon, not only "when idle":
+        // a busy app is never idle, and text tools need the text (design language §17.3: selectable within 1.5 s).
         const idle =
           (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ??
           ((f: () => void) => window.setTimeout(f, 30));
-        idle(() => {
+        const ask = (): void => {
           // Scrolled past already: asked for when the page is shown again.
           if (!untrack(shownPages).includes(p)) return setTexts(produce((all) => void delete all[p]));
           void bus("document.text", { file: props.paper.file, page: p }).then((tx) => setTexts(p, tx)).catch(() => {});
           if (untrack(() => p in links)) return;
           setLinks(p, []);
           void bus("document.links", { file: props.paper.file, page: p }).then((ls) => setLinks(p, ls)).catch(() => {});
-        }, { timeout: 150 });
+        };
+        paperMoves.atRest(() => void idle(() => afterDrawing(ask), { timeout: 150 }));
       }
     }
     // Keep text and links only near the view, so memory stays flat in long papers.
@@ -955,11 +926,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
       <Show when={error()}>
         <p class="error center">{error()}</p>
       </Show>
-      <svg class="motion-filter" aria-hidden="true" width="0" height="0">
-        <filter id={blurId} x="0" y="-10%" width="100%" height="120%">
-          <feGaussianBlur id={`${blurId}-fe`} stdDeviation="0 0" />
-        </filter>
-      </svg>
       <Show when={(scrolling() || thumbDrag()) && info()}>
         <div
           class="page-indicator"
@@ -973,7 +939,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
       <div
         class="scroller"
         ref={scroller}
-        style={{ "--preview-filter": `url(#${blurId})` }}
         tabIndex={0}
         onScroll={onScroll}
         onWheel={onWheel}

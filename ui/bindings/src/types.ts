@@ -3248,13 +3248,16 @@ export interface PageCitations {
   page: number;
 }
 
-/** Page colours (`#rrggbb`) for drawing a page on a dark paper. */
-export interface PageColors {
+/** Page colours (`#rrggbb`) for drawing a page on a coloured paper. */
+export type PageColors = {
   /** The page. */
   background: string;
-  /** Text and lines. */
-  foreground: string;
-}
+  /**
+   * Text and lines, for a dark paper. Without it the page is drawn like ink on a paper of the
+   * `background`: all its colours stay, tinted by the paper.
+   */
+  foreground?: string | null;
+};
 
 /** How often a term stands on a page. */
 export interface PageCount {

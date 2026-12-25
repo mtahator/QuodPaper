@@ -713,11 +713,17 @@ impl Document {
             backend.render(path, idx, width_px)
         }
         .map_err(backend_err)?;
-        if let Some(c) = colors {
-            let bad = || CommandError::failed("invalid_colors", "colors must be #rrggbb");
-            let bg = ep_document_core::pdf::hex_color(&c.background).ok_or_else(bad)?;
-            let fg = ep_document_core::pdf::hex_color(&c.foreground).ok_or_else(bad)?;
-            ep_document_core::pdf::recolor(&mut bmp.rgba, bg, fg);
+        if let Some(c) = colors
+            && !ep_document_core::pdf::on_paper(
+                &mut bmp.rgba,
+                &c.background,
+                c.foreground.as_deref(),
+            )
+        {
+            return Err(CommandError::failed(
+                "invalid_colors",
+                "colors must be #rrggbb",
+            ));
         }
         let bytes = png(bmp.width, bmp.height, &bmp.rgba)?;
         let image = store

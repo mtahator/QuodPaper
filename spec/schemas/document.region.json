@@ -37,20 +37,22 @@
         "type": "string"
       },
       "PageColors": {
-        "description": "Page colours (`#rrggbb`) for drawing a page on a dark paper.",
+        "description": "Page colours (`#rrggbb`) for drawing a page on a coloured paper.",
         "properties": {
           "background": {
             "description": "The page.",
             "type": "string"
           },
           "foreground": {
-            "description": "Text and lines.",
-            "type": "string"
+            "description": "Text and lines, for a dark paper. Without it the page is drawn like ink on a paper of the\n`background`: all its colours stay, tinted by the paper.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "background",
-          "foreground"
+          "background"
         ],
         "type": "object"
       },

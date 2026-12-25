@@ -48,6 +48,7 @@ export async function copyImage(hash: string): Promise<void> {
 /** Copy a part of a page as a picture. */
 export async function copyPart(file: BlobRef, rect: DocObject["rect"]): Promise<void> {
   const colors = pageColors();
-  const hit = bus("document.region", { file, page: rect.page, rect, exact: true, width_px: 1200, ...(colors ? { colors } : {}) });
+  // A copy leaves the app: only a dark paper, whose ink is light, goes with it.
+  const hit = bus("document.region", { file, page: rect.page, rect, exact: true, width_px: 1200, ...(colors?.foreground ? { colors } : {}) });
   await copyPictureLater(hit.then((h) => picture(h.image.hash)));
 }

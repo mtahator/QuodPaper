@@ -8,7 +8,7 @@
 // PDF.js draws only for the recoloured themes (dark, night, high contrast), which need its page
 // colours; its drawing runs on the main thread.
 
-import type { BlobRef, Link, PageRect, PageText } from "@quodpaper/bindings";
+import type { BlobRef, Link, PageColors, PageRect, PageText } from "@quodpaper/bindings";
 import { t } from "@quodpaper/kit";
 import { clean, selectionRows } from "../annotations/geometry";
 import { type CharRange, selectionRanges } from "../annotations/selection";
@@ -43,8 +43,8 @@ export interface PageProps {
   renderScale: number;
   /** Distance from the view centre, for the render queue. */
   priority: () => number;
-  /** Page colours for dark/night/contrast themes (text and lines only), or null. */
-  colors: { background: string; foreground: string } | null;
+  /** Page colours of the paper setting, or null for pages as printed. */
+  colors: PageColors | null;
   text: PageText | undefined;
   links: Link[] | undefined;
   highlights: PageRect[];
@@ -70,24 +70,26 @@ function box(r: PageRect, scale: number): JSX.CSSProperties {
 export function Page(props: PageProps): JSX.Element {
   let host!: HTMLDivElement;
   // A recent sharp drawing shows at once; otherwise the preview does until the drawing is ready.
-  const [image, setImage] = createSignal<string | null>(props.colors ? null : (drawnOf(props.file.hash, props.page)?.url ?? null));
-  const [fresh, setFresh] = createSignal(false);
+  const [image, setImage] = createSignal<string | null>(drawnOf(previewKey(props.file.hash, props.colors), props.page)?.url ?? null);
   const preview = (): string | undefined => previewOf(previewKey(props.file.hash, props.colors), props.page);
+  let drawnIn = untrack(() => previewKey(props.file.hash, props.colors));
 
   createEffect(() => {
     const scale = props.renderScale;
     const colors = props.colors;
     const pageNo = props.page;
-    if (!colors) {
-      const ratio = window.devicePixelRatio || 1;
-      // The page's own width: the same at every zoom (only the settled scale draws anew).
-      const want = untrack(() => props.width / props.layoutScale) * scale * ratio;
-      const have = drawnOf(props.file.hash, pageNo);
-      if (have && have.width >= Math.min(want, 8192) * 0.95) {
-        setImage(have.url);
-        return;
-      }
+    const key = previewKey(props.file.hash, colors);
+    // The page's own width: the same at every zoom (only the settled scale draws anew).
+    const wanted = untrack(() => props.width / props.layoutScale) * scale * (window.devicePixelRatio || 1);
+    const have = drawnOf(key, pageNo);
+    if (have && have.width >= Math.min(wanted, 8192) * 0.95) {
+      drawnIn = key;
+      setImage(have.url);
+      return;
     }
+    // Other page colours: a page out of view must not come into it in the old ones.
+    if (drawnIn !== key && untrack(props.priority) >= 1) setImage(have?.url ?? null);
+    drawnIn = key;
     const cancel = enqueue({
       priority: props.priority,
       run: async (signal) => {
@@ -97,7 +99,7 @@ export function Page(props: PageProps): JSX.Element {
           const aspect = props.height / Math.max(1, props.width);
           const want = (props.width / props.layoutScale) * scale * ratio;
           const width = Math.max(16, Math.round(Math.min(want, Math.sqrt(MAX_PIXELS / Math.max(0.01, aspect)), 8192)));
-          // Dark papers are recoloured by the engine, so every paper uses this fast path.
+          // The engine draws the page in the colours of the paper, so every paper uses this fast path.
           const r = await bus("document.render", { file: props.file, page: pageNo, width_px: width, ...(colors ? { colors } : {}) });
           if (signal.aborted) return;
           const url = renderUrl(r.image.hash);
@@ -108,8 +110,7 @@ export function Page(props: PageProps): JSX.Element {
           if (signal.aborted) return;
           host.querySelector("canvas.page-canvas")?.remove();
           // The engine may give a kept picture wider than asked: remember what it really is.
-          if (!colors) keepDrawn(props.file.hash, pageNo, url, r.width_px);
-          setFresh(!image());
+          keepDrawn(key, pageNo, img, r.width_px);
           setImage(url);
           return;
         }
@@ -120,9 +121,9 @@ export function Page(props: PageProps): JSX.Element {
 
   return (
     <div class="page" ref={host} style={{ width: `${props.width}px`, height: `${props.height}px` }} data-page={props.page}>
-      {/* The preview stays under the sharp drawing, so the drawing fades in over it, never over an empty page. */}
-      <Show when={(!image() || fresh()) && preview()}>{(src) => <img class="page-preview" src={src()} alt="" draggable={false} />}</Show>
-      <Show when={image()}>{(src) => <img class="page-canvas" classList={{ fresh: fresh() }} src={src()} alt="" draggable={false} onAnimationEnd={() => setFresh(false)} />}</Show>
+      {/* The preview stays under the sharp drawing: until the browser has painted that one, no empty page is seen. */}
+      <Show when={preview()}>{(src) => <img class="page-preview" src={src()} alt="" draggable={false} />}</Show>
+      <Show when={image()}>{(src) => <img class="page-canvas" src={src()} alt="" draggable={false} />}</Show>
       <div class="highlight-layer">
         <For each={props.highlights}>{(r) => <div class="hit" classList={{ active: props.activeHighlight === r }} style={box(r, props.layoutScale)} />}</For>
       </div>

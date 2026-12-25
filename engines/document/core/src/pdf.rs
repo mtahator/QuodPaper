@@ -643,6 +643,30 @@ pub fn recolor(rgba: &mut [u8], bg: [u8; 3], fg: [u8; 3]) {
     }
 }
 
+/// Tint a drawn page like ink on a coloured paper, in place: white becomes `bg`, black stays.
+pub fn tint(rgba: &mut [u8], bg: [u8; 3]) {
+    for px in rgba.as_chunks_mut::<4>().0 {
+        for (ch, paper) in px.iter_mut().zip(bg) {
+            let v = (u32::from(*ch) * u32::from(paper) + 127) / 255;
+            *ch = u8::try_from(v).unwrap_or(u8::MAX);
+        }
+    }
+}
+
+/// Draw the page in the colours of the paper (`#rrggbb`), in place: `recolor` with an ink, else
+/// `tint`. False, and nothing changed, when a colour cannot be read.
+pub fn on_paper(rgba: &mut [u8], background: &str, ink: Option<&str>) -> bool {
+    let Some(bg) = hex_color(background) else {
+        return false;
+    };
+    match ink.map(hex_color) {
+        Some(None) => return false,
+        Some(Some(fg)) => recolor(rgba, bg, fg),
+        None => tint(rgba, bg),
+    }
+    true
+}
+
 #[cfg(test)]
 mod recolor_tests {
     use super::*;
@@ -661,5 +685,19 @@ mod recolor_tests {
         assert!(px[8] > bg[0] && px[8] < fg[0]);
         assert_eq!(&px[12..15], &[220, 30, 30]);
         assert_eq!(hex_color("#zz0000"), None);
+    }
+
+    #[test]
+    fn a_paper_without_ink_only_tints_the_page() {
+        // white paper, black text, a red line
+        let page = vec![255, 255, 255, 255, 0, 0, 0, 255, 220, 30, 30, 255];
+        let mut px = page.clone();
+        assert!(on_paper(&mut px, "#f6ecd6", None));
+        assert_eq!(&px[0..4], &[0xf6, 0xec, 0xd6, 255]);
+        assert_eq!(&px[4..8], &[0, 0, 0, 255]);
+        assert!(px[8] > 200 && px[9] < 30 && px[10] < 30);
+        let mut same = page.clone();
+        assert!(!on_paper(&mut same, "#f6ecd6", Some("ink")));
+        assert_eq!(same, page);
     }
 }

@@ -48,3 +48,6 @@ export const judgeSpeed = (name, ms) => number(ms) && number(SPEED[name]) && ms 
 
 /** The middle of some measurements; `null` when one of them is missing. */
 export const middle = (all) => (all.length > 0 && all.every(number) ? [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] : null);
+
+/** What `scroll.mjs` holds a scroll to: times in ms, and the share of frames that may come late. */
+export const SCROLL = { longest_task_ms: 100, sharp_ms: 500, words_ms: 800, again_ms: 100, late_share: 0.1 };

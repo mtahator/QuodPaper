@@ -2,11 +2,12 @@
 //
 // A dense page has more than a thousand words. Made in one go for every page that comes by, they hold
 // up the frames of a fast scroll; so they are made in short turns, those of the page in view first, and
-// not at all for a page that is gone before its turn. Their places are in points; the layer's `--scale`
+// not at all for a page that is gone before its turn, and only while the paper rests (`rest.ts`). Their places are in points; the layer's `--scale`
 // makes them pixels, so a zoom changes one value and not every word.
 
 import type { PageText } from "@quodpaper/bindings";
 
+import { paperMoves } from "./rest.ts";
 import { FIT_PX, fitX } from "./textfit.ts";
 
 type Word = PageText["words"][number];
@@ -96,7 +97,7 @@ function wordSpan(page: number, w: Word, text: string): HTMLSpanElement {
   return e;
 }
 
-const add = inTurns((turn) => void window.setTimeout(turn, 0), () => performance.now());
+const add = inTurns((turn) => void window.setTimeout(() => paperMoves.atRest(turn), 0), () => performance.now());
 
 /** Fill `layer` with the words of a page; returns a function that stops and empties it. */
 export function fillWords(layer: HTMLElement, pt: PageText, priority: () => number): () => void {

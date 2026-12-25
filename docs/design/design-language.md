@@ -264,8 +264,8 @@ Rules:
 - Motion explains a change of place (a panel opening, a card appearing next to its mark); it never decorates.
 - Durations: 120 ms for small things (hover, press, tooltips after a 500 ms delay), 180 ms for panels and cards, never above 240 ms. Easing: `cubic-bezier(0.2, 0, 0, 1)` in, linear for progress.
 - **Motion follows the hand** (amended 2026-11-15, founder request; review R8):
-  - pages that are still loading show a preview that blurs **only along the scroll direction**, and **only while the reader flies through several pages** (fast scrolling, more than about a page per 0.4 s, over more than a page). Small or slow movements never blur: the reader must be able to read what moves. At rest nothing blurs (amended 2026-11-15 after founder feedback);
-  - a sharp page fades in over its preview;
+  - a page that is still being drawn shows a small picture of itself, already in the colours of the paper. Nothing is blurred, at any speed (changed 2026-12-25 after founder feedback; before, previews blurred in fast flight);
+  - the sharp page takes the place of the small one at once, without a fade;
   - a jump within about two screens glides; longer jumps are instant;
   - a zoom gesture scales what is shown at once, and the pages are redrawn sharp when the gesture ends.
 - No page-turn effects, no bounces.

@@ -5,6 +5,8 @@
 // ahead) have slots of their own, so they can never take the slots the page in view needs —
 // the engine serves them only when it has nothing more important to do, and they may wait.
 
+import { paperMoves } from "./rest.ts";
+
 export interface Job {
   /** Lower runs first (0 = visible). */
   priority: () => number;
@@ -22,10 +24,17 @@ interface Entry {
 const SLOTS = { interactive: 2, background: 2 };
 const waiting: Entry[] = [];
 const running = { interactive: 0, background: 0 };
+/** Drawings under way. */
+const drawing = new Set<Entry>();
+/** What waits for the pages in view to be drawn. */
+const after = new Set<() => void>();
 
 function lane(e: Entry): "interactive" | "background" {
   return e.job.background ? "background" : "interactive";
 }
+
+/** In view, not a neighbour. */
+const inView = (e: Entry): boolean => e.job.priority() < 1;
 
 function pump(): void {
   waiting.sort((a, b) => a.job.priority() - b.job.priority());
@@ -36,21 +45,33 @@ function pump(): void {
       waiting.splice(i, 1);
       continue;
     }
-    if (running[l] >= SLOTS[l]) {
+    // A page that flies by is not drawn sharp: the one the reader stops at must not wait for it.
+    // Nor for its neighbours: the engine draws one page at a time, so side by side both come late.
+    const later = l === "interactive" && (paperMoves.flying() || (!inView(e) && [...drawing].some(inView)));
+    if (running[l] >= SLOTS[l] || later) {
       i += 1;
       continue;
     }
     waiting.splice(i, 1);
     running[l] += 1;
+    if (l === "interactive") drawing.add(e);
     void e.job
       .run(e.ctrl.signal)
       .catch(() => {})
       .finally(() => {
         running[l] -= 1;
+        drawing.delete(e);
         pump();
       });
   }
+  if (after.size > 0 && ![...drawing, ...waiting.filter((e) => lane(e) === "interactive")].some(inView)) {
+    const all = [...after];
+    after.clear();
+    for (const job of all) job();
+  }
 }
+
+paperMoves.onSlower(pump);
 
 /** Queue a job; returns a function that cancels it. */
 export function enqueue(job: Job): () => void {
@@ -62,6 +83,13 @@ export function enqueue(job: Job): () => void {
     const i = waiting.indexOf(e);
     if (i >= 0) waiting.splice(i, 1);
   };
+}
+
+/** Do `job` when no page in view waits for its drawing: the engine does one thing at a time, and a page is seen
+ *  before its words are needed. */
+export function afterDrawing(job: () => void): void {
+  after.add(job);
+  queueMicrotask(pump);
 }
 
 /** Jobs not started yet (for tests and the debug overlay). */

@@ -1468,13 +1468,8 @@ impl Document {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let px = |v: f32| (v * s).max(0.0).round() as u32;
         let mut part = crop(&bmp, px(r.x0), px(r.y0), px(r.x1), px(r.y1));
-        if let Some(c) = colors
-            && let (Some(bg), Some(fg)) = (
-                ep_document_core::pdf::hex_color(&c.background),
-                ep_document_core::pdf::hex_color(&c.foreground),
-            )
-        {
-            ep_document_core::pdf::recolor(&mut part.rgba, bg, fg);
+        if let Some(c) = colors {
+            ep_document_core::pdf::on_paper(&mut part.rgba, &c.background, c.foreground.as_deref());
         }
         let bytes = png(part.width, part.height, &part.rgba)?;
         store

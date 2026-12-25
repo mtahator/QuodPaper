@@ -44,23 +44,6 @@
   user-select: none;
 }
 
-/* A sharp drawing that replaces a preview fades in over it, so pages sharpen instead of popping. */
-.page-canvas.fresh {
-  animation: ep-fade var(--dur) var(--ease);
-}
-
-/* The preview is a small drawing stretched to the page. While scrolling it blurs along the
-   scroll direction in proportion to the speed (motion blur); at rest it is shown as is. */
-.scroller.flying .page-preview {
-  filter: var(--preview-filter);
-}
-
-.motion-filter {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-
 /* Where you are, while scrolling (design language §17.5): beside the scroll bar's thumb,
    moving with it; larger while the thumb is dragged. */
 .page-indicator {
@@ -208,16 +191,6 @@ body,
   .page:not(:has(.page-canvas, .page-preview))::before {
     animation: none;
   }
-}
-
-/* Sepia paper: the white of the page takes the paper colour; ink and figures keep theirs. */
-:root[data-paper="sepia"] .page-canvas,
-:root[data-paper="sepia"] .thumb img {
-  mix-blend-mode: multiply;
-}
-
-:root[data-paper="sepia"] .thumb {
-  background: var(--page-bg);
 }
 
 .text-layer,
