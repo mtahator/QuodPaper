@@ -103,6 +103,26 @@ pub struct PaperRequest {
     pub paper: PaperId,
 }
 
+/// The vectors a paper's passages have, for another engine that needs the same texts embedded
+/// (`knowledge.passage_vectors`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PassageVectors {
+    /// The embedding model that made them; `None` when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The texts and their vectors, in no order.
+    pub vectors: Vec<TextVector>,
+}
+
+/// A text and its vector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TextVector {
+    /// Exactly what was embedded: a passage with the caption and header of its table before it.
+    pub text: String,
+    /// Its vector, unit length.
+    pub vector: Vec<f32>,
+}
+
 /// Which papers: some, a folder (with the folders in it), or (missing) the whole library.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "PaperScope")]

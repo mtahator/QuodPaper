@@ -187,7 +187,16 @@ impl LlamaCppSidecar {
 
     /// How the server is started: this machine only, its own key (contract: sidecar rule 1).
     fn spec(&self, port: u16, key: &str) -> ProcessSpec {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        self.spec_on(port, key, cores)
+    }
+
+    /// [`Self::spec`] on a computer with this many threads.
+    fn spec_on(&self, port: u16, key: &str, cores: usize) -> ProcessSpec {
         let c = &self.config;
+        let slots = if c.embedding { slots(cores) } else { 1 };
+        // The server shares its context among the slots: each reads a text as long as before.
+        let context = c.context.saturating_mul(slots);
         ProcessSpec {
             program: c.exe.clone(),
             args: [
@@ -200,9 +209,9 @@ impl LlamaCppSidecar {
                 "--api-key".into(),
                 key.into(),
                 "-c".into(),
-                c.context.to_string().into(),
+                context.to_string().into(),
                 "-np".into(),
-                "1".into(),
+                slots.to_string().into(),
                 "--no-webui".into(),
             ]
             .into_iter()
@@ -213,15 +222,15 @@ impl LlamaCppSidecar {
                     .map(Into::into),
             )
             .chain(
-                // Every text of a batch whole in one pass (`-ub` ≥ the longest text).
+                // A text for every slot whole in one pass (`-ub` ≥ the longest text of each).
                 [
                     "--embeddings".to_string(),
                     "--pooling".into(),
                     "mean".into(),
                     "-b".into(),
-                    c.context.to_string(),
+                    context.to_string(),
                     "-ub".into(),
-                    c.context.to_string(),
+                    context.to_string(),
                 ]
                 .into_iter()
                 .filter(|_| c.embedding)
@@ -598,6 +607,12 @@ pub fn vectors_of(answer: &str, n: usize) -> Result<Vec<Vec<f32>>, String> {
     Ok(out.into_iter().map(|(_, e)| e).collect())
 }
 
+/// How many texts the embedding server reads side by side: half the computer's threads, at most
+/// eight (measured in `docs/design/faster-map-2026-12-24.md` §5).
+fn slots(cores: usize) -> u32 {
+    u32::try_from(cores / 2).unwrap_or(8).clamp(1, 8)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -898,6 +913,94 @@ mod tests {
             });
             Ok(Box::new(FakeChild(Arc::default())))
         }
+    }
+
+    #[test]
+    fn few_cores_get_fewer_slots() {
+        assert_eq!([1, 2, 4, 16, 64].map(slots), [1, 1, 2, 8, 8]);
+        let (mut s, _) = sidecar(false);
+        // A language model answers one question at a time, with the whole context.
+        let chat = s.spec_on(1, "k", 16);
+        assert_eq!([arg(&chat, "-np"), arg(&chat, "-c")], ["1", "4096"]);
+        s.config.embedding = true;
+        s.config.context = 512;
+        for (cores, np, all) in [(2, "1", "512"), (4, "2", "1024"), (16, "8", "4096")] {
+            let spec = s.spec_on(1, "k", cores);
+            let args = ["-np", "-c", "-b", "-ub"].map(|a| arg(&spec, a));
+            assert_eq!(args, [np, all, all, all], "{cores} threads");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_text_is_still_cut_at_512() {
+        // The server's context is eight texts long; a text is still read as far as the model reads.
+        let mut config = sidecar(false).0.config;
+        config.context = 512;
+        config.embedding = true;
+        let s = LlamaCppSidecar::new(config, Arc::new(FakeEmbedder(Arc::default())));
+        assert_eq!(arg(&s.spec_on(1, "k", 16), "-c"), "4096");
+        // Two tokens around the words: 510 words fit, 511 and 3000 are cut.
+        for (words, read) in [(510, 512.0), (511, 512.0), (3000, 512.0), (20, 22.0)] {
+            let v = s.embed(&["x ".repeat(words)]).await.unwrap().remove(0);
+            let seen = 1000.0 * v[0] / (v[0] + v[1]);
+            assert!((seen - read).abs() < 0.1, "{words} words: {seen} tokens");
+        }
+    }
+
+    /// A real process, for the tests run by hand.
+    struct Plain;
+    struct PlainChild(std::process::Child);
+    impl ChildProcess for PlainChild {
+        fn id(&self) -> u32 {
+            self.0.id()
+        }
+        fn try_wait(&mut self) -> ep_os::Result<Option<i32>> {
+            Ok(self.0.try_wait().unwrap().map(|s| s.code().unwrap_or(-1)))
+        }
+        fn kill(&mut self) -> ep_os::Result<()> {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+            Ok(())
+        }
+    }
+    impl ProcessSpawner for Plain {
+        fn spawn(&self, spec: &ProcessSpec) -> ep_os::Result<Box<dyn ChildProcess>> {
+            let child = std::process::Command::new(&spec.program)
+                .args(&spec.args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            Ok(Box::new(PlainChild(child)))
+        }
+    }
+
+    /// Eight texts at a time give the vectors one at a time gives, and 64 texts take under 0.7 s.
+    /// By hand: `EP_LLAMA_SERVER` is the server's file and `EP_EMBED_MODEL` an embedding model.
+    #[tokio::test]
+    #[ignore = "needs a real embedding model"]
+    async fn eight_at_a_time_give_the_same_vectors() {
+        let file = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+        let mut config = sidecar(false).0.config;
+        config.exe = file("EP_LLAMA_SERVER");
+        config.model = file("EP_EMBED_MODEL");
+        config.context = 512;
+        config.compact = false;
+        config.embedding = true;
+        let s = LlamaCppSidecar::new(config, Arc::new(Plain));
+        let texts: Vec<String> = (0..64)
+            .map(|i| format!("Paragraph {i} tells of heat in a plate. ").repeat(1 + i % 60))
+            .collect();
+        s.start().await.unwrap();
+        let t = Instant::now();
+        let all = s.embed(&texts).await.unwrap();
+        println!("embedding: {} texts in {:?}", texts.len(), t.elapsed());
+        for (text, many) in texts.iter().zip(&all) {
+            let one = s.embed(std::slice::from_ref(text)).await.unwrap().remove(0);
+            let cosine: f32 = one.iter().zip(many).map(|(a, b)| a * b).sum();
+            assert!(cosine >= 0.9999, "{cosine}");
+        }
+        s.stop().await;
     }
 
     #[tokio::test]

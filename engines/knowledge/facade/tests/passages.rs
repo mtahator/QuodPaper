@@ -5,12 +5,21 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use common::{MANUAL, REPORT, lib, no_model};
-use ep_knowledge::contract::{IndexInfo, Located, Passage, PassageKind, PassageResults};
-use ep_knowledge_core::index::HashEmbedder;
+use common::{MANUAL, REPORT, lib, lib_with, no_model};
+use ep_knowledge::contract::{
+    IndexInfo, Located, Passage, PassageKind, PassageResults, PassageVectors,
+};
+use ep_knowledge_core::index::{HashEmbedder, hash_vector};
 use serde_json::{Value, json};
+
+/// Searches of a paper under way, and the most there were at once.
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+static MOST: AtomicUsize = AtomicUsize::new(0);
+const SLOW: Duration = Duration::from_secs(1);
 
 fn passages(v: Value) -> Vec<Passage> {
     serde_json::from_value(v).unwrap()
@@ -84,6 +93,64 @@ async fn every_passage_is_located_and_snapshotted() {
         got, want,
         "passages changed: look, then EP_UPDATE_SNAPSHOT=1"
     );
+}
+
+/// Every paper takes a second to look through; three take little more than one.
+#[tokio::test]
+async fn places_are_looked_for_side_by_side() {
+    #[allow(clippy::needless_pass_by_value)] // the shape of `Instead`
+    fn slow(i: Value) -> Value {
+        assert_eq!(i["papers"].as_array().unwrap().len(), 1);
+        let now = OPEN.fetch_add(1, Ordering::SeqCst) + 1;
+        MOST.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(SLOW);
+        OPEN.fetch_sub(1, Ordering::SeqCst);
+        json!({ "hits": [], "counts": [], "truncated": false, "elapsed_us": 0 })
+    }
+    let files = [MANUAL, REPORT, "fixtures/documents/brochure.pdf"];
+    let instead = vec![("document.search", slow as fn(Value) -> Value)];
+    let Some(l) = lib_with(&files, no_model(), &instead).await else {
+        return;
+    };
+    common::digested(&l).await;
+    let mut sub = l.bus.events().subscribe("knowledge.finding");
+    let started = std::time::Instant::now();
+    let ask = json!({ "question": "garden, coffee grinder or bakery", "stream": { "id": "f" } });
+    let r = l.ok("knowledge.find", ask).await;
+    let took = started.elapsed();
+    assert_eq!(r["related"].as_array().unwrap().len(), 3, "{r}");
+    assert_eq!(MOST.load(Ordering::SeqCst), 3);
+    assert!(took < SLOW * 2, "{took:?}");
+    // The papers are sent before any of them is looked through.
+    let ep_bus::Recv::Event(first) = sub.recv().await else {
+        panic!("nothing was sent");
+    };
+    assert_eq!(first.data["result"]["related"].as_array().unwrap().len(), 3);
+    assert_eq!(first.data["result"]["places"], json!([]));
+}
+
+static MOST_HITS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// In a large library most papers have nothing to do with the question: few passages are read of them.
+#[tokio::test]
+async fn few_passages_are_read_of_a_paper_nothing_speaks_for() {
+    #[allow(clippy::needless_pass_by_value)] // the shape of `Instead`
+    fn asked(i: Value) -> Value {
+        let most = i["limits"]["max_hits"].as_u64().unwrap();
+        MOST_HITS.lock().unwrap().push(most);
+        json!({ "hits": [], "counts": [], "truncated": false, "elapsed_us": 0 })
+    }
+    let instead = vec![("document.search", asked as fn(Value) -> Value)];
+    let Some(l) = lib_with(&[MANUAL, REPORT], no_model(), &instead).await else {
+        return;
+    };
+    common::digested(&l).await;
+    let r = l
+        .ok("knowledge.find", json!({ "question": "bakery" }))
+        .await;
+    assert_eq!(r["related"].as_array().unwrap().len(), 1, "{r}");
+    // The bakery's report in full, the manual with a few.
+    assert_eq!(*MOST_HITS.lock().unwrap(), [300, 12]);
 }
 
 #[tokio::test]
@@ -204,6 +271,19 @@ async fn with_an_embedder_meaning_is_searched_too_and_the_index_is_kept() {
     .unwrap();
     assert_eq!(i.vectors, i.passages);
     assert_eq!(i.embedder.as_deref(), Some("hash-128"));
+    // Another engine gets them with their model and the very text each was made of.
+    let there: PassageVectors = serde_json::from_value(
+        l.ok("knowledge.passage_vectors", json!({ "paper": l.ids[0] }))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(there.model.as_deref(), Some("hash-128"));
+    assert_ne!(there.vectors.len(), 0);
+    for x in there.vectors.iter().take(5) {
+        let made = hash_vector(&x.text, 128);
+        let off = made.iter().zip(&x.vector).map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0.0_f32, f32::max) < 1e-3, "{}", x.text);
+    }
     let ps = passages(
         l.ok("knowledge.passages", json!({ "paper": l.ids[0] }))
             .await,

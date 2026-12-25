@@ -463,7 +463,7 @@ impl Connections {
         {
             now.explanation.clone_from(&e.explanation);
             now.explanation_dropped = e.explanation_dropped;
-            t.put_edge(&now).map_err(store_failed)?;
+            self.changing(t.as_ref(), || t.put_edge(&now))?;
         }
         Ok(e)
     }

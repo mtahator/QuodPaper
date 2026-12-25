@@ -18,6 +18,9 @@ use crate::names::{self, is_stop};
 use crate::profile::comparable;
 use crate::registry::Registry;
 
+/// The version of the map's rules: a kept map is made anew when it changes.
+pub const MAP_VERSION: u32 = 1;
+
 /// At most this many method and equation marks.
 pub const MAX_MARKS: usize = 16;
 
@@ -224,10 +227,14 @@ fn word_cosine(a: &BTreeMap<String, f64>, b: &BTreeMap<String, f64>) -> f64 {
 /// A paper's meaning vector: the unit mean of its telling paragraphs.
 #[must_use]
 pub fn meaning_vector(p: &Profile) -> Option<Vec<f64>> {
-    let idx = fuse::telling(p);
+    mean_of(p, &fuse::telling(p))
+}
+
+/// The unit mean of these paragraphs' vectors.
+pub(crate) fn mean_of(p: &Profile, idx: &[usize]) -> Option<Vec<f64>> {
     let first = p.vectors.get(*idx.first()?)?;
     let mut v = vec![0.0f64; first.len()];
-    for &i in &idx {
+    for &i in idx {
         for (a, b) in v.iter_mut().zip(&p.vectors[i]) {
             *a += f64::from(*b);
         }

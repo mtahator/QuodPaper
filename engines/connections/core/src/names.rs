@@ -5,7 +5,11 @@
 /// "boundary element method".
 #[must_use]
 pub fn key(name: &str) -> String {
-    let mut words = words(name);
+    key_of(words(name))
+}
+
+/// The key of a name's words.
+fn key_of(mut words: Vec<String>) -> String {
     if words
         .first()
         .is_some_and(|w| w == "the" || w == "a" || w == "an")
@@ -32,56 +36,83 @@ pub fn spaced(text: &str) -> String {
 /// words; a possessive `'s` is dropped.
 #[must_use]
 pub fn words(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\'' || c == '’' {
-            // "Laplace's" → "laplace"; "Burgers'" → "burgers".
-            if chars.peek().is_some_and(|n| *n == 's' || *n == 'S') {
-                chars.next();
-                if chars.peek().is_some_and(|n| n.is_alphanumeric()) {
-                    cur.push('s');
+    let mut r = Reader::default();
+    r.read(text);
+    r.words()
+}
+
+/// Reads the words of a text (see [`words`]) part by part, so that a longer stretch of it goes on
+/// from a shorter one. Only the last word read can still change: a star, an accent set apart or
+/// more letters may follow it.
+#[derive(Default)]
+pub(crate) struct Reader {
+    out: Vec<String>,
+    cur: String,
+}
+
+impl Reader {
+    /// Read on. A part must not end between an apostrophe and the letter after it.
+    pub(crate) fn read(&mut self, part: &str) {
+        let (out, cur) = (&mut self.out, &mut self.cur);
+        let mut chars = part.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\'' || c == '’' {
+                // "Laplace's" → "laplace"; "Burgers'" → "burgers".
+                if chars.peek().is_some_and(|n| *n == 's' || *n == 'S') {
+                    chars.next();
+                    if chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+                        cur.push('s');
+                    }
                 }
+                continue;
             }
-            continue;
-        }
-        if c == '\u{ad}' {
-            // A soft hyphen joins the parts of one word.
-            continue;
-        }
-        if is_loose_accent(c) {
-            // "Schr¨odinger", "Schr\u{fffd}odinger": an accent the font set apart, or one it could
-            // not map, is no word break; one after a space belongs to the word before it.
-            if cur.is_empty()
-                && let Some(last) = out.pop()
-            {
-                cur = last;
+            if c == '\u{ad}' {
+                // A soft hyphen joins the parts of one word.
+                continue;
             }
-            continue;
-        }
-        if c == '*' && !cur.is_empty() {
-            // "A*" is a name of its own ("astar"), not the article "a" (design §20.1).
-            cur.push_str("star");
-            continue;
-        }
-        if c.is_alphanumeric() {
-            for l in plain(c).to_lowercase() {
-                cur.push(l);
+            if is_loose_accent(c) {
+                // "Schr¨odinger", "Schr\u{fffd}odinger": an accent the font set apart, or one it
+                // could not map, is no word break; one after a space belongs to the word before it.
+                if cur.is_empty()
+                    && let Some(last) = out.pop()
+                {
+                    *cur = last;
+                }
+                continue;
             }
-        } else if !cur.is_empty() {
-            out.push(std::mem::take(&mut cur));
+            if c == '*' && !cur.is_empty() {
+                // "A*" is a name of its own ("astar"), not the article "a" (design §20.1).
+                cur.push_str("star");
+                continue;
+            }
+            if c.is_alphanumeric() {
+                for l in plain(c).to_lowercase() {
+                    cur.push(l);
+                }
+            } else if !cur.is_empty() {
+                out.push(std::mem::take(cur));
+            }
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
+
+    /// The words of what was read.
+    fn words(&self) -> Vec<String> {
+        let last = Some(&self.cur).filter(|c| !c.is_empty());
+        self.out
+            .iter()
+            .chain(last)
+            .map(|w| {
+                let whole = LOST.iter().find(|(cut, _)| cut == w);
+                whole.map_or_else(|| w.clone(), |(_, whole)| (*whole).to_owned())
+            })
+            .collect()
     }
-    for w in &mut out {
-        if let Some((_, whole)) = LOST.iter().find(|(cut, _)| cut == w) {
-            (*whole).clone_into(w);
-        }
+
+    /// The key of what was read (see [`key`]). Everything before its last word stands: a longer
+    /// stretch of the text has a key that begins with it.
+    pub(crate) fn key(&self) -> String {
+        key_of(self.words())
     }
-    out
 }
 
 /// Words a PDF cut by losing its "fi" or "fl" ligature, made whole (design §20.4): "nite

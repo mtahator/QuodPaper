@@ -49,10 +49,12 @@ const count = (n: number, one: "map.n_papers_one" | "map.n_topics_one" | "map.n_
 export function MapView(props: { ids: string[]; all?: boolean; scope: string; onOpen: (p: Paper) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
   // No papers named is the whole library (a map of nothing is never drawn).
-  const [map] = createResource(
+  const [made, { refetch }] = createResource(
     () => [props.ids, props.all === true || props.ids.length === 0, version()] as const,
     ([papers, all]) => bus("connections.map", all ? {} : { papers }),
   );
+  // The last map that was made stays while a new one is made, and when that fails.
+  const map = createMemo<LibraryMap | undefined>((last) => (made.error ? last : (made.latest ?? last)));
   // Every paper of the library, for titles and opening (the map may outlive the list shown).
   const [library] = createResource(() =>
     bus("workspace.list_papers", { limit: 1000, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" }),
@@ -452,7 +454,8 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     if (!m) return props.scope;
     // No topics is said in the pane, not here.
     const topics = m.fields.length ? [count(m.fields.length, "map.n_topics_one", "map.n_topics")] : [];
-    return [props.scope, count(m.papers.length, "map.n_papers_one", "map.n_papers"), count(m.edges.length, "map.n_links_one", "map.n_links"), ...topics].join(" · ");
+    const anew = made.loading ? [t("map.making_again")] : [];
+    return [props.scope, count(m.papers.length, "map.n_papers_one", "map.n_papers"), count(m.edges.length, "map.n_links_one", "map.n_links"), ...topics, ...anew].join(" · ");
   };
 
   return (
@@ -485,8 +488,14 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       </header>
       <div class="map-body">
         <div class="map-stage">
-          <Show when={map.error}>
-            <p class="error map-empty">{map.error instanceof BusError ? map.error.message : String(map.error)}</p>
+          <Show when={made.loading && !map()}>
+            <p class="muted map-empty map-making" role="status">{t("map.making")}</p>
+          </Show>
+          <Show when={!made.loading && made.error}>
+            <div class="map-empty map-failed" classList={{ "map-progress-over": !!map() }} role="alert">
+              <p class="error">{made.error instanceof BusError ? made.error.message : String(made.error)}</p>
+              <Button onClick={() => void refetch()}>{t("map.try_again")}</Button>
+            </div>
           </Show>
           <Show when={readFailed()}>
             <p class="error map-empty" role="alert">{readFailed()}</p>

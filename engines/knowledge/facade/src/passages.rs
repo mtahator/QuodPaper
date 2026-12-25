@@ -12,7 +12,7 @@ use ep_document_contract::{ObjectKind, PageObjects, PageText, Preparation, Stage
 use ep_knowledge_adapter_tantivy::Tantivy;
 use ep_knowledge_contract::{
     CHUNKER, IndexInfo, IndexRequest, LocateRequest, Located, PaperId, Passage, PassageHit,
-    PassageResults, PassageSearch, Scope, errors, events,
+    PassageResults, PassageSearch, PassageVectors, Scope, TextVector, errors, events,
 };
 use ep_knowledge_core::blocks::{self, Area, AreaKind};
 use ep_knowledge_core::fuse::{self, SHORT_LIST};
@@ -619,14 +619,57 @@ impl Knowledge {
             .unwrap_or_default())
     }
 
-    /// The papers of a scope; `None` is the whole library.
+    /// The vectors a paper has, with the model that made them. Nothing is indexed or embedded.
+    pub(crate) async fn passage_vectors(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+    ) -> Result<PassageVectors, CommandError> {
+        let st = self.store(cx).await?;
+        let paper = paper.to_string();
+        let model = st
+            .kept
+            .read()
+            .get(&paper)
+            .and_then(|k| k.info.embedder.clone());
+        let Some(model) = model else {
+            return Ok(PassageVectors::default());
+        };
+        let vectors: Vec<TextVector> = st
+            .vectors_by_text(&paper, &model)
+            .into_iter()
+            .map(|(text, vector)| TextVector { text, vector })
+            .collect();
+        Ok(PassageVectors {
+            model: (!vectors.is_empty()).then_some(model),
+            vectors,
+        })
+    }
+
+    /// The papers of a scope; `None` is the whole library. Of several papers named, those no longer
+    /// in the library are left out: the index and the workspace still know a removed one.
     pub(crate) async fn scope_papers(
         &self,
         cx: &Cx,
         scope: &Scope,
     ) -> Result<Option<Vec<PaperId>>, CommandError> {
         if let Some(p) = &scope.papers {
-            return Ok(Some(p.clone()));
+            if p.len() < 2 {
+                return Ok(Some(p.clone()));
+            }
+            let there = self.papers_there(cx).await?;
+            let left: Vec<PaperId> = p
+                .iter()
+                .filter(|p| there.contains(&p.to_string()))
+                .copied()
+                .collect();
+            if left.is_empty() {
+                return Err(CommandError::failed(
+                    "not_found",
+                    "these papers are no longer in the library",
+                ));
+            }
+            return Ok(Some(left));
         }
         if let Some(c) = &scope.collection {
             let papers: Vec<Paper> = self
@@ -641,13 +684,8 @@ impl Knowledge {
         Ok(None)
     }
 
-    /// The papers a search of the whole library may show: `None` when every paper of the index is
-    /// in the library. The index keeps removed papers, which can be restored.
-    async fn not_removed(
-        &self,
-        cx: &Cx,
-        st: &Store,
-    ) -> Result<Option<HashSet<String>>, CommandError> {
+    /// The ids of every paper in the library.
+    async fn papers_there(&self, cx: &Cx) -> Result<HashSet<String>, CommandError> {
         const PAGE: usize = 10_000;
         let mut there: HashSet<String> = HashSet::new();
         let mut offset = 0;
@@ -663,9 +701,19 @@ impl Knowledge {
             let full = page.len() == PAGE;
             there.extend(page.into_iter().map(|p| p.id.to_string()));
             if !full {
-                break;
+                return Ok(there);
             }
         }
+    }
+
+    /// The papers a search of the whole library may show: `None` when every paper of the index is
+    /// in the library. The index keeps removed papers, which can be restored.
+    async fn not_removed(
+        &self,
+        cx: &Cx,
+        st: &Store,
+    ) -> Result<Option<HashSet<String>>, CommandError> {
+        let there = self.papers_there(cx).await?;
         let gone = st.papers().iter().any(|p| !there.contains(p));
         Ok(gone.then_some(there))
     }

@@ -1143,49 +1143,38 @@ pub struct Match {
 /// family. `None` when they do not.
 #[must_use]
 pub fn compare(a: &Signature, b: &Signature) -> Option<Match> {
-    let distance = distance(a, b);
-    if a.hash == b.hash {
-        return Some(Match {
-            how: How::Exact,
-            family: a.family,
-            distance,
-        });
+    meet(a, b).map(|(how, family)| Match {
+        how,
+        family,
+        distance: distance(a, b),
+    })
+}
+
+/// [`compare`] without the distance of the two forms, which costs far more than the rest: how
+/// they match, and the family they meet in.
+#[must_use]
+pub fn meet(a: &Signature, b: &Signature) -> Option<(How, Family)> {
+    fn forms(s: &Signature) -> impl Iterator<Item = (&[Reduction], &str, Family)> {
+        let reduced = s.reduced.iter();
+        std::iter::once((&[][..], s.hash.as_str(), s.family))
+            .chain(reduced.map(|r| (r.by.as_slice(), r.hash.as_str(), r.family)))
     }
-    let forms = |s: &Signature| -> Vec<(Vec<Reduction>, String, Family)> {
-        let mut v = vec![(Vec::new(), s.hash.clone(), s.family)];
-        v.extend(
-            s.reduced
-                .iter()
-                .map(|r| (r.by.clone(), r.hash.clone(), r.family)),
-        );
-        v
-    };
-    let mut best: Option<(usize, Match)> = None;
-    for (ra, ha, fam) in forms(a) {
+    if a.hash == b.hash {
+        return Some((How::Exact, a.family));
+    }
+    let mut best: Option<(&[Reduction], &[Reduction], Family)> = None;
+    for (ra, ha, family) in forms(a) {
         for (rb, hb, _) in forms(b) {
-            if ha == hb && best.as_ref().is_none_or(|(n, _)| ra.len() + rb.len() < *n) {
-                best = Some((
-                    ra.len() + rb.len(),
-                    Match {
-                        how: How::Reduced {
-                            a: ra.clone(),
-                            b: rb,
-                        },
-                        family: fam,
-                        distance,
-                    },
-                ));
+            if ha == hb && best.is_none_or(|(x, y, _)| ra.len() + rb.len() < x.len() + y.len()) {
+                best = Some((ra, rb, family));
             }
         }
     }
-    if let Some((_, m)) = best {
-        return Some(m);
+    if let Some((ra, rb, family)) = best {
+        let (a, b) = (ra.to_vec(), rb.to_vec());
+        return Some((How::Reduced { a, b }, family));
     }
-    (a.family == b.family && a.family != Family::Unknown).then_some(Match {
-        how: How::Family,
-        family: a.family,
-        distance,
-    })
+    (a.family == b.family && a.family != Family::Unknown).then_some((How::Family, a.family))
 }
 
 /// Tree edit distance between the two normal forms, divided by the larger tree's size (0–1).

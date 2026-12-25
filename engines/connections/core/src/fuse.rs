@@ -1,9 +1,12 @@
 //! Channels, fusion and edge types (design §10, §16.7, E8). Pure: profiles and the registry in,
 //! typed edges with evidence out.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ep_connections_contract::profile::{EquationFrom, ParagraphRole, Profile, ProfileEquation};
+use ep_connections_contract::profile::{
+    EquationFrom, Mention, ParagraphRole, Profile, ProfileEquation,
+};
 use ep_connections_contract::{
     Channel, ChannelScore, Edge, EdgeKind, Evidence, EvidenceSource, PaperId, Relation, Shared,
     Side,
@@ -11,8 +14,8 @@ use ep_connections_contract::{
 
 use crate::names;
 use crate::profile::comparable;
-use crate::registry::Registry;
-use crate::signature::{self, How};
+use crate::registry::{Registry, Stated, strength};
+use crate::signature::{self, How, Signature};
 
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
@@ -21,36 +24,131 @@ pub const FUSE_VERSION: u32 = 7;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
-pub struct EquationHit<'a> {
+struct EquationHit<'a> {
     /// 0–1.
-    pub score: f64,
+    score: f64,
     /// How they match.
-    pub how: How,
+    how: How,
     /// The family they meet in.
-    pub family: &'static str,
+    family: &'static str,
     /// A's equation.
-    pub a: &'a ProfileEquation,
+    a: &'a ProfileEquation,
     /// B's equation.
-    pub b: &'a ProfileEquation,
+    b: &'a ProfileEquation,
+}
+
+/// One equation of a paper, signed.
+struct Signed<'a> {
+    equation: &'a ProfileEquation,
+    /// Its signature, among [`Signatures::all`].
+    signature: usize,
+    /// How much it is the paper's own ([`central`]).
+    central: f64,
+}
+
+/// The signatures of the library: a text is signed once, and equal signatures are one.
+#[derive(Default)]
+struct Signatures {
+    all: Vec<Signature>,
+    /// The forms of each (its own and the reduced ones), as numbers, sorted.
+    forms: Vec<Vec<usize>>,
+    by_text: HashMap<String, Option<usize>>,
+    by_hash: HashMap<String, Vec<usize>>,
+    /// The number of each form's hash.
+    form: HashMap<String, usize>,
+}
+
+impl Signatures {
+    fn of(&mut self, text: Cow<'_, str>) -> Option<usize> {
+        if let Some(known) = self.by_text.get(text.as_ref()) {
+            return *known;
+        }
+        let made = signature::sign(&text).ok().map(|s| self.add(s));
+        self.by_text.insert(text.into_owned(), made);
+        made
+    }
+
+    fn add(&mut self, s: Signature) -> usize {
+        let same = self.by_hash.entry(s.hash.clone()).or_default();
+        if let Some(&i) = same.iter().find(|&&i| self.all[i] == s) {
+            return i;
+        }
+        let i = self.all.len();
+        same.push(i);
+        let mut forms: Vec<usize> = std::iter::once(&s.hash)
+            .chain(s.reduced.iter().map(|r| &r.hash))
+            .map(|h| {
+                let next = self.form.len();
+                *self.form.entry(h.clone()).or_insert(next)
+            })
+            .collect();
+        forms.sort_unstable();
+        self.forms.push(forms);
+        self.all.push(s);
+        i
+    }
+
+    /// May the two match? Quick; `false` only when [`signature::meet`] finds nothing.
+    fn may_meet(&self, a: usize, b: usize) -> bool {
+        let (x, y) = (&self.all[a], &self.all[b]);
+        a == b
+            || (x.family == y.family && x.family != signature::Family::Unknown)
+            || meet_in_order(&self.forms[a], &self.forms[b], |f| *f)
+                .next()
+                .is_some()
+    }
+}
+
+/// The items two sorted lists share, by a key.
+fn meet_in_order<'x, T, K: Ord>(
+    a: &'x [T],
+    b: &'x [T],
+    key: impl Fn(&'x T) -> K,
+) -> impl Iterator<Item = (&'x T, &'x T)> {
+    let (mut i, mut j) = (0, 0);
+    std::iter::from_fn(move || {
+        while let (Some(x), Some(y)) = (a.get(i), b.get(j)) {
+            match key(x).cmp(&key(y)) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                    return Some((x, y));
+                }
+            }
+        }
+        None
+    })
 }
 
 /// The best equation match of two papers (design §16.7): exact 1, reduction 0.8, family 0.6;
 /// a named equation counts 0.8 of that (on each side).
-#[must_use]
-pub fn equation<'a>(a: &'a Profile, b: &'a Profile) -> Option<EquationHit<'a>> {
+fn equation<'a>(a: &Read<'a>, b: &Read<'a>, signatures: &Signatures) -> Option<EquationHit<'a>> {
     let mut best: Option<EquationHit<'a>> = None;
     for x in &a.equations {
-        let Ok(sx) = signature::sign(&x.latex_for_sign()) else {
-            continue;
-        };
         for y in &b.equations {
-            let Ok(sy) = signature::sign(&y.latex_for_sign()) else {
+            let weighed = |match_score: f64| {
+                let mut score = match_score;
+                for e in [x.equation, y.equation] {
+                    if e.from == EquationFrom::Named {
+                        score *= 0.8;
+                    }
+                }
+                score * x.central.min(y.central)
+            };
+            // Even as the same equation the two would not beat the best.
+            if best.as_ref().is_some_and(|b| weighed(1.0) <= b.score)
+                || !signatures.may_meet(x.signature, y.signature)
+            {
+                continue;
+            }
+            let Some((how, family)) =
+                signature::meet(&signatures.all[x.signature], &signatures.all[y.signature])
+            else {
                 continue;
             };
-            let Some(m) = signature::compare(&sx, &sy) else {
-                continue;
-            };
-            let mut score = match &m.how {
+            let mut score = weighed(match &how {
                 How::Exact => 1.0,
                 // Each special case taken makes the match weaker: through enough of them,
                 // every elliptic equation meets Laplace's.
@@ -60,23 +158,17 @@ pub fn equation<'a>(a: &'a Profile, b: &'a Profile) -> Option<EquationHit<'a>> {
                     _ => 0.4,
                 },
                 How::Family => 0.5,
-            };
-            for e in [x, y] {
-                if e.from == EquationFrom::Named {
-                    score *= 0.8;
-                }
-            }
-            score *= central(a, x).min(central(b, y));
-            if matches!(m.family, signature::Family::Unknown) {
+            });
+            if matches!(family, signature::Family::Unknown) {
                 score *= 0.5;
             }
             if best.as_ref().is_none_or(|b| score > b.score) {
                 best = Some(EquationHit {
                     score,
-                    how: m.how,
-                    family: crate::profile::family_name(m.family),
-                    a: x,
-                    b: y,
+                    how,
+                    family: crate::profile::family_name(family),
+                    a: x.equation,
+                    b: y.equation,
                 });
             }
         }
@@ -106,25 +198,16 @@ pub(crate) fn central(p: &Profile, e: &ProfileEquation) -> f64 {
 }
 
 /// What the profile equation is signed from.
-trait SignText {
-    fn latex_for_sign(&self) -> String;
-}
-
-impl SignText for ProfileEquation {
-    fn latex_for_sign(&self) -> String {
-        match self.from {
-            EquationFrom::Text => crate::profile::equation_part(&self.latex),
-            _ => self.latex.clone(),
-        }
+fn text_to_sign(e: &ProfileEquation) -> Cow<'_, str> {
+    match e.from {
+        EquationFrom::Text => Cow::Owned(crate::profile::equation_part(&e.latex)),
+        _ => Cow::Borrowed(&e.latex),
     }
 }
 
 /// A paper's method nodes, each with its strongest mention ([`weight`]; design §20.2).
-fn nodes_of<'a>(
-    p: &'a Profile,
-    reg: &Registry,
-) -> BTreeMap<usize, &'a ep_connections_contract::profile::Mention> {
-    let mut out: BTreeMap<usize, &'a ep_connections_contract::profile::Mention> = BTreeMap::new();
+fn nodes_of<'a>(p: &'a Profile, reg: &Registry) -> BTreeMap<usize, &'a Mention> {
+    let mut out: BTreeMap<usize, &'a Mention> = BTreeMap::new();
     for m in &p.mentions {
         if let Some(i) = reg.find(&m.name) {
             out.entry(i)
@@ -139,27 +222,25 @@ fn nodes_of<'a>(
     out
 }
 
-/// The method channel's best shared node of two papers.
+/// A shared (or related) node of two papers.
 #[derive(Clone, Debug)]
-pub struct MethodHit<'a> {
+struct MethodHit<'a> {
     /// 0–1.
-    pub score: f64,
+    score: f64,
     /// The node in A, and in B (the same, or related).
-    pub nodes: (usize, usize),
+    nodes: (usize, usize),
     /// How B's node stands to A's.
-    pub relation: Relation,
+    relation: Relation,
     /// The mentions.
-    pub a: &'a ep_connections_contract::profile::Mention,
+    a: &'a Mention,
     /// B's mention.
-    pub b: &'a ep_connections_contract::profile::Mention,
+    b: &'a Mention,
     /// The sentence that relates the nodes, when they are two.
-    pub stated: Option<String>,
-    /// That sentence is one the engine knows without a pack ([`crate::seed`]).
-    pub known: bool,
+    stated: Option<&'a Stated>,
 }
 
 /// How much a mention is the paper's own method (method sections and repeated names count more).
-fn weight(m: &ep_connections_contract::profile::Mention) -> f64 {
+fn weight(m: &Mention) -> f64 {
     let role = match m.role {
         ParagraphRole::Method | ParagraphRole::Abstract => 1.0,
         ParagraphRole::Data | ParagraphRole::Results | ParagraphRole::Conclusion => 0.8,
@@ -193,31 +274,65 @@ fn stands_as_written(text: &str, short: &str) -> bool {
         })
 }
 
-/// See [`Own`].
-fn own(p: &Profile, m: &ep_connections_contract::profile::Mention) -> Own {
-    // Every word singular on both sides ("physics" stays comparable however it is cut).
-    let flat = |t: &str| {
-        let w: Vec<String> = names::words(t).iter().map(|w| names::singular(w)).collect();
-        format!(" {} ", w.join(" "))
-    };
-    if m.key.is_empty() {
-        return Own::No;
+/// The words of a text for [`Own`]: every word singular on both sides ("physics" stays comparable
+/// however it is cut).
+fn flat(t: &str) -> String {
+    let w: Vec<String> = names::words(t).iter().map(|w| names::singular(w)).collect();
+    format!(" {} ", w.join(" "))
+}
+
+/// A paper's title and abstract, read once for all its methods.
+struct Front<'a> {
+    title: Option<(&'a str, String)>,
+    abstracts: Vec<(&'a str, String)>,
+}
+
+impl<'a> Front<'a> {
+    fn of(p: &'a Profile) -> Self {
+        let read = |t: &'a str| (t, flat(t));
+        Self {
+            title: p.title.as_deref().map(read),
+            abstracts: p
+                .paragraphs
+                .iter()
+                .filter(|x| x.role == ParagraphRole::Abstract)
+                .map(|x| read(&x.text))
+                .collect(),
+        }
     }
-    let name = flat(&m.key);
-    let says = |t: &str| {
-        flat(t).contains(&name) || m.short.as_deref().is_some_and(|s| stands_as_written(t, s))
-    };
-    if p.title.as_deref().is_some_and(says) {
-        Own::Titled
-    } else if p
-        .paragraphs
-        .iter()
-        .any(|x| x.role == ParagraphRole::Abstract && says(&x.text))
-        || (m.count >= 8 && m.role == ParagraphRole::Method)
-    {
-        Own::Said
-    } else {
-        Own::No
+
+    /// See [`Own`].
+    fn own(&self, m: &Mention) -> Own {
+        if m.key.is_empty() {
+            return Own::No;
+        }
+        let name = flat(&m.key);
+        let says = |(text, flat): &(&str, String)| {
+            flat.contains(&name)
+                || m.short
+                    .as_deref()
+                    .is_some_and(|s| stands_as_written(text, s))
+        };
+        if self.title.as_ref().is_some_and(says) {
+            Own::Titled
+        } else if self.abstracts.iter().any(says)
+            || (m.count >= 8 && m.role == ParagraphRole::Method)
+        {
+            Own::Said
+        } else {
+            Own::No
+        }
+    }
+
+    /// How much a mention is the paper's own method: 2 for its title, 1 for its abstract or method
+    /// part, plus its [`weight`].
+    fn ownness(&self, m: &Mention) -> f64 {
+        let level = match self.own(m) {
+            Own::Titled => 2.0,
+            Own::Said => 1.0,
+            Own::No => 0.0,
+        };
+        level + weight(m)
     }
 }
 
@@ -233,85 +348,227 @@ fn common(d: usize, papers: usize) -> f64 {
     (1.0 - (share - 0.3) / 0.2 * 0.7).clamp(0.3, 1.0)
 }
 
-/// The method channel's best hit (see [`methods`]).
-#[must_use]
-pub fn method<'a>(
-    a: &'a Profile,
-    b: &'a Profile,
-    reg: &Registry,
-    df: &HashMap<usize, usize, impl std::hash::BuildHasher>,
-    papers: usize,
-) -> Option<MethodHit<'a>> {
-    methods(a, b, reg, df, papers).into_iter().next()
+/// One method node of a paper.
+struct Uses<'a> {
+    node: usize,
+    /// Its strongest mention.
+    mention: &'a Mention,
+    own: Own,
+    weight: f64,
+    /// How many papers of the library use it.
+    df: usize,
+    /// How rare it is among them (0.2–1).
+    idf: f64,
+    /// One word with no abbreviation.
+    plain: bool,
+}
+
+/// How a paper's methods meet a node: which method, how it stands to the node, and the sentence
+/// that says so.
+type Meetings<'a> = Vec<(usize, Relation, Option<&'a Stated>)>;
+
+/// What the channels need of a paper, worked out once for all its pairs.
+struct Read<'a> {
+    p: &'a Profile,
+    /// Its equations that have a signature.
+    equations: Vec<Signed<'a>>,
+    /// Its method nodes, in the order of the nodes.
+    methods: Vec<Uses<'a>>,
+    /// Each node its methods meet (themselves too).
+    meets: HashMap<usize, Meetings<'a>>,
+    /// Nodes its method part names three times and more.
+    busy: BTreeSet<usize>,
+    /// See [`telling`].
+    telling: Vec<usize>,
+    /// The longest of its telling vectors (1 for a model that gives unit vectors).
+    longest: f64,
+    /// Its whole meaning ([`crate::map::meaning_vector`]).
+    whole: Option<Vec<f64>>,
+    /// Its terms another paper has too: number in the alphabet, times, IDF; sorted.
+    terms: Vec<(usize, u32, f64)>,
+    /// The keys of its references, sorted, each once.
+    sources: Vec<&'a str>,
+}
+
+/// The library as the channels read it.
+struct Library<'a> {
+    papers: Vec<Read<'a>>,
+    signatures: Signatures,
+    /// The terms two papers or more have, sorted.
+    terms: Vec<&'a str>,
+    /// The highest IDF of a term.
+    rarest: f64,
+}
+
+impl<'a> Library<'a> {
+    fn read(profiles: &'a [Profile], reg: &'a Registry) -> Self {
+        let nodes: Vec<BTreeMap<usize, &Mention>> =
+            profiles.iter().map(|p| nodes_of(p, reg)).collect();
+        let mut df: HashMap<usize, usize> = HashMap::new();
+        for i in nodes.iter().flat_map(BTreeMap::keys) {
+            *df.entry(*i).or_insert(0) += 1;
+        }
+        let idf = term_idf(profiles);
+        let mut terms: Vec<&str> = idf.keys().copied().collect();
+        terms.sort_unstable();
+        let mut signatures = Signatures::default();
+        let papers = profiles
+            .iter()
+            .zip(nodes)
+            .map(|(p, nodes)| {
+                let front = Front::of(p);
+                let methods = nodes
+                    .into_iter()
+                    .map(|(node, m)| {
+                        let df = df.get(&node).copied().unwrap_or(1).max(1);
+                        Uses {
+                            node,
+                            mention: m,
+                            own: front.own(m),
+                            weight: weight(m),
+                            df,
+                            idf: node_idf(df, profiles.len()),
+                            plain: !m.key.contains(' ') && m.short.is_none(),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let telling = telling(p);
+                let mut its_terms: Vec<(usize, u32, f64)> = p
+                    .terms
+                    .iter()
+                    .filter_map(|(t, n)| {
+                        let w = *idf.get(t.as_str())?;
+                        Some((terms.binary_search(&t.as_str()).ok()?, *n, w))
+                    })
+                    .filter(|(_, _, w)| *w > 0.0)
+                    .collect();
+                its_terms.sort_unstable_by_key(|x| x.0);
+                let mut sources: Vec<&str> = p.sources.iter().map(|s| s.key.as_str()).collect();
+                sources.sort_unstable();
+                sources.dedup();
+                Read {
+                    p,
+                    equations: p
+                        .equations
+                        .iter()
+                        .filter_map(|e| {
+                            Some(Signed {
+                                equation: e,
+                                signature: signatures.of(text_to_sign(e))?,
+                                central: central(p, e),
+                            })
+                        })
+                        .collect(),
+                    meets: meets(&methods, reg),
+                    methods,
+                    busy: p
+                        .mentions
+                        .iter()
+                        .filter(|m| m.role == ParagraphRole::Method && m.count >= 3)
+                        .filter_map(|m| reg.find(&m.name))
+                        .collect(),
+                    longest: telling
+                        .iter()
+                        .map(|&i| dot(&p.vectors[i], &p.vectors[i]).sqrt())
+                        .fold(0.0, f64::max),
+                    whole: crate::map::mean_of(p, &telling),
+                    telling,
+                    terms: its_terms,
+                    sources,
+                }
+            })
+            .collect();
+        Self {
+            papers,
+            signatures,
+            terms,
+            rarest: idf.values().copied().fold(0.0_f64, f64::max).max(1e-9),
+        }
+    }
+}
+
+/// How rare a node is that `d` of the papers use.
+fn node_idf(d: usize, papers: usize) -> f64 {
+    #[allow(clippy::cast_precision_loss)] // paper counts
+    let x = ((papers.max(2) as f64) / d as f64).ln() / (papers.max(2) as f64).ln();
+    x.clamp(0.2, 1.0)
+}
+
+/// See [`Read::meets`]; the strongest relation two nodes have ([`Registry::between`]).
+fn meets<'a>(methods: &[Uses<'a>], reg: &'a Registry) -> HashMap<usize, Meetings<'a>> {
+    let mut out: HashMap<usize, Vec<_>> = HashMap::new();
+    for (at, u) in methods.iter().enumerate() {
+        let mut near: BTreeMap<usize, &Stated> = BTreeMap::new();
+        for (other, r) in reg.related(u.node) {
+            near.entry(other)
+                .and_modify(|x| {
+                    if strength(r.relation) < strength(x.relation) {
+                        *x = r;
+                    }
+                })
+                .or_insert(r);
+        }
+        near.remove(&u.node);
+        out.entry(u.node)
+            .or_default()
+            .push((at, Relation::Equivalent, None));
+        for (other, r) in near {
+            out.entry(other)
+                .or_default()
+                .push((at, r.relation, Some(r)));
+        }
+    }
+    out
 }
 
 /// The method channel (design §16.7): shared nodes (or related ones), weighted by how rare the
-/// node is among the papers (`df`) and how much each paper uses it; the strongest first.
-#[must_use]
-pub fn methods<'a>(
-    a: &'a Profile,
-    b: &'a Profile,
-    reg: &Registry,
-    df: &HashMap<usize, usize, impl std::hash::BuildHasher>,
-    papers: usize,
-) -> Vec<MethodHit<'a>> {
-    let na = nodes_of(a, reg);
-    let nb = nodes_of(b, reg);
-    let idf = |i: &usize| {
-        let d = df.get(i).copied().unwrap_or(1).max(1);
-        #[allow(clippy::cast_precision_loss)] // paper counts
-        let x = ((papers.max(2) as f64) / d as f64).ln() / (papers.max(2) as f64).ln();
-        x.clamp(0.2, 1.0)
-    };
-    let mut hits: Vec<MethodHit<'a>> = Vec::new();
-    for (ia, ma) in &na {
-        for (ib, mb) in &nb {
-            let Some((relation, stated)) = reg.between(*ia, *ib) else {
-                continue;
-            };
-            let rel = match relation {
-                Relation::Equivalent => 1.0,
-                Relation::SpecialCaseOf | Relation::GeneralisationOf => 0.8,
-                Relation::VariantOf => 0.7,
-                Relation::SameFamily => 0.4,
-            };
-            // A method that is each paper's own (in its title, or named again and again) joins
-            // them however common it is in the library; otherwise rare methods count more.
-            // Both titles name it: it joins them however common it is. Said in both abstracts
-            // (or again and again): it joins them by how rare it is in the library.
-            let (oa, ob) = (own(a, ma), own(b, mb));
-            let mut score = if oa == Own::Titled && ob == Own::Titled {
-                rel * 0.75
-            } else if oa != Own::No && ob != Own::No {
-                let d = df
-                    .get(ia)
-                    .copied()
-                    .unwrap_or(1)
-                    .max(df.get(ib).copied().unwrap_or(1));
-                rel * 0.75 * common(d, papers)
-            } else {
-                rel * idf(ia).min(idf(ib)) * weight(ma).min(weight(mb))
-            };
-            // One word with no abbreviation ("combustion", "regression") is more often a topic
-            // than a method: it counts half.
-            if [ma, mb]
-                .iter()
-                .all(|m| !m.key.contains(' ') && m.short.is_none())
-            {
-                score *= 0.5;
-            }
-            hits.push(MethodHit {
-                score,
-                nodes: (*ia, *ib),
+/// node is among the papers and how much each paper uses it; in no order.
+fn hits<'a>(a: &Read<'a>, b: &Read<'a>, papers: usize) -> impl Iterator<Item = MethodHit<'a>> {
+    b.methods.iter().flat_map(move |y| {
+        let met = a.meets.get(&y.node).map_or(&[][..], Vec::as_slice);
+        met.iter().map(move |&(x, relation, stated)| {
+            let x = &a.methods[x];
+            MethodHit {
+                score: method_score(x, y, relation, papers),
+                nodes: (x.node, y.node),
                 relation,
-                a: ma,
-                b: mb,
-                stated: stated.map(|s| s.quote.clone()),
-                known: stated.is_some_and(|s| s.seen_in == crate::seed::SEEN_IN),
-            });
-        }
+                a: x.mention,
+                b: y.mention,
+                stated,
+            }
+        })
+    })
+}
+
+fn method_score(x: &Uses<'_>, y: &Uses<'_>, relation: Relation, papers: usize) -> f64 {
+    let rel = match relation {
+        Relation::Equivalent => 1.0,
+        Relation::SpecialCaseOf | Relation::GeneralisationOf => 0.8,
+        Relation::VariantOf => 0.7,
+        Relation::SameFamily => 0.4,
+    };
+    // A method that is each paper's own (in its title, or named again and again) joins
+    // them however common it is in the library; otherwise rare methods count more.
+    // Both titles name it: it joins them however common it is. Said in both abstracts
+    // (or again and again): it joins them by how rare it is in the library.
+    let mut score = if x.own == Own::Titled && y.own == Own::Titled {
+        rel * 0.75
+    } else if x.own != Own::No && y.own != Own::No {
+        rel * 0.75 * common(x.df.max(y.df), papers)
+    } else {
+        rel * x.idf.min(y.idf) * x.weight.min(y.weight)
+    };
+    // One word with no abbreviation ("combustion", "regression") is more often a topic
+    // than a method: it counts half.
+    if x.plain && y.plain {
+        score *= 0.5;
     }
-    // The strongest first; among equals the earlier nodes, as before.
+    score
+}
+
+/// The [`hits`], the strongest first; among equals the earlier nodes.
+fn methods<'a>(a: &Read<'a>, b: &Read<'a>, papers: usize) -> Vec<MethodHit<'a>> {
+    let mut hits: Vec<_> = hits(a, b, papers).collect();
     hits.sort_by(|x, y| {
         y.score
             .total_cmp(&x.score)
@@ -358,7 +615,7 @@ fn shared_of(
     eq: Option<&EquationHit<'_>>,
     hits: &[MethodHit<'_>],
     terms: &[(f64, String)],
-    src: &(f64, Vec<String>, bool),
+    src: &(f64, Vec<&str>, bool),
     close: Option<(f64, usize, usize)>,
 ) -> Vec<Shared> {
     let round = |x: f64| (x * 1000.0).round() / 1000.0;
@@ -486,18 +743,6 @@ fn shared_of(
     out
 }
 
-/// Document frequency of each node among the papers.
-#[must_use]
-pub fn node_df(profiles: &[Profile], reg: &Registry) -> HashMap<usize, usize> {
-    let mut df = HashMap::new();
-    for p in profiles {
-        for i in nodes_of(p, reg).into_keys() {
-            *df.entry(i).or_insert(0) += 1;
-        }
-    }
-    df
-}
-
 /// Cosine of two unit vectors.
 fn dot(a: &[f32], b: &[f32]) -> f64 {
     a.iter()
@@ -506,9 +751,32 @@ fn dot(a: &[f32], b: &[f32]) -> f64 {
         .sum()
 }
 
+/// The same, quick and nearly right: in lanes the processor adds side by side.
+fn quick_dot(a: &[f32], b: &[f32]) -> f32 {
+    const LANES: usize = 16;
+    let n = a.len().min(b.len());
+    let (a, b) = (a[..n].as_chunks::<LANES>(), b[..n].as_chunks::<LANES>());
+    let mut sums = [0.0_f32; LANES];
+    for (x, y) in a.0.iter().zip(b.0) {
+        for ((s, u), v) in sums.iter_mut().zip(x).zip(y) {
+            *s += u * v;
+        }
+    }
+    let rest: f32 = a.1.iter().zip(b.1).map(|(u, v)| u * v).sum();
+    sums.iter().sum::<f32>() + rest
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often [`telling`] was worked out.
+    static CHOSEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Paragraphs that speak for a paper by meaning: its abstract and method paragraphs (the first
 /// eight paragraphs when it has neither).
 pub(crate) fn telling(p: &Profile) -> Vec<usize> {
+    #[cfg(test)]
+    CHOSEN.with(|c| c.set(c.get() + 1));
     let v: Vec<usize> = p
         .paragraphs
         .iter()
@@ -555,16 +823,31 @@ pub fn mostly_numbers(text: &str) -> bool {
     words.len() >= 8 && numbers * 5 >= words.len()
 }
 
+/// How far [`quick_dot`] may be from [`dot`] for unit vectors, with much room.
+const QUICK_IS_OFF: f64 = 1e-4;
+
 /// The meaning channel: the highest cosine between the telling paragraphs, and the two.
-#[must_use]
-pub fn meaning(a: &Profile, b: &Profile) -> Option<(f64, usize, usize)> {
-    if a.vectors.is_empty() || b.vectors.is_empty() || !comparable(a, b) {
+fn meaning(a: &Read<'_>, b: &Read<'_>) -> Option<(f64, usize, usize)> {
+    if !comparable(a.p, b.p) {
         return None;
     }
+    // Every pair quickly; then exactly those that may be the best.
+    let mut quick: Vec<f32> = Vec::with_capacity(a.telling.len() * b.telling.len());
+    for &i in &a.telling {
+        for &j in &b.telling {
+            quick.push(quick_dot(&a.p.vectors[i], &b.p.vectors[j]));
+        }
+    }
+    let most = quick.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let least = f64::from(most) - QUICK_IS_OFF * (a.longest * b.longest).max(1.0);
     let mut best: Option<(f64, usize, usize)> = None;
-    for i in telling(a) {
-        for j in telling(b) {
-            let c = dot(&a.vectors[i], &b.vectors[j]);
+    let mut at = quick.iter();
+    for &i in &a.telling {
+        for &j in &b.telling {
+            if at.next().is_some_and(|q| f64::from(*q) < least) {
+                continue;
+            }
+            let c = dot(&a.p.vectors[i], &b.p.vectors[j]);
             if best.is_none_or(|(s, _, _)| c > s) {
                 best = Some((c, i, j));
             }
@@ -573,34 +856,14 @@ pub fn meaning(a: &Profile, b: &Profile) -> Option<(f64, usize, usize)> {
     best
 }
 
-/// The words channel: shared rare terms by IDF (0–1), with the strongest few.
-#[must_use]
-pub fn words(
-    a: &Profile,
-    b: &Profile,
-    idf: &HashMap<String, f64, impl std::hash::BuildHasher>,
-) -> (f64, Vec<String>) {
-    let tb: HashMap<&str, u32> = b.terms.iter().map(|(t, n)| (t.as_str(), *n)).collect();
-    let mut shared: Vec<(f64, &str)> = a
-        .terms
-        .iter()
-        .filter_map(|(t, _)| {
-            tb.get(t.as_str())?;
-            Some((idf.get(t).copied().unwrap_or(0.0), t.as_str()))
-        })
-        .filter(|(w, _)| *w > 0.0)
+/// The words channel: shared rare terms by IDF (0–1).
+fn words(a: &Read<'_>, b: &Read<'_>, rarest: f64) -> f64 {
+    let mut shared: Vec<f64> = meet_in_order(&a.terms, &b.terms, |t| t.0)
+        .map(|(x, _)| x.2)
         .collect();
-    shared.sort_by(|x, y| y.0.total_cmp(&x.0).then_with(|| x.1.cmp(y.1)));
-    let top: f64 = shared.iter().take(10).map(|(w, _)| w).sum();
-    let norm = 10.0 * idf.values().copied().fold(0.0_f64, f64::max).max(1e-9);
-    (
-        (top / norm).min(1.0),
-        shared
-            .iter()
-            .take(5)
-            .map(|(_, t)| (*t).to_owned())
-            .collect(),
-    )
+    shared.sort_unstable_by(|x, y| y.total_cmp(x));
+    let top: f64 = shared.iter().take(10).sum();
+    (top / (10.0 * rarest)).min(1.0)
 }
 
 /// Words that make a phrase say nothing about what a paper is about: sizes and orders, and
@@ -763,23 +1026,14 @@ fn shown(name: &str) -> String {
 
 /// The rare terms two papers share, each with its weight (0–1 of the rarest term's), the
 /// rarest first; at most twelve. Words every second paper uses say nothing and are left out.
-#[must_use]
-pub fn shared_terms(
-    a: &Profile,
-    b: &Profile,
-    idf: &HashMap<String, f64, impl std::hash::BuildHasher>,
-) -> Vec<(f64, String)> {
-    let top = idf.values().copied().fold(0.0_f64, f64::max).max(1e-9);
-    let tb: HashMap<&str, u32> = b.terms.iter().map(|(t, n)| (t.as_str(), *n)).collect();
-    let mut v: Vec<(f64, String)> = a
-        .terms
-        .iter()
-        .filter_map(|(t, na)| {
-            let nb = tb.get(t.as_str())?;
-            let w = idf.get(t).copied().unwrap_or(0.0) / top;
+fn shared_terms(a: &Read<'_>, b: &Read<'_>, library: &Library<'_>) -> Vec<(f64, String)> {
+    let mut v: Vec<(f64, String)> = meet_in_order(&a.terms, &b.terms, |t| t.0)
+        .filter_map(|(x, y)| {
+            let t = library.terms[x.0];
+            let w = x.2 / library.rarest;
             // Named once in passing on one side is not what the two are about; a single
             // word ("largest", "derived") is rarely a concept, so only phrases are told.
-            (w >= 0.5 && (*na).min(*nb) >= 2 && telling_phrase(t)).then(|| (w, t.clone()))
+            (w >= 0.5 && x.1.min(y.1) >= 2 && telling_phrase(t)).then(|| (w, t.to_owned()))
         })
         .collect();
     v.sort_by(|x, y| y.0.total_cmp(&x.0).then_with(|| x.1.cmp(&y.1)));
@@ -788,12 +1042,11 @@ pub fn shared_terms(
 }
 
 /// IDF of every term over the papers (terms in one paper only count nothing: they meet no one).
-#[must_use]
-pub fn term_idf(profiles: &[Profile]) -> HashMap<String, f64> {
-    let mut df: HashMap<String, usize> = HashMap::new();
+fn term_idf(profiles: &[Profile]) -> HashMap<&str, f64> {
+    let mut df: HashMap<&str, usize> = HashMap::new();
     for p in profiles {
         for (t, _) in &p.terms {
-            *df.entry(t.clone()).or_insert(0) += 1;
+            *df.entry(t.as_str()).or_insert(0) += 1;
         }
     }
     #[allow(clippy::cast_precision_loss)] // paper counts
@@ -809,13 +1062,15 @@ pub fn term_idf(profiles: &[Profile]) -> HashMap<String, f64> {
 }
 
 /// The sources channel: shared reference keys, and whether one cites the other.
-#[must_use]
-pub fn sources(a: &Profile, b: &Profile) -> (f64, Vec<String>, bool) {
-    let ka: BTreeSet<&str> = a.sources.iter().map(|s| s.key.as_str()).collect();
-    let kb: BTreeSet<&str> = b.sources.iter().map(|s| s.key.as_str()).collect();
-    let shared: Vec<String> = ka.intersection(&kb).map(|s| (*s).to_owned()).collect();
-    let cites = a.own_keys.iter().any(|k| kb.contains(k.as_str()))
-        || b.own_keys.iter().any(|k| ka.contains(k.as_str()));
+fn sources<'a>(a: &Read<'a>, b: &Read<'a>) -> (f64, Vec<&'a str>, bool) {
+    let shared: Vec<&str> = meet_in_order(&a.sources, &b.sources, |s| *s)
+        .map(|(s, _)| *s)
+        .collect();
+    let lists = |x: &Read<'_>, y: &Read<'_>| {
+        let has = |k: &String| y.sources.binary_search(&k.as_str()).is_ok();
+        x.p.own_keys.iter().any(has)
+    };
+    let cites = lists(a, b) || lists(b, a);
     #[allow(clippy::cast_precision_loss)] // reference counts
     let s = (shared.len() as f64 / 5.0)
         .min(1.0)
@@ -831,18 +1086,32 @@ struct Pair {
     meaning: f64,
     words: f64,
     sources: f64,
+    /// The closest paragraphs, and how close.
+    close: Option<(f64, usize, usize)>,
 }
 
 /// Mean and spread of a paper's scores in one channel, for z-scores.
-fn z(x: f64, all: &[f64]) -> f64 {
-    if all.len() < 3 {
-        return 0.0;
+struct Spread {
+    mean: f64,
+    sd: f64,
+}
+
+impl Spread {
+    /// `None` when they are too few or all alike.
+    fn of(all: impl ExactSizeIterator<Item = f64> + Clone) -> Option<Self> {
+        if all.len() < 3 {
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss)] // candidate counts
+        let n = all.len() as f64;
+        let mean = all.clone().sum::<f64>() / n;
+        let sd = (all.map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt();
+        (sd >= 1e-9).then_some(Self { mean, sd })
     }
-    #[allow(clippy::cast_precision_loss)] // candidate counts
-    let n = all.len() as f64;
-    let mean = all.iter().sum::<f64>() / n;
-    let sd = (all.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt();
-    if sd < 1e-9 { 0.0 } else { (x - mean) / sd }
+
+    fn z(&self, x: f64) -> f64 {
+        (x - self.mean) / self.sd
+    }
 }
 
 /// Edges between the papers (design §16.7): every channel, fused, typed, with evidence.
@@ -850,21 +1119,28 @@ fn z(x: f64, all: &[f64]) -> f64 {
 #[allow(clippy::too_many_lines)] // one pass that builds the edge and its evidence together
 pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
     let n = profiles.len();
-    let df = node_df(profiles, reg);
-    let idf = term_idf(profiles);
-    let whole: Vec<Option<Vec<f64>>> = profiles.iter().map(crate::map::meaning_vector).collect();
-    let mut pair: HashMap<(usize, usize), Pair> = HashMap::new();
-    for i in 0..n {
-        for j in i + 1..n {
-            let (a, b) = (&profiles[i], &profiles[j]);
-            let p = Pair {
-                equation: equation(a, b).map_or(0.0, |h| h.score),
-                method: method(a, b, reg, &df, n).map_or(0.0, |h| h.score),
-                meaning: meaning(a, b).map_or(0.0, |best| {
+    let library = Library::read(profiles, reg);
+    let papers = &library.papers;
+    // The pairs in a row: (0,1), (0,2) … (1,2) …
+    let at = |i: usize, j: usize| {
+        let (i, j) = (i.min(j), i.max(j));
+        i * (2 * n - i - 1) / 2 + j - i - 1
+    };
+    let mut pairs: Vec<Pair> = Vec::with_capacity(n * n.saturating_sub(1) / 2);
+    for (i, a) in papers.iter().enumerate() {
+        for b in &papers[i + 1..] {
+            let close = meaning(a, b);
+            pairs.push(Pair {
+                equation: equation(a, b, &library.signatures).map_or(0.0, |h| h.score),
+                method: hits(a, b, n)
+                    .map(|h| h.score)
+                    .max_by(f64::total_cmp)
+                    .unwrap_or(0.0),
+                meaning: close.map_or(0.0, |best| {
                     // The best pair of paragraphs and the whole papers, half each: one pair of
                     // results paragraphs ("Table 3 shows…") is no likeness of two papers
                     // (design §20.8).
-                    match (&whole[i], &whole[j]) {
+                    match (&a.whole, &b.whole) {
                         (Some(wa), Some(wb)) => f64::midpoint(
                             best.0,
                             wa.iter().zip(wb).map(|(u, v)| u * v).sum::<f64>(),
@@ -872,44 +1148,43 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         _ => best.0,
                     }
                 }),
-                words: words(a, b, &idf).0,
+                words: words(a, b, library.rarest),
                 sources: sources(a, b).0,
-            };
-            pair.insert((i, j), p);
+                close,
+            });
         }
     }
-    let get = |i: usize, j: usize| -> &Pair { &pair[&(i.min(j), i.max(j))] };
     // Meaning as a rank: each paper's top-k by meaning (mutual).
-    let mut top: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
-    let mut zm: HashMap<(usize, usize), f64> = HashMap::new();
-    #[allow(clippy::needless_range_loop)] // i is both a paper and an index of `top`
+    let mut top: Vec<BTreeSet<usize>> = Vec::with_capacity(n);
+    let mut zm: Vec<f64> = vec![f64::NEG_INFINITY; pairs.len()];
     for i in 0..n {
         let mut others: Vec<(f64, usize)> = (0..n)
             .filter(|&j| j != i)
-            .map(|j| (get(i, j).meaning, j))
+            .map(|j| (pairs[at(i, j)].meaning, j))
             .collect();
-        let all: Vec<f64> = others.iter().map(|x| x.0).collect();
+        let spread = Spread::of(others.iter().map(|x| x.0));
         for (m, j) in &others {
-            let e = zm
-                .entry((i.min(*j), i.max(*j)))
-                .or_insert(f64::NEG_INFINITY);
-            *e = e.max(z(*m, &all));
+            let e = &mut zm[at(i, *j)];
+            *e = e.max(spread.as_ref().map_or(0.0, |s| s.z(*m)));
         }
         others.sort_by(|x, y| y.0.total_cmp(&x.0).then_with(|| x.1.cmp(&y.1)));
-        top[i] = others
-            .iter()
-            .filter(|x| x.0 > 0.0)
-            .take(TOP_K)
-            .map(|x| x.1)
-            .collect();
+        top.push(
+            others
+                .iter()
+                .filter(|x| x.0 > 0.0)
+                .take(TOP_K)
+                .map(|x| x.1)
+                .collect(),
+        );
     }
     let mut out = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
             let (a, b) = (&profiles[i], &profiles[j]);
-            let p = get(i, j);
+            let (ra, rb) = (&papers[i], &papers[j]);
+            let p = &pairs[at(i, j)];
             let mutual = top[i].contains(&j) && top[j].contains(&i);
-            let zmean = zm.get(&(i, j)).copied().unwrap_or(0.0);
+            let zmean = zm[at(i, j)];
             let strong_meaning = mutual && zmean >= 1.0;
             let strong = p.equation >= 0.4 || p.method >= 0.3 || p.sources >= 0.4;
             if !strong && !strong_meaning {
@@ -938,9 +1213,9 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 page: Some(page),
                 quote: q.to_owned(),
             };
-            let eq_any = equation(a, b);
+            let eq_any = equation(ra, rb, &library.signatures);
             let eq = eq_any.clone().filter(|h| h.score >= 0.4);
-            let hits = methods(a, b, reg, &df, n);
+            let hits = methods(ra, rb, n);
             let me = hits.first().cloned().filter(|h| h.score >= 0.3);
             // The same equation says more than a method both only name: it decides the kind
             // when it is clearly the stronger of the two.
@@ -948,17 +1223,17 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
             let kind = if let Some(m) = &me {
                 evidence.push(quote(Side::A, a, m.a.page, &m.a.quote));
                 evidence.push(quote(Side::B, b, m.b.page, &m.b.quote));
-                if let Some(s) = &m.stated {
+                if let Some(s) = m.stated {
                     evidence.push(Evidence {
                         side: Side::Node,
-                        source: if m.known {
+                        source: if s.seen_in == crate::seed::SEEN_IN {
                             EvidenceSource::Known
                         } else {
                             EvidenceSource::Pack
                         },
                         paper: None,
                         page: None,
-                        quote: s.clone(),
+                        quote: s.quote.clone(),
                     });
                 }
                 match m.relation {
@@ -980,19 +1255,19 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
                 EdgeKind::SameEquation
             } else if p.sources >= 0.4 {
-                let (_, shared, _) = sources(a, b);
+                let (_, shared, _) = sources(ra, rb);
                 if let Some(k) = shared.first() {
                     evidence.push(Evidence {
                         side: Side::Node,
                         source: EvidenceSource::Source,
                         paper: None,
                         page: None,
-                        quote: k.clone(),
+                        quote: (*k).to_owned(),
                     });
                 }
                 EdgeKind::SharedSource
             } else {
-                if let Some((_, x, y)) = meaning(a, b) {
+                if let Some((_, x, y)) = p.close {
                     evidence.push(quote(
                         Side::A,
                         a,
@@ -1009,7 +1284,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 EdgeKind::Related
             };
             // A method paper and a paper whose equation that method solves (design §10.3).
-            let kind = if kind == EdgeKind::SameEquation && applied(a, b, reg) {
+            let kind = if kind == EdgeKind::SameEquation && applied(ra, rb) {
                 EdgeKind::MethodAppliedToProblem
             } else {
                 kind
@@ -1053,9 +1328,10 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                     reg,
                     eq_any.as_ref(),
                     &hits,
-                    &shared_terms(a, b, &idf),
-                    &sources(a, b),
-                    meaning(a, b).filter(|_| strong_meaning || kind == EdgeKind::Related),
+                    &shared_terms(ra, rb, &library),
+                    &sources(ra, rb),
+                    p.close
+                        .filter(|_| strong_meaning || kind == EdgeKind::Related),
                 ),
             });
         }
@@ -1074,47 +1350,34 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
 #[must_use]
 pub fn ranked_uses(
     p: &Profile,
-    mut uses: Vec<ep_connections_contract::MethodUse>,
+    uses: Vec<ep_connections_contract::MethodUse>,
 ) -> Vec<ep_connections_contract::MethodUse> {
+    let front = Front::of(p);
     // By key: the list may give a name as a heading wrote it ("FOURIER NEURAL OPERATOR").
     let score = |name: &str| {
         let key = names::key(name);
         p.mentions
             .iter()
             .filter(|m| m.key == key)
-            .map(|m| ownness(p, m))
+            .map(|m| front.ownness(m))
             .fold(-1.0_f64, f64::max)
     };
-    uses.sort_by(|x, y| {
-        score(&y.name_here)
-            .total_cmp(&score(&x.name_here))
+    let mut scored: Vec<_> = uses.into_iter().map(|u| (score(&u.name_here), u)).collect();
+    scored.sort_by(|(s, x), (t, y)| {
+        t.total_cmp(s)
             .then_with(|| x.page.cmp(&y.page))
             .then_with(|| x.name_here.cmp(&y.name_here))
     });
-    uses
-}
-
-/// How much a mention is the paper's own method: 2 for its title, 1 for its abstract or method
-/// part, plus its [`weight`].
-fn ownness(p: &Profile, m: &ep_connections_contract::profile::Mention) -> f64 {
-    let level = match own(p, m) {
-        Own::Titled => 2.0,
-        Own::Said => 1.0,
-        Own::No => 0.0,
-    };
-    level + weight(m)
+    scored.into_iter().map(|(_, u)| u).collect()
 }
 
 /// A paper's methods, its own first (design §20.4, §20.7).
 #[must_use]
-pub fn own_methods(p: &Profile) -> Vec<&ep_connections_contract::profile::Mention> {
-    let mut v: Vec<_> = p.mentions.iter().collect();
-    v.sort_by(|x, y| {
-        ownness(p, y)
-            .total_cmp(&ownness(p, x))
-            .then_with(|| x.key.cmp(&y.key))
-    });
-    v
+pub fn own_methods(p: &Profile) -> Vec<&Mention> {
+    let front = Front::of(p);
+    let mut v: Vec<_> = p.mentions.iter().map(|m| (front.ownness(m), m)).collect();
+    v.sort_by(|(s, x), (t, y)| t.total_cmp(s).then_with(|| x.key.cmp(&y.key)));
+    v.into_iter().map(|(_, m)| m).collect()
 }
 
 /// The channels taken together (design §20.3): each score weighed by what its channel is worth,
@@ -1148,19 +1411,12 @@ fn fields_differ(reg: &Registry, (a, b): (usize, usize)) -> bool {
 
 /// Does one paper develop a method for a problem the other states: one paper's equation is met
 /// and only one of them names a method node the other does not.
-fn applied(a: &Profile, b: &Profile, reg: &Registry) -> bool {
-    let na: BTreeSet<usize> = nodes_of(a, reg).into_keys().collect();
-    let nb: BTreeSet<usize> = nodes_of(b, reg).into_keys().collect();
-    let own = |p: &Profile, s: &BTreeSet<usize>| {
-        p.mentions.iter().any(|m| {
-            m.role == ParagraphRole::Method
-                && m.count >= 3
-                && reg.find(&m.name).is_some_and(|i| s.contains(&i))
-        })
+fn applied(a: &Read<'_>, b: &Read<'_>) -> bool {
+    let alone = |x: &Read<'_>, y: &Read<'_>| {
+        let has = |i: &usize| y.methods.binary_search_by_key(i, |u| u.node).is_ok();
+        x.busy.iter().any(|i| !has(i))
     };
-    let a_only: BTreeSet<usize> = na.difference(&nb).copied().collect();
-    let b_only: BTreeSet<usize> = nb.difference(&na).copied().collect();
-    own(a, &a_only) != own(b, &b_only)
+    alone(a, b) != alone(b, a)
 }
 
 /// An edge's id: the two papers in order.

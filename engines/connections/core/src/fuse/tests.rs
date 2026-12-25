@@ -575,17 +575,21 @@ fn the_papers_own_method_leads_its_list_however_the_list_writes_it() {
 fn one_embedding_model_is_one_whatever_its_path() {
     let reg = Registry::new();
     let paras = [(ParagraphRole::Method, "The plate is meshed and solved.")];
-    let (mut a, mut b) = (prof(1, &paras, &[], &reg), prof(2, &paras, &[], &reg));
-    for (p, model) in [
-        (&mut a, "C:\\models\\Bge-Small.gguf"),
-        (&mut b, "bge-small"),
-    ] {
+    let mut two = [prof(1, &paras, &[], &reg), prof(2, &paras, &[], &reg)];
+    for (p, model) in two
+        .iter_mut()
+        .zip(["C:\\models\\Bge-Small.gguf", "bge-small"])
+    {
         p.vectors = vec![vec![1.0, 0.0]];
         p.embedder = Some(model.into());
     }
-    assert!(meaning(&a, &b).is_some());
-    b.embedder = Some("another".into());
-    assert!(meaning(&a, &b).is_none());
+    let close = |two: &[Profile]| {
+        let read = Library::read(two, &reg).papers;
+        meaning(&read[0], &read[1])
+    };
+    assert!(close(&two).is_some());
+    two[1].embedder = Some("another".into());
+    assert!(close(&two).is_none());
 }
 
 #[test]
@@ -604,7 +608,7 @@ fn an_abbreviation_is_not_a_word_of_another_language() {
             count: 1,
             own: false,
         };
-        own(&p, &m) == Own::Said
+        Front::of(&p).own(&m) == Own::Said
     };
     // A French abstract is full of "les"; it says nothing of large eddy simulation.
     assert!(!les(
@@ -614,4 +618,46 @@ fn an_abbreviation_is_not_a_word_of_another_language() {
     assert!(les("We compare two LESs of the flow."));
     assert!(les("This is a large-eddy simulation of the flow."));
     assert!(!les("We read the FILES of the flow."));
+}
+
+#[test]
+fn telling_paragraphs_are_chosen_once() {
+    let mut reg = Registry::new();
+    let mut profiles = library(&mut reg);
+    for (n, p) in profiles.iter_mut().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let x = n as f32 / 10.0;
+        p.vectors = vec![vec![x.cos(), x.sin()]; p.paragraphs.len()];
+    }
+    let before = CHOSEN.with(std::cell::Cell::get);
+    let _ = edges(&profiles, &reg);
+    let chosen = CHOSEN.with(std::cell::Cell::get) - before;
+    assert_eq!(
+        chosen,
+        profiles.len(),
+        "once for each paper, not for each pair"
+    );
+}
+
+#[test]
+fn the_quick_product_is_near_the_exact_one() {
+    let vector = |seed: u32| -> Vec<f32> {
+        let mut x = seed;
+        let v: Vec<f32> = (0..387)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                #[allow(clippy::cast_precision_loss)]
+                let y = (x >> 8) as f32;
+                y / 8_388_608.0 - 1.0
+            })
+            .collect();
+        let n = dot(&v, &v).sqrt();
+        #[allow(clippy::cast_possible_truncation)]
+        v.iter().map(|y| (f64::from(*y) / n) as f32).collect()
+    };
+    for i in 0..60 {
+        let (a, b) = (vector(i), vector(i / 2 + 7));
+        let off = (dot(&a, &b) - f64::from(quick_dot(&a, &b))).abs();
+        assert!(off < QUICK_IS_OFF / 10.0, "{off}");
+    }
 }

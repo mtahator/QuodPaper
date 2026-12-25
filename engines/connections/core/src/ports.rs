@@ -76,6 +76,14 @@ pub trait Tables: Send + Sync {
     /// The store cannot be read.
     fn profile_data(&self, paper: PaperId) -> PortResult<Option<Profile>>;
 
+    /// The version of a paper's profile and when it was made, without reading the whole of it.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    fn profile_made(&self, paper: PaperId) -> PortResult<Option<(u32, i64)>> {
+        Ok(self.profile_data(paper)?.map(|p| (p.version, p.made_ms)))
+    }
+
     /// Keep a paper's whole profile (and its row in `profiled`).
     ///
     /// # Errors
@@ -155,6 +163,28 @@ pub trait PackShelf: Send + Sync {
     /// The pack cannot be opened, or the vector has the wrong size.
     fn nearest(&self, _id: &str, _query: &[f32], _k: usize) -> PortResult<Vec<(u32, f32)>> {
         Ok(Vec::new())
+    }
+
+    /// [`Self::nearest`] for several vectors, in their order: the same places and scores.
+    ///
+    /// # Errors
+    /// The pack cannot be opened, or a vector has the wrong size.
+    fn nearest_all(
+        &self,
+        id: &str,
+        queries: &[&[f32]],
+        k: usize,
+    ) -> PortResult<Vec<Vec<(u32, f32)>>> {
+        queries.iter().map(|q| self.nearest(id, q, k)).collect()
+    }
+
+    /// What the pack holds, as a short text that is another one when any byte of it is another:
+    /// a pack can be replaced by one of the same version (empty when the shelf only lists packs).
+    ///
+    /// # Errors
+    /// The pack cannot be opened.
+    fn content(&self, _id: &str) -> PortResult<String> {
+        Ok(String::new())
     }
 
     /// One paragraph of a pack.

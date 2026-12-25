@@ -550,3 +550,130 @@ fn a_method_is_found_by_its_abbreviation_alone_when_the_paper_means_it() {
         ("model predictive control", 2)
     );
 }
+
+/// The search as it was: every stretch of the sentence from the longest down, each with its key
+/// made anew.
+fn longest_at_once(
+    known: &KnownNames,
+    sentence: &str,
+    toks: &[Token<'_>],
+    i: usize,
+) -> Option<(usize, String)> {
+    (1..=known.longest.min(toks.len() - i)).rev().find_map(|n| {
+        let k = key(&sentence[toks[i].start..toks[i + n - 1].end]);
+        known.get(&k).is_some().then_some((n, k))
+    })
+}
+
+/// Pieces of names, and what stands between them, to throw together.
+const WORDS: &[&str] = &[
+    "a",
+    "the",
+    "A",
+    "finite",
+    "nite",
+    "element",
+    "elements",
+    "method",
+    "methods",
+    "Kalman",
+    "ensemble",
+    "filter",
+    "lter",
+    "Laplace",
+    "Laplace's",
+    "Burgers'",
+    "equation",
+    "search",
+    "Gauss",
+    "Seidel",
+    "of",
+    "an",
+    "average",
+    "with",
+    "small",
+    "sample",
+    "Schr",
+    "odinger",
+    "solver",
+    "kriging",
+    "ˆ",
+    "ux",
+    "eld",
+    "steepest",
+    "descent",
+    "extended",
+    "ͅ",
+];
+const BETWEEN: &[&str] = &[
+    " ", " ", " ", "-", "–", "¨", " ¨", "¨ ", "\u{ad}", "*", "* ", ", ", "' ", "’s ", " ´", "ˇ",
+    "\u{301}", " (", "'",
+];
+
+#[test]
+fn the_quick_search_finds_the_same_names() {
+    let known = KnownNames::new([
+        "A* search algorithm",
+        "A* search",
+        "finite element",
+        "finite element method",
+        "extended finite element method",
+        "Schrödinger equation solver",
+        "The Laplace transform",
+        "Laplace's method of steepest descent",
+        "Burgers' equation",
+        "Kalman filter",
+        "ensemble Kalman filter",
+        "ensemble Kalman filter with a small sample",
+        "Gauss–Seidel method",
+        "analysis of variance",
+        "Kriging",
+        "fast Fourier transforms",
+        "flux field filter",
+        "a method of an average",
+    ]);
+    let check = |sentence: &str| {
+        let toks = tokens(sentence);
+        let mut found = 0;
+        for i in 0..toks.len() {
+            let quick = known.longest_at(sentence, &toks, i);
+            assert_eq!(
+                quick,
+                longest_at_once(&known, sentence, &toks, i),
+                "{sentence:?} from {i}"
+            );
+            found += usize::from(quick.is_some());
+        }
+        found
+    };
+    for sentence in [
+        "The A* search algorithms find a way; A * search does not.",
+        "We use the nite element method, a fi-nite element method and ﬁnite elements.",
+        "Finite ele\u{ad}ment meth\u{ad}ods and the extended Finite-Element Method",
+        "A Schr¨odinger equation solver and a Schr\u{fffd} odinger ˆ equation solver",
+        "Laplace’s method of steepest descent, the Laplace transforms, Burgers' equations",
+        "the ensemble Kalman filter with a small, sample; an Ensemble Kalman lter",
+        "Gauss-Seidel methods – Gauss Seidel ' method, analyses of variance",
+        "ux eld lters and a method of an average",
+    ] {
+        assert!(check(sentence) >= 1, "{sentence}");
+    }
+    // Pieces thrown together, the same way each time.
+    let mut dice = 9_u64;
+    let mut throw = |n: usize| {
+        dice = dice
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(dice >> 33).unwrap() % n
+    };
+    let mut found = 0;
+    for _ in 0..3000 {
+        let mut sentence = String::new();
+        for _ in 0..12 {
+            sentence.push_str(WORDS[throw(WORDS.len())]);
+            sentence.push_str(BETWEEN[throw(BETWEEN.len())]);
+        }
+        found += check(&sentence);
+    }
+    assert!(found > 500, "{found}");
+}
