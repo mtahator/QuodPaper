@@ -63,6 +63,8 @@ pub struct Inference {
     /// When the order was last gone through.
     looked: Mutex<Option<Instant>>,
     memory: Mutex<Option<Memory>>,
+    /// The card was asked for the settings page: also "there is none" is an answer.
+    card_asked: std::sync::atomic::AtomicBool,
     /// One answer at a time: another model may have to be loaded for the next one.
     turn: tokio::sync::Mutex<()>,
     /// People waiting for an answer; background work lets them go first.
@@ -214,6 +216,7 @@ impl Inference {
             slow: std::sync::atomic::AtomicU32::new(0),
             looked: Mutex::new(None),
             memory: Mutex::new(None),
+            card_asked: std::sync::atomic::AtomicBool::new(false),
             turn: tokio::sync::Mutex::new(()),
             people: std::sync::atomic::AtomicUsize::new(0),
             looking: std::sync::atomic::AtomicUsize::new(0),
@@ -262,6 +265,7 @@ impl Inference {
             slow: std::sync::atomic::AtomicU32::new(0),
             looked: Mutex::new(None),
             memory: Mutex::new(None),
+            card_asked: std::sync::atomic::AtomicBool::new(false),
             turn: tokio::sync::Mutex::new(()),
             people: std::sync::atomic::AtomicUsize::new(0),
             looking: std::sync::atomic::AtomicUsize::new(0),
@@ -365,6 +369,27 @@ impl Inference {
         tokio::task::spawn_blocking(move || me.catalog())
             .await
             .unwrap_or_default()
+    }
+
+    /// The model that would answer this request now, as its answer would name it: the server's, the
+    /// one that runs, or the first of the order.
+    async fn would_answer(self: &Arc<Self>, req: &LlmRequest) -> String {
+        if let Some(to) = self.goes_to(req) {
+            return to.split_once('/').map_or("", |(_, m)| m).to_owned();
+        }
+        if let Some(b) = &self.fixed {
+            return b.model().unwrap_or_default();
+        }
+        let running = self
+            .sidecar
+            .read()
+            .as_ref()
+            .map(|s| s.config().model_id.clone());
+        if let Some(m) = running {
+            return m;
+        }
+        let first = self.order(&*self.searched(false).await).into_iter().next();
+        first.map(|m| m.id).unwrap_or_default()
     }
 
     /// The build that will run: the one for this system's graphics, else the processor's.
@@ -759,6 +784,14 @@ impl Inference {
         }
     }
 
+    /// Keep the state of the runtime and tell who shows it, when it is another one.
+    fn set_status(&self, now: &Status, cx: &Cx) {
+        let before = std::mem::replace(&mut *self.status.lock(), now.clone());
+        if before != *now {
+            self.publish(events::STATUS_CHANGED, json!(now), cx);
+        }
+    }
+
     /// Start one model.
     async fn start(
         self: &Arc<Self>,
@@ -786,7 +819,7 @@ impl Inference {
             }),
             need: Some(select::need(m, pick.context)),
         };
-        *self.status.lock() = status(RunState::Starting, None, None);
+        self.set_status(&status(RunState::Starting, None, None), cx);
         self.publish(events::MODEL_LOADING, json!({ "model": m.id }), cx);
         let spawner = self
             .spawner
@@ -830,7 +863,7 @@ impl Inference {
                 self.problems.lock().remove(&m.id);
                 self.slow.store(0, std::sync::atomic::Ordering::SeqCst);
                 let st = status(RunState::Ready, None, Some(ms));
-                *self.status.lock() = st.clone();
+                self.set_status(&st, cx);
                 self.publish(
                     events::MODEL_LOADED,
                     json!({ "model": m.id, "backend": backend, "ms": ms }),
@@ -858,7 +891,7 @@ impl Inference {
             Err(e) => {
                 let err = from_backend(e);
                 self.problems.lock().insert(m.id.clone(), err.to_string());
-                *self.status.lock() = status(RunState::Failed, Some(err.to_string()), None);
+                self.set_status(&status(RunState::Failed, Some(err.to_string()), None), cx);
                 Err(err)
             }
         }
@@ -885,7 +918,7 @@ impl Inference {
     pub async fn unload(&self, cx: &Cx) -> Status {
         self.stop_current(cx).await;
         if self.fixed.is_none() {
-            *self.status.lock() = Status {
+            let stopped = Status {
                 state: RunState::Stopped,
                 model: None,
                 backend: None,
@@ -896,6 +929,7 @@ impl Inference {
                 place: None,
                 need: None,
             };
+            self.set_status(&stopped, cx);
         }
         self.status.lock().clone()
     }
@@ -1120,6 +1154,7 @@ impl Inference {
         self.publish(events::ROUTE_DECIDED, json!({ "task": req.task, "backend": backend.name(), "model": model, "reason": reason, "server": remote }), cx);
 
         let mut prepared = prepare(req);
+        prepared.max_tokens = prepared.max_tokens.max(backend.least_room());
         let prefill = req.prefill.clone().unwrap_or_default();
         let started = Instant::now();
         let first: Mutex<Option<u64>> = Mutex::new(None);
@@ -1151,13 +1186,19 @@ impl Inference {
             };
             cancel.is_cancelled() || (background && ((person && !apart) || elsewhere()))
         };
-        let attempts = if req.schema.is_some() { 2 } else { 1 };
+        // Asked the same way, a model on this computer would only say the same again.
+        let attempts = if req.schema.is_some() || remote { 2 } else { 1 };
         let mut last_err = String::new();
         for _ in 0..attempts {
             let c = backend
                 .complete(&prepared, &on_token, &cancelled)
                 .await
                 .map_err(from_backend)?;
+            // How it ended: a cut or empty answer is told apart from a wrong one in the log.
+            tracing::info!(
+                task = %req.task, %model, cut = c.cut, empty = c.text.trim().is_empty(),
+                written = c.completion_tokens, room = prepared.max_tokens, "a model answered"
+            );
             let content = join(&prefill, &c.text);
             if let Some(s) = &req.schema
                 && let Err(e) = schema::parse_checked(&content, s)
@@ -1171,6 +1212,17 @@ impl Inference {
                     last_err = e;
                     prepared.temperature = prepared.temperature.max(0.3);
                 }
+                continue;
+            }
+            // A beginning alone is no answer. None of it was streamed, so nothing is said twice.
+            if req.schema.is_none() && c.text.trim().is_empty() {
+                last_err = if c.cut {
+                    prepared.max_tokens = prepared.max_tokens.saturating_mul(2);
+                    "it reached its limit before its first word".into()
+                } else {
+                    prepared.temperature = prepared.temperature.max(0.3);
+                    "the answer was empty".into()
+                };
                 continue;
             }
             let total = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -1190,6 +1242,12 @@ impl Inference {
                     total_ms: total,
                 },
             });
+        }
+        if req.schema.is_none() {
+            return Err(CommandError::failed(
+                errors::EMPTY_ANSWER,
+                format!("the model wrote nothing: {last_err}"),
+            ));
         }
         Err(CommandError::failed(
             errors::BAD_OUTPUT,
@@ -1248,6 +1306,21 @@ impl Inference {
                 let me = me.clone();
                 async move {
                     let c = me.searched(true).await;
+                    // Its memory is measured when a model starts; until then the page asks once.
+                    let can = !matches!(me.runtime().0, Backend::Cpu | Backend::None);
+                    if can
+                        && me.memory.lock().is_none()
+                        && !me
+                            .card_asked
+                            .swap(true, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        let card = me.graphics_card().await;
+                        // A model that started meanwhile has measured it better.
+                        let mut memory = me.memory.lock();
+                        if memory.is_none() {
+                            *memory = card;
+                        }
+                    }
                     Ok(me.overview(&c))
                 }
             },
@@ -1345,6 +1418,8 @@ impl Inference {
                     req.sensitivity = i.sensitivity;
                     Ok(AtOnce {
                         most: me.at_once(&req),
+                        context: me.context(&req),
+                        model: me.would_answer(&req).await,
                     })
                 }
             },

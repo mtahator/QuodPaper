@@ -4,7 +4,7 @@
 // Hybrid, which model does each kind of work.
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
+import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
@@ -176,7 +176,7 @@ function ServerModel(p: { server: LlmServer; model: string }): JSX.Element {
         {t(`server.light.${light()}` as MessageKey)}
       </span>
       <Show when={light() !== "loading"}>
-        <Button variant="quiet" onClick={() => void checkServerModel(p.server.id, p.model).catch(() => undefined)}>
+        <Button variant="quiet" aria-label={`${t(light() === "off" ? "server.check" : "server.check_again")}: ${p.model}`} onClick={() => void checkServerModel(p.server.id, p.model).catch((e: unknown) => showToast(String((e as Error).message ?? e)))}>
           {t(light() === "off" ? "server.check" : "server.check_again")}
         </Button>
       </Show>
@@ -250,7 +250,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
         </Show>
       </div>
       <div class="row">
-        <Button variant="quiet" disabled={p.busy} onClick={test}>
+        <Button variant="quiet" aria-label={`${t("server.test")}: ${s().name}`} disabled={p.busy} onClick={test}>
           {t("server.test")}
         </Button>
         <IconButton icon="x" size="sm" label={t("server.remove", { server: s().name })} disabled={p.busy} onClick={() => void p.run(() => removeServer(s().id))} />

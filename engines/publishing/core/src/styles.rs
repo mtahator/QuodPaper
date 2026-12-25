@@ -52,6 +52,7 @@ impl Out {
         Entry {
             text: self.text.trim().to_string(),
             html: self.html.trim().to_string(),
+            missing: vec![],
         }
     }
 }
@@ -496,7 +497,7 @@ pub fn cite(items: &[Item], style: Style) -> Vec<Entry> {
         .map(|(i, item)| {
             let p = parts(item);
             let n = i + 1;
-            match style {
+            let made = match style {
                 Style::Apa => apa(&p),
                 Style::Ieee => ieee(&p, n),
                 Style::Chicago => chicago(&p),
@@ -504,8 +505,11 @@ pub fn cite(items: &[Item], style: Style) -> Vec<Entry> {
                 Style::Vancouver => vancouver(&p, n),
                 Style::Harvard => harvard(&p),
                 Style::Mla => mla(&p),
+            };
+            Entry {
+                missing: crate::details::missing(item),
+                ..made.entry()
             }
-            .entry()
         })
         .collect()
 }

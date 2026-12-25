@@ -90,6 +90,10 @@ impl Tables for MemoryTables {
         Ok(self.0.lock().profile_json.get(&paper).cloned())
     }
 
+    fn profile_made(&self, paper: PaperId) -> PortResult<Option<(u32, i64)>> {
+        Ok(self.0.lock().profiles.get(&paper).copied())
+    }
+
     fn put_profile_data(&self, profile: &Profile) -> PortResult<()> {
         let mut d = self.0.lock();
         d.profiles

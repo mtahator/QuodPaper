@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.0";
+pub const VERSION: &str = "0.12.0";
 
 /// Command names.
 pub mod commands {
@@ -692,6 +692,9 @@ pub struct ReviewLinks {
     /// Run as background work, giving way to a person's questions.
     #[serde(default)]
     pub background: bool,
+    /// Ask again about what this model has already looked at.
+    #[serde(default)]
+    pub again: bool,
 }
 
 /// Output of `understanding.review_links`: what the model did to the links.

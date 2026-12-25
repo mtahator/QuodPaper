@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { undoSlot } from "../src/shell/undo-slot.ts";
+import { moved, undoSlot } from "../src/shell/undo-slot.ts";
 
 test("the_last_library_change_is_undone_once", async () => {
   const slot = undoSlot();
@@ -35,4 +35,19 @@ test("the toast's Undo works when it comes first", async () => {
   await fromToast();
   assert.equal(await slot.run(), false);
   assert.deepEqual(undone, ["moved"]);
+});
+
+test("a_folder_moved_to_where_it_is_keeps_the_undo_before", async () => {
+  const slot = undoSlot();
+  const asked = [];
+  const go = async (to) => void asked.push(to);
+  slot.keep(async () => void asked.push("removal undone"));
+  assert.equal(await moved("a", "a", go), null);
+  assert.equal(await moved(null, null, go), null, "at the top already");
+  assert.deepEqual(asked, [], "nothing is asked of the engine");
+  await slot.run();
+  assert.deepEqual(asked, ["removal undone"]);
+  const back = await moved("a", null, go);
+  await back();
+  assert.deepEqual(asked, ["removal undone", null, "a"]);
 });

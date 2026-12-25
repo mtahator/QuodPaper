@@ -12,6 +12,12 @@ export function zoomStep(e: { deltaY: number; deltaMode: number }, keyDown = ctr
   return Math.exp(-e.deltaY * (pinch ? 0.01 : 0.0025));
 }
 
+/** How long after a new size the pages are drawn sharp (ms). A pinch, the wheel, a window or a panel being pulled
+ *  give many sizes in a row, and only the last is drawn; a press is one size, drawn at once, unless
+ *  another came just before it (a key held down). */
+export const SETTLE_MS = 180;
+export const waitToDraw = (pressed: boolean, sinceLast: number): number => (pressed && sinceLast >= SETTLE_MS ? 0 : SETTLE_MS);
+
 /** Ctrl with +, - or 0: the browser's own zoom of the interface. */
 export function zoomsInterface(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): boolean {
   return (e.ctrlKey || e.metaKey) && !e.altKey && ["+", "=", "-", "_", "0"].includes(e.key);

@@ -133,6 +133,69 @@ fn the_nearest_paragraphs_come_first() {
     assert!(pack.nearest(&[0.0, 0.0, 0.0], 2).is_empty(), "no direction");
 }
 
+/// The search as it was: every score, then all of them sorted.
+fn one_by_one(pack: &Pack, query: &[f32], k: usize) -> Vec<(usize, f32)> {
+    let norm = query.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let mut all: Vec<(usize, f32)> = (0..pack.paragraphs.len())
+        .map(|i| {
+            let v = pack.vector(i).unwrap();
+            let dot = v.iter().zip(query).map(|(a, b)| a * b).sum::<f32>();
+            (i, dot / norm)
+        })
+        .collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    all.truncate(k);
+    all
+}
+
+#[test]
+fn one_pass_finds_the_same() {
+    // Numbers that look random and are the same each time (xorshift).
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        f32::from(u16::try_from(seed >> 48).unwrap()) / 32768.0 - 1.0
+    };
+    let dims = 24;
+    let mut vectors: Vec<f32> = (0..300 * dims).map(|_| next()).collect();
+    // Every tenth paragraph is the one before it again: their scores are equal.
+    for i in (10..300).step_by(10) {
+        vectors.copy_within((i - 1) * dims..i * dims, i * dims);
+    }
+    let c = PackContent {
+        paragraphs: (0..300).map(|_| paragraph(0, "p")).collect(),
+        vectors,
+        ..content()
+    };
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), manifest(24), &c).unwrap();
+    let pack = Pack::open(d.path()).unwrap();
+
+    let mut queries: Vec<Vec<f32>> = (0..200)
+        .map(|_| (0..dims).map(|_| next()).collect())
+        .collect();
+    // Straight at the doubled ones, too.
+    for (q, i) in queries.iter_mut().zip((10..300).step_by(10)) {
+        *q = pack.vector(i).unwrap();
+    }
+    let bits = |v: &[(usize, f32)]| v.iter().map(|x| (x.0, x.1.to_bits())).collect::<Vec<_>>();
+    for k in [1, 3, 7] {
+        for some in queries.chunks(30) {
+            let some: Vec<&[f32]> = some.iter().map(Vec::as_slice).collect();
+            for (q, got) in some.iter().zip(pack.nearest_all(&some, k)) {
+                assert_eq!(bits(&got), bits(&one_by_one(&pack, q, k)));
+            }
+        }
+    }
+    // One that finds nothing leaves the others as they are.
+    let none = vec![0.0; dims];
+    let mixed = pack.nearest_all(&[&none, &queries[0], &[1.0]], 3);
+    assert!(mixed[0].is_empty() && mixed[2].is_empty());
+    assert_eq!(bits(&mixed[1]), bits(&one_by_one(&pack, &queries[0], 3)));
+}
+
 #[test]
 fn a_changed_byte_or_a_missing_file_is_refused() {
     let d = tempfile::tempdir().unwrap();

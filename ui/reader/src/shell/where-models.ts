@@ -41,6 +41,18 @@ export function servedNow(kind: string, all: LlmModels | null): { server: LlmSer
   return server ? { server, model: to.slice(server.id.length + 1) } : null;
 }
 
+/**
+ * Whether this kind of work has a model that answers it: the server's it goes to, else one on this
+ * computer (a chat model and a program to run it).
+ */
+export function canAnswer(kind: Kind, all: LlmModels | null): boolean {
+  if (!all) return false;
+  return !!servedNow(kind, all) || (all.runtime.backend !== "none" && all.models.some((m) => m.kind === "chat"));
+}
+
+/** Whether pictures can be looked at: always on this computer, wherever the other work goes. */
+export const canSee = (all: LlmModels | null): boolean => !!all && all.runtime.backend !== "none" && !!all.vision;
+
 /** The routes with one kind set; a choice equal to the default is not kept. */
 export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): Record<string, string> {
   const next = { ...routes };

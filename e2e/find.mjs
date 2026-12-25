@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { sleep, suite } from "./lib.mjs";
+import { madeOf, standInModel } from "./lib/model.mjs";
 
 await suite("find", async (t) => {
   const { check } = t;
@@ -110,6 +111,28 @@ await suite("find", async (t) => {
     await click(`[...document.querySelectorAll(".summary-section .loc-chip")].at(-1)`);
     check("a_section_opens_the_paper", (await s.until(`document.querySelector(".pane.focused .flash-band") ? true : null`, 12000)) === true);
   });
+
+  // ---- a slow model: what the words find does not wait for it ------------------------------------------
+  process.env.EP_KEYSTORE = "memory";
+  const slow = await standInModel({ answer: (q) => (q.schema ? JSON.stringify(madeOf(q.schema)) : "The manual [1].") });
+  try {
+    await drive("find-slow", fixtures, async ({ s, data, click, key, askFor, count }) => {
+      await slow.use(s);
+      await key("L", "KeyL", 76, 10);
+      for (let i = 0; i < 100 && kept(data).length < fixtures.length; i++) await sleep(200);
+      slow.waits = 10_000;
+      const t0 = Date.now();
+      await askFor("table with the motor power of the coffee grinder");
+      await s.until(`document.querySelector(".ask-paper .ask-title") ? true : null`, 9000);
+      const ms = Date.now() - t0;
+      const papers = await count(".ask-paper .ask-title");
+      const waiting = await count(".ask-status .spinner");
+      check("papers_are_shown_before_the_model_answers", papers > 0 && ms < 1000 && waiting === 1 && slow.asked.length > 0, { ms, papers, waiting, asked: slow.asked.length });
+      await click(withText(".ask-box button", "Stop"));
+    });
+  } finally {
+    slow.close();
+  }
 
   // ---- with a model ------------------------------------------------------------------------------------
   if (llm) {

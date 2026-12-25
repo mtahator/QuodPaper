@@ -164,7 +164,13 @@ impl Fetch for Web {
             .iter()
             .find(|(u, ..)| u == url)
             .map_or((404, vec![]), |(_, s, b)| (*s, b.clone()));
-        Box::pin(async move { Ok(Reply { status, body }) })
+        Box::pin(async move {
+            Ok(Reply {
+                status,
+                body,
+                retry_after: None,
+            })
+        })
     }
 }
 
@@ -374,7 +380,7 @@ async fn requests_made_elsewhere_are_in_the_log_newest_first() {
 /// The works a source says the paper cites are matched with the printed list in one go: the right
 /// one is linked, one of the same authors and year is not.
 #[tokio::test]
-async fn a_whole_list_is_matched_with_what_the_paper_is_known_to_cite() {
+async fn the_list_goes_first() {
     let Some(l) = lib(&[PAPER], no_model()).await else {
         return;
     };
@@ -427,7 +433,7 @@ async fn a_whole_list_is_matched_with_what_the_paper_is_known_to_cite() {
     }
     let recorded = Arc::new(Recorded::new(dir.path()));
     l.knowledge
-        .use_scholar(recorded, Some(l.dir.path().join("knowledge.json")));
+        .use_scholar(recorded.clone(), Some(l.dir.path().join("knowledge.json")));
     let refused = l
         .call("knowledge.match_references", json!({ "paper": paper }))
         .await;
@@ -465,4 +471,106 @@ async fn a_whole_list_is_matched_with_what_the_paper_is_known_to_cite() {
             .await,
     );
     assert!(refs[other.index as usize].unknown && !refs[other.index as usize].resolved);
+
+    // The list was matched: neither it nor the entry found in it is asked for again.
+    let asked = recorded.asked().len();
+    let again = l
+        .ok("knowledge.match_references", json!({ "paper": paper }))
+        .await;
+    assert_eq!(again, 0);
+    l.ok(
+        "knowledge.resolve_reference",
+        json!({ "paper": paper, "index": linked[0].index, "network": true }),
+    )
+    .await;
+    assert_eq!(recorded.asked().len(), asked);
+}
+
+#[tokio::test]
+async fn what_was_not_found_is_not_asked_again() {
+    let Some(l) = lib(&[PAPER], no_model()).await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let nothing = Arc::new(Recorded::new(dir.path()));
+    l.knowledge
+        .use_scholar(nothing.clone(), Some(l.dir.path().join("knowledge.json")));
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let ask = json!({ "paper": l.ids[0], "index": 0, "network": true });
+    l.ok("knowledge.resolve_reference", ask.clone()).await;
+    let asked = nothing.asked().len();
+    assert!(asked > 0);
+    let w: Work = serde_json::from_value(l.ok("knowledge.resolve_reference", ask).await).unwrap();
+    assert_eq!(w.sources, [ScholarName::Entry], "what the entry says");
+    assert_eq!(nothing.asked().len(), asked);
+}
+
+/// Entries looked up at the same time are all kept: none writes over what another found.
+#[tokio::test]
+async fn entries_looked_up_side_by_side_are_all_kept() {
+    let Some(l) = lib(&[PAPER], no_model()).await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    l.knowledge.use_scholar(
+        Arc::new(Recorded::new(dir.path())),
+        Some(l.dir.path().join("knowledge.json")),
+    );
+    let mut told = l.bus.events().subscribe("knowledge.network_changed");
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let ep_bus::Recv::Event(e) = told.recv().await else {
+        panic!("said that sources are allowed");
+    };
+    assert_eq!(e.data["allowed"], json!(true));
+    futures::future::join_all((0..8).map(|n| {
+        l.ok(
+            "knowledge.resolve_reference",
+            json!({ "paper": l.ids[0], "index": n, "network": true }),
+        )
+    }))
+    .await;
+    let refs: Vec<ReferenceEntry> = serde_json::from_value(
+        l.ok("knowledge.references", json!({ "paper": l.ids[0] }))
+            .await,
+    )
+    .unwrap();
+    let kept = refs.iter().take(8).filter(|r| r.unknown).count();
+    assert_eq!(kept, 8, "{refs:?}");
+}
+
+/// A source that asks to wait is told as such, and the entry is not taken for unknown.
+#[tokio::test]
+async fn a_source_that_asks_to_wait_is_said() {
+    struct Busy;
+    impl Fetch for Busy {
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Reply, String>> {
+            Box::pin(async {
+                Ok(Reply {
+                    status: 429,
+                    body: vec![],
+                    retry_after: Some(std::time::Duration::from_mins(1)),
+                })
+            })
+        }
+    }
+    let Some(l) = lib(&[PAPER], no_model()).await else {
+        return;
+    };
+    l.knowledge
+        .use_scholar(Arc::new(Busy), Some(l.dir.path().join("knowledge.json")));
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let ask = json!({ "paper": l.ids[0], "index": 0, "network": true });
+    let e = l
+        .call("knowledge.resolve_reference", ask)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("sources_wait"), "{e:?}");
+    let refs = entries(
+        l.ok("knowledge.references", json!({ "paper": l.ids[0] }))
+            .await,
+    );
+    assert!(!refs[0].unknown && !refs[0].resolved);
 }

@@ -1,11 +1,12 @@
 // Asking the library (engines/knowledge/CONTRACT.md): the question, what was found so far and the
 // summaries it uses. It is kept outside the view, so that going to a paper and back loses nothing.
 
-import { type DigestInfo, type DigestStatus, type FindResult, type Paper } from "@quodpaper/bindings";
+import { type DigestStatus, type FindResult, type Paper } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { createCall } from "../shell/engine-call";
+import { digestStore } from "./digests";
 import { refreshLanguageModels } from "./explain";
 
 export type AskStep = "understanding" | "related" | "searching" | "nearest" | "done" | "stopped" | "failed";
@@ -17,7 +18,10 @@ const [result, setResult] = createSignal<FindResult | null>(null);
 const [error, setError] = createSignal<string | null>(null);
 /** Every paper of the library, by id. */
 const [library, setLibrary] = createSignal<ReadonlyMap<string, Paper>>(new Map());
-const [digests, setDigests] = createSignal<ReadonlyMap<string, DigestInfo>>(new Map());
+const store = digestStore({ all: () => bus("knowledge.digests", {}), one: async (paper) => (await bus("knowledge.get_digest", { paper })) ?? null });
+const digests = store.infos;
+/** The whole summary of a paper, as it is and as it changes. */
+export const watchDigest = store.watch;
 const [status, setStatus] = createSignal<DigestStatus | null>(null);
 
 export { askOpen, digests, error as askError, library, question, result as askResult, setAskOpen, setQuestion, status as digestStatus, step as askStep };
@@ -37,20 +41,50 @@ void onBusEvent("knowledge.finding", (e) => {
   setResult(d.result);
   if (d.step !== "done") setStep(d.step);
 });
-void onBusEvent("knowledge.digesting", (e) => void setStatus(e.data as DigestStatus));
-let timer: number | undefined;
-void onBusEvent("knowledge.digested", () => {
-  // Not put off by the next one: with a server many arrive every second.
-  timer ??= window.setTimeout(() => {
-    timer = undefined;
-    void refreshDigests().catch(() => {});
-  }, 600);
+void onBusEvent("knowledge.digesting", (e) => {
+  const ended = !!status()?.running && !(e.data as DigestStatus).running;
+  setStatus(e.data as DigestStatus);
+  // What could not be read is said by the list alone.
+  if (ended) void store.load(true).catch(() => {});
+});
+void onBusEvent("knowledge.digested", (e) => store.made((e.data as { paper: string }).paper));
+
+let papers: Promise<void> | null = null;
+/** Every paper, read once; from then on the events of the workspace keep it. */
+function loadLibrary(): Promise<void> {
+  const mine: Promise<void> = (papers ??= bus("workspace.list_papers", { limit: 10000, offset: 0, sort: "opened" }).then(
+    (list) => {
+      setLibrary(new Map(list.map((p) => [p.id, p])));
+    },
+    (e: unknown) => {
+      papers = null;
+      throw e;
+    },
+  ));
+  return mine;
+}
+void onBusEvent("workspace.paper_", async (e) => {
+  if (!papers) return;
+  await papers.catch(() => {});
+  const next = new Map(library());
+  // Another file: its summary is of the old one.
+  const was = next.get((e.data as Paper).id);
+  if (was && was.file.hash !== (e.data as Paper).file.hash) void store.load(true).catch(() => {});
+  if (e.kind === "workspace.paper_removed") next.delete((e.data as { paper: string }).paper);
+  else if (e.kind === "workspace.paper_added" || next.has((e.data as Paper).id)) next.set((e.data as Paper).id, e.data as Paper);
+  setLibrary(next);
+});
+void onBusEvent("bus.missed", () => {
+  if (papers) {
+    papers = null;
+    void loadLibrary().catch(() => {});
+  }
+  void store.load(true).catch(() => {});
 });
 
+/** The summaries there are and the papers they are of. */
 export async function refreshDigests(): Promise<void> {
-  const [infos, papers] = await Promise.all([bus("knowledge.digests", {}), bus("workspace.list_papers", { limit: 10000, offset: 0, sort: "opened" })]);
-  setDigests(new Map(infos.map((d) => [d.paper, d])));
-  setLibrary(new Map(papers.map((p) => [p.id, p])));
+  await Promise.all([store.load(), loadLibrary()]);
 }
 
 /** The view was opened: what is there, and the quick summaries of papers that have none. */

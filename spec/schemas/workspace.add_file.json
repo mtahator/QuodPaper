@@ -135,6 +135,15 @@
             "$ref": "#/$defs/PaperId",
             "description": "Id."
           },
+          "looked_up_ms": {
+            "default": null,
+            "description": "When scholarly sources were asked for its details, ms since the Unix epoch: it is done\nonce, also when they knew nothing. A new DOI is looked up again.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "metadata_source": {
             "default": null,
             "description": "Where the metadata came from (e.g. `pdf-info`), when set.",
@@ -195,6 +204,24 @@
             "description": "Title, when known.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "venue": {
+            "default": null,
+            "description": "Journal, conference or repository, when known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "default": null,
+            "description": "Year it came out, when known.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           }

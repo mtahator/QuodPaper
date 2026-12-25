@@ -59,3 +59,48 @@ test("three failures one after another end the run; one alone does not", async (
   await f.start("a");
   assert.deepEqual(asked, ["a0", "a1", "a2", "a3", "a4"]);
 });
+
+test("the_same_paper_is_looked_up_once", async () => {
+  // The paper is renewed with every change of it (a found title, a mark): one round is enough.
+  const { f, asked } = finder(4);
+  for (let i = 0; i < 5; i++) await f.start("a");
+  assert.equal(asked.length, 4);
+  // The person's button looks again.
+  await f.start("a", true);
+  assert.equal(asked.length, 8);
+});
+
+test("a run that gave up says why, and is taken up again", async () => {
+  const told = [];
+  let wait = true;
+  const f = createFinding({
+    waiting: async () => [0, 1, 2, 3],
+    one: async () => {
+      if (wait) throw { error: { kind: "sources_wait" } };
+    },
+    progress: () => undefined,
+    gaveUp: (g) => told.push(g),
+  });
+  await f.start("a");
+  assert.deepEqual(told, [null, { paper: "a", why: "wait" }]);
+  wait = false;
+  await f.start("a");
+  assert.deepEqual(told.at(-1), null);
+});
+
+test("one source that waits does not hold back the entries the others know", async () => {
+  const told = [];
+  const known = [];
+  const f = createFinding({
+    waiting: async () => [0, 1, 2, 3, 4, 5],
+    one: async (_p, index) => {
+      if (index < 4) throw { error: { kind: "sources_wait" } };
+      known.push(index);
+    },
+    progress: () => undefined,
+    gaveUp: (g) => told.push(g),
+  });
+  await f.start("a");
+  assert.deepEqual(known, [4, 5]);
+  assert.deepEqual(told, [null, { paper: "a", why: "wait" }]);
+});

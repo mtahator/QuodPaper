@@ -50,6 +50,11 @@ pub struct Node {
 pub struct Registry {
     nodes: Vec<Node>,
     by_key: HashMap<String, usize>,
+    /// Each id's node, joined or not.
+    by_id: HashMap<String, usize>,
+    /// Every name so far, for reading on ([`Registry::learn_from`]); [`Registry::known`] tells
+    /// each name as its first node writes it.
+    heard: KnownNames,
     /// Joined nodes point to the node they joined (union–find).
     joined: Vec<usize>,
 }
@@ -128,10 +133,7 @@ impl Registry {
     /// The node with this id.
     #[must_use]
     pub fn by_id(&self, id: &str) -> Option<usize> {
-        self.nodes
-            .iter()
-            .position(|n| n.id == id)
-            .map(|i| self.root(i))
+        self.by_id.get(id).map(|&i| self.root(i))
     }
 
     /// A node (its root).
@@ -161,6 +163,7 @@ impl Registry {
 
     fn new_node(&mut self, id: String, name: &str, seen_in: Option<&str>) -> usize {
         let i = self.nodes.len();
+        self.by_id.entry(id.clone()).or_insert(i);
         self.nodes.push(Node {
             id,
             name: name.to_owned(),
@@ -190,6 +193,7 @@ impl Registry {
         let i = self.root(i);
         let n = &mut self.nodes[i];
         if n.keys.insert(k) {
+            self.heard.add(name);
             n.names.push(NodeName {
                 name: name.to_owned(),
                 field: field.map(str::to_owned),
@@ -377,7 +381,14 @@ impl Registry {
 
     /// Names a paper's sentences join or relate (design §16.4): "X, also known as Y".
     pub fn learn_from(&mut self, p: &Profile) {
-        let known = self.known();
+        // The names known before this paper: what it teaches is heard by the next one.
+        let known = std::mem::take(&mut self.heard);
+        self.learn_with(p, &known);
+        let learnt = std::mem::replace(&mut self.heard, known);
+        self.heard.extend(learnt);
+    }
+
+    fn learn_with(&mut self, p: &Profile, known: &KnownNames) {
         let seen = p.paper.to_string();
         for para in &p.paragraphs {
             for at in ep_text::sentences(&para.text) {
@@ -390,7 +401,7 @@ impl Registry {
                 else {
                     continue;
                 };
-                let spans = profile::name_spans(sentence, &known);
+                let spans = profile::name_spans(sentence, known);
                 let left = spans.iter().filter(|s| s.end <= at).max_by_key(|s| s.end);
                 let right = spans
                     .iter()
@@ -490,6 +501,12 @@ impl Registry {
             .map(|r| (r.relation, Some(r)))
     }
 
+    /// The nodes a node is related to, as stated, in the order they were stated.
+    pub(crate) fn related(&self, i: usize) -> impl Iterator<Item = (usize, &Stated)> {
+        let r = &self.nodes[self.root(i)].relations;
+        r.iter().map(|r| (self.root(r.other), r))
+    }
+
     /// Every pair of names whose nodes are one or related, for `connections-score`
     /// (`target/connections-methods.json`). Nodes with more than `max_names` names are left out.
     #[must_use]
@@ -573,7 +590,7 @@ pub fn method_page(p: &PackPage) -> bool {
     said.into_iter().any(doing) || doing(title)
 }
 
-fn strength(r: Relation) -> u8 {
+pub(crate) fn strength(r: Relation) -> u8 {
     match r {
         Relation::Equivalent => 0,
         Relation::SpecialCaseOf | Relation::GeneralisationOf => 1,

@@ -128,19 +128,25 @@ impl Inference {
         }
         let started = std::time::Instant::now();
         let stand_in = self.server_backends.read().clone();
-        let (found, leaves_out) = if let Some(f) = stand_in {
+        let (found, leaves_out, context) = if let Some(f) = stand_in {
             let req = prepare(&LlmRequest::new("check", vec![Message::user("Hello")]));
             let answer = f(&s, &i.model).complete(&req, &|_| {}, &|| false).await;
-            (answer.map(|_| ()).map_err(|e| e.to_string()), vec![])
+            (answer.map(|_| ()).map_err(|e| e.to_string()), vec![], None)
         } else {
             let mut r = self.remote(&s, &i.model);
-            (r.check().await, r.leaves_out)
+            let found = r.check().await;
+            let context = match &found {
+                Ok(()) => r.context().await,
+                Err(_) => None,
+            };
+            (found, r.leaves_out, context)
         };
         let check = ModelCheck {
             ok: found.is_ok(),
             leaves_out,
             error: found.err(),
             ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
+            context,
         };
         self.change(|c| {
             if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id)

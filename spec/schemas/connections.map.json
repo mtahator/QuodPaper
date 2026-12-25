@@ -677,7 +677,7 @@
         "type": "array"
       },
       "not_profiled": {
-        "description": "Papers asked for that are not profiled yet.",
+        "description": "Papers asked for that are in the library and not profiled yet.",
         "items": {
           "$ref": "#/$defs/PaperId"
         },

@@ -68,6 +68,9 @@ impl Workspace {
         {
             self.publish(&cx, events::PAPER_CHANGED, &paper);
         }
+        if let Some(c) = i.collection {
+            self.say_folders(&cx, &[c], &[]);
+        }
         Ok(())
     }
 

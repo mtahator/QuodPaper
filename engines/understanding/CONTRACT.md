@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.11.0     Stability: experimental      Tier: T1
+Version: 0.12.0     Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -20,7 +20,7 @@ Explain and understand a paper (Draft 2.2 §14.5). Phase 1 builds the Reader com
 | `understanding.math_markup` | `MathMarkup { formulas: [{ latex, display? }] }` → `MathDrawn { drawn: [{ mathml, unknown }] }` (no model; at most 500) | read |
 | `understanding.math_words` | `MathWordsRequest { file? }` → `MathWords { commands, paper }` (formula hints; no model) | read |
 | `understanding.continue_notes` | `ContinueNotes { file, before, after?, stream? }` → `Continuation { text, evidence, model, total_ms }` (streamed when `stream` is set) | read |
-| `understanding.review_links` | `ReviewLinks { file, pages?, background }` → `LinksReviewed { checked, kept, changed, added, unsure, model, total_ms }`: the language model checks the author–year, narrative and PDF-link citation markers the rules doubt (the entry does not fit the name and year at the marker, or was chosen among several) (right / wrong with a better entry / unsure; a change only when asked twice with the same answer) and, in papers that cite by name and year, finds citations the rules missed outside the reference list (kept only when the sentence has the entry's surname and year), and reads entries whose authors or year the rules could not (task `refs.parse`; a field is kept only when it is in the entry, as `document.set_reference_fixes`; counted in `repaired`). Results go to `document.set_link_overrides`; nothing in the detection changes. Tasks `links.check`, `links.confirm`, `links.find` | create |
+| `understanding.review_links` | `ReviewLinks { file, pages?, background, again }` → `LinksReviewed { checked, kept, changed, added, unsure, model, total_ms }`: the language model checks the author–year, narrative and PDF-link citation markers the rules doubt (the entry does not fit the name and year at the marker, or was chosen among several) (right / wrong with a better entry / unsure; a change only when asked twice with the same answer) and, in papers that cite by name and year, finds citations the rules missed outside the reference list (kept only when the sentence has the entry's surname and year), and reads entries whose authors or year the rules could not (task `refs.parse`; a field is kept only when it is in the entry, as `document.set_reference_fixes`; counted in `repaired`). Results go to `document.set_link_overrides`; nothing in the detection changes. Up to 20 links go in one question, one paper is checked at a time, and cancelling asks nothing more and keeps what was found. What this model has looked at with these prompts is remembered with the project (`document.links_checked`) and not asked about again, unless `again` is set or its words changed. Tasks `links.check`, `links.confirm`, `links.find` | create |
 
 `ExplainRequest { file: BlobRef, page, selection, before?, after?, depth?: simpler | normal | deeper, stream?: { id } }`
 - `selection` is the selected text (a word, term, symbol or sentence); `before` / `after` are up to 500 characters of the text around it on the page. When they are missing, the engine reads them from the page.
@@ -53,7 +53,7 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 - A sentence cut off at the end of the answer is left out (also in `explain_span`). A correction that talks about the draft instead of the thing, or that says less than half as many sentences, is not used (`unchecked`).
 
 - **Paragraph:** its text, with what stands just before and after.
-- **Table:** caption, cells, the places that mention it, and an outline made by code (how many rows, the smallest and largest of each column of numbers).
+- **Table:** caption, cells, the places that mention it, and an outline made by code (how many rows, the smallest and largest of each column of numbers). The cells are those of `document.table`, as *Open as table* shows them; every one of them goes to a model that reads 16 000 tokens or more. When they cannot be read, the words printed inside the table are given and said to be so (`based_on` has `words`, not `cells`).
 - **Figure:** caption, the places that mention it, the words inside it and, when the picture was looked at before, what was seen. No change of model. `based_on` says what was used; the window says in words when the picture itself was not looked at.
 - **Equation:**
   - *Symbols:* every symbol of the LaTeX (`T_{in}`, `\dot{m}`, `\alpha`; not functions, operators or numbers). Its meaning is searched in the paper by code ("where T is …", "T: …", a list of symbols), nearest place first; what is left is asked of the model with an enforced schema, and kept **only when it stands in the text given, word for word**. `Symbol { symbol, shown, meaning?, unit?, page?, y?, quote? }`; one without a meaning is listed without one.
@@ -78,7 +78,7 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 
 `understanding.glossary`: `GlossaryRequest { file }` → `Glossary { entries: [GlossaryEntry { term, meaning, kind, page, y, latex?, from }] }` (P1.M7.UND.2, plan C12)
 
-`understanding.translate`: `TranslateRequest { text, paper?, file?, page? }` → `Translation { text, from, english, lost_numbers, model }` (read); `empty_selection`, `too_large` (over 4000 characters), `bad_output` (the model did not put it into English, asked twice). The language is told by code (`ep_text::language`), with that of the page when the selection is too short: English is given back at once, without a model.
+`understanding.translate`: `TranslateRequest { text, paper?, file?, page? }` → `Translation { text, from, english, lost_numbers, model }` (read); `empty_selection`, `too_large` (over 4000 characters), `bad_output` (the model did not put it into English, asked twice). The language is told by code (`ep_text::language`), with that of the page when the selection is too short: English is given back at once, without a model. With `paper` the model is told its title. Persian and Arabic digits, their decimal and thousands signs and `٪` become Latin ones by code.
 - `kind`: `abbreviation` (the words the paper gives for it where it defines it, "precessing vortex core (PVC)" or "PVC (precessing vortex core)"; the letters must fit the words), `term` ("X is defined as …", "we define X as …"), `symbol` (from `math_words`: "where X is …", nomenclature tables).
 - Code only, no model: nothing is made up. Each entry is the first place it is defined; entries are sorted by term, case aside. At most 60 pages are read.
 
@@ -124,6 +124,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.12.0 (2026-12-25): an explanation with nothing after the words it begins with is `empty_answer`, never a text; a table whose cells cannot be read is explained from the words printed in it (`based_on: words`); a model that reads much at once gets every cell; `translate` writes Latin digits by code and gives the model the paper's title. `review_links` asks about many links at once, remembers what it has checked and has `again`.
 - 0.11.0 (2026-12-23): explanations and the glossary know what an abbreviation stands for in the paper when it does not define it, and what a person said (`knowledge.meanings`); `GlossaryEntry.from` (`paper`, `cues`, `person`).
 - 0.10.1 (2026-12-23): the glossary lists each meaning of an abbreviation, when a paper gives two; "H2", "CO2" and "DeepONet" are found; "CfD" and "CFD" are one spelling in `explain_span` (`ep_text::abbreviations`, shared by all engines).
 - 0.10.0 (2026-12-22): `translate` finds the language by code, not by the model, for about 70 languages; `file` and `page` help with a short selection; English needs no model (`model` is empty then); a translation that is not English is asked for once more, then `bad_output`.

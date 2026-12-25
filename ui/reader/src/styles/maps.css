@@ -77,6 +77,10 @@
   text-align: center;
   pointer-events: none;
 }
+/* The button under why a map could not be made. */
+.map-failed .ep-button {
+  pointer-events: auto;
+}
 /* A walk run again over a map already drawn: a note in the corner, not text across the map. */
 .map-progress-over {
   inset: var(--space-2) auto auto var(--space-2);
@@ -436,6 +440,25 @@
 }
 .discover-stage {
   flex: 1;
+}
+/* The works of a walk as they come, before their map is drawn. */
+.discover-coming {
+  position: absolute;
+  inset: calc(var(--space-6) + var(--space-2)) 0 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+.discover-coming .row {
+  align-items: center;
+  gap: var(--space-2);
+}
+.discover-coming ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.discover-coming li {
+  padding-block: var(--space-1);
 }
 .discover-dialog .map-body {
   flex: 1;

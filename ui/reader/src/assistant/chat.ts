@@ -7,6 +7,7 @@ import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { createCall, failureOf } from "../shell/engine-call";
+import { why } from "../shell/NoModel";
 import { addStep, type ChatStep } from "./steps";
 
 /** The answer being made. */
@@ -160,7 +161,7 @@ export async function ask(question: string, outside = false): Promise<ChatTurn |
       keptIn.delete(id);
     }
   });
-  if (outcome && !outcome.ok && outcome.failure.kind !== "cancelled") setFailure(outcome.failure.message);
+  if (outcome && !outcome.ok && outcome.failure.kind !== "cancelled") setFailure(why(outcome.failure));
   return outcome?.ok ? outcome.value : null;
 }
 

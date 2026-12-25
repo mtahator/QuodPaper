@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { caretKey, chord, primary } from "../src/keymap.ts";
-import { keyParts, keysHere, shortcut, wording } from "../src/platform.ts";
+import { keyParts, keysHere, shortcut, tabTo, wording } from "../src/platform.ts";
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -15,6 +15,18 @@ test("shortcuts_are_written_the_way_of_each_system", () => {
   assert.equal(shortcut("Ctrl+Tab", true), "⌃Tab");
   assert.deepEqual(keyParts("Ctrl+Shift+M", true), ["⇧", "⌘", "M"]);
   assert.deepEqual(keyParts("Ctrl+Shift+M", false), ["Ctrl", "Shift", "M"]);
+});
+
+test("tab_stops_at_every_control_of_a_dialog_on_a_mac", () => {
+  const round = (back, mac) => [0, 1, 2].map((at) => tabTo(at, 3, back, mac));
+  assert.deepEqual(round(false, true), [1, 2, 0]);
+  assert.deepEqual(round(true, true), [2, 0, 1]);
+  // Elsewhere the web view does it, but for the ends.
+  assert.deepEqual(round(false, false), [null, null, 0]);
+  assert.deepEqual(round(true, false), [2, null, null]);
+  for (const mac of [true, false]) assert.deepEqual([tabTo(-1, 3, false, mac), tabTo(-1, 3, true, mac), tabTo(0, 1, false, mac)], [0, 2, 0]);
+  // From between the second and the third.
+  assert.deepEqual([tabTo(1.5, 3, false, true), tabTo(1.5, 3, true, true)], [2, 1]);
 });
 
 test("a key that macOS keeps has another one", () => {

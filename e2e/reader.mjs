@@ -8,6 +8,7 @@
 // tauri build --no-bundle`).
 
 import { sleep, suite } from "./lib.mjs";
+import { watchCalls } from "./lib/calls.mjs";
 
 await suite("reader", async (t) => {
   const { check, report } = t;
@@ -18,6 +19,59 @@ await suite("reader", async (t) => {
   /** Choose an item of a top-bar menu (by the button's name and the item's text). */
   const pickMenu = (s, button, item) =>
     s.js(`(() => { document.querySelector('.topbar [aria-label="${button}"]').click(); const it = [...document.querySelectorAll(".ep-menu-item")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(item)})); it?.click(); return !!it; })()`);
+
+  // ---------------------------------------------------------------- zoom and layout ----------
+  await t.phase("zoom_and_layout", async () => {
+    const s = await t.launch({ args: [papers[0]], data: t.dir("layout-data"), webview: t.dir("layout-webview") });
+    await s.until(`document.querySelectorAll(".pane.focused .text-layer span").length > 100 ? true : null`, 30000);
+    await s.js(`(() => { const sc = document.querySelector(".pane.focused .scroller"); sc.scrollTop = sc.scrollHeight / 2; })()`);
+    await sleep(2500);
+
+    // Ten steps of a pinch (it comes as Ctrl and the wheel): the page in view is drawn once, at the end.
+    const at = await s.js(`(() => { const r = document.querySelector(".pane.focused .scroller").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const calls = await watchCalls(s);
+    // Sent together: on a slow computer steps sent one by one are further apart than those of fingers.
+    await Promise.all(Array.from({ length: 10 }, () => s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: -20, modifiers: 2 })));
+    await sleep(2000);
+    const page = await s.js(`Number(document.elementFromPoint(${at.x}, ${at.y})?.closest(".page")?.dataset.page ?? 0)`);
+    const drawn = (await calls.take()).filter((c) => c.command === "document.render").map((c) => JSON.parse(c.input)).filter((i) => !i.background).map((i) => i.page);
+    check("a_pinch_draws_once", page > 0 && drawn.filter((p) => p === page).length === 1, { page, drawn });
+
+    // A word a quarter down the view stays in view through every layout.
+    await s.js(`(() => { document.querySelector(".zoom-button").click(); [...document.querySelectorAll(".ep-menu-item")].find((b) => b.textContent.trim() === "Fit width").click(); })()`);
+    await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-start]").length > 100 ? true : null`);
+    await sleep(1500);
+    const word = await s.js(`(() => {
+      const v = document.querySelector(".pane.focused .scroller").getBoundingClientRect();
+      const y = v.top + v.height / 4;
+      const off = (e) => Math.abs(e.getBoundingClientRect().top - y);
+      const e = [...document.querySelectorAll(".pane.focused .text-layer span[data-start]")].filter((x) => x.textContent.trim().length > 3).sort((a, b) => off(a) - off(b))[0];
+      return e ? { page: e.dataset.page, start: e.dataset.start, text: e.textContent } : null;
+    })()`);
+    const seen = `[...document.querySelectorAll(".pane")].some((pane) => {
+      const v = pane.querySelector(".scroller")?.getBoundingClientRect();
+      const r = pane.querySelector('.text-layer span[data-page="${word?.page}"][data-start="${word?.start}"]')?.getBoundingClientRect();
+      return !!v && !!r && r.bottom > v.top && r.top < v.bottom;
+    })`;
+    const button = (label) => s.js(`document.querySelector('.topbar [aria-label^="${label}"]').click()`);
+    const lost = [];
+    for (const [name, change] of [
+      ["zoom in", () => button("Zoom in")],
+      ["zoom out", () => button("Zoom out")],
+      ["one page", () => pickMenu(s, "More", "Single page")],
+      ["continuous", () => pickMenu(s, "More", "Continuous")],
+      ["two pages", () => pickMenu(s, "More", "Two pages")],
+      ["continuous again", () => pickMenu(s, "More", "Continuous")],
+      ["split", () => button("Split view")],
+    ]) {
+      const done = await change();
+      await sleep(1200);
+      if (done === false || (await s.js(seen)) !== true) lost.push(name);
+    }
+    check("the_place_stays", !!word && lost.length === 0, { word, lost });
+    await s.close();
+    await sleep(800);
+  });
 
   // ---------------------------------------------------------------- first run ----------------
   await t.phase("exception", async () => {

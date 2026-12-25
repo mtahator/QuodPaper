@@ -13,14 +13,18 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use ep_bus::{Bus, CommandError, Envelope};
 use ep_document::{BlobAccess, Document};
 use ep_document_contract::{
-    CitationMarker, Contents, Mention, MentionKind, ObjectKind, PageObjects, Preparation,
-    Reference, RegionHit, StageStatus, Table,
+    CitationMarker, Contents, Mention, MentionKind, ObjectKind, PageCitations, PageObjects,
+    Preparation, Reference, RegionHit, StageStatus, Table,
 };
+use ep_document_core::intel::ocr::{OcrEngine, OcrLine, OcrWord};
+use ep_document_core::intel::{LayoutModel, RawDetection};
+use ep_document_core::pdf::{BackendError, Bitmap, PageGeom, RawBookmark, RawChar, RawLink};
 use ep_testkit::root;
 use ep_types::{BlobRef, Hash, MediaType};
 use serde_json::{Value, json};
@@ -1067,4 +1071,440 @@ async fn ocr_bench() {
         )
         .unwrap();
     }
+}
+
+/// Finds one picture on every page.
+struct OnePicture;
+impl LayoutModel for OnePicture {
+    fn detect(&self, _: &Bitmap) -> Result<Vec<RawDetection>, String> {
+        Ok(vec![(6, 0.9, [0.2, 0.2, 0.8, 0.5])])
+    }
+}
+
+/// The engine on a paper of the repository, with the bus it answers on.
+fn on_the_manual(cache: &Path) -> Option<(Arc<Document>, Arc<Bus>, BlobRef)> {
+    let path = root().join("fixtures/documents/product-manual.pdf");
+    let bytes = std::fs::read(&path).unwrap();
+    let doc = Document::new(Arc::new(OneFile(path)), Some(pdfium()?), Some(cache)).unwrap();
+    let bus = Arc::new(Bus::default());
+    doc.register(&bus).unwrap();
+    let file = BlobRef {
+        hash: Hash::of(&bytes),
+        size: bytes.len() as u64,
+        media_type: MediaType::pdf(),
+    };
+    Some((doc, bus, file))
+}
+
+/// Use [`OnePicture`], which takes `secs` to load; how often it was loaded.
+fn slow_model(doc: &Document, secs: u64) -> Arc<AtomicU32> {
+    let loads = Arc::new(AtomicU32::new(0));
+    let n = loads.clone();
+    doc.use_layout_model(move || {
+        n.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_secs(secs));
+        Ok(Arc::new(OnePicture))
+    });
+    loads
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_window_does_not_wait_for_models() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some((doc, bus, file)) = on_the_manual(tmp.path()) else {
+        return;
+    };
+    let loads = slow_model(&doc, 5);
+    let start = Instant::now();
+    let work = {
+        let (bus, file) = (bus.clone(), file.clone());
+        tokio::spawn(async move {
+            call::<Preparation>(&bus, "document.prepare", json!({ "file": file })).await
+        })
+    };
+    let info: Value = call(&bus, "document.info", json!({ "file": file }))
+        .await
+        .unwrap();
+    let page: ep_document_contract::PageText =
+        call(&bus, "document.text", json!({ "file": file, "page": 1 }))
+            .await
+            .unwrap();
+    assert!(info["pages"].as_u64() > Some(0) && !page.text.trim().is_empty());
+    assert!(
+        start.elapsed() < Duration::from_secs(4),
+        "read while the model loads: {:?}",
+        start.elapsed()
+    );
+    let done = work.await.unwrap().unwrap();
+    let objects = done
+        .stages
+        .iter()
+        .find(|s| s.stage == ep_document_contract::Stage::Objects)
+        .unwrap();
+    assert_eq!(
+        objects.status,
+        StageStatus::Done,
+        "and it is used once there"
+    );
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_page_waits_for_its_model() {
+    let mut found = Vec::new();
+    for secs in [0, 1] {
+        let tmp = tempfile::tempdir().unwrap();
+        let Some((doc, bus, file)) = on_the_manual(tmp.path()) else {
+            return;
+        };
+        slow_model(&doc, secs);
+        let page: PageObjects = call(&bus, "document.objects", json!({ "file": file, "page": 1 }))
+            .await
+            .unwrap();
+        assert!(page.detected, "found with the model");
+        found.push(page);
+    }
+    assert_eq!(found[0], found[1]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_is_loaded_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some((doc, bus, file)) = on_the_manual(tmp.path()) else {
+        return;
+    };
+    let loads = slow_model(&doc, 1);
+    let mut pages = Vec::new();
+    for _ in 0..4 {
+        let (bus, file) = (bus.clone(), file.clone());
+        pages.push(tokio::spawn(async move {
+            call::<PageObjects>(&bus, "document.objects", json!({ "file": file, "page": 1 })).await
+        }));
+    }
+    for p in pages {
+        assert!(p.await.unwrap().unwrap().detected);
+    }
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_model_does_not_stop_the_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some((doc, bus, file)) = on_the_manual(&tmp.path().join("cache")) else {
+        return;
+    };
+    // The right size and nothing in it.
+    let spec = Document::model_specs()[0];
+    let path = spec.path(tmp.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(spec.size)
+        .unwrap();
+    doc.use_page_models(&[tmp.path().to_path_buf()]);
+    let page: PageObjects = call(&bus, "document.objects", json!({ "file": file, "page": 1 }))
+        .await
+        .unwrap();
+    assert!(!page.detected, "the page is read without the model");
+    let models: Vec<ep_document_contract::ModelInfo> =
+        call(&bus, "document.models", Value::Null).await.unwrap();
+    let layout = models.iter().find(|m| m.id == spec.id).unwrap();
+    assert!(layout.present && layout.problem.is_some(), "{layout:?}");
+    assert!(
+        models
+            .iter()
+            .all(|m| m.id == spec.id || m.problem.is_none())
+    );
+}
+
+/// Papers that exist only here: `pages` texts for every file, and how often each page and its links
+/// are read.
+struct Counted {
+    pages: Vec<String>,
+    read: parking_lot::Mutex<std::collections::HashMap<(PathBuf, u32), u32>>,
+    links: AtomicU32,
+    /// How long one page takes to read.
+    slow: Duration,
+}
+
+impl Counted {
+    fn new(pages: Vec<String>, slow: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            pages,
+            read: parking_lot::Mutex::default(),
+            links: AtomicU32::new(0),
+            slow,
+        })
+    }
+
+    /// The most times any page was read, and how many pages were.
+    fn most(&self) -> (u32, usize) {
+        let r = self.read.lock();
+        (r.values().copied().max().unwrap_or(0), r.len())
+    }
+}
+
+impl ep_document::Backend for Counted {
+    fn info(&self, _: &Path) -> Result<(Vec<PageGeom>, bool), BackendError> {
+        let page = PageGeom {
+            crop: [0.0, 0.0, 612.0, 792.0],
+            rotation: 0,
+        };
+        Ok((vec![page; self.pages.len()], false))
+    }
+    fn chars(&self, file: &Path, index: u32) -> Result<Vec<RawChar>, BackendError> {
+        *self
+            .read
+            .lock()
+            .entry((file.to_path_buf(), index))
+            .or_default() += 1;
+        std::thread::sleep(self.slow);
+        let mut out = Vec::new();
+        for (row, line) in self.pages[index as usize].lines().enumerate() {
+            let top = 740.0 - 14.0 * row as f32;
+            for (n, c) in line.chars().enumerate() {
+                let x = 72.0 + 5.0 * n as f32;
+                out.push(RawChar {
+                    unit: u32::from(c),
+                    bounds: Some([x, top - 10.0, x + 5.0, top]),
+                });
+            }
+            for unit in [13, 10] {
+                out.push(RawChar { unit, bounds: None });
+            }
+        }
+        Ok(out)
+    }
+    fn render(&self, _: &Path, _: u32, _: u32) -> Result<Bitmap, BackendError> {
+        Ok(Bitmap {
+            width: 2,
+            height: 2,
+            rgba: vec![255; 16],
+        })
+    }
+    fn outline(&self, _: &Path) -> Result<Vec<RawBookmark>, BackendError> {
+        Ok(vec![])
+    }
+    fn links(&self, _: &Path, _: u32) -> Result<Vec<RawLink>, BackendError> {
+        self.links.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![])
+    }
+}
+
+/// Every file, by its hash, in a project.
+struct AnyFile(PathBuf);
+impl BlobAccess for AnyFile {
+    fn path_of(&self, hash: &Hash) -> Option<PathBuf> {
+        Some(self.0.join(hash.to_string()))
+    }
+    fn project(&self) -> Option<(String, PathBuf)> {
+        Some(("p".into(), self.0.clone()))
+    }
+}
+
+fn counted_engine(pdf: &Arc<Counted>, dir: &Path) -> (Arc<Document>, Arc<Bus>) {
+    let doc = Document::new(
+        Arc::new(AnyFile(dir.to_path_buf())),
+        Some(pdf.clone()),
+        Some(&dir.join("cache")),
+    )
+    .unwrap();
+    let bus = Arc::new(Bus::default());
+    doc.register(&bus).unwrap();
+    (doc, bus)
+}
+
+fn a_file(n: usize) -> BlobRef {
+    BlobRef {
+        hash: Hash::of(format!("paper {n}").as_bytes()),
+        size: 1,
+        media_type: MediaType::pdf(),
+    }
+}
+
+fn a_cited_paper() -> Vec<String> {
+    vec![
+        "1 Introduction\nWood stores carbon for a long time in buildings [1].\nLater work found more of it in forests [2].".into(),
+        "References\n[1] A. Dale, Carbon in the wood of buildings, 2017.\n[2] S. Lewis, Forests and the carbon in them, 2019.".into(),
+    ]
+}
+
+#[tokio::test]
+async fn a_page_is_read_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pdf = Counted::new(a_cited_paper(), Duration::ZERO);
+    let (_doc, bus) = counted_engine(&pdf, tmp.path());
+    // Six papers are open. Glossary and methods read the whole paper, the check of the links its
+    // text and markers, the page its own text and markers; and all of it again.
+    for _ in 0..2 {
+        for n in 0..6 {
+            let file = a_file(n);
+            for command in [
+                "document.paper_text",
+                "document.references",
+                "document.paper_markers",
+            ] {
+                call::<Value>(&bus, command, json!({ "file": file }))
+                    .await
+                    .unwrap();
+            }
+            for page in 1..=2 {
+                for command in ["document.text", "document.citation_markers"] {
+                    call::<Value>(&bus, command, json!({ "file": file, "page": page }))
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+    }
+    assert_eq!(pdf.most(), (1, 12), "each page of six papers once");
+    assert_eq!(pdf.links.load(Ordering::SeqCst), 12, "and its links");
+}
+
+#[tokio::test]
+async fn markers_of_the_paper_are_those_of_its_pages_and_follow_corrections() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pdf = Counted::new(a_cited_paper(), Duration::ZERO);
+    let (_doc, bus) = counted_engine(&pdf, tmp.path());
+    let file = a_file(0);
+    let page = |p: u32| json!({ "file": file, "page": p });
+    let all: Vec<PageCitations> = call(&bus, "document.paper_markers", json!({ "file": file }))
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 2);
+    for p in &all {
+        let one: Vec<CitationMarker> = call(&bus, "document.citation_markers", page(p.page))
+            .await
+            .unwrap();
+        assert_eq!(one, p.markers, "page {}", p.page);
+    }
+    let first = &all[0].markers;
+    assert_eq!(first.len(), 2, "{first:?}");
+    // A correction of a link is on the next answer, and off again when it is taken back.
+    let rect = first[0].quads[0].bounds();
+    call::<Value>(
+        &bus,
+        "document.set_link_overrides",
+        json!({ "file": file, "overrides": [{ "id": "x", "kind": "changed", "page": 1, "text": "[1]", "rect": rect,
+            "citation": true, "after": { "type": "entries", "entries": [1] }, "model": "m", "why": "w", "made_ms": 0 }] }),
+    )
+    .await
+    .unwrap();
+    let changed: Vec<CitationMarker> = call(&bus, "document.citation_markers", page(1))
+        .await
+        .unwrap();
+    assert_eq!(changed[0].entries, [1]);
+    call::<Value>(
+        &bus,
+        "document.clear_link_override",
+        json!({ "file": file }),
+    )
+    .await
+    .unwrap();
+    let back: Vec<CitationMarker> = call(&bus, "document.citation_markers", page(1))
+        .await
+        .unwrap();
+    assert_eq!(&back, first);
+    // New reference fields: the markers are found anew with them.
+    let before = pdf.links.load(Ordering::SeqCst);
+    call::<Value>(
+        &bus,
+        "document.set_reference_fixes",
+        json!({ "file": file, "fixes": [{ "index": 0, "authors": ["A. Dale"], "year": "2017", "model": "m", "made_ms": 0 }] }),
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        call::<Value>(&bus, "document.citation_markers", page(1))
+            .await
+            .unwrap();
+    }
+    assert_eq!(pdf.links.load(Ordering::SeqCst), before + 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_askers_share_one_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pdf = Counted::new(a_cited_paper(), Duration::from_millis(200));
+    let (_doc, bus) = counted_engine(&pdf, tmp.path());
+    let input = json!({ "file": a_file(0), "page": 1 });
+    let ask = || call::<Value>(&bus, "document.text", input.clone());
+    let (a, b, c) = tokio::join!(ask(), ask(), ask());
+    assert_eq!(pdf.most(), (1, 1));
+    let a = a.unwrap();
+    assert!(a["text"].as_str().unwrap().contains("Wood stores carbon"));
+    assert_eq!((&a, &a), (&b.unwrap(), &c.unwrap()));
+    let markers = || call::<Value>(&bus, "document.citation_markers", input.clone());
+    let (a, b) = tokio::join!(markers(), markers());
+    assert_eq!(a.unwrap(), b.unwrap());
+    assert_eq!(pdf.most().0, 1);
+    assert_eq!(pdf.links.load(Ordering::SeqCst), 1);
+}
+
+/// "Reads" the same words on every page.
+struct Recogniser;
+impl OcrEngine for Recogniser {
+    fn id(&self) -> &'static str {
+        "ppocr"
+    }
+    fn recognize(&self, _: &Bitmap) -> Result<Vec<OcrLine>, String> {
+        let word = |i: usize, w: &str| OcrWord {
+            text: w.into(),
+            rect: [0.1 + 0.1 * i as f32, 0.1, 0.18 + 0.1 * i as f32, 0.12],
+        };
+        let words = ["Recognised", "words", "of", "a", "scan", "[1]"];
+        Ok(vec![OcrLine {
+            words: words.iter().enumerate().map(|(i, w)| word(i, w)).collect(),
+        }])
+    }
+}
+
+#[tokio::test]
+async fn recognised_text_replaces_what_was_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut pages = a_cited_paper();
+    pages[0] = String::new();
+    let pdf = Counted::new(pages, Duration::ZERO);
+    let (doc, bus) = counted_engine(&pdf, tmp.path());
+    let page = json!({ "file": a_file(0), "page": 1 });
+    let paper = json!({ "file": a_file(0) });
+    let text = |v: &Value| v["text"].as_str().unwrap().to_string();
+    for _ in 0..2 {
+        let before: Value = call(&bus, "document.text", page.clone()).await.unwrap();
+        assert_eq!(text(&before).trim(), "");
+        let markers: Vec<CitationMarker> = call(&bus, "document.citation_markers", page.clone())
+            .await
+            .unwrap();
+        assert_eq!(markers.len(), 0);
+    }
+    doc.set_ocr(Arc::new(Recogniser));
+    call::<Preparation>(&bus, "document.prepare", paper.clone())
+        .await
+        .unwrap();
+    let after: Value = call(&bus, "document.text", page.clone()).await.unwrap();
+    assert!(text(&after).contains("Recognised words"), "{after}");
+    let whole: Value = call(&bus, "document.paper_text", paper).await.unwrap();
+    assert!(text(&whole["pages"][0]).contains("Recognised words"));
+    let markers: Vec<CitationMarker> = call(&bus, "document.citation_markers", page).await.unwrap();
+    assert_eq!(markers.len(), 1, "the marks come from the new text");
+}
+
+#[tokio::test]
+async fn what_is_kept_has_a_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let line = "a line of a long book that says very little with many many words in it\n";
+    let pdf = Counted::new(vec![line.repeat(75); 750], Duration::ZERO);
+    let (doc, bus) = counted_engine(&pdf, tmp.path());
+    let page = |n: u32| json!({ "file": a_file(0), "page": n });
+    let first: Value = call(&bus, "document.text", page(1)).await.unwrap();
+    for n in 2..=750 {
+        call::<Value>(&bus, "document.text", page(n)).await.unwrap();
+        let (kept, most) = doc.text_kept();
+        assert!(kept > 0 && kept <= most, "page {n}: {kept} of {most}");
+    }
+    assert_eq!(pdf.most(), (1, 750));
+    // What had to go is read again and is the same.
+    let again: Value = call(&bus, "document.text", page(1)).await.unwrap();
+    assert_eq!(first, again);
+    assert_eq!(pdf.most().0, 2);
 }

@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.10.0     Stability: experimental      Tier: T1
+Version: 0.11.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -61,6 +61,7 @@ The store is the truth; a PDF is an export. Annotations belong to a **paper** (`
 | Command | Input → Output | Permission |
 |---|---|---|
 | `document.annotations` | `{ paper, file }` → `AnnotationSet` (the first time a file is seen for the paper, the annotations already in it are imported; ids the paper has used before are never imported again) | create |
+| `document.annotations_of_papers` | `{ papers: [{ paper, file }] }` → `[AnnotationSet]`: what `document.annotations` gives, for many papers at once, in their order; a paper whose annotations cannot be read is left out. Cancellable | create |
 | `document.annotations_apply` | `{ paper, ops: [add { annotation } \| change { annotation } \| remove { id }] }` → `AnnotationSet` (one undoable edit; removing a note removes its replies) | create |
 | `document.annotations_undo` / `_redo` | `{ paper }` → `AnnotationSet` (undo: to the parent step; redo: to the child last left, else the newest) | create |
 | `document.annotations_history` | `{ paper }` → `AnnotationHistory { paper, head, redo?, steps: [HistoryStep { step, parent, at_ms, changes, action: added \| removed \| changed \| several, kind?, page?, id?, text }], marks: [{ step, name, at_ms }] }` (oldest first) | read |
@@ -70,7 +71,7 @@ The store is the truth; a PDF is an export. Annotations belong to a **paper** (`
 | `document.print_copy` | `{ paper, file, pages: [n], annotations }` → `BlobRef`: the chosen pages (none: all) as a PDF in the render cache, with the paper's annotations as they are now or with no marks at all (links and form fields stay). The paper's own file when nothing has to change. The paper, its annotations and `unsaved` stay as they are | read |
 
 `Annotation { id, page, kind, rect, quads, paths, line?, color "#rrggbb", opacity, width, font_size?, category?, body, text?, author?, parent?, resolved, created_ms, modified_ms, pristine }`; kinds `highlight | underline | strike_out | squiggly | note | free_text | ink | rectangle | ellipse | line | arrow`; categories `definition | method | result | question | to_check`.
-`AnnotationSet { paper, annotations, can_undo, can_redo, unsaved }` (`unsaved`: changes not yet written into the PDF).
+`AnnotationSet { paper, annotations, can_undo, can_redo, unsaved, revision }` (`unsaved`: changes not yet written into the PDF). Every change adds one to the paper's `revision` (counted since the engine started), and `document.annotations_changed { paper, changes, revision }` names it: who has a set of that revision or a later one has nothing to read.
 
 **History is a tree** (design `docs/design/history-2026-12-14.md`): every edit is a step whose parent is the step the paper was at; an edit made after going back starts a branch and nothing is discarded. Steps are kept with their inverse and are not trimmed. Databases from 0.6.0 and before become one line (the head: the last step not undone).
 
@@ -95,6 +96,9 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.contents` | `{ file }` → `Contents { sections (generated outline), figures, tables, equations }` | read |
 | `document.mentions` | `{ file, page }` → `[Mention { kind, text, word, numbers, quads, targets, target? }]` ("Fig. 3(b)", "Figs. 2B, 3 and 6B", "Figures 4–7", "Table S2", "Supplementary Fig. 1", "Eq. (5)", "Section 4.2", "Appendix B.2", "Theorem 1", "Algorithm 2", "Supplementary Data 3", "Table IV", and "Fig. 4-2" where the paper's captions number so; running heads and feet mention nothing). Every number is a `MentionTarget { number, panel?, object?, missing?, review? }`: `object` is the figure, table … it names; `missing` says `supplementary` (outside this PDF) or `not_in_paper` (a number past the paper's last one). `target` is the first object, kept for older callers | read |
 | `document.citation_markers` | `{ file, page }` → `[CitationMarker { text, quads, entries, style, confidence, review? }]`: `bracket` "[3–5, 9]", "Refs. 3–5"; `superscript` raised small numbers; `author_year` "(Smith et al., 2020a, b; EC, 2021)"; `narrative` "Smith et al. (2020)"; `link` the PDF's own link into the reference list where the text gave no marker. `confidence` is below 1 when two entries share the name and year; `review` is a correction made with the language model | read |
+| `document.links_checked` | `{ file }` → `[string]`: what of the links a model has looked at, also when it changed nothing; the words are the asker's own (kept in the project, the newest 5000 of a file) | read |
+| `document.add_links_checked` | `{ file, checked: [string] }` → `null` | create |
+| `document.paper_markers` | `{ file }` → `[PageCitations { page, markers }]`: `document.citation_markers` of every page at once; background work, cancellable | read |
 | `document.references` | `{ file }` → `[Reference { index, label, text, authors, year, year_suffix?, aliases, title, doi?, arxiv?, url?, page, rect }]`; the list stops at end matter (acknowledgements, author contributions, data availability …); `aliases` are other names an entry is cited by (an organisation's short name: "EC", "JRC") | read |
 | `document.furniture` | `{ file }` → `Furniture { lines: [FurnitureLine { rect, start, end, text }], images }`: running heads and feet, page numbers, side strips and print notes, left out of headings, references, objects and passages | read |
 | `document.link_overrides` | `{ file }` → `[LinkOverride { id, kind, page, text, rect, citation, before?, after?, model, why, made_ms }]`: corrections of citation markers and mentions made with the language model (`kind` changed, added or unsure) | read |
@@ -105,7 +109,7 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
 | `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv, kinds, notes, regression }` (numbers parsed; see *Tables* below) | read |
 | `document.ocr` | `{ file }` → `Ocred { file, pages, words }`: a **new** PDF = the original bytes + an incremental update with an invisible text layer on every scanned page (ADR-013); the original is never changed | create |
-| `document.models` | `{}` → `[ModelInfo { id, purpose, size, present, licence, bundled, group }]`; a model can have several files (`group`; the file whose id equals the group stands for the model) | read |
+| `document.models` | `{}` → `[ModelInfo { id, purpose, size, present, licence, bundled, group, problem? }]`; a model can have several files (`group`; the file whose id equals the group stands for the model); `problem` says why a present model cannot be used, known once a page needed it | read |
 
 Errors: `no_project_open` (writing corrections), `not_found`, `unreadable`, `bad_page`, `model_missing` (a model the command needs is not installed), `no_object` (nothing at that place, or no scanned page with text), `write_failed`.
 Events: `document.preparing { file, stage }` while a stage runs; `document.prepared { file }` when preparation ends.
@@ -114,7 +118,9 @@ Events: `document.preparing { file, stage }` while a stage runs; `document.prepa
 
 **Scanned pages.** Pages with almost no text of their own are recognised with PP-OCRv5 (ONNX Runtime, the same on every system, models shipped with the app). The recognised text is cached per page and returned by `document.text`, and used by search and every rule above, so a scanned paper works like any other. About 11 s per page on the minimum hardware, in the background, page in view first.
 
-**Models.** Pinned in `facade/src/models.rs` by folder, file, size and SHA-256. Hosts pass every folder to look in (bundled `models/` next to the executable first, then the user's data folder) to `Document::load_page_models`. The OCR models (13 MB) are bundled; the layout model (Egret-medium, 78 MB) is downloaded on request by the host, and without it objects come from text rules only.
+**Kept in memory.** A page's text, the analysis of a paper and the citation markers of its pages are worked out once and kept by the file's hash: those used last, up to 64 MB of page text and 64 MB of analyses (which share that text; the paper read last always stays). Recognised text takes the place of a scanned page's, and what was derived from it is made anew; a correction of reference fields finds the markers anew; corrections of links are put on at each answer.
+
+**Models.** Pinned in `facade/src/models.rs` by folder, file, size and SHA-256. Hosts pass every folder to look in (bundled `models/` next to the executable first, then the user's data folder) to `Document::use_page_models`, which loads nothing: each model is loaded once, when a page first needs it, and that page waits for it. A model that cannot be loaded is left out like one that is not there. `load_page_models` loads them all at once and says what failed (after a download). The OCR models (13 MB) are bundled; the layout model (Egret-medium, 78 MB) is downloaded on request by the host, and without it objects come from text rules only.
 
 **Labels** (review R7): labels keep the printed number in full — "Figure 2.3", "Table A.1", "Figure S2". A caption is a label followed by caption text ("Table 1.1 Comparison of …", "Figure 2: …"), never a sentence that starts with a label ("Table 1.1 provides …"). A "(Continued)" caption continues the earlier object of the same label and is not listed again.
 
@@ -174,6 +180,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.11.0 (2026-12-25): page models are loaded when a page first needs them, not at the start of the app; `ModelInfo.problem` (problem 14). `document.paper_markers`; page text, analyses and citation markers are kept by the file's hash up to a number of bytes, and two askers share one reading (problem 21). `document.links_checked` and `document.add_links_checked` (problem 16). `document.annotations_of_papers`; `AnnotationSet.revision`, also in `document.annotations_changed` (problem 26).
 - 0.10.0 (2026-12-24): `document.print_copy`, the PDF that is printed (design language §17.9).
 - 0.9.1 (2026-12-24): `document.references` reads each entry by the way its names are printed (`intel/entry.rs`), finds lists without a heading and labels such as "[Name et al., 2021]" and "(12)", and leaves running heads out of the list.
 - 0.9.0 (2026-12-22): `document.paper_text`; `document.search` knows the sections (its section filters did nothing before); corrections of links and reference fields moved from the result cache to `document.sqlite` (database version 3), writing them needs an open library or project; a scanned page is reported as scanned on every reading; objects and LaTeX are not served from before OCR or from a partly read formula; mentions of Roman and hyphenated numbers, none from running heads; the equations stage is `failed` when a formula could not be read.

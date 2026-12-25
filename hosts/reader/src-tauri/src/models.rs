@@ -163,7 +163,7 @@ pub fn remove_model(state: State<'_, AppState>, id: String) -> Result<(), String
         }
         let _ = std::fs::remove_dir(path.parent().unwrap_or(&state.models_dir));
     }
-    state.document.load_page_models(&state.model_dirs)?;
+    state.document.use_page_models(&state.model_dirs);
     Ok(())
 }
 

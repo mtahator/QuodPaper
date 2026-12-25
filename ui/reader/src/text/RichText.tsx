@@ -2,13 +2,14 @@
 // elements — never as HTML — with formulas, coloured code, copyable inline code, lists, tasks and
 // tables. Cites are drawn by the caller.
 
-import { Icon, IconButton, showToast, t } from "@quodpaper/kit";
+import { Icon, IconButton, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createMemo, createResource } from "solid-js";
 
 import { openExternal } from "../host";
 import { type Block, type Inline, toBlocks, uncited } from "./blocks";
 import { highlight, languageOf } from "./code";
 import { arrived, drawing } from "./math";
+import { copyText } from "./copy";
 
 export interface RichTextProps {
   text: string;
@@ -21,12 +22,6 @@ export interface RichTextProps {
   class?: string;
 }
 
-export function copyText(text: string): void {
-  void navigator.clipboard
-    .writeText(text)
-    .then(() => showToast(t("text.copied")))
-    .catch(() => {});
-}
 
 function Formula(p: { latex: string; display: boolean }): JSX.Element {
   const d = createMemo(() => {

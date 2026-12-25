@@ -350,6 +350,17 @@ impl Tables for StoreTables {
             .transpose()
     }
 
+    fn profile_made(&self, paper: PaperId) -> PortResult<Option<(u32, i64)>> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT version, made_ms FROM profile WHERE paper = ?1",
+                [paper.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    }
+
     fn put_profile_data(&self, p: &Profile) -> PortResult<()> {
         let json = serde_json::to_string(p).map_err(port)?;
         self.write(|tx| {

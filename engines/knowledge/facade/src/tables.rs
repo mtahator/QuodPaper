@@ -332,6 +332,7 @@ impl Knowledge {
                     page: o.rect.page,
                     text: caption,
                     lead: None,
+                    summary: false,
                 },
                 paper,
                 passage: None,
@@ -501,6 +502,7 @@ mod tests {
                     page: 1,
                     text: "Model Burgers Heat FNO 0.2 0.4".into(),
                     lead: Some("Table 1: Errors".into()),
+                    summary: false,
                 },
                 paper: "018f0000-0000-7000-8000-000000000000"
                     .parse()

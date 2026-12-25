@@ -58,9 +58,14 @@ pub fn need(m: &Found, context: u32) -> u64 {
 /// The models in the order they are tried: the user's, else the suggested one and smaller ones.
 pub fn order(chosen: &[String], models: &[Found]) -> Vec<Found> {
     let chat = || models.iter().filter(|m| m.kind == ModelKind::Chat);
+    let named = |id: &str| chat().find(|m| m.id == id);
+    let mut seen = HashSet::new();
     let own: Vec<Found> = chosen
         .iter()
-        .filter_map(|id| chat().find(|m| m.id == *id).cloned())
+        // A copy in another folder had an id of its own (`name@folder`) before copies were listed once.
+        .filter_map(|id| named(id).or_else(|| named(id.rsplit_once('@')?.0)))
+        .filter(|m| seen.insert(m.id.clone()))
+        .cloned()
         .collect();
     if !own.is_empty() {
         return own;
@@ -159,6 +164,9 @@ mod tests {
         let ids = |v: &[Found]| v.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
         let own = ["c".to_string(), "gone".into(), "a".into()];
         assert_eq!(ids(&order(&own, &all)), ["c", "a"]);
+        // A copy that is no longer listed by itself is the model it is a copy of.
+        let copy = ["c@old".to_string(), "c".into(), "gone@old".into()];
+        assert_eq!(ids(&order(&copy, &all)), ["c"]);
         // Without one: the suggested model, then smaller ones.
         assert_eq!(ids(&order(&[], &all)), ["a", "b", "c"]);
         assert_eq!(ids(&order(&["gone".into()], &all)), ["a", "b", "c"]);

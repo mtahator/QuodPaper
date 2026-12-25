@@ -10,8 +10,12 @@ use crate::check::wrong_numbers;
 use crate::split::sentences;
 use crate::tables::Fault;
 
-/// Most characters of evidence shown to the model.
+/// Most characters of evidence shown to a small model.
 pub const EVIDENCE_CHARS: usize = 6000;
+/// The same for one that reads [`READS_MUCH`] tokens or more.
+pub const EVIDENCE_MOST: usize = 24_000;
+/// Tokens a model reads at once from which it has room for more than the best passages.
+const READS_MUCH: usize = 16_000;
 
 /// Words and symbols of a question to look for exactly: what is in quotes, symbols (`C_p`, `α`,
 /// `x^2`), abbreviations (`NPV`, `LBM`), and words mixing letters and digits (`CO2`, `k-epsilon`).
@@ -65,6 +69,8 @@ pub struct Evidence {
     pub text: String,
     /// The caption and header of the table they are a later part of.
     pub lead: Option<String>,
+    /// A summary made from the paper, not words of it: it stands behind the passages.
+    pub summary: bool,
 }
 
 impl Evidence {
@@ -78,19 +84,34 @@ impl Evidence {
     }
 }
 
-/// The evidence as the model reads it, within [`EVIDENCE_CHARS`]: `[n] (title, p. 4) text`, and
+/// Characters of evidence for a model that reads this many tokens at once (0: not known). A small
+/// one gets [`EVIDENCE_CHARS`] at most, and never more characters than its tokens; one with much
+/// room gets up to [`EVIDENCE_MOST`], and has the rest for the question and the answer.
+#[must_use]
+pub fn room(context_tokens: u32) -> usize {
+    let tokens = usize::try_from(context_tokens).unwrap_or(usize::MAX);
+    match tokens {
+        0 => EVIDENCE_CHARS,
+        t if t < READS_MUCH => t.min(EVIDENCE_CHARS),
+        t => (t / 4 * 3).min(EVIDENCE_MOST),
+    }
+}
+
+/// The evidence as the model reads it, within `room` characters: `[n] (title, p. 4) text`, and
 /// the numbers that fitted. Only those may be cited: what was left out, the model never saw.
 ///
-/// When not all fit, those from number `named` on (tables the question names) come first, in up
-/// to half of the room; then the first pieces (what the tools gave, the best for the question),
-/// in up to two thirds of it; then those from `wanted` on (what the model asked for), and last
-/// the rest.
+/// Passages come before summaries, which have at most a third of the room, and more only where
+/// the passages leave it free. When not all passages fit, those from number `named` on (tables the
+/// question names) come first, in up to half of the room; then the first pieces (what the tools
+/// gave, the best for the question), in up to two thirds of it; then those from `wanted` on (what
+/// the model asked for), and last the rest.
 #[must_use]
 pub fn evidence_block(
     ev: &[Evidence],
     several_papers: bool,
     wanted: u32,
     named: u32,
+    room: usize,
 ) -> (String, Vec<u32>) {
     let line = |e: &Evidence| {
         if several_papers {
@@ -105,40 +126,39 @@ pub fn evidence_block(
             format!("[{}] (p. {}) {}\n", e.n, e.page, e.read())
         }
     };
-    let lines: Vec<(u32, String)> = ev.iter().map(|e| (e.n, line(e))).collect();
+    let lines: Vec<(u32, String, bool)> = ev.iter().map(|e| (e.n, line(e), e.summary)).collect();
     let mut used = 0;
     let mut shown: Vec<u32> = vec![];
-    // At most `share` for these, and all of them within the room.
-    let mut take = |from: &mut dyn Iterator<Item = &(u32, String)>, share: usize| {
-        let room = EVIDENCE_CHARS.min(used + share);
-        for (n, l) in from {
-            if !shown.contains(n) && used + l.len() <= room {
+    // At most `share` for these, and all of them within `most`.
+    let mut take = |which: &dyn Fn(u32, bool) -> bool, share: usize, most: usize| {
+        let room = most.min(used + share);
+        for (n, l, summary) in &lines {
+            if which(*n, *summary) && !shown.contains(n) && used + l.len() <= room {
                 used += l.len();
                 shown.push(*n);
             }
         }
     };
+    let length = |which: &dyn Fn(u32, bool) -> bool| -> usize {
+        let of = lines.iter().filter(|(n, _, summary)| which(*n, *summary));
+        of.map(|(_, l, _)| l.len()).sum()
+    };
+    // Room is kept only for the summaries there are.
+    let passages = room - length(&|_, summary| summary).min(room / 3);
+    take(&|n, summary| !summary && n >= named, passages / 2, passages);
+    // The same for what was asked for: with nothing asked, the first have it all.
+    let asked = length(&|n, summary| !summary && (wanted..named).contains(&n));
     take(
-        &mut lines.iter().filter(|(n, _)| *n >= named),
-        EVIDENCE_CHARS / 2,
+        &|n, summary| !summary && n < wanted,
+        passages - asked.min(passages / 3),
+        passages,
     );
-    // Room is kept only for what was asked for: with nothing asked, the first have it all.
-    let asked: usize = lines
-        .iter()
-        .filter(|(n, _)| (wanted..named).contains(n))
-        .map(|(_, l)| l.len())
-        .sum();
-    take(
-        &mut lines.iter().filter(|(n, _)| *n < wanted),
-        EVIDENCE_CHARS - asked.min(EVIDENCE_CHARS / 3),
-    );
-    take(
-        &mut lines.iter().filter(|(n, _)| *n >= wanted),
-        EVIDENCE_CHARS,
-    );
-    take(&mut lines.iter(), EVIDENCE_CHARS);
-    let kept = lines.iter().filter(|(n, _)| shown.contains(n));
-    let text = kept.map(|(_, l)| l.as_str()).collect();
+    take(&|n, summary| !summary && n >= wanted, passages, passages);
+    take(&|_, summary| !summary, passages, passages);
+    take(&|_, summary| summary, room / 3, room);
+    take(&|_, _| true, room, room);
+    let kept = lines.iter().filter(|(n, _, _)| shown.contains(n));
+    let text = kept.map(|(_, l, _)| l.as_str()).collect();
     shown.sort_unstable();
     (text, shown)
 }
@@ -542,6 +562,176 @@ fn worked_out(n: &str, sentence: &str, given: &[f64]) -> bool {
     })
 }
 
+/// Words for what an answer stands on.
+const GIVEN: [&str; 10] = [
+    "passage", "text", "summary", "summarie", "evidence", "excerpt", "source", "document",
+    "context", "data",
+];
+/// The same for the work itself: "the paper does not include taxes" may tell of its model.
+const WORK: [&str; 3] = ["paper", "article", "study"];
+
+/// Whether a sentence only says that what was given to read does not tell: "The provided passages do not
+/// state how many runs were made", "There is no information on this in the text", "The learning rate is not
+/// specified in the passages".
+fn only_lacks(sentence: &str) -> bool {
+    let s = sentence.trim_start_matches(['-', '*', '•', ' ']);
+    // "Based on the provided passages, the paper does not state …"
+    let s = match s.split_once(", ") {
+        Some((first, rest))
+            if [
+                "based on",
+                "according to",
+                "from the",
+                "in the",
+                "unfortunately",
+                "however",
+            ]
+            .iter()
+            .any(|w| first.starts_with(w)) =>
+        {
+            rest
+        }
+        _ => s,
+    };
+    // With a "but" it says something too.
+    let adds = [
+        " but ",
+        "; ",
+        " however",
+        " although ",
+        " though ",
+        " only ",
+        " while ",
+        " whereas ",
+        " except ",
+        " instead",
+    ];
+    if adds.iter().any(|w| s.contains(w)) {
+        return false;
+    }
+    let s = s.replace("n't ", " not ").replace("n’t ", " not ");
+    let words: Vec<&str> = s
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if no_information(&s) || s.starts_with("there is no mention of") {
+        return true;
+    }
+    // "The learning rate is not specified in the provided passages."
+    let lacking = [" is not ", " are not ", " was not ", " were not "];
+    if lacking.iter().any(|not| {
+        s.split_once(not).is_some_and(|(before, after)| {
+            let named = after.split(|c: char| !c.is_alphanumeric());
+            !answers_first(before)
+                && is_left_out(after)
+                && named.into_iter().any(|w| is(w, &GIVEN) || is(w, &WORK))
+        })
+    }) {
+        return true;
+    }
+    does_not_state(&words)
+}
+
+/// Whether a word is one of these, or its plural.
+fn is(w: &str, of: &[&str]) -> bool {
+    of.contains(&w.strip_suffix('s').unwrap_or(w)) || of.contains(&w)
+}
+
+/// "No information" as the papers' silence: "there is no information on this", "the text gives no
+/// information about it". "No information loss" and "the model has no information about the test
+/// set" tell of the work.
+fn no_information(s: &str) -> bool {
+    s.match_indices("no information").any(|(at, w)| {
+        let before = s[..at].rsplit(['.', '\n']).next().unwrap_or_default();
+        let before = before.trim_matches(|c: char| c.is_whitespace() || "-*•".contains(c));
+        let mut named = before.split(|c: char| !c.is_alphanumeric());
+        let papers = before.is_empty()
+            || ["there is", "there's", "there was"]
+                .iter()
+                .any(|w| before.ends_with(w))
+            || named.any(|w| is(w, &GIVEN) || is(w, &WORK));
+        let after = s[at + w.len()..].split('.').next().unwrap_or_default();
+        let mut words = after
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty());
+        papers
+            && match words.next() {
+                None => true,
+                Some("in" | "within") => words.any(|w| is(w, &GIVEN) || is(w, &WORK)),
+                Some("is" | "was") => words
+                    .next()
+                    .is_some_and(|w| TOLD.contains(&w) || w == "available"),
+                Some(w) => {
+                    let on = ["about", "on", "regarding", "concerning", "as", "available"];
+                    on.contains(&w) || TOLD.contains(&w)
+                }
+            }
+    })
+}
+
+/// "The provided passages do not (explicitly) state …": what was given to read is the subject, and
+/// it does not tell. "The data do not contain missing values" and "the text does not identify
+/// speakers" tell of the work's own data and text.
+fn does_not_state(words: &[&str]) -> bool {
+    let Some(not) = words.iter().position(|w| *w == "not") else {
+        return false;
+    };
+    if !(2..=7).contains(&not) || !["do", "does", "did"].contains(&words[not - 1]) {
+        return false;
+    }
+    let subject = &words[..not - 1];
+    let around = [
+        "the",
+        "these",
+        "this",
+        "any",
+        "of",
+        "provided",
+        "given",
+        "numbered",
+        "available",
+        "supplied",
+        "cited",
+        "above",
+        "in",
+        "and",
+        "from",
+    ];
+    let source = |w: &&str| is(w, &GIVEN) || is(w, &WORK);
+    if !subject.iter().any(source) || !subject.iter().all(|w| source(w) || around.contains(w)) {
+        return false;
+    }
+    // Only what was shown to the model has these names; "data" and "text" may be the work's own.
+    let shown = subject
+        .iter()
+        .any(|w| is(w, &["passage", "excerpt", "evidence"]))
+        || (subject.iter().any(|w| ["provided", "supplied"].contains(w))
+            && !subject.contains(&"data"));
+    let mut rest = words[not + 1..].iter().skip_while(|w| w.ends_with("ly"));
+    let verb = rest.next().copied().unwrap_or_default();
+    let object: Vec<&str> = rest.take(4).copied().collect();
+    let tells = [
+        "state", "specify", "say", "mention", "report", "indicate", "disclose", "detail", "answer",
+    ];
+    // What the work itself leaves out may be what was asked: "the paper does not discuss costs".
+    let treats = [
+        "address", "explain", "describe", "discuss", "identify", "list",
+    ];
+    let holds = ["provide", "give", "contain", "include", "offer"];
+    let says = [
+        "information",
+        "detail",
+        "details",
+        "answer",
+        "explanation",
+        "mention",
+    ];
+    tells.contains(&verb)
+        || (shown && (treats.contains(&verb) || holds.contains(&verb)))
+        || (holds.contains(&verb) && object.iter().any(|w| says.contains(w)))
+}
+
 /// Whether an answer is a refusal: it says the papers do not answer, and says little else. An
 /// answer that tells what the paper does say and then "it does not say how…" is kept.
 #[must_use]
@@ -558,15 +748,36 @@ pub fn refuses(answer: &str) -> bool {
     {
         return true;
     }
+    // Every sentence says so: in whatever words, it answers nothing.
+    // Split as it was written: a capital letter begins a sentence.
+    let said: Vec<String> = sentences(without_cites(answer).trim())
+        .iter()
+        .map(|s| s.to_lowercase())
+        .collect();
+    if said.first().is_some_and(|s| only_lacks(s))
+        && said.iter().skip(1).all(|s| {
+            let so = [
+                "therefore",
+                "thus",
+                "so ",
+                "hence",
+                "as such",
+                "consequently",
+            ];
+            only_lacks(s) || (so.iter().any(|w| s.starts_with(w)) && s.contains(" not "))
+        })
+    {
+        return true;
+    }
     let says_not = [
         "does not say",
         "do not say",
         "does not mention",
         "not found in the paper",
-        "no information",
     ]
     .iter()
-    .any(|k| a.contains(k));
+    .any(|k| a.contains(k))
+        || no_information(&a);
     let opening = [
         "the paper does not",
         "the papers do not",
@@ -762,6 +973,10 @@ mod tests {
             page: 1,
             text: "x".repeat(len),
             lead: None,
+            summary: false,
+        };
+        let evidence_block = |ev: &[Evidence], several, wanted, named| {
+            evidence_block(ev, several, wanted, named, EVIDENCE_CHARS)
         };
         let first: Vec<Evidence> = (1..=8).map(|n| piece(n, 1000)).collect();
         let (text, shown) = evidence_block(&first, false, 9, u32::MAX);
@@ -793,6 +1008,90 @@ mod tests {
         // A long one does not hide the shorter ones after it.
         let (_, shown) = evidence_block(&[piece(1, 7000), piece(2, 10)], false, 9, u32::MAX);
         assert_eq!(shown, [2]);
+    }
+
+    #[test]
+    fn the_room_goes_by_the_model() {
+        assert_eq!(room(0), EVIDENCE_CHARS, "not known");
+        assert_eq!(room(4_000), 4_000);
+        assert_eq!(
+            room(8_192),
+            EVIDENCE_CHARS,
+            "a local model reads what it read before"
+        );
+        assert_eq!(room(16_000), 12_000);
+        assert_eq!(room(128_000), EVIDENCE_MOST);
+        // Never over the context, also when a token is one character.
+        let mut last = 0;
+        for tokens in (1_000..200_000).step_by(500) {
+            let r = room(tokens);
+            assert!(
+                r <= usize::try_from(tokens).unwrap() && r >= last,
+                "{tokens}: {r}"
+            );
+            last = r;
+        }
+    }
+
+    #[test]
+    fn passages_stand_before_summaries() {
+        let piece = |n: u32, len: usize, summary: bool| Evidence {
+            n,
+            paper_title: String::new(),
+            page: 1,
+            text: "x".repeat(len),
+            lead: None,
+            summary,
+        };
+        // Much summary: at most a third, and the passages get the rest.
+        let mut ev: Vec<_> = (1..=5).map(|n| piece(n, 700, false)).collect();
+        ev.extend((6..=12).map(|n| piece(n, 900, true)));
+        let (_, shown) = evidence_block(&ev, false, 99, u32::MAX, 6000);
+        assert_eq!(shown, [1, 2, 3, 4, 5, 6, 7]);
+        // Few passages: the summaries have what is free.
+        let (_, shown) = evidence_block(&ev[4..], false, 99, u32::MAX, 6000);
+        assert_eq!(shown, [5, 6, 7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn a_refusal_is_never_supported() {
+        for a in [
+            "The provided passages do not state how many runs were made [1, 2].",
+            "The provided passages do not specify the learning rate.",
+            "The passages don't explicitly mention a limit [3]. Therefore, it cannot be said and is not known.",
+            "Based on the provided passages, the paper does not report the number of GPUs that were used for the training of the larger one of both networks [1].",
+            "The summaries and passages do not provide any information on the funding of this work.",
+            "The paper does not provide details on how the test cases were chosen [2].",
+            "There is no information about the cost of the experiments in the given text, neither for the first nor for the second set-up.",
+            "The learning rate is not specified in the provided passages [1].",
+            "The provided text does not include the learning rate [1].",
+            "The passages do not identify the authors of the data.",
+            "The data do not contain information on the cost [1].",
+            "The paper gives no information on the cost [1].",
+            "No information is given about the cost.",
+        ] {
+            assert!(refuses(a), "{a}");
+        }
+        for a in [
+            "The authors do not state a limit, but use 5 [1].",
+            "The passages do not state a limit, but the authors use 5 [1].",
+            "The provided passages do not state a number. The runs were repeated until the error fell below 0.01 [2].",
+            "The paper does not include taxes in its model of the plant, which it names as a limit [1].",
+            "The method does not provide details of the flow near the wall, as the mesh is coarse there [1].",
+            "The boundary values are not specified in advance [1].",
+            "It uses the Adam optimizer with a rate of 0.001 [1].",
+            // The data, the text and the context of the work itself.
+            "The data do not contain missing values [1].",
+            "The data do not include patients under 18 years [2].",
+            "The source text does not include punctuation, which was removed [1].",
+            "The text does not identify speakers [1].",
+            "The context does not contain future frames, so that the model is causal [3].",
+            "There is no information loss in the encoder [1].",
+            "No information is lost in the encoder [1].",
+            "The model has no information about the test set [1].",
+        ] {
+            assert!(!refuses(a), "{a}");
+        }
     }
 
     #[test]

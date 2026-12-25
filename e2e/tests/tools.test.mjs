@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { judgePerf } from "../lib/budgets.mjs";
+import { judgePerf, judgeSpeed, middle } from "../lib/budgets.mjs";
+import { standInModel } from "../lib/model.mjs";
+import { densePdf, madeUpPdf } from "../lib/papers.mjs";
 
 const e2e = resolve(import.meta.dirname, "..");
 const sources = () =>
@@ -44,13 +46,14 @@ test("a_newline_is_looked_for_as_a_newline", () => {
 });
 
 test("a_measurement_that_failed_is_over_budget", () => {
-  const good = { pages: 31, scroll_steps: 40, first_page_ms: 200, longest_task_ms: 60, canvas_mb: 40, js_heap_mb: 60, drawn_by: "pdfium" };
-  const all = (v) => [v.measured, v.first_page, v.long_tasks, v.memory];
-  assert.deepEqual(all(judgePerf(good)), [true, true, true, true]);
+  const good = { pages: 31, scroll_steps: 40, first_page_ms: 200, longest_task_ms: 60, canvas_mb: 40, js_heap_mb: 60, flick_over_50ms_pct: 1, drawn_by: "pdfium" };
+  const all = (v) => [v.measured, v.first_page, v.long_tasks, v.frames, v.memory];
+  assert.deepEqual(all(judgePerf(good)), [true, true, true, true, true]);
   for (const broken of [undefined, { error: "x" }, { ...good, js_heap_mb: null }, { ...good, longest_task_ms: null }, { ...good, first_page_ms: null }, { ...good, scroll_steps: 0 }, { ...good, drawn_by: "nothing" }]) {
-    assert.deepEqual(all(judgePerf(broken)), [false, false, false, false], JSON.stringify(broken));
+    assert.deepEqual(all(judgePerf(broken)), [false, false, false, false, false], JSON.stringify(broken));
   }
   assert.equal(judgePerf({ ...good, longest_task_ms: 101 }).long_tasks, false);
+  assert.equal(judgePerf({ ...good, flick_over_50ms_pct: 21 }).frames, false);
   assert.equal(judgePerf({ ...good, first_page_ms: 1200 }).first_page, false);
   assert.equal(judgePerf({ ...good, js_heap_mb: 120 }).memory, false);
   assert.equal(judgePerf({ ...good, pages: 286, js_heap_mb: 400 }).memory, true, "the budget is for about 30 pages");
@@ -87,4 +90,33 @@ console.log(JSON.stringify(answer()));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test("a_step_that_was_not_measured_is_too_slow", () => {
+  assert.equal(middle([300, 100, 200]), 200);
+  assert.equal(middle([100, null, 200]), null);
+  assert.equal(judgeSpeed("library_clicks", 60), true);
+  for (const ms of [null, undefined, NaN, 5000]) assert.equal(judgeSpeed("library_clicks", ms), false, String(ms));
+  assert.equal(judgeSpeed("a step nobody has a budget for", 1), false);
+});
+
+test("the_stand_in_model_uses_up_its_room_with_thinking", async () => {
+  const model = await standInModel({ thinks: 200, answer: () => "The error is small [1]." });
+  const ask = async (max_tokens) => {
+    const r = await fetch(`${model.address}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "q" }], max_tokens }) });
+    const events = (await r.text()).split("\n\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+    return { text: events.map((e) => e.choices[0].delta.content ?? "").join(""), end: events.at(-1).choices[0].finish_reason };
+  };
+  try {
+    assert.deepEqual(await ask(80), { text: "", end: "length" });
+    assert.deepEqual(await ask(2000), { text: "The error is small [1].", end: "stop" });
+    assert.equal(model.asked.length, 2);
+  } finally {
+    model.close();
+  }
+});
+
+test("a_made_up_paper_is_the_same_every_time", () => {
+  assert.ok(madeUpPdf(3).equals(madeUpPdf(3)));
+  assert.ok(!madeUpPdf(3).equals(madeUpPdf(4)));
 });

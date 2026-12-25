@@ -18,12 +18,13 @@ export {
   Swatches,
   ToastHost,
   closeMenu,
+  dialogKeys,
   openMenu,
   hideToast,
   showToast,
 } from "./components";
 export type { ButtonProps, CardProps, IconButtonProps, IconProps, MenuItem, PanelTab, RunState, SegmentedProps } from "./components";
-export { copyPictureLater, copyTextLater } from "./clipboard";
+export { copyPictureLater, copyTextLater, writeRich, writeText } from "./clipboard";
 export { ICONS } from "./icons";
 export type { IconName } from "./icons";
 export { t } from "./i18n";
@@ -47,3 +48,4 @@ export { PAPERS, THEMES, THEME_PAPER, applyTheme, paper, paperChoice, setPaper, 
 export type { Paper, PaperChoice, Theme } from "./theme";
 export { installTooltips } from "./tooltip";
 export { Gallery } from "./Gallery";
+export { dialogOpen } from "./dialogs";

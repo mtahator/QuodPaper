@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.16.0      Stability: experimental      Tier: T1
+Version: 0.18.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -25,7 +25,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `workspace.notes_history` | `{ paper }` → `[NotesVersion { version, saved_ms, chars, preview, changed }]`, newest first (`preview` the start of the text with its lines, `changed` the first line not in the version before) (one entry per minute of editing, at most 200) | read |
 | `workspace.notes_version` | `{ paper, version }` → `PaperNotes` (the text of one earlier version, `modified_ms` when it was saved; `not_found` when it is no longer kept) | read |
 | `workspace.restore_notes` | `{ paper, version }` → `PaperNotes` (the old text as a new version) | create |
-| `workspace.set_paper_metadata` | `{ id, title?, authors?, doi?, pages?, source }` → `Paper` (also used to rename: `title`, `source: "user"`) | create |
+| `workspace.set_paper_metadata` | `{ id, title?, authors?, doi?, pages?, year?, venue?, source, looked_up? }` → `Paper` (`looked_up`: what scholarly sources said, kept as `Paper.looked_up_ms`; what a person typed or Zotero gave then stays, and only what is missing is filled in; also used to rename: `title`, `source: "user"`; an empty `title` takes it away and an empty `source` is "not known", for undo; signs broken on their way, `â€™` and `&amp;`, are put right, except with `source: "user"`: what a person types is kept as typed) | create |
 | `workspace.remove_paper` | `{ id }` → `null`: the paper leaves the library at once (lists and counts no longer show it); it can be brought back with `restore_paper`, or by adding its file again, until the library is next opened by a program while no other program has it open; then removed papers, their managed copies and their attachment rows are deleted for good | create (undoable) |
 | `workspace.restore_paper` | `{ id }` → `Paper`: undo of `remove_paper` | create |
 | `workspace.save_digest` | `{ paper, data }` → `null`: kept as `digests/<paper id>.json` in the library folder, next to the managed copy (at most 4 MB; made and read by the Knowledge engine; goes when the paper is purged) | create |
@@ -33,6 +33,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `workspace.save_figures` | `{ paper, data }` → `null`: what was seen in the paper's figures, kept as `figures/<paper id>.json` (as `save_digest`; made and read by the Understanding engine) | create |
 | `workspace.get_figures` | `{ papers? }` → `[PaperDigest { paper, data }]` | read |
 | `workspace.save_outline` / `get_outlines` | as `save_digest` / `get_digests`, kept as `outlines/<paper id>.json` (the AI outline and the file hash it was made from; written by the Knowledge engine) | create / read |
+| `workspace.save_matrix` / `get_matrices` | as `save_digest` / `get_digests`, kept as `matrices/<paper id>.json` (the paper's cells of the matrix, with what each was made from; written by the Knowledge engine) | create / read |
 | `workspace.save_meanings` / `get_meanings` | as `save_digest` / `get_digests`, kept as `meanings/<paper id>.json` (what a person said the paper's abbreviations stand for; written by the Knowledge engine) | create / read |
 | `workspace.save_references` / `get_references` | as `save_digest` / `get_digests`, kept as `references/<paper id>.json` (what is known of the paper's reference list; written by the Knowledge engine) | create / read |
 | `workspace.save_chat` | `{ id, papers, data }` → `null`: a chat with papers, kept as `chats/<id>.json` (`id`: letters, digits and `-`; at most 4 MB; `papers` its scope; stays when a paper is purged) | create |
@@ -107,6 +108,7 @@ Error kinds: `no_project_open`, `not_found`, `unsupported_file`, `folder_in_use`
 
 ## Events (hub)
 - `workspace.opened` (`ProjectInfo`), `workspace.paper_added` (`Paper`), `workspace.paper_changed` (`Paper`), `workspace.notes_changed` (`{ paper, version }`), `workspace.attachments_changed` (`{ paper }`).
+- `workspace.folders_changed` (`{ collections, papers }`): folders made, renamed, moved, deleted or kept offline, and the papers that are in other folders than before. A listener renews these and nothing else.
 
 The same facts are appended to the project's event log; opening a project also makes its log the bus's provenance log.
 
@@ -125,6 +127,8 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.18.0 (2026-12-25): `Paper.year`, `venue` and `looked_up_ms` (migration 11), and `set_paper_metadata` with `year`, `venue` and `looked_up`: a citation needs them, and what a person typed is never overwritten by a source. In `set_paper_metadata` an empty `title` takes the title away and an empty `source` means "not known" (both were kept as empty text before).
+- 0.17.0 (2026-12-25): event `workspace.folders_changed`, so that a list of the library is renewed only by what changed; `save_matrix` / `get_matrices`, the cells of the matrix kept with their paper.
 - 0.16.0 (2026-12-23): `save_meanings` / `get_meanings` — what a person said a paper's abbreviations stand for, kept with it in `meanings/`.
 - 0.15.0 (2026-12-22): `Provenance.chat`, the chat a question or an answer belongs to; adding the file of a removed paper (`add_file`, `attach`, `zotero_import`, `add_to_project`) brings it back; deleting removed papers no longer fails when one has attachments, and waits while another program has the library open; restoring one or several papers both records and publishes `workspace.paper_added`; `ProjectInfo.papers` and `list_tags` leave removed papers out; `air_gap` also knows the earlier versions of a paper's file.
 - 0.14.0 (2026-12-14): `save_outline` / `get_outlines` — the AI outline kept with its paper in `outlines/`.

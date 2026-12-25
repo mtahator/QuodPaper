@@ -33,6 +33,86 @@ fn kind(e: CommandError) -> String {
     }
 }
 
+/// A paper whose details a scholarly source gave: whole in every style, and what a paper without
+/// them lacks is said.
+#[tokio::test]
+async fn all_styles_have_authors_and_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let bus = Arc::new(Bus::new(
+        Arc::new(FakeClock::at(1_000_000)),
+        Arc::new(SeqIds::default()),
+    ));
+    let ws = Workspace::new(Arc::new(FakeDirs(dir.path().join("app"))));
+    ws.register(&bus).unwrap();
+    Publishing::new().register(&bus).unwrap();
+    let _: Value = call(&bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    let f = dir.path().join("a.pdf");
+    std::fs::write(&f, "%PDF-1.4 a").unwrap();
+    let a: Added = call(&bus, "workspace.add_file", json!({ "path": f }))
+        .await
+        .unwrap();
+    let set = async |more: Value| {
+        let mut i = json!({ "id": a.paper.id, "source": "scholar" });
+        i.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let _: Paper = call(&bus, "workspace.set_paper_metadata", i).await.unwrap();
+    };
+    let cite = async |style: &str| {
+        let i = json!({ "sources": [{ "paper": a.paper.id }], "style": style });
+        let c: Cited = call(&bus, "publishing.cite", i).await.unwrap();
+        c.entries.into_iter().next().unwrap()
+    };
+    set(json!({ "title": "Attention Is All You Need" })).await;
+    let bare = cite("apa").await;
+    assert_eq!(
+        json!(bare.missing),
+        json!(["authors", "year", "container"]),
+        "{}",
+        bare.text
+    );
+
+    let authors = [
+        "Ashish Vaswani",
+        "Noam Shazeer",
+        "Niki Parmar",
+        "Jakob Uszkoreit",
+        "Llion Jones",
+        "Aidan N. Gomez",
+        "Lukasz Kaiser",
+        "Illia Polosukhin",
+    ];
+    set(json!({ "authors": authors, "year": 2017, "venue": "arXiv", "doi": "10.48550/arxiv.1706.03762", "looked_up": true }))
+        .await;
+    for style in [
+        "apa",
+        "ieee",
+        "chicago",
+        "acs",
+        "vancouver",
+        "harvard",
+        "mla",
+    ] {
+        let e = cite(style).await;
+        assert!(e.missing.is_empty(), "{style}: {:?}", e.missing);
+        for has in ["Vaswani", "2017", "arXiv"] {
+            assert!(e.text.contains(has), "{style}: {}", e.text);
+        }
+        assert!(!e.text.contains("n.d."), "{style}: {}", e.text);
+    }
+    let x: Exported = call(
+        &bus,
+        "publishing.export",
+        json!({ "sources": [{ "paper": a.paper.id }], "format": "bibtex" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(x.text.matches(" and ").count(), 7, "{}", x.text);
+    assert!(x.text.contains("2017") && x.text.contains("Polosukhin"));
+}
+
 #[tokio::test]
 async fn a_library_paper_and_a_reference_are_cited_and_exported() {
     let dir = tempfile::tempdir().unwrap();

@@ -55,6 +55,8 @@ jobs:
             target/release/bundle/nsis/*.exe
             target/tools/*.zip
           if-no-files-found: error
+          # The release itself keeps the files.
+          retention-days: 3
 
   linux:
     name: linux packages
@@ -91,6 +93,8 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/tools/*.tar.gz
           if-no-files-found: error
+          # The release itself keeps the files.
+          retention-days: 3
 
   macos:
     name: macos package
@@ -121,6 +125,8 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/tools/*.tar.gz
           if-no-files-found: error
+          # The release itself keeps the files.
+          retention-days: 3
 
   publish:
     name: publish pre-release

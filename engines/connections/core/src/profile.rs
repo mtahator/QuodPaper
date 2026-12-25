@@ -1,7 +1,7 @@
 //! A paper's profile (design §16.2, E3): paragraphs, equations, method mentions, terms and
 //! sources, from what the facade gathered ([`PaperText`]). Pure: vectors are added by the facade.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ep_connections_contract::PaperId;
 use ep_connections_contract::profile::{
@@ -17,6 +17,8 @@ use crate::signature::{self, Family};
 #[derive(Debug, Default, Clone)]
 pub struct KnownNames {
     keys: HashMap<String, String>,
+    /// The first words of each key, one or more but not all of them.
+    begins: HashSet<String>,
     longest: usize,
 }
 
@@ -41,7 +43,45 @@ impl KnownNames {
             return;
         }
         self.longest = self.longest.max(n);
-        self.keys.entry(kk).or_insert_with(|| name.to_owned());
+        if self.keys.contains_key(&kk) {
+            return;
+        }
+        for (at, _) in kk.match_indices(' ') {
+            self.begins.insert(kk[..at].to_owned());
+        }
+        self.keys.insert(kk, name.to_owned());
+    }
+
+    /// Add names another holds and this one does not.
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.longest = self.longest.max(other.longest);
+        self.begins.extend(other.begins);
+        for (k, name) in other.keys {
+            self.keys.entry(k).or_insert(name);
+        }
+    }
+
+    /// The longest name that begins with token `i` of a sentence: its number of tokens and its key.
+    fn longest_at(&self, sentence: &str, toks: &[Token<'_>], i: usize) -> Option<(usize, String)> {
+        let mut read = names::Reader::default();
+        let mut from = toks[i].start;
+        let mut hit = None;
+        for (n, t) in toks[i..].iter().take(self.longest).enumerate() {
+            // A token never ends with an apostrophe, so the text can be cut here.
+            read.read(&sentence[from..t.end]);
+            from = t.end;
+            let k = read.key();
+            // No name begins with these words: none is found by reading on.
+            if k.rsplit_once(' ')
+                .is_some_and(|(begin, _)| !self.begins.contains(begin))
+            {
+                break;
+            }
+            if self.keys.contains_key(&k) {
+                hit = Some((n + 1, k));
+            }
+        }
+        hit
     }
 
     /// How many names.
@@ -748,17 +788,8 @@ fn known_mentions(sentence: &str, toks: &[Token<'_>], known: &KnownNames, out: &
     }
     let mut i = 0;
     while i < toks.len() {
-        let mut hit = None;
-        for n in (1..=known.longest.min(toks.len() - i)).rev() {
-            let span = &sentence[toks[i].start..toks[i + n - 1].end];
-            let k = key(span);
-            if known.get(&k).is_some() {
-                hit = Some((n, span, k));
-                break;
-            }
-        }
-        match hit {
-            Some((n, _, k)) => {
+        match known.longest_at(sentence, toks, i) {
+            Some((n, k)) => {
                 // A leading word the key drops ("the") is not part of the name.
                 let last = i + n - 1;
                 let mut first = i;

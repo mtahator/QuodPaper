@@ -261,12 +261,39 @@
   },
   "output": {
     "$defs": {
+      "Detail": {
+        "description": "A detail of a citation.",
+        "oneOf": [
+          {
+            "const": "authors",
+            "description": "Who wrote it.",
+            "type": "string"
+          },
+          {
+            "const": "year",
+            "description": "When it came out.",
+            "type": "string"
+          },
+          {
+            "const": "container",
+            "description": "The journal, proceedings or book it is in.",
+            "type": "string"
+          }
+        ]
+      },
       "Entry": {
         "description": "One formatted entry.",
         "properties": {
           "html": {
             "description": "The same with `<i>` and `<b>`, everything else escaped.",
             "type": "string"
+          },
+          "missing": {
+            "description": "Details a reader needs that are not known, in this order.",
+            "items": {
+              "$ref": "#/$defs/Detail"
+            },
+            "type": "array"
           },
           "text": {
             "description": "Plain text.",

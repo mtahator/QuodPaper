@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub use ep_types::PaperId;
 
 /// Contract version; experimental until a second host uses it.
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 /// Command names.
 pub mod commands {
@@ -167,6 +167,21 @@ pub struct Entry {
     pub text: String,
     /// The same with `<i>` and `<b>`, everything else escaped.
     pub html: String,
+    /// Details a reader needs that are not known, in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Detail>,
+}
+
+/// A detail of a citation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    /// Who wrote it.
+    Authors,
+    /// When it came out.
+    Year,
+    /// The journal, proceedings or book it is in.
+    Container,
 }
 
 /// Output of `publishing.cite`: the entries in the style's order.

@@ -1,5 +1,7 @@
 //! E3: a paper's text from the other engines (design §16.1–16.2), its profile and vectors.
 
+use std::collections::HashMap;
+
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::PaperId;
 use ep_connections_contract::profile::{
@@ -7,9 +9,9 @@ use ep_connections_contract::profile::{
     TextReference,
 };
 use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
-use ep_document_contract::{CitationMarker, Contents, Equation};
+use ep_document_contract::{Contents, Equation, PageCitations};
 use ep_inference_contract::{Embedded, Embedder};
-use ep_knowledge_contract::{Meaning, Passage, ReferenceEntry};
+use ep_knowledge_contract::{Meaning, Passage, PassageVectors, ReferenceEntry};
 use ep_text::meanings::long_key;
 use ep_workspace_contract::Paper;
 use serde_json::json;
@@ -92,6 +94,17 @@ fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
     lines
 }
 
+/// A vector at unit length: kept in few bits, it may be a little off.
+fn unit(mut v: Vec<f32>) -> Vec<f32> {
+    let long = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if long > 0.0 {
+        for x in &mut v {
+            *x /= long;
+        }
+    }
+    v
+}
+
 /// A paragraph cut for embedding.
 fn cut(text: &str) -> String {
     cut_to(text, EMBED_TOKENS)
@@ -136,17 +149,49 @@ impl Connections {
         Ok(model.map(|m| (m, out)))
     }
 
-    /// Vectors of a paper's paragraphs (design §20.5): a batch the model refuses is tried again
-    /// text by text, then cut to half; a text it still refuses gets an empty vector, so one long
-    /// paragraph never leaves the paper without vectors. `None` without a model.
+    /// The vectors Knowledge has of a paper's passages and that `embedder` made, by the very text
+    /// each was made of; none is made for this.
+    async fn vectors_there(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        embedder: Option<&str>,
+    ) -> HashMap<String, Vec<f32>> {
+        let there: PassageVectors = self
+            .call(cx, "knowledge.passage_vectors", json!({ "paper": paper }))
+            .await
+            .unwrap_or_default();
+        if !matches!((&there.model, embedder), (Some(a), Some(b)) if same_embedder(a, b)) {
+            return HashMap::new();
+        }
+        there
+            .vectors
+            .into_iter()
+            .map(|x| (x.text, unit(x.vector)))
+            .collect()
+    }
+
+    /// Vectors of a paper's paragraphs (design §20.5), those that are `there` taken: a batch the
+    /// model refuses is tried again text by text, then cut to half; a text it still refuses gets
+    /// an empty vector, so one long paragraph never leaves the paper without vectors. `None`
+    /// without a model.
     async fn embed_paragraphs(
         &self,
         cx: &Cx,
         texts: &[String],
+        mut there: HashMap<String, Vec<f32>>,
     ) -> Result<Option<(String, Vec<Vec<f32>>)>, CommandError> {
-        let mut model: Option<String> = None;
-        let mut out = Vec::with_capacity(texts.len());
-        for chunk in texts.chunks(BATCH) {
+        let new: Vec<String> = texts
+            .iter()
+            .filter(|t| !there.contains_key(*t))
+            .cloned()
+            .collect();
+        let mut model = None;
+        if new.len() < texts.len() {
+            model = self.embedder(cx).await;
+        }
+        let mut out = Vec::with_capacity(new.len());
+        for chunk in new.chunks(BATCH) {
             match self.embed(cx, chunk, "passage").await? {
                 Some((m, v)) if v.len() == chunk.len() => {
                     model = Some(m);
@@ -171,6 +216,11 @@ impl Connections {
                 }
             }
         }
+        there.extend(new.into_iter().zip(out));
+        let out: Vec<Vec<f32>> = texts
+            .iter()
+            .map(|t| there.get(t).cloned().unwrap_or_default())
+            .collect();
         // The profile tells how many were refused (`ProfileInfo.unembedded`).
         let refused = out.iter().filter(|v| v.is_empty()).count();
         Ok(model.filter(|_| refused < out.len()).map(|m| (m, out)))
@@ -233,27 +283,22 @@ impl Connections {
             .collect();
         let meanings = self.meanings(cx, paper).await.unwrap_or_default();
         let file = json!(item.file);
-        let pages = item.pages.unwrap_or(0);
         let mut markers = Vec::new();
         let mut lines = Vec::new();
-        for page in 1..=pages {
-            if cx.is_cancelled() {
-                return Err(CommandError::Cancelled);
-            }
-            if let Ok(ms) = self
-                .call::<Vec<CitationMarker>>(
-                    cx,
-                    "document.citation_markers",
-                    json!({ "file": file, "page": page }),
-                )
-                .await
-            {
-                markers.extend(ms.into_iter().map(|m| TextMarker {
-                    page,
+        // Every page at once. Without them only the sources a method cites are lost.
+        match self
+            .call::<Vec<PageCitations>>(cx, "document.paper_markers", json!({ "file": file }))
+            .await
+        {
+            Ok(read) => markers.extend(read.into_iter().flat_map(|p| {
+                p.markers.into_iter().map(move |m| TextMarker {
+                    page: p.page,
                     text: m.text,
                     entries: m.entries,
-                }));
-            }
+                })
+            })),
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => {}
         }
         // Every page at once. Without it only the equation lines are lost.
         match self
@@ -405,7 +450,8 @@ impl Connections {
                 return Ok(None);
             }
             let _turn = self.turns.vectors.acquire().await;
-            self.embed_paragraphs(cx, &texts).await
+            let there = self.vectors_there(cx, paper, embedder.as_deref()).await;
+            self.embed_paragraphs(cx, &texts, there).await
         };
         let (asked, vectors) = tokio::join!(self.read_own_methods(cx, &t, &mut p), vectors);
         asked?;
@@ -415,7 +461,7 @@ impl Connections {
             p.vectors = v;
             p.embedder = Some(model);
         }
-        t.put_profile_data(&p).map_err(store_failed)?;
+        self.changing(t.as_ref(), || t.put_profile_data(&p))?;
         Ok((p.info(), true))
     }
 }

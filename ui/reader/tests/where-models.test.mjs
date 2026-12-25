@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { canAnswer, canSee, KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -106,4 +106,50 @@ test("a model picked for understanding papers moves that work alone", () => {
   // And back, from everything on the server.
   const down = kindWith("digest", "local", "api", {}, servers);
   for (const k of KINDS) assert.equal(routeOf(k, down.runs, down.routes, servers), k === "digest" ? "local" : "s1/big");
+});
+
+const nothing = { runtime: { backend: "none" }, models: [], order: [], servers: [], runs: "local", routes: {} };
+const here = { ...nothing, runtime: { backend: "cpu" }, models: [{ id: "m", kind: "chat" }] };
+
+test("a_model_on_this_computer_answers_everything", () => {
+  assert.equal(canAnswer("reading", null), false);
+  assert.ok(KINDS.every((k) => canAnswer(k, here)));
+  // A model without a program to run it, a program without a model, a model of another kind.
+  assert.equal(canAnswer("chat", { ...here, runtime: { backend: "none" } }), false);
+  assert.equal(canAnswer("chat", { ...here, models: [] }), false);
+  assert.equal(canAnswer("chat", { ...here, models: [{ id: "e", kind: "embedding" }] }), false);
+  // A server that is there but not used.
+  assert.equal(canAnswer("chat", { ...nothing, servers }), false);
+});
+
+test("a_server_alone_answers_everything", () => {
+  const served = { ...nothing, runs: "api", servers };
+  assert.ok(KINDS.every((k) => canAnswer(k, served)));
+  // No model offered, or none that passed its check: only what is on this computer.
+  const failed = [{ ...servers[0], models: ["big"], checks: { big: { ok: false } } }];
+  for (const s of [[], [servers[1]], failed]) {
+    assert.equal(canAnswer("reading", { ...served, servers: s }), false);
+    assert.equal(canAnswer("reading", { ...here, runs: "api", servers: s }), true);
+  }
+});
+
+test("in_hybrid_each_kind_goes_its_own_way", () => {
+  const served = { ...nothing, runs: "hybrid", servers };
+  assert.deepEqual(
+    KINDS.filter((k) => canAnswer(k, served)),
+    ["chat", "reading"],
+  );
+  assert.equal(canAnswer("digest", { ...served, routes: { digest: "s1/big" } }), true);
+  assert.equal(canAnswer("reading", { ...served, routes: { reading: "local" } }), false);
+  assert.ok(KINDS.every((k) => canAnswer(k, { ...here, runs: "hybrid", servers })));
+});
+
+test("pictures_are_looked_at_on_this_computer", () => {
+  const eyes = { ...here, vision: { id: "v", name: "V" } };
+  for (const runs of ["local", "api", "hybrid"]) {
+    assert.equal(canSee({ ...eyes, runs, servers }), true);
+    assert.equal(canSee({ ...here, runs, servers }), false);
+    assert.equal(canSee({ ...eyes, runs, servers, runtime: { backend: "none" } }), false);
+  }
+  assert.equal(canSee(null), false);
 });

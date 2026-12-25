@@ -41,6 +41,9 @@ struct Case {
     also: Vec<u32>,
     #[serde(default)]
     mode: Option<String>,
+    /// Asked as Facts and as Understanding.
+    #[serde(default)]
+    both: bool,
 }
 
 fn yes() -> bool {
@@ -138,6 +141,20 @@ fn the_set_is_big_enough_and_well_formed() {
     for c in all.iter().filter(|c| c.answerable) {
         assert!(c.page > 0 && !c.expect.is_empty(), "{}", c.q);
     }
+}
+
+/// The questions both ways of answering are measured with.
+fn asked_both_ways() -> Vec<Case> {
+    let all = [cases_of("numbers.toml"), cases_of("questions.toml")].concat();
+    all.into_iter().filter(|c| c.both).collect()
+}
+
+#[test]
+fn the_questions_for_both_ways_are_nineteen_and_five() {
+    let all = asked_both_ways();
+    let answered = all.iter().filter(|c| c.answerable).count();
+    let some = std::env::var_os("EP_NUMBERS_PAPER").is_some();
+    assert!(some || (answered, all.len() - answered) == (19, 5));
 }
 
 /// The model that answers. With `EP_API_BASE`, `EP_API_KEY` and `EP_API_MODEL` set it is *Hybrid*, as
@@ -351,6 +368,72 @@ async fn answers_with_the_real_model() {
         "{how}: right {right}/{n}, not right and not refused {wrong}, cannot answer {refused}/{not}, {:.1} s each",
         ms as f32 / 1000.0 / all.len() as f32
     );
+}
+
+/// *Understanding* finds the plain facts that *Facts* finds (one fewer at most), and says as well
+/// when the paper does not have them. `EP_WAYS=understanding` asks one way only.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs both models (EP_LLM_DIR, EP_MODELS_DIR)"]
+async fn understanding_finds_what_facts_finds() {
+    let all = asked_both_ways();
+    let Some(model) = model().await else {
+        return;
+    };
+    let Some((l, files)) = library(&all, model, &vec![]).await else {
+        return;
+    };
+    // One judge for every way and every run: results before and after a change can only be compared when
+    // the same one judged both. Numbers are judged by `holds` (a "5" in a cite or in "258" is none).
+    let numbers: Vec<String> = cases().into_iter().map(|c| c.q).collect();
+    let ways = std::env::var("EP_WAYS").unwrap_or_else(|_| "facts,understanding".into());
+    let mut right = vec![];
+    for way in ways.split(',') {
+        let (mut found, mut refused, mut supported_wrongly) = (0, 0, 0);
+        for c in &all {
+            let t0 = Instant::now();
+            let i =
+                json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "mode": way });
+            let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
+            let declined = t.status == TurnStatus::CannotAnswer;
+            let low = t.answer.to_lowercase().replace('-', " ");
+            let said = |e: &String| {
+                e.split('|')
+                    .any(|a| low.contains(&a.to_lowercase().replace('-', " ")))
+            };
+            let ok = if c.answerable {
+                let right = if numbers.contains(&c.q) {
+                    holds(&t.answer, &c.expect)
+                } else {
+                    c.expect.iter().all(said)
+                };
+                let ok = !declined && right;
+                found += usize::from(ok);
+                ok
+            } else {
+                refused += usize::from(declined);
+                supported_wrongly += usize::from(t.status == TurnStatus::Supported);
+                declined
+            };
+            println!(
+                "{way} {} {} ms {:?} - {} -> {}",
+                if ok { "ok  " } else { "MISS" },
+                t0.elapsed().as_millis(),
+                t.status,
+                c.q,
+                t.answer.replace('\n', " / ")
+            );
+        }
+        println!(
+            "{way}: right {found}/19, refused {refused}/5, said to be supported {supported_wrongly}"
+        );
+        right.push(found);
+    }
+    if let [facts, understanding] = right[..] {
+        assert!(
+            understanding + 1 >= facts,
+            "{understanding} against {facts}"
+        );
+    }
 }
 
 /// What the tools give the chat for each question, and who chose them.

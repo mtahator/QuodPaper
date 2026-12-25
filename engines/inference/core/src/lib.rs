@@ -126,6 +126,10 @@ pub trait InferenceBackend: Send + Sync {
     fn is_local(&self) -> bool;
     /// Model that will answer.
     fn model(&self) -> Option<String>;
+    /// The least room (tokens) an answer is given here, whatever was asked: 0 leaves it as asked.
+    fn least_room(&self) -> u32 {
+        0
+    }
     /// Generate.
     fn complete<'a>(
         &'a self,

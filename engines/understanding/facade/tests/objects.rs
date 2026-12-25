@@ -96,6 +96,13 @@ fn objects(page: u32) -> Value {
             &line(1, 91, 1),
             &json!({ "label": "Table 1", "number": "1", "text": "Table 1. Errors of the models." }),
         ));
+        // Its cells cannot be read; it holds the words of the first line.
+        all.push(object(
+            "p1-table-2",
+            "table",
+            &line(1, 0, 1),
+            &json!({ "label": "Table 7", "number": "7", "text": "Table 7. The duct." }),
+        ));
     }
     json!({ "page": page, "objects": all, "detected": true })
 }
@@ -569,6 +576,99 @@ async fn a_table_and_a_paragraph_are_explained() {
         (&v["kind"], v.get("object")),
         (&json!("paragraph"), None::<&Value>)
     );
+}
+
+#[tokio::test]
+async fn a_beginning_alone_is_no_explanation() {
+    let w = world(
+        None,
+        Replay::new()
+            .on("explain.table", "")
+            .on("explain.table.check", "OK"),
+    );
+    let input = json!({ "page": 1, "object": "p1-table-1" });
+    let e = w
+        .call("understanding.explain_region", input)
+        .await
+        .unwrap_err();
+    assert_eq!(kind(e), "empty_answer");
+    // A check that says nothing leaves the draft as it is.
+    let w = world(
+        None,
+        Replay::new()
+            .on("explain.table", " the errors of three models.")
+            .on("explain.table.check", ""),
+    );
+    let r = w.explain("p1-table-1").await;
+    assert_eq!(r.status, ExplainStatus::Unchecked);
+    assert_eq!(r.text, "Table 1 gives the errors of three models.");
+}
+
+/// What the document engine reads is what "Open as table" shows, and what the model is given: every
+/// cell to one that reads much at once, and what code worked out to a small one.
+#[tokio::test]
+async fn the_cells_are_what_open_as_table_shows() {
+    let replay = || {
+        Replay::new()
+            .on("explain.table", " the errors of three models.")
+            .on("explain.table.check", "OK")
+    };
+    let small = world(None, replay());
+    let r = small.explain("p1-table-1").await;
+    assert!(r.based_on.contains(&Basis::Cells) && !r.based_on.contains(&Basis::Words));
+    assert!(!small.sent("explain.table").contains("row by row"));
+
+    // A model that reads 32 000 tokens.
+    let (bus, kept) = paper(None);
+    on(&bus, "inference.at_once", |_| {
+        Ok(json!({ "most": 4, "context": 32_000 }))
+    });
+    let inner = small.bus.clone();
+    let complete = Spec {
+        name: "inference.complete",
+        summary: "",
+        stability: Stability::Experimental,
+        permission: Permission::read(),
+    };
+    bus.register(complete, move |_cx, i: Value| {
+        let inner = inner.clone();
+        async move { inner.call(Envelope::new("inference.complete", i)).await }
+    })
+    .unwrap();
+    Understanding::new().register(&bus).unwrap();
+    let large = World {
+        bus,
+        replay: small.replay.clone(),
+        kept,
+    };
+    let r = large.explain("p1-table-1").await;
+    assert!(r.based_on.contains(&Basis::Cells), "{r:?}");
+    let seen = large.replay.seen();
+    let sent = seen.iter().rfind(|p| p.task == "explain.table").unwrap();
+    let said: Vec<&str> = sent.messages.iter().map(|m| m.content.as_str()).collect();
+    let said = said.join("\n");
+    for row in table()["rows"].as_array().unwrap() {
+        for cell in row.as_array().unwrap() {
+            let cell = cell["text"].as_str().unwrap();
+            assert!(cell == "Model" || said.contains(cell), "{cell}: {said}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_table_that_cannot_be_read_gives_its_words() {
+    let w = world(
+        None,
+        Replay::new()
+            .on("explain.table", " the flow in a duct.")
+            .on("explain.table.check", "OK"),
+    );
+    // The document engine knows the place, and no cells of it.
+    let r = w.explain("p1-table-2").await;
+    assert_eq!(r.based_on, [Basis::Caption, Basis::Words], "{r:?}");
+    let said = w.sent("explain.table");
+    assert!(said.contains("could not be told apart"), "{said}");
+    assert!(said.contains("The flow was studied in a duct"), "{said}");
 }
 
 /// The numbers of a table explanation are those of the row they are said of, whatever the model's

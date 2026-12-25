@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use ep_inference_contract::{LlmRequest, Message, ServerKind};
 use ep_inference_core::{InferenceBackend, prepare};
 use ep_inference_remote::http::{Client, Sent};
-use ep_inference_remote::{Remote, Target, anthropic_body, list_models, openai_body};
+use ep_inference_remote::{
+    Answer, Remote, Target, anthropic_body, anthropic_event, list_models, openai_body, openai_event,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -36,7 +38,7 @@ fn answer(head: &str) -> (u16, &'static str, String) {
         );
     }
     if line.starts_with("GET /v1/models") {
-        let body = r#"{"data":[{"id":"model-b"},{"id":"model-a"}]}"#;
+        let body = r#"{"data":[{"id":"model-b"},{"id":"model-a","context_length":64000}]}"#;
         return (200, "application/json", body.into());
     }
     if line.starts_with("GET /api/tags") {
@@ -54,6 +56,18 @@ fn answer(head: &str) -> (u16, &'static str, String) {
                     return (400, "application/json", e);
                 }
             }
+        }
+        if head.contains("model-thinks") {
+            let room = head
+                .split_once("\"max_tokens\":")
+                .and_then(|(_, r)| r.split([',', '}']).next()?.parse::<u32>().ok())
+                .unwrap_or(0);
+            let said = if room < 210 {
+                r#"{"choices":[{"delta":{"content":""},"finish_reason":"length"}]}"#
+            } else {
+                r#"{"choices":[{"delta":{"content":"A thought through text."},"finish_reason":"stop"}]}"#
+            };
+            return (200, "text/event-stream", sse(&[said, "[DONE]"]));
         }
         let body = sse(&[
             r#"{"choices":[{"delta":{"content":"Hel"}}]}"#,
@@ -254,16 +268,107 @@ async fn the_check_of_a_model_that_takes_all_leaves_nothing_out_and_a_wrong_key_
 }
 
 #[test]
-fn a_structured_answer_has_room_on_a_server() {
+fn every_answer_has_room_on_a_server() {
     let mut req = LlmRequest::new("chat.step", vec![Message::user("Hi")]);
     req.limits.max_tokens = 200;
     let sent = |req: &LlmRequest| {
         let p = prepare(req);
         [openai_body("m", &p).0, anthropic_body("m", &p)].map(|b| b["max_tokens"].as_u64())
     };
-    assert_eq!(sent(&req), [Some(200); 2]);
+    assert_eq!(sent(&req), [Some(2000); 2]);
     req.schema = Some(serde_json::json!({ "type": "object" }));
     assert_eq!(sent(&req), [Some(2000); 2]);
+    req.limits.max_tokens = 3000;
+    assert_eq!(sent(&req), [Some(3000); 2]);
+}
+
+/// The model thinks for 200 tokens before its first word: a limit of 80 would leave it nothing.
+#[tokio::test]
+async fn thinking_does_not_eat_the_answer() {
+    let (address, _) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.model = "model-thinks".into();
+    let mut req = LlmRequest::new("notes.continue", vec![Message::user("Go on")]);
+    req.limits.max_tokens = 80;
+    let c = r
+        .complete(&prepare(&req), &|_| {}, &|| false)
+        .await
+        .unwrap();
+    assert_eq!((c.text.as_str(), c.cut), ("A thought through text.", false));
+}
+
+/// A server cuts its answer where it likes: before a space, after it, or at a space alone.
+#[test]
+fn pieces_are_joined_with_their_spaces() {
+    let whole = "The strike price is fixed.\n\n- One  two";
+    for pieces in [
+        vec![
+            "The",
+            " strike",
+            " price is",
+            " ",
+            "fixed.",
+            "\n\n",
+            "- One ",
+            " two",
+        ],
+        vec![
+            "The ",
+            "strike ",
+            "price ",
+            "is fixed.\n",
+            "\n- ",
+            "One  two",
+        ],
+        whole.split_inclusive(' ').collect(),
+    ] {
+        for openai in [true, false] {
+            let (mut out, seen) = (Answer::default(), Mutex::new(String::new()));
+            let on_token = |t: &str| seen.lock().unwrap().push_str(t);
+            for p in &pieces {
+                if openai {
+                    let data = serde_json::json!({ "choices": [{ "delta": { "content": p } }] });
+                    openai_event(&data.to_string(), &mut out, &on_token);
+                } else {
+                    let data = serde_json::json!({ "type": "content_block_delta", "delta": { "text": p } });
+                    anthropic_event(&data.to_string(), &mut out, &on_token);
+                }
+            }
+            assert_eq!(out.done.text, whole, "{openai}: {pieces:?}");
+            assert_eq!(*seen.lock().unwrap(), whole, "{openai}: {pieces:?}");
+        }
+    }
+}
+
+/// "Table 3 gives" is shown before the model is asked: it is not streamed again, and alone it is
+/// an empty answer.
+#[tokio::test]
+async fn the_beginning_is_neither_repeated_nor_an_answer() {
+    let (address, _) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    for (begin, text) in [
+        ("Hel", "lo"),
+        ("Hello", ""),
+        ("Hello there", ""),
+        ("X", "Hello"),
+    ] {
+        let mut req = LlmRequest::new("explain.table", vec![Message::user("Explain")]);
+        req.prefill = Some(begin.into());
+        let pieces = Mutex::new(String::new());
+        let c = r
+            .complete(
+                &prepare(&req),
+                &|t| pieces.lock().unwrap().push_str(t),
+                &|| false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(c.text, text, "{begin}");
+        assert_eq!(*pieces.lock().unwrap(), text, "{begin}");
+    }
+    assert_eq!(r.context().await, Some(64_000));
+    r.model = "model-b".into();
+    assert_eq!(r.context().await, None, "its server does not say");
 }
 
 #[tokio::test]

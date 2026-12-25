@@ -12,6 +12,9 @@ const ui = resolve(import.meta.dirname, "../..");
 const allowed = new Set([resolve(ui, "kit/src/tokens.css")]);
 const found = [];
 const wide = [];
+const copies = [];
+/** The one place that writes to the clipboard; the app copies through ui/reader/src/text/copy.ts, which says how it went. */
+const clipboard = resolve(ui, "kit/src/clipboard.ts");
 /** The kit's own sheets define the surfaces. */
 const kit = resolve(ui, "kit/src");
 
@@ -21,6 +24,7 @@ function walk(dir) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith(".css") && !allowed.has(p)) check(p);
+    else if (/\.tsx?$/.test(e.name) && p !== clipboard && /navigator\.clipboard/.test(readFileSync(p, "utf8"))) copies.push(relative(ui, p));
   }
 }
 
@@ -42,9 +46,14 @@ if (wide.length > 0) {
   for (const w of wide) console.error(`  ${w}`);
   process.exitCode = 1;
 }
+if (copies.length > 0) {
+  console.error("A copy that says nothing (use copyText or copying of ui/reader/src/text/copy.ts):");
+  for (const c of copies) console.error(`  ${c}`);
+  process.exitCode = 1;
+}
 if (found.length > 0) {
   console.error("Raw colours or fonts outside ui/kit/src/tokens.css (use a token):");
   for (const f of found) console.error(`  ${f}`);
   process.exit(1);
 }
-if (wide.length === 0) console.log("check-tokens: ok");
+if (wide.length === 0 && copies.length === 0) console.log("check-tokens: ok");

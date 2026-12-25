@@ -9,7 +9,7 @@ use ep_bus::{CommandError, Cx};
 use ep_knowledge_contract::{
     Meaning, MeaningFrom, MeaningsRequest, PaperId, Passage, Role, SetMeaning, errors,
 };
-use ep_text::abbreviations::{all, definable, key};
+use ep_text::abbreviations::{all, definable, faithful, key};
 use ep_text::meanings::{self, Told, long_key, which_written_in, written_in};
 use ep_workspace_contract::PaperDigest;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,8 @@ const HEADING: usize = 1500;
 const LONGEST: usize = 120;
 /// Abbreviations of a question looked at.
 const ASKED: usize = 3;
+/// Abbreviations of an answer looked at.
+const ANSWERED: usize = 12;
 /// Meanings of them searched for.
 const MOST: usize = 4;
 
@@ -330,6 +332,41 @@ impl Knowledge {
         Ok(out)
     }
 
+    /// What the abbreviations of a text stand for in these papers of the index: those with one
+    /// meaning among them, each as the text writes it.
+    pub(crate) async fn meanings_of(
+        &self,
+        cx: &Cx,
+        st: &Arc<Store>,
+        text: &str,
+        papers: &HashSet<String>,
+    ) -> Vec<(String, String)> {
+        let shorts = all(text, ANSWERED);
+        if shorts.is_empty() {
+            return vec![];
+        }
+        let given = self.given(cx, None).await.unwrap_or_default();
+        let elsewhere = defined(st, &shorts);
+        let mut told: Vec<Meaning> = vec![];
+        for paper in papers {
+            let mut of = Self::meanings_in(st, paper, &elsewhere);
+            if let Some(g) = given.get(paper) {
+                of = with_given(of, g);
+            }
+            // What the words around it tell is a guess: it corrects nobody.
+            told.extend(of.into_iter().filter(|m| m.from != MeaningFrom::Cues));
+        }
+        shorts
+            .into_iter()
+            .filter_map(|short| {
+                let mut of = told.iter().filter(|m| key(&m.short) == key(&short));
+                let first = of.next()?;
+                of.all(|m| long_key(&m.long) == long_key(&first.long))
+                    .then(|| (short, first.long.clone()))
+            })
+            .collect()
+    }
+
     /// What the abbreviations of a question stand for in these papers, as lines for the model.
     /// The second value: one of them has two meanings among the papers.
     pub(crate) async fn told_meanings(
@@ -378,6 +415,24 @@ impl Knowledge {
     }
 }
 
+/// A text in which the abbreviations are written out as the papers do (`known`: abbreviation and
+/// words). Only other words in their place are replaced: no sentence is left out.
+pub(crate) fn own_words(text: &str, known: &[(String, String)]) -> String {
+    if known.is_empty() {
+        return text.to_string();
+    }
+    ep_text::sentences_whole(text)
+        .into_iter()
+        .map(|s| {
+            let body = s.trim();
+            match faithful(body, known) {
+                (t, 0, true) => s.replacen(body, &t, 1),
+                _ => s.to_string(),
+            }
+        })
+        .collect()
+}
+
 /// Whether two of the groups are meanings of one abbreviation.
 pub(crate) fn differ(groups: &[Group]) -> bool {
     let short = |g: &Group| g.said.split(':').next().map(key);
@@ -420,6 +475,20 @@ mod tests {
             mpc,
             Some(("multi-party computation", MeaningFrom::Person, Some(3)))
         );
+    }
+
+    #[test]
+    fn only_other_words_in_the_place_of_the_papers_are_replaced() {
+        let known = [(
+            "CFD".to_string(),
+            "computational fluid dynamics".to_string(),
+        )];
+        let said = "The computed flow data (CFD) agree [1].\n\n- The model (CFD) is fast [2].";
+        assert_eq!(
+            own_words(said, &known),
+            "The computational fluid dynamics (CFD) agree [1].\n\n- The model (CFD) is fast [2]."
+        );
+        assert_eq!(own_words(said, &[]), said);
     }
 
     #[test]

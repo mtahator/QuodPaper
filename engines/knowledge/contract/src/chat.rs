@@ -97,7 +97,8 @@ pub struct ChatFact {
 pub enum TurnStatus {
     /// Every sentence stands on a cited passage.
     Supported,
-    /// Some of it was taken out (a number not in the cited passages).
+    /// Some of it was taken out (a number not in the cited passages), or a part of the question
+    /// is not in the papers or could not be asked (the answer says which).
     Partly,
     /// It cites nothing it was shown.
     #[default]

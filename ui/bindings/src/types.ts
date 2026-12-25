@@ -33,6 +33,17 @@ export interface AddBookmark {
   name: string;
 }
 
+/** Input of `document.add_links_checked`. */
+export interface AddLinksChecked {
+  /**
+   * One word for each thing looked at; the asker makes it from all that the question was made
+   * of, so what changed since has another one.
+   */
+  checked: string[];
+  /** File content. */
+  file: BlobRef;
+}
+
 /** Input of `workspace.add_to_project`. */
 export interface AddToProject {
   /** The other project's (or library's) folder. */
@@ -194,6 +205,11 @@ export interface AnnotationSet {
   can_undo: boolean;
   /** The paper. */
   paper: PaperId;
+  /**
+   * Counts the changes of the paper's annotations since the engine started. An event
+   * `document.annotations_changed` with the same number or a lower one is already in this set.
+   */
+  revision?: number;
   /** There are changes not yet saved into the PDF. */
   unsaved: boolean;
 }
@@ -778,6 +794,9 @@ export interface Detach {
   paper: PaperId;
 }
 
+/** A detail of a citation. */
+export type Detail = "authors" | "year" | "container";
+
 /** The digest of a paper. */
 export type Digest = {
   /** Every section that can have a summary was looked at. */
@@ -1168,6 +1187,8 @@ export interface Embedder {
 export interface Entry {
   /** The same with `<i>` and `<b>`, everything else escaped. */
   html: string;
+  /** Details a reader needs that are not known, in this order. */
+  missing?: Detail[];
   /** Plain text. */
   text: string;
 }
@@ -1786,6 +1807,14 @@ export interface JudgeRequest {
   text: string;
 }
 
+/** A cell that is there already. */
+export interface KeptCell {
+  /** The cell. */
+  cell: MatrixCell;
+  /** Its column, as a place in the columns asked about. */
+  column: number;
+}
+
 /**
  * A chat with papers, kept as `chats/<id>.json`. Input of `workspace.save_chat`, output of
  * `workspace.get_chats`.
@@ -1838,7 +1867,7 @@ export interface LibraryMap {
   fields: MapField[];
   /** Shared methods and equations. */
   marks: MapMark[];
-  /** Papers asked for that are not profiled yet. */
+  /** Papers asked for that are in the library and not profiled yet. */
   not_profiled: PaperId[];
   /** The papers, profiled ones only. */
   papers: MapPaper[];
@@ -2017,6 +2046,13 @@ export type LlmAddServer = {
 
 /** Output of `inference.at_once`. */
 export interface LlmAtOnce {
+  /**
+   * How many tokens the model that answers reads: what it is given and what it writes. As its
+   * server says, else a careful guess.
+   */
+  context?: number;
+  /** The model that would answer now, as `LlmResponse.model` names it; empty when there is none. */
+  model?: string;
   /** One on this computer, where answers take turns; many on a server elsewhere. */
   most: number;
 }
@@ -2145,6 +2181,8 @@ export type LlmModel = {
 
 /** What the check of a server's model found, when it was set up. */
 export type LlmModelCheck = {
+  /** How many tokens it reads, when its server says so. */
+  context?: number | null;
   /** Why it did not answer. */
   error?: string | null;
   /** Settings it does not take (`temperature`, …): they are not sent to it. */
@@ -2421,6 +2459,17 @@ export type Looked = {
   unsure?: boolean;
 };
 
+/** Output of `knowledge.look_up_paper`. */
+export interface LookedUp {
+  /**
+   * Sources were asked: not when they may not be, the paper is kept offline, has no DOI or
+   * arXiv id, or was looked up before.
+   */
+  asked: boolean;
+  /** They knew the paper, and its details are kept with it. */
+  found: boolean;
+}
+
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */
 export interface MapField {
   /** Its centre. */
@@ -2610,6 +2659,8 @@ export type MatrixCell = {
 
 /** Input of `knowledge.matrix_cell`. */
 export interface MatrixCellRequest {
+  /** Make it again, also when it is kept. */
+  again?: boolean;
   /** The column. */
   column: MatrixColumn;
   /** The paper of the row. */
@@ -2623,6 +2674,25 @@ export type MatrixColumn = {
   /** The question of a custom column. */
   question?: string | null;
 };
+
+/** Output of `knowledge.matrix_kept`. */
+export interface MatrixKept {
+  /**
+   * How many of the others are worth asking for at the same time: one when a model on this
+   * computer answers, a few when a server does.
+   */
+  at_once: number;
+  /** The cells that are there, row by row. */
+  cells: KeptCell[];
+}
+
+/** Input of `knowledge.matrix_kept`. */
+export interface MatrixKeptRequest {
+  /** The columns. */
+  columns: MatrixColumn[];
+  /** The rows. */
+  papers: PaperId[];
+}
 
 /** What a column asks. */
 export type MatrixKind = "datasets" | "metrics" | "baselines" | "hyperparameters" | "population" | "intervention" | "comparison" | "outcome" | "custom";
@@ -2840,7 +2910,7 @@ export interface MethodsRequest {
 export type Missing = "supplementary" | "not_in_paper";
 
 /** Page models the engine can use, and whether each is present. */
-export interface ModelInfo {
+export type ModelInfo = {
   /** Shipped with the app (cannot be removed). */
   bundled: boolean;
   /**
@@ -2854,11 +2924,13 @@ export interface ModelInfo {
   licence: string;
   /** Present and verified. */
   present: boolean;
+  /** Why the model is present and cannot be used, known once it was needed (a damaged file). */
+  problem?: string | null;
   /** What it does. */
   purpose: string;
   /** Download size in bytes. */
   size: number;
-}
+};
 
 /** Input of `workspace.move_collection`. */
 export type MoveCollection = {
@@ -3166,6 +3238,14 @@ export interface PackRemoveRequest {
   id: string;
 }
 
+/** The citation markers of one page (`document.paper_markers`). */
+export interface PageCitations {
+  /** Its markers, as `document.citation_markers` gives them. */
+  markers: CitationMarker[];
+  /** 1-based page. */
+  page: number;
+}
+
 /** Page colours (`#rrggbb`) for drawing a page on a dark paper. */
 export interface PageColors {
   /** The page. */
@@ -3300,6 +3380,11 @@ export type Paper = {
   file: BlobRef;
   /** Id. */
   id: PaperId;
+  /**
+   * When scholarly sources were asked for its details, ms since the Unix epoch: it is done
+   * once, also when they knew nothing. A new DOI is looked up again.
+   */
+  looked_up_ms?: number | null;
   /** Where the metadata came from (e.g. `pdf-info`), when set. */
   metadata_source?: string | null;
   /** Last opened, ms since the Unix epoch. */
@@ -3316,6 +3401,10 @@ export type Paper = {
   tags?: string[];
   /** Title, when known. */
   title?: string | null;
+  /** Journal, conference or repository, when known. */
+  venue?: string | null;
+  /** Year it came out, when known. */
+  year?: number | null;
 };
 
 /**
@@ -3514,6 +3603,12 @@ export interface PaperTextRequest {
   text_only?: boolean;
 }
 
+/** Input of `document.annotations_of_papers`. */
+export interface PapersFiles {
+  /** The papers, each with its current file. */
+  papers: PaperFile[];
+}
+
 /** A few sentences of a paper with their place on the page. */
 export type Passage = {
   /** `<paper>/<n>`. */
@@ -3589,6 +3684,17 @@ export type PassageSearch = {
   query: string;
   /** Where. */
   scope?: PaperScope;
+};
+
+/**
+ * The vectors a paper's passages have, for another engine that needs the same texts embedded
+ * (`knowledge.passage_vectors`).
+ */
+export type PassageVectors = {
+  /** The embedding model that made them; `None` when there are none. */
+  model?: string | null;
+  /** The texts and their vectors, in no order. */
+  vectors: TextVector[];
 };
 
 /**
@@ -4076,6 +4182,8 @@ export interface RestoreNotes {
 
 /** Input of `understanding.review_links`. */
 export type ReviewLinks = {
+  /** Ask again about what this model has already looked at. */
+  again?: boolean;
   /** Run as background work, giving way to a person's questions. */
   background?: boolean;
   /** The paper's file. */
@@ -4289,12 +4397,21 @@ export type SetPaperMetadata = {
   doi?: string | null;
   /** Which paper. */
   id: PaperId;
+  /**
+   * What scholarly sources said (nothing, when they knew nothing). What a person typed, or
+   * Zotero gave, is not changed by it: only what is missing is filled in, and the source stays.
+   */
+  looked_up?: boolean;
   /** Page count. */
   pages?: number | null;
-  /** Where it came from. */
+  /** Where it came from; empty: not known (as before anything was recorded). */
   source: string;
-  /** Title. */
+  /** Title; an empty one takes the title away (the paper shows its file name). */
   title?: string | null;
+  /** Journal, conference or repository. */
+  venue?: string | null;
+  /** Year it came out. */
+  year?: number | null;
 };
 
 /** Input of `document.set_reference_fixes`: the file's fixes (an empty list removes them all). */
@@ -4615,6 +4732,14 @@ export interface TextSpan {
   rect: PageRect;
   /** First character index in `PageText::text` (in characters, not bytes). */
   start: number;
+}
+
+/** A text and its vector. */
+export interface TextVector {
+  /** Exactly what was embedded: a passage with the caption and header of its table before it. */
+  text: string;
+  /** Its vector, unit length. */
+  vector: number[];
 }
 
 /** Input of `document.thumbnails`. */

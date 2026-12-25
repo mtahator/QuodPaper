@@ -1440,6 +1440,7 @@ dependencies = [
  "ep-inference-client",
  "ep-inference-contract",
  "ep-knowledge-contract",
+ "ep-os",
  "ep-text",
  "ep-types",
  "ep-workspace-contract",

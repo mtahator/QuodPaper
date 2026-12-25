@@ -460,7 +460,7 @@ impl Knowledge {
 
     /// A call of its own within `cx`, marked with this paper: what its text may reach is asked anew
     /// each time, so a paper kept offline while it is being read stays here from then on.
-    async fn about(&self, cx: &Cx, paper: &str) -> (Cx, Marked) {
+    pub(crate) async fn about(&self, cx: &Cx, paper: &str) -> (Cx, Marked) {
         let mut own = Cx::new(
             cx.actor.clone(),
             cx.ids.next(),

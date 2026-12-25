@@ -4,15 +4,16 @@
 // at pictures is here too.
 
 import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@quodpaper/bindings";
-import { Button, Card, Dialog, IconButton, showToast, t, dismissable, place } from "@quodpaper/kit";
+import { Button, Card, Dialog, IconButton, t, dismissable, place } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount, on } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
 import { needsModel } from "../shell/engine-call";
-import { NoModel } from "../shell/NoModel";
+import { NoModel, why } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
+import { copyText } from "../text/copy";
 
 const W = 420;
 /** Height kept free for the card when choosing a side. */
@@ -145,7 +146,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                 when={s().phase !== "failed"}
                 fallback={
                   <div class="explain-failed">
-                    <Show when={modelMissing()} fallback={<p>{s().error?.message ?? ""}</p>}>
+                    <Show when={modelMissing()} fallback={<Show when={s().error}>{(e) => <p>{why(e())}</p>}</Show>}>
                       <NoModel leave={closeExplain} />
                     </Show>
                   </div>
@@ -261,7 +262,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                     </For>
                   </Show>
                   <Show when={anyAnswer()}>
-                    <IconButton icon="copy" size="sm" label={t("annot.copy")} onClick={() => void navigator.clipboard.writeText(s().text).then(() => showToast(t("explain.copied"))).catch(() => {})} />
+                    <IconButton icon="copy" size="sm" label={t("annot.copy")} onClick={() => copyText(s().text, t("explain.copied"))} />
                     <IconButton icon="notebook-pen" size="sm" label={t("notes.add_to_notes")} onClick={() => void quoteToNotes(s().paper, { text: s().text, page: s().page, y: s().y })} />
                   </Show>
                 </div>

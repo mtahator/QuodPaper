@@ -6,14 +6,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_contract::LlmRequest;
+use ep_inference_contract::{LlmRequest, ServerKind};
 use parking_lot::Mutex;
 
 use super::Inference;
+use super::catalog::CONTEXT;
 
 /// Most background questions at a server at the same time (measured 2026-12-24 on a gateway: 60 were
 /// answered as fast as 25; of 120 the last one waited 80 s).
 pub(crate) const MOST: usize = 60;
+/// What a model on a server elsewhere is taken to read, when its server does not say: today's
+/// models read four times as much and more.
+const ELSEWHERE: u32 = 32_000;
 /// Refusals this close together are one: the questions had been sent together.
 const TOGETHER: Duration = Duration::from_secs(8);
 /// How often a waiting question looks whether it still goes there.
@@ -161,6 +165,26 @@ impl Inference {
         } else {
             1
         }
+    }
+
+    /// How many tokens the model reads that answers this kind of question.
+    pub(crate) fn context(&self, req: &LlmRequest) -> u32 {
+        let to = self.goes_to(req);
+        let Some((id, model)) = to.as_deref().and_then(|t| t.split_once('/')) else {
+            return CONTEXT;
+        };
+        let c = self.choices.read();
+        let Some(s) = c.servers.iter().find(|s| s.id == id) else {
+            return CONTEXT;
+        };
+        // Ollama cuts a longer text off without a word, unless it was told to read more.
+        let guess = if s.on_this_computer || s.kind == ServerKind::Ollama {
+            CONTEXT
+        } else {
+            ELSEWHERE
+        };
+        let said = s.checks.get(model).and_then(|c| c.context);
+        said.unwrap_or(guess)
     }
 }
 

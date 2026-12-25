@@ -7,7 +7,8 @@ import { type Countdown, countdown } from "./countdown";
 import { dismissable } from "./dismiss";
 import { ICONS, type IconName } from "./icons";
 import { type Anchor, type Side, place } from "./place";
-import { shortcut, tip } from "./platform";
+import { shortcut, tabTo, tip } from "./platform";
+import { openDialog, topDialog } from "./dialogs";
 
 // ---------------------------------------------------------------------------------- Icon -----
 
@@ -303,17 +304,52 @@ export function StatusItem(props: { icon?: IconName; tone?: "muted" | "accent" |
 function keepTab(e: KeyboardEvent, box: HTMLElement): void {
   // A field that uses Tab itself has already taken it.
   if (e.defaultPrevented) return;
-  const all = [...box.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']")].filter(
-    (el) => !el.matches(":disabled") && el.getClientRects().length > 0,
-  );
-  const first = all[0];
-  const last = all.at(-1);
-  if (!first || !last) return;
   const at = document.activeElement;
-  if (e.shiftKey ? at === first || !box.contains(at) : at === last) {
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
+  const passed = (el: Element): boolean => Number(el.getAttribute("tabindex") ?? 0) < 0;
+  // Of a group of radio buttons only the chosen one is a stop, as everywhere.
+  const notChosen = (el: HTMLElement): boolean =>
+    el instanceof HTMLInputElement && el.type === "radio" && !el.checked && !!box.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`);
+  const all = [
+    ...box.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable='true']"),
+  ].filter((el) => el === at || (!passed(el) && !el.matches(":disabled, details:not([open]) > :not(summary) *") && el.getClientRects().length > 0 && !notChosen(el)));
+  if (!all.length) return e.preventDefault();
+  let from = at === box || !box.contains(at) ? -1 : all.indexOf(at as HTMLElement);
+  // The focus is on what Tab does not stop at: go on from its place.
+  if (from >= 0 && passed(all[from]!)) {
+    all.splice(from, 1);
+    from -= 0.5;
   }
+  const to = from === -0.5 ? (e.shiftKey ? all.length - 1 : 0) : tabTo(from, all.length, e.shiftKey);
+  if (to === null || !all[to]) return;
+  e.preventDefault();
+  all[to].focus();
+}
+
+/** The keys of a box that is a dialog: Esc and Tab are its own as long as it is open, also when the focus falls
+ *  out of it (the focused button went away or was switched off). Called while the box is made; returns its `onKeyDown`. */
+export function dialogKeys(box: () => HTMLElement, onEscape: () => void): (e: KeyboardEvent) => void {
+  const keys = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      // Taken: the dialog below, which is the top one from now on, does not close with it.
+      e.preventDefault();
+      onEscape();
+    }
+    if (e.key === "Tab") keepTab(e, box());
+  };
+  const lostKeys = (e: KeyboardEvent): void => {
+    const at = document.activeElement;
+    if (!e.defaultPrevented && topDialog() === box() && (!at || at === document.body)) keys(e);
+  };
+  onMount(() => {
+    const closed = openDialog(box());
+    document.addEventListener("keydown", lostKeys);
+    onCleanup(() => {
+      document.removeEventListener("keydown", lostKeys);
+      closed();
+    });
+  });
+  return keys;
 }
 
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
@@ -321,6 +357,7 @@ function keepTab(e: KeyboardEvent, box: HTMLElement): void {
  *  content never sets its own width (§5.4, §9.9). */
 export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" | "wide" }): JSX.Element {
   let box!: HTMLDivElement;
+  const keys = dialogKeys(() => box, () => props.onCancel());
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
     (box.querySelector("[data-autofocus], input, textarea, button[data-variant='primary'], button") as HTMLElement | null)?.focus();
@@ -334,14 +371,9 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
         role="dialog"
         aria-modal="true"
         aria-label={props.title}
+        tabIndex={-1}
         ref={box}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            props.onCancel();
-          }
-          if (e.key === "Tab") keepTab(e, box);
-        }}
+        onKeyDown={keys}
       >
         <h2>{props.title}</h2>
         <div class="ep-dialog-body">{props.children}</div>

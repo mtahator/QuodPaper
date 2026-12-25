@@ -9,13 +9,15 @@
 // Shots in Light and Dark.
 
 import { sleep, suite } from "./lib.mjs";
+import { replayOf } from "./lib/replay.mjs";
+import { SPEED } from "./lib/budgets.mjs";
 
 await suite("connections", async (t) => {
   const { check } = t;
   const bem = t.paper("arxiv-2401.11616v1.pdf");
   const heat = t.paper("arxiv-2609.35538v1.pdf");
   delete process.env.EP_LLM_DIR;
-  const s = await t.launch({ args: [bem, heat] });
+  let s = await t.launch({ args: [bem, heat] });
   const click = (sel, text) =>
     s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text ? `x.textContent.includes(${JSON.stringify(text)})` : "true"}); e?.click(); return !!e; })()`);
   const theme = async (label) => {
@@ -49,6 +51,33 @@ await suite("connections", async (t) => {
     const methods = await s.js(`document.querySelectorAll(".connected-list")[1]?.querySelectorAll(".connected-item").length ?? 0`);
     check("methods_in_this_paper", methods > 0, { methods });
 
+    // The knowledge packs answer late: the related papers and methods are there without them.
+    await s.js(`(() => {
+      const real = window.fetch;
+      window.__near = { real, asked: 0, answered: 0 };
+      window.fetch = async function (to, options) {
+        const b = options?.body;
+        let asked = "";
+        try { asked = JSON.parse(typeof b === "string" ? b : new TextDecoder().decode(b)).command; } catch {}
+        if (asked !== "connections.pack_near") return real.apply(this, arguments);
+        window.__near.asked += 1;
+        await new Promise((r) => setTimeout(r, 4000));
+        window.__near.answered += 1;
+        return real.apply(this, arguments);
+      };
+    })()`);
+    await s.js(`document.querySelector('.side.left [role="tab"]').click()`);
+    await sleep(400);
+    const related = await s.js(`(async () => {
+      const t0 = performance.now();
+      document.querySelector('.side.left [role="tab"][aria-label^="Connected"]').click();
+      const there = () => document.querySelectorAll(".connected-list").length >= 2 && !!document.querySelector(".connected-list .connected-row");
+      while (!there() && performance.now() - t0 < 10000) await new Promise((r) => requestAnimationFrame(r));
+      return { there: there(), ms: Math.round(performance.now() - t0), asked: window.__near.asked, answered: window.__near.answered };
+    })()`);
+    await s.js(`window.fetch = window.__near.real`);
+    check("related_papers_do_not_wait_for_packs", related.there && related.asked === 1 && related.answered === 0 && related.ms < 1000, related);
+
     // Discover opens on the paper, empty: nothing is asked of the network by itself.
     await click(".connected-actions button", "Discover");
     const intro = await s.until(`document.querySelector(".discover-dialog .map-empty")?.textContent ?? null`, 10000);
@@ -62,6 +91,67 @@ await suite("connections", async (t) => {
     // The library map: the folder shown, then the papers selected.
     await s.js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
     await s.until(`document.querySelector(".library-nav .nav-map") ? true : null`, 10000);
+    // The map's own call is held back, or made to fail, on its way out of the page.
+    await s.js(`(() => {
+      const real = window.fetch;
+      window.__map = { wait: 0, fail: 0, empty: 0 };
+      window.fetch = async function (to, options) {
+        const b = options?.body;
+        let asked = "";
+        try { asked = JSON.parse(typeof b === "string" ? b : new TextDecoder().decode(b)).command; } catch {}
+        if (asked !== "connections.map") return real.apply(this, arguments);
+        if (window.__map.wait) await new Promise((r) => setTimeout(r, window.__map.wait));
+        if (window.__map.fail) {
+          window.__map.fail -= 1;
+          return new Response(JSON.stringify({ code: "failed", kind: "connections.store", message: "The map could not be read" }), { headers: { "Tauri-Response": "error", "Content-Type": "application/json" } });
+        }
+        return real.apply(this, arguments);
+      };
+    })()`);
+    const summary = `(document.querySelector(".map-view .map-title .small")?.textContent ?? "")`;
+    await s.js(`window.__map.wait = 1500`);
+    const said = await s.js(`(async () => {
+      const t0 = performance.now();
+      document.querySelector(".library-nav .nav-map").click();
+      while (!document.querySelector(".map-view .map-making") && performance.now() - t0 < 3000) await new Promise((r) => requestAnimationFrame(r));
+      return { ms: Math.round(performance.now() - t0), text: document.querySelector(".map-view .map-making")?.textContent ?? null };
+    })()`);
+    const gone = await s.until(`/2 papers/.test(${summary}) && !document.querySelector(".map-view .map-making") ? true : null`, 15000);
+    check("the_map_says_that_it_is_being_made", !!said?.text && said.ms < 100 && !!gone, { ...said, gone });
+
+    // A paper comes in while the map is open: the old map stays until the new one is there.
+    await s.js(`(() => {
+      window.__map.empty = 0;
+      window.__map.seen = 0;
+      const look = () => {
+        if (!window.__map.look) return;
+        if (!document.querySelector(".map-view ul.sr-only li") || document.querySelector(".map-view .map-making")) window.__map.empty += 1;
+        if (/Making it again/.test(${summary})) window.__map.seen += 1;
+        requestAnimationFrame(look);
+      };
+      window.__map.look = true;
+      look();
+    })()`);
+    await s.call("workspace.add_file", { path: t.paper("arxiv-2111.12066v2.pdf") });
+    await s.call("connections.profile_library", { papers: null, force: false });
+    const three = await s.until(`/3 papers/.test(${summary}) ? true : null`, 120000);
+    const kept = await s.js(`(() => { window.__map.look = false; return { empty: window.__map.empty, seen: window.__map.seen }; })()`);
+    check("the_old_map_stays_while_a_new_one_is_made", !!three && kept.empty === 0 && kept.seen > 0, { three, ...kept });
+
+    // It cannot be made: the reason and a button, and the button makes it.
+    await click(".library-nav .nav-item", "All papers");
+    await s.js(`Object.assign(window.__map, { wait: 0, fail: 1 })`);
+    await click(".library-nav .nav-map");
+    const failed = await s.until(`document.querySelector(".map-view .map-failed")?.textContent ?? null`, 5000);
+    await s.shot("connections-library-map-failed.png");
+    await click(".map-view .map-failed button", "Try again");
+    const mended = await s.until(`/3 papers/.test(${summary}) && !document.querySelector(".map-view .map-failed") ? true : null`, 15000);
+    check("a_failed_map_can_be_tried_again", /could not be read/.test(failed ?? "") && !!mended, { failed, mended });
+    // Two papers again, for what follows.
+    const here = await s.call("workspace.list_papers", { limit: 10, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" });
+    const third = here.find((p) => /2111\.12066/.test(p.original_name ?? ""));
+    await s.call("workspace.remove_paper", { id: third.id });
+    await click(".library-nav .nav-item", "All papers");
     await click(".library-nav .nav-map");
     const count = await s.until(`(() => { const t = document.querySelector(".map-view .map-title .small")?.textContent ?? ""; return /2 papers · 1 connection/.test(t) ? t : null; })()`, 15000);
     await sleep(600);
@@ -106,6 +196,34 @@ await suite("connections", async (t) => {
     check("the_map_stays_after_a_restart", !!again, { again });
     await click(".library-nav .nav-item", "All papers");
 
+    // A paper is removed: what is left on the map is named by titles, never by "?" or an id.
+    await click('.library-tools [aria-label="List"]');
+    await s.until(`document.querySelectorAll(".paper-item").length >= 2 || null`, 10000);
+    const ids = (await s.call("workspace.list_papers", {})).map((p) => p.id);
+    await s.js(`document.querySelector('.paper-item [aria-label="More for this paper"]').click()`);
+    await click(".ep-menu-item", "Remove from library");
+    await s.until(`document.querySelectorAll(".paper-item").length === 1 || null`, 8000);
+    const [stays] = await s.call("workspace.list_papers", {});
+    await click(".library-nav .nav-map");
+    await s.until(`/1 paper/.test(document.querySelector(".map-view .map-title .small")?.textContent ?? "") && document.querySelector(".map-view ul.sr-only li") ? true : null`, 20000);
+    const names = await s.js(`[...document.querySelectorAll(".map-view ul.sr-only li")].map((x) => x.textContent)`);
+    const words = await s.js(`document.querySelector(".map-view").textContent`);
+    await s.shot("connections-map-after-a-removal.png");
+    check("no_paper_on_the_map_is_named_by_an_id", names.length === 1 && names[0].startsWith(stays.title ?? stays.original_name) && !names.some((x) => x.includes("?")) && !ids.some((id) => words.includes(id)), { names, stays: stays.title });
+
+    // Started again, the map is read, not made: within the time of a kept map.
+    const map = async () => {
+      const t0 = performance.now();
+      const m = await s.call("connections.map", { papers: null });
+      return { ms: Math.round(performance.now() - t0), papers: m?.papers?.length ?? null, edges: m?.edges?.length ?? null };
+    };
+    const made = await map();
+    await s.close();
+    s = await t.launch({ args: [] });
+    await s.until(`document.querySelector(".library-view, .pane, .topbar") ? true : null`, 30000);
+    const read = await map();
+    check("the_map_is_kept_over_a_restart", made.papers === 1 && read.papers === made.papers && read.edges === made.edges && read.ms < SPEED.kept_map, { made, read });
+
     await s.key(",", { ctrl: true });
     await s.until(`document.querySelector(".ep-dialog .settings") ? true : null`, 5000);
     await click('.settings-tab[data-page="packs"]');
@@ -116,4 +234,29 @@ await suite("connections", async (t) => {
   } finally {
     await s.close();
   }
+
+  // A walk over slow sources, stopped in the middle: what was found stays, and it can go on.
+  await t.phase("discover stopped", async () => {
+    process.env.EP_SCHOLAR_REPLAY = replayOf(t.dir("replay-slow"), [{ url: "https://*", status: 404, ms: 1000 }]);
+    const w = await t.launch({ args: [bem], data: t.dir("data-stop"), webview: t.dir("webview-stop") });
+    const press = (sel, text) =>
+      w.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); e?.click(); return !!e; })()`);
+    await w.until(`document.querySelector(".pane.focused img.page-canvas")`, 30000);
+    await w.call("knowledge.set_network", { allowed: true, air_gapped: false });
+    await w.js(`(() => { if (!document.querySelector(".side.left")) document.querySelector('.topbar [aria-label^="Side panel"]').click(); })()`);
+    await w.until(`document.querySelector('.side.left [role="tab"][aria-label^="Connected"]') ? true : null`, 4000);
+    await w.js(`document.querySelector('.side.left [role="tab"][aria-label^="Connected"]').click()`);
+    await w.until(`[...document.querySelectorAll(".connected-actions button")].some((b) => b.textContent.trim() === "Discover") || null`, 10000);
+    await press(".connected-actions button", "Discover");
+    await w.until(`document.querySelector(".discover-dialog .map-empty") ? true : null`, 10000);
+    await press(".discover-dialog .discover-walk button", "Discover");
+    const first = await w.until(`document.querySelectorAll(".discover-coming li").length || null`, 60000);
+    await press(".discover-dialog .discover-walk button", "Stop");
+    const said = await w.until(`document.querySelector('.discover-coming [role="status"]')?.textContent ?? null`, 5000).catch(() => null);
+    const stays = await w.js(`document.querySelectorAll(".discover-coming li").length`);
+    await w.shot("connections-discover-stopped.png");
+    const went = await press(".discover-coming button", "Go on");
+    const again = await w.until(`[...document.querySelectorAll(".discover-walk button")].some((b) => b.textContent.trim() === "Stop") || null`, 5000).catch(() => null);
+    check("stop_keeps_what_was_found", first > 0 && /Stopped/.test(said ?? "") && stays >= first && went && !!again, { first, said, stays, went, again });
+  });
 });

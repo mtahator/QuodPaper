@@ -1,12 +1,14 @@
 // End-to-end check that everything fits (design language §5.4): every part of the interface, at
 // the normal and the smallest window, at 90, 100 and 150 % text. Nothing spills out of its box,
 // no control is cut off, nothing leaves the window, controls do not touch.
+// Then the keys of a dialog (Esc and Tab, wherever the focus went) and what the first-run setup writes.
 //
 //   node e2e/layout.mjs <reader.exe> <scratch-dir> <out-dir>
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { madeOf, standInModel } from "./lib/model.mjs";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("layout", async (t) => {
@@ -336,4 +338,124 @@ await suite("layout", async (t) => {
   } finally {
     await s.close();
   }
+
+  // The keys of a dialog are its own as long as it is open.
+  await t.phase("the keys of a dialog", async () => {
+    process.env.EP_KEYSTORE = "memory";
+    const model = await standInModel({ waits: 400, answer: ({ schema }) => (schema ? JSON.stringify(madeOf(schema)) : "One method [1].") });
+    try {
+      const d = await t.launch({ args: papers, data: t.dir("dialog-keys"), webview: t.dir("dialog-keys-webview") });
+      await model.use(d);
+      // The page asks at its start which model answers.
+      await d.js(`location.reload()`);
+      await sleep(1500);
+      await d.until(`document.querySelector(".topbar") ? true : null`, 20000);
+      if (!(await d.js(`!!document.querySelector(".library-view")`))) await d.js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
+      await d.until(`document.querySelector('.library-tools [aria-label="List"]') ? true : null`, 8000);
+      await d.js(`document.querySelector('.library-tools [aria-label="List"]').click()`);
+      await d.until(`document.querySelectorAll(".paper-item .paper-check").length >= 2 || null`, 8000);
+      await d.js(`document.querySelectorAll(".paper-item .paper-check").forEach((c) => c.click())`);
+      const start = `document.querySelector(".ep-dialog-actions button[data-variant=primary]")`;
+      const stop = `[...document.querySelectorAll(".ep-dialog-actions button")].find((b) => b.textContent.trim() === "Stop")`;
+      const matrix = async () => {
+        await d.js(`[...document.querySelectorAll(".library-selection button")].find((b) => b.textContent.includes("Compare in a matrix")).click()`);
+        return d.until(`document.querySelector(".ep-dialog .matrix-table") ? true : null`, 8000);
+      };
+      const focus = `(document.activeElement === document.body ? "nothing" : document.querySelector(".ep-dialog")?.contains(document.activeElement) ? "dialog" : "outside")`;
+      /** The button pressed goes away with the press: Stop comes in its place. */
+      const fill = async () => {
+        await d.until(`${start}?.disabled === false ? true : null`, 8000);
+        await d.click(start);
+        return { stop: await d.until(`${stop} ? true : null`, 3000), focus: await d.js(focus) };
+      };
+      await matrix();
+      const first = await fill();
+      const places = [];
+      for (let i = 0; i < 20; i++) {
+        await d.press("Tab", "Tab", 9);
+        places.push(await d.js(focus));
+      }
+      check("tab_stays_in_the_dialog", !!first.stop && first.focus === "nothing" && places.every((p) => p === "dialog"), { first, places: [...new Set(places)] });
+      await d.press("Escape", "Escape", 27);
+      await d.until(`document.querySelector(".ep-dialog") ? null : true`, 3000);
+      await matrix();
+      // Another column, so that there is something left to fill.
+      await d.js(`[...document.querySelectorAll(".matrix-columns input[type=checkbox]")].filter((c) => !c.checked).slice(0, 2).forEach((c) => c.click())`);
+      const second = await fill();
+      await d.press("Escape", "Escape", 27);
+      const closed = await d.until(`document.querySelector(".ep-dialog") ? null : true`, 3000);
+      check("esc_closes_after_the_focused_button_went_away", !!second.stop && second.focus === "nothing" && !!closed, { second, closed });
+
+      // Two dialogs, one over the other; the second time with the focus nowhere.
+      const count = `document.querySelectorAll(".ep-dialog").length`;
+      const seen = [];
+      for (const lost of [false, true]) {
+        await d.key(",", { ctrl: true });
+        await d.until(`${count} === 1 || null`, 4000);
+        await d.press("O", "KeyO", 79, 10);
+        const two = await d.until(`${count} === 2 || null`, 4000);
+        if (lost) await d.js(`document.activeElement?.blur()`);
+        await d.press("Escape", "Escape", 27);
+        await sleep(300);
+        const left = await d.js(`({ n: ${count}, settings: !!document.querySelector(".ep-dialog .settings") })`);
+        await d.press("Escape", "Escape", 27);
+        await sleep(300);
+        seen.push({ lost, two, left, end: await d.js(count) });
+      }
+      check("esc_closes_only_the_top_dialog", seen.every((x) => x.two && x.left.n === 1 && x.left.settings && x.end === 0), { seen });
+    } finally {
+      model.close();
+    }
+  });
+
+  // The first-run setup: a switch that nobody used writes nothing, one that was used is written.
+  await t.phase("what the setup writes", async () => {
+    // Allowed here, but nothing is asked for: recorded replies only.
+    process.env.EP_SCHOLAR_REPLAY = t.file("fixtures/replay/scholar");
+    const d = await t.launch({ setup: true, data: t.dir("setup-writes"), webview: t.dir("setup-writes-webview") });
+    const allowed = async () => (await d.call("knowledge.network_setting", null))?.allowed;
+    const at = (step) => d.until(`document.querySelector('.setup-body[data-step="${step}"]') ? true : null`, 8000);
+    /** Through all pages with Next; `online` uses the switch of the online page. */
+    const through = async (online) => {
+      const shown = {};
+      for (const step of ["welcome", "look", "ai", "pages", "online"]) {
+        if (!(await at(step))) throw new Error(`the setup did not come to ${step}`);
+        // Nothing is downloaded: the page models are not wanted.
+        if (step === "pages") {
+          await d.js(`document.querySelectorAll(".setup-switch:checked:not(:disabled)").forEach((x) => x.click())`);
+          if (await d.js(`!!document.querySelector(".setup-switch:checked:not(:disabled)")`)) throw new Error("a page model is still chosen");
+        }
+        if (step === "online") {
+          shown.before = await d.js(`document.querySelector(".setup-switch").checked`);
+          if (online !== undefined && online !== shown.before) await d.js(`document.querySelector(".setup-switch").click()`);
+        }
+        await d.js(`document.querySelector(".setup-actions button[data-variant=primary]").click()`);
+      }
+      await at("ready");
+      await d.js(`document.querySelector(".setup-actions button[data-variant=primary]").click()`);
+      await d.until(`document.querySelector(".setup") ? null : true`, 5000);
+      return { ...shown, allowed: await allowed() };
+    };
+    const again = async () => {
+      await d.key("k", { ctrl: true });
+      await d.until(`document.querySelector(".palette input") ? true : null`, 4000);
+      await d.send("Input.insertText", { text: "Run setup again" });
+      await sleep(200);
+      await d.press("Enter", "Enter", 13);
+    };
+    // Switched on elsewhere while the setup is open: the setup does not know of it.
+    await at("welcome");
+    await d.call("knowledge.set_network", { allowed: true, air_gapped: false });
+    const untouched = await through();
+    check("the_setup_keeps_what_was_not_touched", untouched.allowed === true, untouched);
+    // The window learns at its start what was changed behind it.
+    await d.js(`location.reload()`);
+    await sleep(1500);
+    await d.until(`document.querySelector(".topbar") ? true : null`, 20000);
+    await again();
+    const off = await through(false);
+    await again();
+    const on = await through(true);
+    check("the_setup_writes_what_was_chosen", off.allowed === false && on.allowed === true, { off, on });
+  });
 });

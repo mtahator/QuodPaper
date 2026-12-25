@@ -3,13 +3,13 @@
 
 import type { LlmFolder, LlmModel, LlmModels, LlmStatus } from "@quodpaper/bindings";
 import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
-import { addModelFolder, chooseModels, languageModels, removeModelFolder, searchModels } from "../assistant/explain";
+import { addModelFolder, chooseModels, followRuntime, languageModels, removeModelFolder, runtimeStatus, searchModels } from "../assistant/explain";
 import { DownloadList } from "../downloads/Downloads";
 import { isIn } from "../downloads/queue";
 import { ownFolder, removeLlm } from "../downloads/state";
-import { bus, pickFolder } from "../host";
+import { pickFolder } from "../host";
 import { Choice } from "./Settings";
 import { WhereModelsRun } from "./WhereModelsRun";
 import { LocalWarning } from "./LocalWarning";
@@ -57,14 +57,7 @@ export function LanguageModels(): JSX.Element {
     else if (m.problem) parts.push(m.problem);
     return parts.join(" · ");
   };
-  const [status, setStatus] = createSignal<LlmStatus | null>(null);
-  const look = (): void => void bus("inference.status", null).then(setStatus).catch(() => {});
-  // Where the model runs changes while it starts: looked at again while Settings is open.
-  onMount(() => {
-    look();
-    const every = setInterval(look, 3000);
-    onCleanup(() => clearInterval(every));
-  });
+  onMount(followRuntime);
 
   const folderNote = (f: LlmFolder): string => {
     if (f.missing) return t("llm.folder_missing");
@@ -78,13 +71,12 @@ export function LanguageModels(): JSX.Element {
     <section class="llm">
       <h3>{t("settings.llm")}</h3>
       <p class="muted">{t("settings.llm_note")}</p>
-      <LocalWarning />
+      <Show when={all()?.runs !== "api"}>
+        <LocalWarning />
+      </Show>
       <DownloadList title />
 
-      <GraphicsCard all={all()} status={status()} busy={searching()} onUse={(on) => void run(async () => {
-        await chooseModels({ use_gpu: on });
-        look();
-      })} />
+      <GraphicsCard all={all()} status={runtimeStatus()} busy={searching()} onUse={(on) => void run(() => chooseModels({ use_gpu: on }))} />
 
       <WhereModelsRun all={all()} run={run} busy={searching()} />
 
@@ -117,8 +109,8 @@ export function LanguageModels(): JSX.Element {
             {t("llm.automatic")}
           </Button>
         </Show>
-        <Show when={status()?.fallback && status()?.model}>
-          <p class="muted">{t(`llm.fallback.${status()?.fallback ?? "start_failed"}`, { wanted: name(status()?.wanted ?? ""), used: name(status()?.model ?? "") })}</p>
+        <Show when={runtimeStatus()?.fallback && runtimeStatus()?.model}>
+          <p class="muted">{t(`llm.fallback.${runtimeStatus()?.fallback ?? "start_failed"}`, { wanted: name(runtimeStatus()?.wanted ?? ""), used: name(runtimeStatus()?.model ?? "") })}</p>
         </Show>
         <label class="settings-row">
           <span>{t("llm.keep_ready")}</span>
@@ -218,6 +210,7 @@ function GraphicsCard(p: { all: LlmModels | null; status: LlmStatus | null; busy
   const on = (): boolean => p.all?.use_gpu ?? true;
   const card = (): string => {
     const m = p.all?.memory;
+    if (p.all?.runs === "api") return t("gpu.api");
     if (!on()) return t("gpu.off");
     if (m) return t("gpu.card", { device: m.device, free: size(m.free), total: size(m.total) });
     return p.all?.runtime.backend === "cpu" ? t("gpu.none") : t("gpu.unknown");

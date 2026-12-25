@@ -121,18 +121,39 @@ impl PackShelf for Library {
     }
 
     fn nearest(&self, id: &str, query: &[f32], k: usize) -> PortResult<Vec<(u32, f32)>> {
+        let mut all = self.nearest_all(id, &[query], k)?;
+        Ok(all.pop().unwrap_or_default())
+    }
+
+    fn nearest_all(
+        &self,
+        id: &str,
+        queries: &[&[f32]],
+        k: usize,
+    ) -> PortResult<Vec<Vec<(u32, f32)>>> {
         let p = self.pack(id)?;
-        if query.len() != p.dims() {
+        if let Some(q) = queries.iter().find(|q| q.len() != p.dims()) {
             return Err(PortError(format!(
                 "a vector of {} for a pack of {}",
-                query.len(),
+                q.len(),
                 p.dims()
             )));
         }
-        Ok(p.nearest(query, k)
-            .into_iter()
-            .filter_map(|(i, s)| u32::try_from(i).ok().map(|i| (i, s)))
-            .collect())
+        let small = |v: Vec<(usize, f32)>| {
+            v.into_iter()
+                .filter_map(|(i, s)| u32::try_from(i).ok().map(|i| (i, s)))
+                .collect()
+        };
+        Ok(p.nearest_all(queries, k).into_iter().map(small).collect())
+    }
+
+    fn content(&self, id: &str) -> PortResult<String> {
+        // The hash of every file, as checked when the pack was opened.
+        let p = self.pack(id)?;
+        let hashes: Vec<&str> = p.manifest.files.values().map(String::as_str).collect();
+        Ok(crate::hex(
+            format!("{} {}", p.manifest.embedder, hashes.join(" ")).as_bytes(),
+        ))
     }
 
     fn paragraph(&self, id: &str, n: u32) -> PortResult<Option<PackParagraph>> {

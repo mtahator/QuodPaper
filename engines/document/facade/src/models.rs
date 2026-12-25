@@ -4,8 +4,91 @@
 //! verification. Hosts give the engine every folder to look in (bundled first).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use ep_document_contract::ModelInfo;
+
+type Loader<T> = Box<dyn Fn() -> Result<Arc<T>, String> + Send + Sync>;
+
+/// A page model that is loaded when it is first needed, once: loading one takes up to a second and
+/// 100 MB, and no window waits for it. Who needs it at the same time waits for the one loading.
+pub(crate) struct Lazy<T: ?Sized> {
+    /// Names what the model made in the cache, also before it is loaded.
+    id: &'static str,
+    files: Vec<PathBuf>,
+    load: Loader<T>,
+    got: OnceLock<Result<Arc<T>, String>>,
+}
+
+impl<T: ?Sized> Lazy<T> {
+    pub(crate) fn new(
+        id: &'static str,
+        files: Vec<PathBuf>,
+        load: impl Fn() -> Result<Arc<T>, String> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            files,
+            load: Box::new(load),
+            got: OnceLock::new(),
+        })
+    }
+
+    pub(crate) fn id(&self) -> &'static str {
+        self.id
+    }
+
+    /// The model, loaded now if it was not yet; what is wrong with it otherwise.
+    pub(crate) fn get(&self) -> Result<Arc<T>, String> {
+        self.got
+            .get_or_init(|| {
+                let start = std::time::Instant::now();
+                let got = (self.load)();
+                let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                match &got {
+                    Ok(_) => tracing::info!(model = self.id, ms, "page model loaded"),
+                    Err(e) => tracing::warn!(model = self.id, ms, %e, "page model not loaded"),
+                }
+                got
+            })
+            .clone()
+    }
+
+    /// Why it could not be loaded, once that was tried.
+    pub(crate) fn problem(&self) -> Option<String> {
+        self.got.get()?.as_ref().err().cloned()
+    }
+
+    /// Whether it goes on working when its files are gone: it was given, or is loaded.
+    pub(crate) fn needs_no_files(&self) -> bool {
+        self.files.is_empty() || self.got.get().is_some_and(Result::is_ok)
+    }
+
+    /// Whether this is the model of `files` and nothing is known to be wrong with it.
+    fn serves(&self, files: &[PathBuf]) -> bool {
+        self.files == files && self.problem().is_none()
+    }
+}
+
+/// `now` for these files: kept when it is the same model, a new one that is loaded later
+/// otherwise, none when a file is missing.
+pub(crate) fn renewed<T: ?Sized>(
+    now: Option<Arc<Lazy<T>>>,
+    id: &'static str,
+    files: Option<Vec<PathBuf>>,
+    load: impl Fn(&[PathBuf]) -> Result<Arc<T>, String> + Send + Sync + 'static,
+) -> Option<Arc<Lazy<T>>> {
+    let files = files?;
+    now.filter(|m| m.serves(&files)).or_else(|| {
+        let from = files.clone();
+        Some(Lazy::new(id, files, move || load(&from)))
+    })
+}
+
+/// Where each of these files is, when all of them are there.
+pub(crate) fn find_all(specs: &[ModelSpec], dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    specs.iter().map(|m| m.find(dirs)).collect()
+}
 
 /// One pinned model file.
 #[derive(Clone, Copy, Debug)]
@@ -203,6 +286,7 @@ impl ModelSpec {
             licence: self.licence.into(),
             bundled: self.bundled,
             group: self.folder.into(),
+            problem: None,
         }
     }
 }
@@ -262,4 +346,29 @@ pub fn bundled_models_dir() -> Option<PathBuf> {
         .ancestors()
         .map(|a| a.join(".natives").join("models"))
         .find(|d| d.is_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_whose_files_are_gone_stays_only_when_it_is_loaded() {
+        let of = |files: Vec<PathBuf>, fails: bool| {
+            Lazy::<str>::new("m", files, move || {
+                if fails {
+                    Err("gone".into())
+                } else {
+                    Ok("m".into())
+                }
+            })
+        };
+        let file = || vec![PathBuf::from("m.onnx")];
+        assert!(of(vec![], false).needs_no_files(), "given, not found");
+        let m = of(file(), false);
+        assert!(!m.needs_no_files(), "it would only fail at the first page");
+        assert!(m.get().is_ok() && m.needs_no_files());
+        let broken = of(file(), true);
+        assert!(broken.get().is_err() && !broken.needs_no_files());
+    }
 }

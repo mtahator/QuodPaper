@@ -56,6 +56,62 @@ impl ep_inference::InferenceBackend for Served {
     }
 }
 
+/// The details of a paper are looked up once, and only when sources may be asked and the paper is
+/// not kept offline.
+#[tokio::test]
+async fn nothing_is_asked_when_sources_are_off() {
+    let Some(l) = lib(&[MANUAL], common::no_model()).await else {
+        return;
+    };
+    let recorded = Arc::new(Recorded::new(root().join("fixtures/replay/scholar")));
+    l.knowledge
+        .use_scholar(recorded.clone(), Some(l.dir.path().join("knowledge.json")));
+    let paper = l.ids[0].clone();
+    let look = async || {
+        l.ok("knowledge.look_up_paper", json!({ "paper": paper }))
+            .await
+    };
+    let set = async |i: Value| l.ok("workspace.set_paper_metadata", i).await;
+    let not = json!({ "asked": false, "found": false });
+    // Without a DOI there is nothing to ask.
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    assert_eq!(look().await, not);
+    set(json!({ "id": paper, "title": "Attention is all you need", "doi": "10.48550/arxiv.1706.03762", "source": "pdf-page" })).await;
+
+    // Sources off; the whole app offline; this paper kept offline.
+    for off in [
+        json!({ "allowed": false }),
+        json!({ "allowed": true, "air_gapped": true }),
+    ] {
+        l.ok("knowledge.set_network", off).await;
+        assert_eq!(look().await, not);
+    }
+    l.ok("knowledge.set_network", json!({ "allowed": true }))
+        .await;
+    let gap = |on: bool| json!({ "paper": paper, "on": on });
+    l.ok("workspace.set_air_gap", gap(true)).await;
+    assert_eq!(look().await, not);
+    assert!(recorded.asked().is_empty(), "{:?}", recorded.asked());
+
+    // Allowed: asked, kept, and not asked again.
+    l.ok("workspace.set_air_gap", gap(false)).await;
+    assert_eq!(look().await, json!({ "asked": true, "found": true }));
+    let kept = l.ok("workspace.get_paper", json!({ "id": paper })).await;
+    assert_eq!(kept["authors"], json!(["Ashish Vaswani", "Noam Shazeer"]));
+    assert_eq!(kept["year"], 2017);
+    assert_eq!(kept["metadata_source"], "scholar");
+    let asked = recorded.asked().len();
+    assert_eq!(look().await, not);
+    assert_eq!(recorded.asked().len(), asked);
+
+    // A DOI that belongs to another work (one that is only cited) gives no details.
+    set(json!({ "id": paper, "title": "User Manual", "doi": "10.48550/arxiv.2111.12066", "source": "pdf-page" })).await;
+    assert_eq!(look().await, json!({ "asked": true, "found": false }));
+    let kept = l.ok("workspace.get_paper", json!({ "id": paper })).await;
+    assert_eq!(kept["title"], "User Manual");
+}
+
 #[tokio::test]
 #[allow(clippy::too_many_lines)] // one scenario
 async fn papers_and_folders_kept_offline_are_answered_here() {

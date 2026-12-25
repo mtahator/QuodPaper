@@ -1,7 +1,7 @@
 //! A streamed draft and its check: the way every explanation is made (spike S3).
 
 use ep_bus::{CommandError, Cx};
-use ep_inference_client::Ask;
+use ep_inference_client::{Ask, unreadable};
 use ep_inference_contract::LlmResponse;
 use ep_understanding_contract::{ExplainStatus, events};
 use ep_understanding_core::{numbers, written};
@@ -124,7 +124,12 @@ impl Understanding {
         tokens: u32,
     ) -> Result<(ExplainStatus, Option<String>), CommandError> {
         let ask = Ask::new(task, system, question).data(data).tokens(tokens);
-        let said = self.model.text(cx, ask).await?;
+        let said = match self.model.text(cx, ask).await {
+            Ok(said) => said,
+            // A check that says nothing takes no draft away.
+            Err(e) if unreadable(&e) => return Ok((ExplainStatus::Unchecked, None)),
+            Err(e) => return Err(e),
+        };
         let said = written::written(said.content.trim());
         let said = said.trim();
         Ok(if says_ok(said) {

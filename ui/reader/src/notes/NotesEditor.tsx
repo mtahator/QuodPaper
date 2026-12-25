@@ -14,7 +14,7 @@ import { t } from "@quodpaper/kit";
 import { type JSX, createEffect, on, onCleanup, onMount } from "solid-js";
 
 import { goToPlace } from "../shell/frame";
-import { copyText } from "../text/RichText";
+import { copyText } from "../text/copy";
 import { MathSyntax } from "../text/syntax";
 import { continuing, startContinue } from "./continue";
 import { MathWidget, drawingOf, mathHints, redrawn } from "./math";

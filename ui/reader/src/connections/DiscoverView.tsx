@@ -12,7 +12,7 @@
 import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
-import { Button, Icon, IconButton, Segmented, showToast, t, theme, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
+import { Button, Icon, IconButton, Segmented, dialogKeys, showToast, t, theme, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
@@ -87,6 +87,17 @@ const sameWork = (a: DiscoveredWork["work"] | undefined, b: DiscoveredWork["work
   if (da && db) return da === db;
   return a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
 };
+/** A work as the engine tells of it while the walk goes on. */
+interface Comer {
+  title: string;
+  authors: string[];
+  year?: number | null;
+}
+/** The list with those that are not in it yet. */
+function withNew(all: readonly Comer[], more: readonly Comer[]): readonly Comer[] {
+  const seen = new Set(all.map((w) => w.title.toLowerCase()));
+  return [...all, ...more.filter((w) => !seen.has(w.title.toLowerCase()) && seen.add(w.title.toLowerCase()))];
+}
 const MODE = kept<Mode>("ep.discover-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
 
 export function DiscoverView(props: { paper: { id: string; title?: string | null; original_name?: string }; onClose: () => void }): JSX.Element {
@@ -97,19 +108,25 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   const call = createCall(cancelCall);
   const running = call.busy;
   const [progress, setProgress] = createSignal<{ level: number; read: number; works: number } | null>(null);
+  /** The works of a first walk as they come; they stay when it is stopped. */
+  const [coming, setComing] = createSignal<readonly Comer[]>([]);
+  const [stopped, setStopped] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   const run = async (again: boolean): Promise<void> => {
     setError(null);
     setProgress(null);
+    setStopped(false);
     const r = await call.run((id) => bus("connections.discover", { paper: props.paper.id, levels: Number(levels()), per_work: Number(perWork()), again, kept_only: false }, { id }));
     if (!r) return;
     if (r.ok) {
       setFound(r.value);
+      setComing([]);
       setTopics(null);
       setPicked(null);
       graph.setView(FITTED);
-    } else if (r.failure.kind !== "cancelled") setError(said(r.failure));
+    } else if (r.failure.kind === "cancelled") setStopped(true);
+    else setError(said(r.failure));
   };
   const said = (f: Failure): string => (f.kind === "network_off" ? t("discover.network_off") : f.message);
   const stop = call.cancel;
@@ -171,8 +188,12 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   };
   onMount(() => {
     const off = onBusEvent("connections.discovering", (e) => {
-      const d = e.data as { paper: string; level: number; read: number; works: number };
-      if (d.paper === props.paper.id) setProgress({ level: d.level, read: d.read, works: d.works });
+      const d = e.data as { paper: string; level: number; read: number; works: number; found?: Comer[] };
+      if (d.paper !== props.paper.id) return;
+      setProgress({ level: d.level, read: d.read, works: d.works });
+      if (d.found?.length) setComing((all) => withNew(all, d.found ?? []));
+      // The walk Discover opens with is being made ahead: wait for it, it is not made twice.
+      if (!found() && !running() && !stopped() && !error() && levels() === "1" && perWork() === "10") void run(false);
     });
     onCleanup(() => void off.then((f) => f()));
     // A walk kept before is shown at once (it asks nothing).
@@ -551,6 +572,14 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
   };
   const fresh = (): boolean => found() !== null && found()?.levels === Number(levels()) && found()?.per_work === Number(perWork());
 
+  const keys = dialogKeys(
+    () => box,
+    () => {
+      if (query()) setQuery("");
+      else if (picked() !== null) setPicked(null);
+      else props.onClose();
+    },
+  );
   return (
     <div class="ep-scrim" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div
@@ -559,15 +588,9 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         role="dialog"
         aria-modal="true"
         aria-label={t("discover.title")}
+        tabIndex={-1}
         ref={box}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            if (query()) setQuery("");
-            else if (picked() !== null) setPicked(null);
-            else props.onClose();
-          }
-        }}
+        onKeyDown={keys}
       >
         <header class="map-head">
           <div class="map-title">
@@ -631,15 +654,39 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
         <div class="map-body">
           <div class="map-stage discover-stage">
             <Show when={running()}>
-              <p class="map-progress" classList={{ "map-progress-over": !!found() }} aria-live="polite">
+              <p class="map-progress" classList={{ "map-progress-over": !!found() || coming().length > 0 }} aria-live="polite">
                 {progress() ? t("discover.progress", { level: progress()?.level ?? 1, read: progress()?.read ?? 0, works: progress()?.works ?? 0 }) : t("discover.starting")}
               </p>
             </Show>
-            <Show when={error()}>
+            <Show when={error() && (found() || coming().length === 0)}>
               <p class="error map-empty">{error()}</p>
             </Show>
-            <Show when={!found() && !running() && !error()}>
+            <Show when={!found() && !running() && !error() && coming().length === 0}>
               <p class="muted map-empty">{t("discover.intro")}</p>
+            </Show>
+            <Show when={!found() && coming().length > 0}>
+              <div class="discover-coming">
+                <Show when={error()}>
+                  <p class="error">{error()}</p>
+                </Show>
+                <Show when={!running()}>
+                  <div class="row">
+                    <span role="status">{t(stopped() ? "discover.stopped" : "discover.so_far", { n: coming().length })}</span>
+                    <Button variant="primary" onClick={() => void run(false)}>
+                      {t("discover.go_on")}
+                    </Button>
+                  </div>
+                </Show>
+                <ul aria-label={t("discover.coming")}>
+                  <For each={coming()}>
+                    {(w) => (
+                      <li>
+                        {w.title} <span class="muted small">{[w.authors.slice(0, 2).join(", "), w.year].filter(Boolean).join(" · ")}</span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
             </Show>
             <canvas
               ref={graph.ref}

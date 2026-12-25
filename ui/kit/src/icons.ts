@@ -64,6 +64,7 @@ import Plus from "lucide-solid/icons/plus";
 import Printer from "lucide-solid/icons/printer";
 import Quote from "lucide-solid/icons/quote";
 import Redo2 from "lucide-solid/icons/redo-2";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ScanText from "lucide-solid/icons/scan-text";
 import Search from "lucide-solid/icons/search";
 import Settings from "lucide-solid/icons/settings";
@@ -157,6 +158,7 @@ export const ICONS = {
   printer: Printer,
   quote: Quote,
   "redo-2": Redo2,
+  refresh: RefreshCw,
   "scan-text": ScanText,
   search: Search,
   settings: Settings,

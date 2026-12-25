@@ -918,3 +918,56 @@ async fn a_print_copy_holds_the_chosen_pages() {
     let e = call::<BlobRef>(&env.bus, "document.print_copy", bad).await;
     assert!(e.is_err(), "{e:?}");
 }
+
+#[tokio::test]
+async fn a_change_and_its_event_carry_the_same_revision() {
+    let Some(env) = setup() else {
+        return;
+    };
+    let mut events = env.bus.events().subscribe("document.annotations_changed");
+    let src = root().join("fixtures/documents/product-manual.pdf");
+    let (paper, other) = (new_paper(), new_paper());
+    let file = add(&src, &env.lib);
+    assert_eq!(list(&env.bus, paper, &file).await.revision, 0);
+    let edit = json!([{ "op": "add", "annotation": ann("ep-1", 1, AnnotationKind::Note) }]);
+    let set = apply(&env.bus, paper, edit).await.unwrap();
+    assert_eq!(set.revision, 1);
+    // Nothing to redo is no change.
+    for (command, revision) in [("undo", 2), ("redo", 3), ("redo", 3)] {
+        let set: AnnotationSet = call(
+            &env.bus,
+            &format!("document.annotations_{command}"),
+            json!({ "paper": paper }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(set.revision, revision, "{command}");
+    }
+    let mut told = Vec::new();
+    for _ in 0..3 {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv());
+        let Ok(ep_bus::Recv::Event(e)) = next.await else {
+            panic!("no event")
+        };
+        told.push(e.data["revision"].as_u64().unwrap());
+    }
+    assert_eq!(told, [1, 2, 3]);
+
+    // The marks of many papers at once are those of each.
+    let missing = BlobRef {
+        hash: Hash::of(b"not there"),
+        ..file.clone()
+    };
+    let papers = json!({ "papers": [{ "paper": paper, "file": file }, { "paper": new_paper(), "file": missing }, { "paper": other, "file": file }] });
+    let all: Vec<AnnotationSet> = call(&env.bus, "document.annotations_of_papers", papers)
+        .await
+        .unwrap();
+    assert_eq!(
+        all,
+        [
+            list(&env.bus, paper, &file).await,
+            list(&env.bus, other, &file).await
+        ]
+    );
+    assert_eq!((all[0].revision, all[0].annotations.len()), (3, 1));
+}

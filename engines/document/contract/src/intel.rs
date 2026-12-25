@@ -378,6 +378,25 @@ pub struct CitationMarker {
     pub review: Option<LinkReview>,
 }
 
+/// Input of `document.add_links_checked`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AddLinksChecked {
+    /// File content.
+    pub file: BlobRef,
+    /// One word for each thing looked at; the asker makes it from all that the question was made
+    /// of, so what changed since has another one.
+    pub checked: Vec<String>,
+}
+
+/// The citation markers of one page (`document.paper_markers`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PageCitations {
+    /// 1-based page.
+    pub page: u32,
+    /// Its markers, as `document.citation_markers` gives them.
+    pub markers: Vec<CitationMarker>,
+}
+
 fn one() -> f32 {
     1.0
 }
@@ -602,6 +621,9 @@ pub struct ModelInfo {
     /// The model this file belongs to (files of one model are got and removed together; the
     /// file whose id equals its group stands for the model).
     pub group: String,
+    /// Why the model is present and cannot be used, known once it was needed (a damaged file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// Error kinds of the intelligence commands.

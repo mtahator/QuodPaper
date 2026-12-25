@@ -46,6 +46,37 @@ pub struct MatrixCellRequest {
     pub paper: PaperId,
     /// The column.
     pub column: MatrixColumn,
+    /// Make it again, also when it is kept.
+    #[serde(default)]
+    pub again: bool,
+}
+
+/// Input of `knowledge.matrix_kept`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MatrixKeptRequest {
+    /// The rows.
+    pub papers: Vec<PaperId>,
+    /// The columns.
+    pub columns: Vec<MatrixColumn>,
+}
+
+/// A cell that is there already.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeptCell {
+    /// Its column, as a place in the columns asked about.
+    pub column: u32,
+    /// The cell.
+    pub cell: MatrixCell,
+}
+
+/// Output of `knowledge.matrix_kept`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MatrixKept {
+    /// The cells that are there, row by row.
+    pub cells: Vec<KeptCell>,
+    /// How many of the others are worth asking for at the same time: one when a model on this
+    /// computer answers, a few when a server does.
+    pub at_once: u32,
 }
 
 /// Whether the paper says it.

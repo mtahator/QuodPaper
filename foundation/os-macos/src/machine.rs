@@ -1,6 +1,9 @@
 //! Memory and battery of a Mac, from the system's own tools (`sysctl`, `vm_stat`, `pmset`), which are
 //! always there. What they say is read by plain functions, tested on every system.
 
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
 use ep_os::Machine;
 
 /// The memory other programs leave, in bytes, from what `vm_stat` says and all of the memory: as
@@ -39,6 +42,25 @@ pub fn battery_low(pmset: &str) -> Option<bool> {
     Some(pmset.contains("'Battery Power'") && left < 50)
 }
 
+/// `pmset` is a program to start, and work that waits for power asks every few seconds: what it said
+/// holds for so long.
+const HOLDS: Duration = Duration::from_secs(20);
+type Said = Mutex<Option<(Instant, Option<bool>)>>;
+static BATTERY: Said = Mutex::new(None);
+
+/// What `slot` holds when it is not older than `holds`, else what `ask` says now.
+fn held(slot: &Said, holds: Duration, ask: impl FnOnce() -> Option<bool>) -> Option<bool> {
+    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, said)) = *slot
+        && at.elapsed() < holds
+    {
+        return said;
+    }
+    let said = ask();
+    *slot = Some((Instant::now(), said));
+    said
+}
+
 /// The machine, as macOS reports it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MacMachine;
@@ -61,7 +83,9 @@ impl Machine for MacMachine {
         None
     }
     fn low_on_power(&self) -> Option<bool> {
-        battery_low(&said("/usr/bin/pmset", &["-g", "batt"])?)
+        held(&BATTERY, HOLDS, || {
+            battery_low(&said("/usr/bin/pmset", &["-g", "batt"])?)
+        })
     }
     fn memory(&self) -> Option<u64> {
         said("/usr/sbin/sysctl", &["-n", "hw.memsize"])?
@@ -92,6 +116,14 @@ Anonymous pages:                         205000.
 Pages stored in compressor:              300000.
 Pages occupied by compressor:            100000.
 ";
+
+    #[test]
+    fn the_battery_is_not_asked_every_time() {
+        let slot = Said::default();
+        assert_eq!(held(&slot, HOLDS, || Some(true)), Some(true));
+        assert_eq!(held(&slot, HOLDS, || Some(false)), Some(true), "held");
+        assert_eq!(held(&slot, Duration::ZERO, || Some(false)), Some(false));
+    }
 
     #[test]
     fn what_other_programs_leave_is_counted_as_activity_monitor_does() {

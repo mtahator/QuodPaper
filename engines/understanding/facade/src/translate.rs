@@ -8,15 +8,19 @@ use ep_document_contract::PageText;
 use ep_inference_client::{Ask, Said};
 use ep_text::{Language, language, squash};
 use ep_understanding_contract::{TranslateRequest, Translation, errors};
-use ep_understanding_core::translate::numbers_lost;
+use ep_understanding_core::translate::{latin_digits, numbers_lost};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::Understanding;
 use super::prompts::PROMPTS;
 
 /// Most characters translated at once.
 const MOST: usize = 4_000;
+/// Most characters of the paper's title.
+const TITLE: usize = 300;
+/// What stands before the passage when the title is given with it.
+const PASSAGE: &str = "Passage:";
 
 /// What the model answers.
 #[derive(Deserialize)]
@@ -96,6 +100,10 @@ impl Understanding {
             "required": ["language", "translation"],
             "additionalProperties": false
         });
+        let data = match self.title(cx, &i).await? {
+            Some(title) => format!("Title of the paper: {title}\n{PASSAGE} {text}"),
+            None => text.clone(),
+        };
         let tokens = u32::try_from(text.chars().count() / 2 + 200).unwrap_or(2_200);
         let ask = |words: String| -> Result<Ask, CommandError> {
             Ok(Ask::prompt(
@@ -103,7 +111,7 @@ impl Understanding {
                 PROMPTS.get("translate.selection")?,
                 words,
             )
-            .data(text.clone())
+            .data(data.clone())
             .schema(schema.clone())
             .tokens(tokens))
         };
@@ -115,12 +123,17 @@ impl Understanding {
                 || language(out).is_some_and(|l| l.english == Some(false))
         };
         let mut said: Said<Written> = self.model.json(cx, ask(question.clone())?).await?;
-        let mut out = squash(&said.value.translation);
+        let read = |said: &Said<Written>| {
+            let out = said.value.translation.trim();
+            // What code can change is not left to the model.
+            latin_digits(&squash(out.strip_prefix(PASSAGE).unwrap_or(out)))
+        };
+        let mut out = read(&said);
         if failed(&out) {
             let again =
                 format!("{question} Your last answer was not in English. Write English only.");
             said = self.model.json(cx, ask(again)?).await?;
-            out = squash(&said.value.translation);
+            out = read(&said);
             if failed(&out) {
                 return Err(CommandError::failed(
                     "bad_output",
@@ -145,6 +158,26 @@ impl Understanding {
             english,
             model: said.model,
         })
+    }
+
+    /// The title of the paper a selection is from: a word with two meanings gets the right one.
+    async fn title(&self, cx: &Cx, i: &TranslateRequest) -> Result<Option<String>, CommandError> {
+        let Some(paper) = &i.paper else {
+            return Ok(None);
+        };
+        let input = json!({ "id": paper });
+        match self
+            .link()
+            .call::<Value>(cx, "workspace.get_paper", input)
+            .await
+        {
+            Ok(p) => Ok(p["title"]
+                .as_str()
+                .map(|t| super::head(&squash(t), TITLE).to_string())
+                .filter(|t| !t.is_empty())),
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            Err(_) => Ok(None),
+        }
     }
 
     /// The language of the page a selection is on; none when it is not said or cannot be read.

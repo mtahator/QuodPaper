@@ -3,7 +3,7 @@
 
 import type { Paper } from "@quodpaper/bindings";
 import { IconButton, t } from "@quodpaper/kit";
-import { type JSX, Show, createEffect, createSignal, on } from "solid-js";
+import { type JSX, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { marginView, toggleMarginView } from "../shell/frame";
@@ -13,13 +13,15 @@ import { NotesVersions } from "./NotesVersions";
 import { loadNotes, notesOf } from "./state";
 
 export function NotesPanel(props: { paper: Paper }): JSX.Element {
-  createEffect(on(() => props.paper.id, (id) => void loadNotes(id)));
+  // The paper is renewed with every change of it (a found title, a mark): only another one counts.
+  const id = createMemo(() => props.paper.id);
+  createEffect(on(id, (paper) => void loadNotes(paper)));
 
   // Earlier versions take the place of the notebook until closed (notes-writing §7).
   const [versions, setVersions] = createSignal(false);
   // Help on what can be written (notes-writing §8): the ? button, or F1 while in the notes.
   const [help, setHelp] = createSignal(false);
-  createEffect(on(() => props.paper.id, () => setVersions(false), { defer: true }));
+  createEffect(on(id, () => setVersions(false), { defer: true }));
 
   return (
     <Show

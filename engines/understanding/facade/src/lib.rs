@@ -51,6 +51,8 @@ pub struct Understanding {
     model: Model,
     /// What was seen in figures is kept by one at a time.
     keeping: tokio::sync::Mutex<()>,
+    /// The links of one paper are checked at a time.
+    reviewing: tokio::sync::Mutex<()>,
     /// The symbols each paper defines, by file hash, once they are read.
     symbols: parking_lot::Mutex<std::collections::HashMap<String, Vec<contract::PaperSymbol>>>,
 }

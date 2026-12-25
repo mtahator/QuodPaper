@@ -23,15 +23,13 @@ export function HighlightsView(props: { onOpenAt: (p: Paper, page: number, y: nu
     void (async () => {
       const ps = await bus("workspace.list_papers", {});
       setPapers(ps);
-      const all: MarkRow[] = [];
-      for (const p of ps) {
-        const set = await bus("document.annotations", { paper: p.id, file: p.file }).catch(() => null);
-        for (const a of set?.annotations ?? []) {
-          all.push({ paper: p.id, title: titleOf(p), id: a.id, page: a.page, y: Math.min(a.rect.y0, a.rect.y1), kind: a.kind, color: a.color, category: a.category ?? null, text: a.text ?? null, body: a.body ?? "" });
-        }
-        setRows([...all]);
-      }
-      setRows([...all]);
+      const sets = await bus("document.annotations_of_papers", { papers: ps.map((p) => ({ paper: p.id, file: p.file })) });
+      const titles = new Map(ps.map((p) => [p.id, titleOf(p)]));
+      setRows(
+        sets.flatMap((set) =>
+          set.annotations.map((a) => ({ paper: set.paper, title: titles.get(set.paper) ?? "", id: a.id, page: a.page, y: Math.min(a.rect.y0, a.rect.y1), kind: a.kind, color: a.color, category: a.category ?? null, text: a.text ?? null, body: a.body ?? "" })),
+        ),
+      );
     })().catch(props.onError),
   );
   const shown = createMemo(() => filterRows(rows() ?? [], { paper: paper(), color: color(), category: category(), words: words() }));

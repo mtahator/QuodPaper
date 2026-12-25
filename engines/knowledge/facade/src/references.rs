@@ -10,9 +10,9 @@ use ep_bus::{CommandError, Cx};
 use ep_document_contract::Reference;
 use ep_inference_contract::Sensitivity;
 use ep_knowledge_adapter_scholar::matching::{self, Printed};
-use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, parse};
+use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, asks_to_wait, parse};
 use ep_knowledge_contract::{
-    FetchFulltext, Fetched, FindWork, FoundWork, NetworkEntry, NetworkSetting, PaperId,
+    FetchFulltext, Fetched, FindWork, FoundWork, LookedUp, NetworkEntry, NetworkSetting, PaperId,
     ReferenceEntry, ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer,
     SensitivityRequest, Work, WorkIds, WorkLinks, WorkRequest, errors, events,
 };
@@ -39,6 +39,9 @@ pub(crate) struct Net {
     /// The client of the library open (its cache is under the library's `index/scholar`).
     scholar: Option<(PathBuf, Arc<Scholar>)>,
     log: VecDeque<NetworkEntry>,
+    /// Held from reading what is kept with a paper until it is saved: entries are looked up side
+    /// by side, and none may write over what another found.
+    saving: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Kept with a paper: the entries looked up, by index.
@@ -50,6 +53,20 @@ struct Kept {
     /// Entries no source knew, and when they were asked for.
     #[serde(default)]
     unknown: BTreeMap<String, u64>,
+    /// When the whole list was matched, and what the paper was known by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    matched: Option<(String, u64)>,
+}
+
+impl Kept {
+    /// No source knew this entry when it was asked for, not long ago.
+    fn is_unknown(&self, key: &str) -> bool {
+        !self.works.contains_key(key) && self.unknown.get(key).is_some_and(|t| recent(*t))
+    }
+}
+
+fn recent(ms: u64) -> bool {
+    now_ms().saturating_sub(ms) < ASK_AGAIN_MS
 }
 
 /// A work from the entry alone (no network).
@@ -202,7 +219,12 @@ fn in_library(w: &Work, papers: &[Paper]) -> Option<PaperId> {
 }
 
 fn network_failed(e: &str) -> CommandError {
-    CommandError::failed(errors::SOURCE_FAILED, e.to_string())
+    let kind = if asks_to_wait(e) {
+        errors::SOURCES_WAIT
+    } else {
+        errors::SOURCE_FAILED
+    };
+    CommandError::failed(kind, e.to_string())
 }
 
 impl Knowledge {
@@ -410,11 +432,7 @@ impl Knowledge {
             .map(|r| {
                 let k = key(r);
                 let looked = kept.works.get(&k).cloned();
-                let unknown = looked.is_none()
-                    && kept
-                        .unknown
-                        .get(&k)
-                        .is_some_and(|t| now_ms().saturating_sub(*t) < ASK_AGAIN_MS);
+                let unknown = kept.is_unknown(&k);
                 let resolved = looked.is_some();
                 let work = looked.unwrap_or_else(|| entry_work(r));
                 ReferenceEntry {
@@ -449,11 +467,12 @@ impl Knowledge {
             )
         })?;
         let k = key(r);
-        if let Some(w) = self.kept_works(cx, i.paper).await?.works.get(&k) {
+        let kept = self.kept_works(cx, i.paper).await?;
+        if let Some(w) = kept.works.get(&k) {
             return Ok(w.clone());
         }
         let offline = entry_work(r);
-        if !i.network {
+        if !i.network || kept.is_unknown(&k) {
             return Ok(offline);
         }
         let _mark = self.mark(cx, Some(vec![i.paper]), vec![]).await;
@@ -468,6 +487,8 @@ impl Knowledge {
             .resolve(&lookup(r))
             .await
             .map_err(|e| network_failed(&e))?;
+        let saving = self.net.lock().saving.clone();
+        let _one = saving.lock().await;
         // Read again: another entry may have been kept while this one was looked up.
         let mut kept = self.kept_works(cx, i.paper).await?;
         kept.version = KEPT;
@@ -510,6 +531,18 @@ impl Knowledge {
         let p: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": paper }))
             .await?;
+        // What the sources say it cites was read not long ago: the rest is not in there.
+        let known_by = format!(
+            "{}|{}",
+            p.doi.as_deref().unwrap_or_default(),
+            p.title.as_deref().unwrap_or_default()
+        );
+        if kept
+            .matched
+            .is_some_and(|(by, at)| by == known_by && recent(at))
+        {
+            return Ok(0);
+        }
         let _mark = self.mark(cx, Some(vec![paper]), vec![]).await;
         if self.model.sensitivity(cx) != Sensitivity::Any {
             return Err(CommandError::failed(
@@ -535,13 +568,13 @@ impl Knowledge {
             };
             scholar.find(&l).await.map_err(|e| network_failed(&e))?
         };
-        let Some(this) = this else {
-            return Ok(0);
+        let cited = match this {
+            Some(this) => scholar
+                .references(&this, 200)
+                .await
+                .map_err(|e| network_failed(&e))?,
+            None => vec![],
         };
-        let cited = scholar
-            .references(&this, 200)
-            .await
-            .map_err(|e| network_failed(&e))?;
         let mut found = BTreeMap::new();
         for r in open {
             let l = lookup(r);
@@ -564,19 +597,20 @@ impl Knowledge {
             }
         }
         let n = u32::try_from(found.len()).unwrap_or(u32::MAX);
-        if n > 0 {
-            let mut kept = self.kept_works(cx, paper).await?;
-            kept.version = KEPT;
-            kept.unknown.retain(|k, _| !found.contains_key(k));
-            kept.works.extend(found);
-            let _: Option<()> = self
-                .call(
-                    cx,
-                    "workspace.save_references",
-                    json!({ "paper": paper, "data": kept }),
-                )
-                .await?;
-        }
+        let saving = self.net.lock().saving.clone();
+        let _one = saving.lock().await;
+        let mut kept = self.kept_works(cx, paper).await?;
+        kept.version = KEPT;
+        kept.unknown.retain(|k, _| !found.contains_key(k));
+        kept.works.extend(found);
+        kept.matched = Some((known_by, now_ms()));
+        let _: Option<()> = self
+            .call(
+                cx,
+                "workspace.save_references",
+                json!({ "paper": paper, "data": kept }),
+            )
+            .await?;
         Ok(n)
     }
 
@@ -675,6 +709,70 @@ impl Knowledge {
             .find(|p| p.doi.as_deref().and_then(ids::doi).as_ref() == Some(&doi))
             .map(|p| p.id);
         Ok(FoundWork { work, in_library })
+    }
+
+    /// The details of a paper from scholarly sources, by its DOI or arXiv id: asked once, kept with
+    /// the paper. Nothing is asked for a paper that is kept offline.
+    ///
+    /// # Errors
+    /// There is no such paper; a source could not be asked (it is asked again another time).
+    pub async fn look_up_paper(&self, cx: &Cx, id: PaperId) -> Result<LookedUp, CommandError> {
+        let p: Paper = self
+            .call(cx, "workspace.get_paper", json!({ "id": id }))
+            .await?;
+        let Some(doi) = known_as(&p).filter(|_| p.looked_up_ms.is_none()) else {
+            return Ok(LookedUp::default());
+        };
+        let one = SensitivityRequest {
+            papers: Some(vec![id]),
+            files: vec![],
+        };
+        if !self.network_setting().allowed || self.sensitivity_answer(cx, one).await?.local_only {
+            return Ok(LookedUp::default());
+        }
+        let work = match self.find_work(cx, FindWork { doi: doi.clone() }).await {
+            Ok(f) => Some(f.work),
+            Err(CommandError::Failed { kind, .. }) if kind == errors::UNKNOWN_WORK => None,
+            Err(e) => return Err(e),
+        };
+        // The first DOI of a page may be that of another work.
+        let work = match work {
+            Some(w) if self.is_this(cx, &p, &w).await => Some(w),
+            _ => None,
+        };
+        let mut said = json!({
+            "id": id,
+            "source": p.metadata_source.clone().unwrap_or_default(),
+            "looked_up": true,
+        });
+        if let Some(w) = &work {
+            said["source"] = json!("scholar");
+            said["doi"] = json!(doi);
+            said["title"] = json!(Some(&w.title).filter(|t| !t.trim().is_empty()));
+            said["authors"] = json!(Some(&w.authors).filter(|a| !a.is_empty()));
+            said["year"] = json!(w.year);
+            said["venue"] = json!(w.venue);
+        }
+        let _: Paper = self.call(cx, "workspace.set_paper_metadata", said).await?;
+        Ok(LookedUp {
+            asked: true,
+            found: work.is_some(),
+        })
+    }
+
+    /// Whether a work is this paper: its title is the paper's, or stands on its first page.
+    async fn is_this(&self, cx: &Cx, p: &Paper, w: &Work) -> bool {
+        if p.title.as_deref().is_some_and(|t| holds_title(t, &w.title)) {
+            return true;
+        }
+        let page: Result<Value, _> = self
+            .call(
+                cx,
+                "document.text",
+                json!({ "file": p.file, "page": 1, "background": true }),
+            )
+            .await;
+        page.is_ok_and(|v| holds_title(v["text"].as_str().unwrap_or_default(), &w.title))
     }
 
     /// The open-access copy of a work, added to the library (a person's action) with what the
@@ -784,13 +882,39 @@ impl Knowledge {
                         "authors": or_file(authors, "authors"),
                         "doi": or_file(doi, "doi"),
                         "pages": file["pages"],
+                        "year": w.year,
+                        "venue": w.venue,
                         "source": "scholar",
+                        "looked_up": true,
                     }),
                 )
                 .await?;
         }
         Ok(paper)
     }
+}
+
+/// The DOI of a paper, or the one arXiv gives the paper it was downloaded as.
+fn known_as(p: &Paper) -> Option<String> {
+    let from_arxiv = || {
+        let url = p.source_url.as_deref()?;
+        let rest = url.split_once("://")?.1;
+        let host = rest.split('/').next()?;
+        let id = (host == "arxiv.org" || host.ends_with(".arxiv.org"))
+            .then(|| ids::arxiv(rest.split(['?', '#']).next()?))
+            .flatten()?;
+        Some(format!("10.48550/arxiv.{id}"))
+    };
+    p.doi.as_deref().and_then(ids::doi).or_else(from_arxiv)
+}
+
+/// Whether nearly all words of `title` stand in `text`.
+fn holds_title(text: &str, title: &str) -> bool {
+    let there: std::collections::HashSet<String> =
+        ep_knowledge_core::content(&text.to_lowercase()).collect();
+    let words: Vec<String> = ep_knowledge_core::content(&title.to_lowercase()).collect();
+    let held = words.iter().filter(|w| there.contains(*w)).count();
+    !words.is_empty() && held * 4 >= words.len() * 3
 }
 
 /// The PDF at `url`, or the one a paper's page there names. `Err(None)`: there is no PDF.

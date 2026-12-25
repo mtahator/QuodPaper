@@ -7,6 +7,8 @@
 # page     1-based page of the table
 # expect   each must be in a right answer as a number or word of its own; "a|b" is one or the other
 # computed the number is in no cell: it is worked out from several
+# both     asked as Facts and as Understanding: with those of questions.toml 19 the papers answer
+#          and 5 they do not
 # answerable = false: the paper does not give it
 
 # --- arxiv-2111.12066v2, Table 2 (p. 9), A.3 and A.4 (p. 12), B.5 (p. 13)
@@ -44,12 +46,14 @@ expect = ["4"]
 [[case]]
 paper = "arxiv-2111.12066v2.pdf"
 q = "What batch size and learning rate were used for PhysNet?"
+both = true
 page = 12
 expect = ["2048", "0.001|1e-3"]
 
 [[case]]
 paper = "arxiv-2111.12066v2.pdf"
 q = "How many neurons does the dynamics module of PhysNet have?"
+both = true
 page = 12
 expect = ["128"]
 
@@ -89,6 +93,7 @@ computed = true
 [[case]]
 paper = "arxiv-2211.08985v1.pdf"
 q = "What L2 error is reached with 5 layers?"
+both = true
 page = 14
 expect = ["0.58"]
 
@@ -108,6 +113,7 @@ computed = true
 [[case]]
 paper = "arxiv-2211.08985v1.pdf"
 q = "Which optimizer and how many epochs were used?"
+both = true
 page = 14
 expect = ["Adam", "30000|30,000"]
 
@@ -121,6 +127,7 @@ expect = ["0.0009|9e-4"]
 [[case]]
 paper = "plos-pone-0232683.pdf"
 q = "In Table 2, what is the largest error, and for how many hidden layers and neurons?"
+both = true
 page = 11
 expect = ["0.5580|0.558", "16", "2"]
 
@@ -128,6 +135,7 @@ expect = ["0.5580|0.558", "16", "2"]
 [[case]]
 paper = "natcomm-s41467-020-19578-z.pdf"
 q = "What is the cost in 2055 for the $50 tax rising at 1%, according to Table 1?"
+both = true
 page = 5
 expect = ["120"]
 
@@ -171,6 +179,7 @@ answerable = false
 [[case]]
 paper = "arxiv-2402.12652v3.pdf"
 q = "What error does a Vision Transformer reach on the Burgers equation?"
+both = true
 answerable = false
 
 [[case]]
@@ -181,4 +190,5 @@ answerable = false
 [[case]]
 paper = "plos-pone-0232683.pdf"
 q = "How much GPU memory does the training need?"
+both = true
 answerable = false
