@@ -77,6 +77,9 @@ export interface Follower {
   all: () => Promise<void>;
   /** The papers again: when something else is to be shown. */
   papers: () => Promise<void>;
+  /** The Library is shown again. Reading says no event (it would be one for each scroll), so the
+   *  order "last opened" is asked for here. */
+  shown: () => void;
   /** An event that came; those within a moment are taken together. */
   told: (e: Told) => void;
 }
@@ -99,13 +102,10 @@ export function following(lib: Library, pause = 50): Follower {
     for (const e of events) {
       if (e.kind === "workspace.paper_removed") {
         const { paper } = e.data as { paper: string };
-        gone.add(paper);
         now = now.some((p) => p.id === paper) ? now.filter((p) => p.id !== paper) : now;
       } else {
         const p = e.data as Paper;
-        const isNew = e.kind === "workspace.paper_added";
-        if (isNew) gone.delete(p.id);
-        if (!gone.has(p.id)) now = withPaper(now, p, lib.shows(), isNew);
+        if (!gone.has(p.id)) now = withPaper(now, p, lib.shows(), e.kind === "workspace.paper_added");
       }
       if (!now) return null;
     }
@@ -136,6 +136,8 @@ export function following(lib: Library, pause = 50): Follower {
     const events = waiting;
     waiting = [];
     if (events.some((e) => e.kind === "bus.missed")) {
+      // One of them may have brought a paper back.
+      gone.clear();
       void all().catch(lib.failed);
       return;
     }
@@ -145,6 +147,11 @@ export function following(lib: Library, pause = 50): Follower {
     const shows = lib.shows();
     const moved = folders.some((e) => (e.data as { papers: string[] }).papers.length > 0);
 
+    // Said of the papers, also when the list is asked for: later changes are held against it.
+    for (const e of about) {
+      if (e.kind === "workspace.paper_removed") gone.add((e.data as { paper: string }).paper);
+      else if (e.kind === "workspace.paper_added") gone.delete((e.data as Paper).id);
+    }
     const now = moved && (shows.collection || onlyUnfiled(shows)) ? null : patched(lib.listed(), about);
     if (!now) void papers().catch(lib.failed);
     else {
@@ -171,6 +178,9 @@ export function following(lib: Library, pause = 50): Follower {
   return {
     all,
     papers,
+    shown() {
+      if (lib.shows().sort === "opened") void papers().catch(lib.failed);
+    },
     told(e) {
       if (!/^(bus\.missed|workspace\.(paper_(added|changed|removed)|folders_changed))$/.test(e.kind)) return;
       waiting.push(e);

@@ -15,6 +15,7 @@ import { bus, onBusEvent } from "../host";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
 import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
+import { project } from "../library";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
 import { failureOf, needsModel } from "../shell/engine-call";
@@ -50,13 +51,14 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   const [version, setVersion] = createSignal(0);
   // No papers named is the whole library (a map of nothing is never drawn).
   const [made, { refetch }] = createResource(
-    () => [props.ids, props.all === true || props.ids.length === 0, version()] as const,
+    // A map kept open is on the screen before the library is open: it is asked for after that.
+    () => (project() ? ([props.ids, props.all === true || props.ids.length === 0, version()] as const) : null),
     ([papers, all]) => bus("connections.map", all ? {} : { papers }),
   );
   // The last map that was made stays while a new one is made, and when that fails.
   const map = createMemo<LibraryMap | undefined>((last) => (made.error ? last : (made.latest ?? last)));
   // Every paper of the library, for titles and opening (the map may outlive the list shown).
-  const [library] = createResource(() =>
+  const [library] = createResource(project, () =>
     bus("workspace.list_papers", { limit: 1000, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" }),
   );
   const byId = createMemo(() => new Map((library() ?? []).map((p) => [p.id, p])));

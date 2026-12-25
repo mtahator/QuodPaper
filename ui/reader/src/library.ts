@@ -70,6 +70,8 @@ void onBusEvent("bus.missed", lists.told).catch(() => {});
 
 /** Read papers (with the current filter), folders and tags. */
 const refresh = lists.all;
+/** The Library is shown: the order "last opened" follows what was read meanwhile. */
+export const libraryShown = lists.shown;
 
 /** The search for missing details: one paper at a time. */
 let filling: Promise<void> = Promise.resolve();

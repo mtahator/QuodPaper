@@ -7,7 +7,7 @@ import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
-import { whyNot } from "../library";
+import { project, whyNot } from "../library";
 import { type Failed, eachFile, listFailed } from "../shell/batch";
 
 const [all, setAll] = createSignal<Attachment[]>([]);
@@ -21,9 +21,9 @@ export async function refreshAttachments(): Promise<void> {
   setAll(await bus("workspace.attachments", {}).catch(() => []));
 }
 
-/** For who shows them: the opening of the library has asked for them already. */
+/** For who shows them (in an effect): asked for once a library is open, unless its opening has asked. */
 export function needAttachments(): void {
-  if (!asked) void refreshAttachments();
+  if (project() && !asked) void refreshAttachments();
 }
 
 void onBusEvent("workspace.attachments_changed", () => void refreshAttachments()).catch(() => {});

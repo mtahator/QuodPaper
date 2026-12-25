@@ -28,7 +28,8 @@ import { marginView } from "../shell/frame";
 import { History, type Place } from "./history";
 import { pageTakes } from "./keys";
 import { waitToDraw, zoomStep } from "./zoom";
-import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, scaleFor, toPage, toScreen, visible } from "./layout";
+import { keepOneWord } from "./words";
+import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, placeAt, scaleFor, toPage, toScreen, visible } from "./layout";
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
 import { loadPreviews, previewKey, previewsDone, previewsNear } from "./previews";
@@ -268,16 +269,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
     }),
   );
 
+  /** The page last gone to: of two side by side it is the one being read. */
+  let asked: number | null = null;
   const here = (): Place => {
     const l = lay();
-    const page = mode() === "single" ? current() : pageAt(l, view().top + 1);
-    const s = l.slots.find((x) => x.page === page);
-    if (!s) return { page, y: 0 };
-    // In the gap below a page, the place is the top of the next page (a place past a page's
-    // end would restore to a different page at another zoom).
-    const next = l.slots.find((x) => x.page === page + 1);
-    if (next && mode() !== "single" && view().top + 1 > s.top + s.height) return { page: page + 1, y: 0 };
-    return { page, y: Math.max(0, (view().top - s.top) / l.scale) };
+    if (mode() !== "single") return placeAt(l, view().top, asked);
+    const s = l.slots.find((x) => x.page === current());
+    return { page: current(), y: s ? Math.max(0, (view().top - s.top) / l.scale) : 0 };
   };
 
   /** Show `page` with page-space `y` near the top. `exact` puts `y` exactly at the top (used to
@@ -293,6 +291,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       saveTimer = window.setTimeout(() => void save(), 400);
     }
     if (mode() === "single") setCurrent(p);
+    asked = p;
     queueMicrotask(() => {
       const pt = toScreen(lay(), p, 0, y ?? 0);
       if (!pt) return;
@@ -571,6 +570,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   });
   // Double-click explains a word — only when it can be answered (design language §11).
   const onDblClick = (e: MouseEvent): void => {
+    keepOneWord(e.target);
     if (tool() !== "select" || !canExplain() || !(e.target as HTMLElement).closest(".text-layer")) return;
     window.setTimeout(explainSelection, 0);
   };

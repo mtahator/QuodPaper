@@ -48,6 +48,25 @@ export function inTurns(later: (turn: () => void) => void, now: () => number, tu
   };
 }
 
+/** Where the word of a span begins and ends, without the brackets, commas and quotes around it. */
+export function wordIn(text: string): [number, number] {
+  const m = /[\p{L}\p{N}](?:.*[\p{L}\p{N}\p{M}])?/su.exec(text);
+  return m ? [m.index, m.index + m[0].length] : [0, text.length];
+}
+
+/** After a double click on a word: some web views (seen on Windows Server) take the words of a page, which
+ *  stand side by side without a space, for one long word. Then only the word clicked on is selected. */
+export function keepOneWord(target: EventTarget | null): void {
+  const span = (target as HTMLElement | null)?.closest<HTMLElement>(".text-layer span[data-page]");
+  const text = span?.firstChild;
+  const sel = window.getSelection();
+  if (!span || !text || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+  const { startContainer, endContainer } = sel.getRangeAt(0);
+  if (span.contains(startContainer) && span.contains(endContainer)) return;
+  const [from, to] = wordIn(span.textContent ?? "");
+  sel.setBaseAndExtent(text, from, text, to);
+}
+
 /** Points as pixels at the layer's scale. */
 const px = (points: number): string => `calc(${points}px * var(--scale))`;
 

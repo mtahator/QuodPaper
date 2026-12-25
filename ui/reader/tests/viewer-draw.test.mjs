@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { inTurns } from "../src/viewer/words.ts";
+import { layout, placeAt, toScreen } from "../src/viewer/layout.ts";
+import { inTurns, keepOneWord, wordIn } from "../src/viewer/words.ts";
 import { SETTLE_MS, waitToDraw } from "../src/viewer/zoom.ts";
 
 test("a_press_is_drawn_at_once_and_a_gesture_when_it_ends", () => {
@@ -45,4 +46,42 @@ test("a_page_that_is_gone_gets_no_words", () => {
   stop();
   while (turns.length) turn();
   assert.equal(made.length, 3);
+});
+
+test("the_page_read_is_kept_over_two_pages_and_back", () => {
+  const sizes = Array.from({ length: 14 }, () => ({ width: 595, height: 842 }));
+  const [one, two] = [layout(sizes, 1.5, "continuous", 1000, 1), layout(sizes, 0.75, "two_page", 1000, 1)];
+  // In every row, left (odd) and right (even) pages.
+  for (const page of [1, 7, 8, 14]) {
+    const read = placeAt(one, toScreen(one, page, 0, 300).y, null);
+    assert.equal(read.page, page);
+    const beside = placeAt(two, toScreen(two, read.page, 0, read.y).y, read.page);
+    assert.deepEqual([beside.page, Math.round(beside.y)], [page, 300]);
+  }
+  // Scrolled to another row the page asked for says nothing any more.
+  assert.equal(placeAt(two, toScreen(two, 5, 0, 100).y, 8).page, 5);
+  // In the gap below a row: the top of the next row, not of the page beside.
+  const end = two.slots[7];
+  assert.deepEqual(placeAt(two, end.top + end.height + 4, 8), { page: 9, y: 0 });
+});
+
+test("a_double_click_takes_one_word", (t) => {
+  const cut = (s) => s.slice(...wordIn(s));
+  assert.deepEqual(["Control", "(Control),", "state-of-the-art.", "\u00abکتاب\u00bb", "x", "—"].map(cut), ["Control", "Control", "state-of-the-art", "کتاب", "x", "—"]);
+  // A page of words, and what the web view selected.
+  const word = (textContent) => {
+    const firstChild = {};
+    const span = { textContent, firstChild, contains: (n) => n === firstChild, closest: () => span };
+    return span;
+  };
+  const [before, clicked] = [word("Oriented"), word("(Control)")];
+  const select = (startContainer, endContainer) => {
+    let now = null;
+    globalThis.window = { getSelection: () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ startContainer, endContainer }), setBaseAndExtent: (...a) => (now = a) }) };
+    keepOneWord(clicked);
+    return now;
+  };
+  t.after(() => delete globalThis.window);
+  assert.deepEqual(select(before.firstChild, clicked.firstChild), [clicked.firstChild, 1, clicked.firstChild, 8]);
+  assert.equal(select(clicked.firstChild, clicked.firstChild), null, "a right selection is left alone");
 });

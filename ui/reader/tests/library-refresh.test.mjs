@@ -115,6 +115,71 @@ test("a_paper_in_a_folder_stays_out_of_home", async () => {
   assert.ok(l.calls.includes("papers"));
 });
 
+test("a_paper_brought_back_follows_its_changes_again", async () => {
+  // In Home, and in a folder: both ask for the list when a paper comes back with its folders.
+  for (const shows of [HOME, { ...HOME, unfiled: false, collection: "f" }, { ...HOME, unfiled: false }]) {
+    const l = library([paper("a"), paper("b")], shows);
+    await l.open();
+    l.tell("paper_removed", { paper: "b" });
+    await settled();
+    assert.equal(l.ids(), "a");
+    // As the engine says it: the paper, then its folders, in one moment.
+    l.tell("paper_added", paper("b"));
+    l.tell("folders_changed", { collections: [], papers: ["b"] });
+    await settled();
+    assert.equal(l.ids(), "ab");
+    l.tell("paper_changed", paper("b", { air_gapped: true }));
+    await settled();
+    assert.equal(l.listed[1].air_gapped, true);
+  }
+  // Events were missed, perhaps the one that brought it back.
+  const l = library([paper("a")]);
+  await l.open();
+  l.tell("paper_removed", { paper: "a" });
+  await settled();
+  l.follow.told({ kind: "bus.missed", data: 1 });
+  await settled();
+  l.tell("paper_changed", paper("a", { title: "New" }));
+  await settled();
+  assert.equal(l.listed[0].title, "New");
+});
+
+test("every_small_change_of_a_paper_is_shown", async () => {
+  const changes = {
+    "kept offline": { air_gapped: true },
+    "new title": { title: "Paper z" },
+    "new authors": { authors: ["Ada Moe"] },
+    "a DOI": { doi: "10.1/x" },
+    "its pages": { pages: 12 },
+    "looked up": { looked_up_ms: 5, metadata_source: "scholar" },
+    "its tags": { tags: ["wind"] },
+    "opened": { opened_ms: 9 },
+    "another file": { file: { hash: "h2", size: 2 } },
+    "known to Zotero": { external: [{ key: "K" }] },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const l = library([paper("a")]);
+    await l.open();
+    const now = paper("a", change);
+    l.tell("paper_changed", now);
+    await settled();
+    assert.deepEqual(l.listed, [now], what);
+    assert.ok(!l.calls.includes("papers"), what);
+  }
+});
+
+test("the_last_opened_come_first_when_the_library_is_shown", async () => {
+  const l = library([paper("a")]);
+  await l.open();
+  l.follow.shown();
+  assert.deepEqual(l.calls, [], "another order does not depend on it");
+  l.shows.sort = "opened";
+  l.there = [paper("b", { opened_ms: 5 }), paper("a")];
+  l.follow.shown();
+  await settled();
+  assert.deepEqual([l.calls, l.ids()], [["papers"], "ba"]);
+});
+
 test("a_paper_fits_as_the_engine_finds_it", () => {
   const p = paper("a", { title: "Offshore WIND", authors: ["Ada Moe"], tags: ["Energy"] });
   const find = (query, tag = null) => fits(p, { ...HOME, query, tag });

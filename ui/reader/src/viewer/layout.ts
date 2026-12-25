@@ -95,6 +95,20 @@ export function pageAt(l: Layout, y: number): number {
   return best;
 }
 
+/** The place at the top of a view scrolled to `top`. Two pages side by side are at one height: of them it is
+ *  the page asked for last, so that going to two pages and back does not lose the page being read. */
+export function placeAt(l: Layout, top: number, asked: number | null): { page: number; y: number } {
+  const page = pageAt(l, top + 1);
+  const s = l.slots.find((x) => x.page === page);
+  if (!s) return { page, y: 0 };
+  // In the gap below a page, the place is the top of the next one (a place past a page's end would
+  // restore to a different page at another zoom).
+  const next = l.slots.find((x) => x.top > s.top);
+  if (next && top + 1 > s.top + s.height) return { page: next.page, y: 0 };
+  const beside = l.slots.find((x) => x.page === asked && x.top === s.top && top + 1 <= x.top + x.height);
+  return { page: beside?.page ?? page, y: Math.max(0, (top - s.top) / l.scale) };
+}
+
 /** A page-space point as scroll-area pixels. */
 export function toScreen(l: Layout, page: number, x: number, y: number): { x: number; y: number } | null {
   const s = l.slots.find((t) => t.page === page);

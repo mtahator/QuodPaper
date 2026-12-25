@@ -8,7 +8,7 @@ import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup,
 
 import { bus, renderUrl } from "../host";
 
-import { type FolderGroup, applyFolders, collections, filter, papers, pathOf, project, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
+import { type FolderGroup, applyFolders, collections, filter, libraryShown, papers, pathOf, project, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
 import { setSettingsOpen } from "../intel/state";
@@ -75,7 +75,8 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
   let anchor: string | null = null;
   const chosen = createMemo(() => papers().filter((p) => selected().has(p.id)));
-  onMount(needAttachments);
+  createEffect(needAttachments);
+  onMount(libraryShown);
   // An SI PDF is listed under the paper it belongs to, not on its own (plan C7).
   const listed = createMemo(() => {
     const si = supplementPapers();
