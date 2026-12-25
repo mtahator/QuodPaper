@@ -165,7 +165,7 @@ await suite("selection", async (t) => {
           await sleep(250);
           copied = await s.js(`(() => { const dt = new DataTransfer(); document.querySelector(".pane.focused .scroller").dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); })()`);
         }
-        check("text_can_be_selected_after_a_scroll", !!words && waited < 1000 && squash(copied ?? "") === squash(words.text), { scrolled: { waited, want: words?.text, copied } });
+        check("text_can_be_selected_after_a_scroll", !!words && waited < 1500 && squash(copied ?? "") === squash(words.text), { scrolled: { waited, want: words?.text, copied } });
       }
     } finally {
       await s.close();

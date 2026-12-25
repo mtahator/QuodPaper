@@ -232,7 +232,9 @@ await suite("speed", async (t) => {
       await watch.take();
       await sleep(30_000);
       const idle = await watch.take();
-      check("a_quiet_window_asks_nothing", idle.length === 0, { calls: watch.count(idle) });
+      // The time spent reading is kept every 15 s, and that is all.
+      const reading = idle.filter((c) => c.command === "workspace.record_reading").length;
+      check("a_quiet_window_asks_nothing", idle.length === reading && reading <= 3, { calls: watch.count(idle) });
       await s.close();
     } finally {
       model.close();
@@ -246,13 +248,17 @@ await suite("speed", async (t) => {
     const dirs = { data: t.dir("discover"), webview: t.dir("discover-webview") };
     let s = await t.launch({ args: [paper], ...dirs });
     await s.until(`document.querySelector(".pane.focused img.page-canvas") ? true : null`, 30_000);
-    const added = (await s.call("workspace.list_papers", {}))[0];
+    // The title is read after the first page shows; the sources are asked for the paper by it.
+    const added = await s.until(`window.__TAURI_INTERNALS__.invoke("bus_call", { command: "workspace.list_papers", input: {}, deadlineMs: null, approved: [] }).then((l) => (l[0]?.title ? l[0] : null))`, 20_000);
     const entries = await s.call("knowledge.references", { paper: added.id });
-    const cited = entries.map((e) => e.work?.title).filter((title, n) => title && n % 4 !== 3);
+    const cited = entries.map((e) => e.work).filter((w, n) => w?.title && n % 4 !== 3);
     await s.close();
     await sleep(1000);
     const slow = (url, body) => ({ url, body, ms: 1000, status: body ? 200 : 404 });
-    const own = openAlexWork(0, added.title ?? "Thermal Modeling of Buildings");
+    const own = {
+      ...openAlexWork(0, added.title),
+      ...(added.authors?.length ? { authorships: added.authors.map((name) => ({ author: { display_name: name } })) } : {}),
+    };
     const api = "https://api.openalex.org/works";
     const was = process.env.EP_SCHOLAR_REPLAY;
     process.env.EP_SCHOLAR_REPLAY = replayOf(t.dir("replay-discover"), [
@@ -260,7 +266,12 @@ await suite("speed", async (t) => {
       slow(`${api}/doi:*`, own),
       slow(`${api}/W*`, own),
       slow(`${api}?filter=title.search:*`, { results: [own] }),
-      slow(`${api}?filter=cited_by:*`, { results: cited.map((title, n) => openAlexWork(n + 1, title)) }),
+      slow(`${api}?filter=cited_by:*`, { results: cited.map((w, n) => ({
+        // By its own authors and year, or it is rightly taken for another work.
+        ...openAlexWork(n + 1, w.title),
+        ...(w.year ? { publication_year: w.year } : {}),
+        ...(w.authors?.length ? { authorships: w.authors.map((name) => ({ author: { display_name: name } })) } : {}),
+      })) }),
       slow(`${api}?filter=cites:*`, { results: Array.from({ length: 10 }, (_, n) => openAlexWork(n + 500, `A later study, number ${n + 1}`)) }),
     ]);
     try {
@@ -289,7 +300,8 @@ await suite("speed", async (t) => {
   if (!process.env.EP_SPEED_SMALL) {
     await t.phase("large library", async () => {
       const { s } = await library("speed-150", 150, true);
-      await s.js(LIBRARY);
+      // No paper is open: the library is on the screen already, and its button would close it.
+      if (!(await s.js(`!!document.querySelector(".library-nav .nav-map")`))) await s.js(LIBRARY);
       await s.until(`document.querySelector(".library-nav .nav-map") ? true : null`, 20_000);
       const open = `document.querySelector(".library-nav .nav-map").click()`;
       const shown = `/\\d+ papers? · \\d+ connection/.test(document.querySelector(".map-view .map-title .small")?.textContent ?? "")`;
