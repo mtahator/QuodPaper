@@ -1,6 +1,6 @@
 # Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **code written, not yet checked in the app** (state of each problem: §1) · Problems 1–7:
+Date: 2026-12-25 · Status: **in the app and checked on GitHub runners, some goals not reached (9, 15, 24)**; phase 8, items 2–5, is open (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -26,26 +26,27 @@ of them change: `App.tsx` (3, 4), `library.ts` (1, 2, 4), the chat (1, 2).
 
 ### The state of each problem (2026-12-25)
 
-"Code done" means: written, with its tests below the app. A problem is closed only when its end-to-end checks
-passed on the built app. 38–40 were found while the others were fixed.
+"Checked below the app" means: by the tests of the engines and of the interface, not in the window. The window was
+driven on Windows and macOS runners; on Linux the engines, the build and the self-test ran, not the window.
+38–40 were found while the others were fixed.
 
 | # | Problem | State |
 |---|---|---|
-| 1 | The map does the same work again | code done, app check by e2e pending; same links as before in the golden test |
-| 2 | The finished map is thrown away | code done, app check by e2e pending |
-| 3 | Texts are embedded one at a time | code done, app check by e2e pending; the speed goal is met only for short texts |
-| 4 | The same text is embedded twice | code done, app check by e2e pending |
-| 5 | Removed papers are on the map | code done, app check by e2e pending |
-| 6 | An empty window while the map is made | code done, app check by e2e pending |
-| 7 | Discover starts only when it is asked | code done, app check by e2e pending |
-| 8 | The chat over the whole library fails | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 9 | *Understanding* misses answers | QQ9 |
+| 1 | The map does the same work again | passed on the built app (2026-12-25); same links as before in the golden test |
+| 2 | The finished map is thrown away | passed on the built app (2026-12-25) |
+| 3 | Texts are embedded one at a time | done, checked below the app; the speed goal is met only for short texts |
+| 4 | The same text is embedded twice | done, checked below the app |
+| 5 | Removed papers are on the map | passed on the built app (2026-12-25) |
+| 6 | An empty window while the map is made | passed on the built app (2026-12-25) |
+| 7 | Discover starts only when it is asked | done, checked below the app; not watched with real sources |
+| 8 | The chat over the whole library fails | passed on the built app (2026-12-25); the check of a chat over several papers failed in one of two runs (no answer within 15 s), cause not found |
+| 9 | *Understanding* misses answers | better, goal not proven: with the real Qwen3-4B 15 of the 17 questions asked so far are right (2 of 19 not asked yet), and 4 of 4 refusals are right |
 | 10 | AI buttons that give nothing | passed on the built app (2026-12-25) with a stand-in model; not tried with a real API model |
 | 11 | References are looked up again and again | passed on the built app (2026-12-25) |
 | 12 | The setup switches online sources off | passed on the built app (2026-12-25) |
 | 13 | Citations without authors and year | passed on the built app (2026-12-25) |
 | 14 | The window waits for the page models | passed on the built app (2026-12-25): 0.6 s to the library on a GitHub runner |
-| 15 | Discover asks one at a time | QQ15 |
+| 15 | Discover asks one at a time | works on the built app, **goal missed**: first work after 2.3 s (goal 5 s), all after 69 s (goal 60 s; it was 261 s), with recorded sources |
 | 16 | Checking links takes minutes | done, checked below the app; whether links are as right as before is not compared with a real model |
 | 17 | The Connected panel searches anew | passed on the built app (2026-12-25) |
 | 18 | Clicks in the library wait | passed on the built app (2026-12-25): 13 ms on a GitHub runner (goal 80 ms) |
@@ -54,11 +55,11 @@ passed on the built app. 38–40 were found while the others were fixed.
 | 21 | Page text and citation marks are read again | done, checked below the app |
 | 22 | A matrix is not kept | passed on the built app (2026-12-25) |
 | 23 | A question to the library does its steps in a row | passed on the built app (2026-12-25); words that stick together: no cause found |
-| 24 | Scrolling drops frames | QQ24 |
-| 25 | Changing the layout takes a second | QQ25 |
+| 24 | Scrolling drops frames | better, **goal missed**: at most 1.3 % slow frames (goal 5 %), but 3 of 8 cases still have a long task (108–522 ms, goal 100 ms) and one paper shows its first page after 1.1–1.3 s (goal 1 s), on a runner without a graphics card; the cause was not recorded |
+| 25 | Changing the layout takes a second | passed on the built app (2026-12-25): 0.15 s; the page in view is drawn first |
 | 26 | Marks are read twice | passed on the built app (2026-12-25) |
 | 27 | The Zotero sheet shows nothing | passed on the built app (2026-12-25) |
-| 28 | Calls that are not needed | QQ28 |
+| 28 | Calls that are not needed | passed on the built app (2026-12-25) |
 | 29 | Escape and Tab stop working in a dialog | passed on the built app (2026-12-25) |
 | 30 | Copy says nothing | passed on the built app (2026-12-25) |
 | 31 | The second half of a question is dropped | done, checked below the app; the two-part questions were not asked of a real model |
@@ -684,19 +685,19 @@ source.
 
 | What | 0.2.0 | 0.2.1 | Now † | Goal | Problem |
 |---|---|---|---|---|---|
-| Library seen after the start | 3.3–3.8 s | 3.3 s * | 0.56 s | 1.5 s | 14 |
+| Library seen after the start | 3.3–3.8 s | 3.3 s * | 0.6–0.7 s | 1.5 s | 14 |
 | Click on a folder | 172–196 ms | 180 ms * | 13 ms | 80 ms | 18 |
-| Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 0.17 s | 1 s | 1 |
-| Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.16 s | 0.2 s | 2 |
-| Connected panel | 0.9–1.7 s | | 6 ms, then 4 ms | 0.3 s, then 0.1 s | 17 |
-| Discover, 1 level × 10 | 261 s | | QQD | first work 5 s, all 60 s | 15 |
+| Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 0.2 s | 1 s | 1 |
+| Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.16–0.2 s | 0.2 s | 2 |
+| Connected panel | 0.9–1.7 s | | 5–6 ms, then 4 ms | 0.3 s, then 0.1 s | 17 |
+| Discover, 1 level × 10 | 261 s | | first work 2.3 s, all 69 s | first work 5 s, all 60 s | 15 |
 | Checking links, 95 % under | 75.9 s | | not measured in the app | 20 s | 16 |
 | Matrix opened again | 22.1 s | 2.7 s, 8 questions * | 23 ms, 0 questions | 0.2 s | 22 |
 | Question to the library, first papers | 16.7–22.8 s | | not measured | 1 s | 23 |
 | Zotero closed, sheet seen | 2.1 s | | not measured | 0.1 s | 27 |
 | Zoom out | 1.1 s | | 0.14 s | 0.5 s | 25 |
-| Fast scrolling, frames over 50 ms | 21 % | | at most 0.5 % | 5 % | 24 |
-| *Understanding*, right of 19 | 12 | | QQA | as many as *Facts*, or one fewer | 9 |
+| Fast scrolling, frames over 50 ms | 21 % | | at most 1.3 % | 5 % | 24 |
+| *Understanding*, right of 19 | 12 | | 15 of 17 asked | as many as *Facts*, or one fewer | 9 |
 | *Suggest*, tries with a text | 0 of 5 | | a text each time in the check, stand-in model | 5 of 5 | 10 |
 | List calls for one added paper | 5 | 7 * | 1 | 1 | 19 |
 
