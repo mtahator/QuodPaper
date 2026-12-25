@@ -1253,6 +1253,11 @@ impl Inference {
                 let me = me.clone();
                 async move {
                     let c = me.searched(true).await;
+                    // Its memory is measured when a model starts; until then the page asks once.
+                    if me.memory.lock().is_none() && !me.choices.read().no_gpu {
+                        let card = me.graphics_card().await;
+                        *me.memory.lock() = card;
+                    }
                     Ok(me.overview(&c))
                 }
             },

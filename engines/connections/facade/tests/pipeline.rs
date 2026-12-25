@@ -65,6 +65,8 @@ struct World {
     went: Vec<Value>,
     /// What `document.paper_text` was asked.
     read: Vec<Value>,
+    /// Papers taken out of the library.
+    removed: Vec<String>,
     /// The models are on a server on another computer.
     far: bool,
     /// Model requests out now, and the most there were at the same time.
@@ -111,7 +113,14 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
     let w = Arc::clone(&world);
     reg(&bus, "workspace.list_papers", move |i| {
         if !w.lock().many {
-            return Ok(json!([paper_json(BEM, "a"), paper_json(HEAT, "b")]));
+            let gone = w.lock().removed.clone();
+            return Ok(json!(
+                [(BEM, "a"), (HEAT, "b")]
+                    .iter()
+                    .filter(|(p, _)| !gone.iter().any(|g| g == p))
+                    .map(|(p, t)| paper_json(p, t))
+                    .collect::<Vec<_>>()
+            ));
         }
         // As the workspace does: 200 unless asked for more.
         let limit = usize::try_from(i["limit"].as_u64().unwrap_or(200).min(10_000)).unwrap();
@@ -515,6 +524,36 @@ async fn the_map_has_only_the_papers_asked_and_says_which_are_not_profiled() {
     assert_eq!(one.papers[0].paper, id(BEM));
     assert!(one.edges.is_empty(), "an edge needs both papers on the map");
     assert_eq!(one.not_profiled, vec![id(other)]);
+}
+
+#[tokio::test]
+async fn a_removed_paper_is_not_on_the_map() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let bus = engine(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let before: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    assert_eq!(before.edges.len(), 1);
+
+    world.lock().removed.push(HEAT.into());
+    let m: LibraryMap = call(&bus, cmd::MAP, json!({})).await.unwrap();
+    assert_eq!(m.papers.len(), 1);
+    assert_eq!(m.papers[0].paper, id(BEM));
+    assert!(m.edges.is_empty());
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    assert!(g.edges.is_empty() && g.papers.is_empty(), "{g:?}");
+    let related: Value = call(&bus, cmd::RELATED, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    assert!(!related.to_string().contains(HEAT), "{related}");
+    assert_eq!(profiled(&bus).await, 1);
+
+    // Restored: there at once, nothing is read again.
+    let read = world.lock().read.len();
+    world.lock().removed.clear();
+    let m: LibraryMap = call(&bus, cmd::MAP, json!({})).await.unwrap();
+    assert_eq!((m.papers.len(), m.edges.len()), (2, 1));
+    assert_eq!(world.lock().read.len(), read);
 }
 
 #[tokio::test]

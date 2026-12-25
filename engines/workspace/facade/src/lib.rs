@@ -57,6 +57,25 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// Titles saved before broken signs were repaired on the way in.
+    fn repair_titles(&self) -> Result<(), CommandError> {
+        self.db
+            .write(|t| {
+                let broken: Vec<(String, String)> = t
+                    .prepare("SELECT id, title FROM paper WHERE title IS NOT NULL")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (id, title) in broken {
+                    let right = ep_text::repaired(&title);
+                    if right != title {
+                        t.execute("UPDATE paper SET title = ?2 WHERE id = ?1", [id, right])?;
+                    }
+                }
+                Ok(())
+            })
+            .map_err(sql_err)
+    }
+
     /// Delete papers that were removed, their rows (the other tables follow by cascade) and the
     /// files of their managed copies (every version) that no remaining paper uses.
     fn purge_removed(&self) -> Result<usize, CommandError> {
@@ -429,6 +448,9 @@ impl Workspace {
             opened.held = holders::hold(&opened.root, || {
                 if let Err(e) = opened.purge_removed() {
                     tracing::warn!(error = %e, "removed papers could not be deleted");
+                }
+                if let Err(e) = opened.repair_titles() {
+                    tracing::warn!(error = %e, "titles could not be repaired");
                 }
             });
         }
@@ -998,14 +1020,19 @@ impl Workspace {
         let authors = i
             .authors
             .as_ref()
-            .map(|a| serde_json::to_string(a).unwrap_or_else(|_| "[]".into()));
+            .map(|a| {
+                let names: Vec<String> = a.iter().map(|n| ep_text::repaired(n)).collect();
+                serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
+            });
+        let title = i.title.as_deref().map(ep_text::repaired);
+        let source = Some(&i.source).filter(|s| !s.is_empty());
         let doi = i.doi.as_ref().map(|d| d.trim().to_lowercase());
         let changed = o
             .db
             .write(|t| {
                 t.execute(
-                    "UPDATE paper SET title = coalesce(?2, title), authors = coalesce(?3, authors), doi = coalesce(?4, doi), pages = coalesce(?5, pages), metadata_source = ?6 WHERE id = ?1",
-                    params![i.id.to_string(), i.title, authors, doi, i.pages, i.source],
+                    "UPDATE paper SET title = nullif(coalesce(?2, title), ''), authors = coalesce(?3, authors), doi = coalesce(?4, doi), pages = coalesce(?5, pages), metadata_source = ?6 WHERE id = ?1",
+                    params![i.id.to_string(), title, authors, doi, i.pages, source],
                 )
             })
             .map_err(sql_err)?;

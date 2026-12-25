@@ -184,6 +184,19 @@ impl Knowledge {
         })
     }
 
+    /// The same; `None` when the paper is no longer in the library.
+    pub(crate) async fn item_there(
+        &self,
+        cx: &Cx,
+        id: PaperId,
+    ) -> Result<Option<Item>, CommandError> {
+        match self.item(cx, id).await {
+            Ok(i) => Ok(Some(i)),
+            Err(CommandError::Failed { kind, .. }) if kind == "not_found" => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Make (or finish) the digest of a paper.
     ///
     /// # Errors

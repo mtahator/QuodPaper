@@ -36,6 +36,7 @@ import { modelChoices } from "../shell/model-choice";
 import { lightOf, servedNow } from "../shell/where-models";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
+import { copyText } from "../text/copy";
 
 export interface ChatPanelProps {
   paper: Paper;
@@ -322,7 +323,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               icon="copy"
               size="sm"
               label={t("chat.copy")}
-              onClick={() => void navigator.clipboard.writeText(plain(p.turn.answer)).then(() => showToast(t("explain.copied"))).catch(() => {})}
+              onClick={() => copyText(plain(p.turn.answer), t("explain.copied"))}
             />
             <Show when={p.turn.cites[0]}>
               {(c) => (

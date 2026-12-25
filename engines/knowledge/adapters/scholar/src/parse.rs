@@ -5,7 +5,9 @@ use ep_text::{ids, squash};
 use serde_json::Value;
 
 fn s(v: &Value) -> Option<String> {
-    v.as_str().map(squash).filter(|x| !x.is_empty())
+    v.as_str()
+        .map(|t| ep_text::repaired(&squash(t)))
+        .filter(|x| !x.is_empty())
 }
 
 fn year(v: &Value) -> Option<u32> {
@@ -427,7 +429,7 @@ pub fn arxiv(xml: &str) -> Vec<Work> {
                 let name = path.pop().unwrap_or_default();
                 let parent = path.last().map(String::as_str);
                 if let Some(w) = cur.as_mut() {
-                    let t = squash(&text);
+                    let t = ep_text::repaired(&squash(&text));
                     match (name.as_str(), parent) {
                         ("id", Some("entry")) => {
                             w.ids.arxiv = ids::arxiv(&t);

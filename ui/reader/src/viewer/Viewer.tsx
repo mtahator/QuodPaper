@@ -32,6 +32,7 @@ import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
 import { loadPreviews, previewKey, previewsDone, previewsNear } from "./previews";
+import { copyText, copying } from "../text/copy";
 
 /** What the shell can do with a viewer. */
 export interface ViewerApi {
@@ -344,7 +345,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const text = selectedText((p) => texts[p]);
       const ranges = selectionRanges((p) => texts[p]);
       if (!text || ranges.length === 0) return false;
-      void navigator.clipboard.writeText(citation(text, props.paper, ranges[0]?.page ?? current())).catch(() => {});
+      copyText(citation(text, props.paper, ranges[0]?.page ?? current()), t("cite.copied"));
       return true;
     },
     explainSelection: () => explainSelection(),
@@ -414,7 +415,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   };
   const copySelection = (): void => {
     const text = selectedText((p) => texts[p]);
-    if (text) void navigator.clipboard.writeText(text).catch(() => {});
+    if (text) copyText(text);
     setSelBar(null);
   };
   const citeSelection = (): void => {
@@ -452,8 +453,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
       .then((plan) => showToast(t("lab.made", { title: plan.title })))
       .catch((e) => showToast(e instanceof Error ? e.message : String(e)));
   };
-  const copied = (what: Promise<unknown>, said: string): void => void what.then(() => said && showToast(said)).catch(() => showToast(t("intel.copy_failed")));
-  const copyText = (text: string): void => copied(navigator.clipboard.writeText(text), t("intel.copied_text"));
   /** Text of an object: its own, or what is printed inside it. */
   const textOf = async (rect: PageRect, own?: string | null): Promise<string> => own || (await bus("document.region", { file: props.paper.file, page: rect.page, rect, exact: true, width_px: 100 })).text;
   const objectMenu = (o: DocObject, thing: ExplainThing): MenuItem[] => {
@@ -468,15 +467,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
     }
     if (kind === "figure" && canLook()) ai.push({ label: t("look.action"), icon: "eye", run: () => void lookAt(thing) });
     const own = kind === "paragraph" ? null : o.text;
-    const picture: MenuItem = { label: t("intel.copy_image"), icon: "image", run: () => copied(copyPart(file, o.rect), "") };
-    const text: MenuItem = { label: t("intel.copy_text"), icon: "copy", run: () => copied(copyTextLater(textOf(o.rect, own)), t("intel.copied_text")) };
+    const picture: MenuItem = { label: t("intel.copy_image"), icon: "image", run: () => copying(() => copyPart(file, o.rect), t("intel.copied_image")) };
+    const text: MenuItem = { label: t("intel.copy_text"), icon: "copy", run: () => copying(() => copyTextLater(textOf(o.rect, own)), t("intel.copied_text")) };
     const copy: MenuItem[] = [];
     if (kind === "figure") {
       copy.push(picture);
       if (o.text) copy.push({ label: t("intel.copy_caption"), icon: "copy", run: () => copyText(o.text ?? "") });
     } else if (kind === "table") {
       copy.push({ label: t("intel.open_table"), icon: "table", run: () => void setTableOpen({ file, object: o, ask: false }) });
-      copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copied(copyTextLater(bus("document.table", { file, object: ref }).then((tb) => tb.csv)), t("intel.copied_csv")) });
+      copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copying(() => copyTextLater(bus("document.table", { file, object: ref }).then((tb) => tb.csv)), t("intel.copied_csv")) });
       copy.push(picture);
     } else if (kind === "equation") {
       const latex = async (): Promise<string> => {
@@ -484,7 +483,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         if (!e.latex) throw new Error("no LaTeX");
         return e.latex;
       };
-      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copied(copyTextLater(latex()), t("intel.copied_latex")) });
+      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copying(() => copyTextLater(latex()), t("intel.copied_latex")) });
       copy.push(text, picture);
     } else {
       copy.push(text);
@@ -543,8 +542,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const thing: ExplainThing = { ...base, y: rect.y0, at: onScreen(page, rect), title: t("explain.here"), kind: "here", rect };
       items.push({ label: t("explain.what.here"), icon: "sparkles", run: () => void explain(thing) }, { separator: true });
     }
-    items.push({ label: t("intel.copy_text"), icon: "copy", run: () => copied(copyTextLater(textOf({ page: n, ...rect })), t("intel.copied_text")) });
-    items.push({ label: t("intel.copy_page"), icon: "image", run: () => copied(copyPart(props.paper.file, { page: n, x0: 0, y0: 0, x1: size?.width ?? 1, y1: size?.height ?? 1 }), "") });
+    items.push({ label: t("intel.copy_text"), icon: "copy", run: () => copying(() => copyTextLater(textOf({ page: n, ...rect })), t("intel.copied_text")) });
+    items.push({ label: t("intel.copy_page"), icon: "image", run: () => copying(() => copyPart(props.paper.file, { page: n, x0: 0, y0: 0, x1: size?.width ?? 1, y1: size?.height ?? 1 }), t("intel.copied_image")) });
     openMenu(t("intel.page_menu"), items, at);
   };
   // What is on the page being read is found a little ahead, so the menu comes at once.

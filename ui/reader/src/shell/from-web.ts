@@ -1,10 +1,26 @@
 // What the person gave to download: a DOI or a web address; and which words tell why nothing came
 // of it. Free of the host, so it is tested alone.
 
-export type Given = { doi: string } | { url: string };
+export type Given = { doi: string; arxiv?: Arxiv } | { url: string };
+/** An arXiv paper: its DOI brings authors and year, and its PDF is free. */
+export interface Arxiv {
+  pdf: string;
+  /** Its web address was given: the PDF may be downloaded without asking the sources. */
+  address: boolean;
+}
 
 const DOI = /^(?:doi:?\s*)?(10\.\d[\d.]*\/\S+)$/i;
 const RESOLVER = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/(.+)$/i;
+
+/** `1706.03762`, or as it was until 2007 `hep-th/9901001`; a version may follow. */
+const ARXIV = /^(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z]+(?:-[a-z]+)?(?:\.[a-z]{2})?\/\d{7})(v\d+)?$/i;
+const ARXIV_PAGE = /^(?:https?:\/\/)?(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/([^?#]+?)(?:\.pdf)?\/?(?:[?#].*)?$/i;
+
+function arxiv(text: string): Given | null {
+  const page = ARXIV_PAGE.exec(text)?.[1];
+  const [, id, version] = ARXIV.exec(page ?? text.replace(/^arxiv:\s*/i, "")) ?? [];
+  return id ? { doi: `10.48550/arXiv.${id}`, arxiv: { pdf: `https://arxiv.org/pdf/${id}${version ?? ""}`, address: page !== undefined } } : null;
+}
 
 /** Read the field. An address written without `https://` gets it. */
 export function given(text: string): Given {
@@ -12,7 +28,10 @@ export function given(text: string): Given {
   const link = RESOLVER.exec(t)?.[1];
   const doi = DOI.exec(link ? decoded(link) : t)?.[1];
   if (doi) return { doi };
-  return { url: /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t) ? `https://${t}` : t };
+  const paper = arxiv(t);
+  if (paper) return paper;
+  // A number is no address: it is refused, not looked for.
+  return { url: /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t) && !/^[\d.]+$/.test(t) ? `https://${t}` : t };
 }
 
 function decoded(link: string): string {

@@ -9,7 +9,7 @@ mod model;
 mod prepare;
 mod sources;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -170,6 +170,13 @@ impl Connections {
         }
     }
 
+    /// Which papers are in the library. What is made of a removed paper is kept, for it can be
+    /// restored, but nothing that leaves the engine names it.
+    pub(crate) async fn in_library(&self, cx: &Cx) -> Result<BTreeSet<PaperId>, CommandError> {
+        let all = self.library_papers(cx).await?;
+        Ok(all.into_iter().map(|p| p.id).collect())
+    }
+
     /// The tables of the open project.
     pub(crate) async fn tables(&self, cx: &Cx) -> Result<Arc<dyn Tables>, CommandError> {
         match &self.tables {
@@ -232,8 +239,10 @@ impl Connections {
             Permission::read(),
             |me, cx, i: GraphQuery| {
                 me.fresh_edges(cx).await?;
-                graph::graph(me.tables(cx).await?.edges().map_err(store_failed)?, &i)
-                    .map_err(bad_input)
+                let mut edges = me.tables(cx).await?.edges().map_err(store_failed)?;
+                let there = me.in_library(cx).await?;
+                edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
+                graph::graph(edges, &i).map_err(bad_input)
             }
         );
         reg!(
@@ -242,15 +251,13 @@ impl Connections {
             Permission::read(),
             |me, cx, i: RelatedQuery| {
                 me.fresh_edges(cx).await?;
-                graph::related(
-                    me.tables(cx)
-                        .await?
-                        .edges_of(i.paper)
-                        .map_err(store_failed)?,
-                    i.paper,
-                    i.limit,
-                )
-                .map_err(bad_input)
+                let t = me.tables(cx).await?;
+                let mut edges = t.edges_of(i.paper).map_err(store_failed)?;
+                if !edges.is_empty() {
+                    let there = me.in_library(cx).await?;
+                    edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
+                }
+                graph::related(edges, i.paper, i.limit).map_err(bad_input)
             }
         );
         reg!(
@@ -381,8 +388,11 @@ impl Connections {
 
     async fn status(&self, cx: &Cx, q: &StatusQuery) -> Result<Status, CommandError> {
         let t = self.tables(cx).await?;
-        let profiled = t.profiled().map_err(store_failed)?;
-        let edges = t.edges().map_err(store_failed)?;
+        let mut profiled = t.profiled().map_err(store_failed)?;
+        let mut edges = t.edges().map_err(store_failed)?;
+        let there = self.in_library(cx).await?;
+        profiled.retain(|p| there.contains(p));
+        edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
         let (profiled, edges) = match &q.papers {
             None => (profiled.len(), edges.len()),
             Some(p) => (
@@ -410,11 +420,15 @@ impl Connections {
     }
 
     async fn method(&self, cx: &Cx, id: &str) -> Result<MethodNode, CommandError> {
-        self.tables(cx)
+        let mut n = self
+            .tables(cx)
             .await?
             .node(id)
             .map_err(store_failed)?
-            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))
+            .ok_or_else(|| CommandError::failed(errors::NOT_FOUND, format!("no method {id}")))?;
+        let there = self.in_library(cx).await?;
+        n.papers.retain(|p| there.contains(p));
+        Ok(n)
     }
 
     /// Profile one paper and make the edges again.

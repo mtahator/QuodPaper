@@ -16,6 +16,7 @@ import { titleOf } from "../library";
 import { createCall } from "./engine-call";
 import { NoModel } from "./NoModel";
 import { PlaceChip } from "./PlaceChip";
+import { copyText } from "../text/copy";
 
 const KINDS: MatrixKind[] = ["datasets", "metrics", "baselines", "hyperparameters", "population", "intervention", "comparison", "outcome"];
 
@@ -69,7 +70,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
       cells(),
       words,
     );
-  const copy = (f: "csv" | "markdown"): void => void navigator.clipboard.writeText(exportTable(table(), f)).then(() => showToast(t("table.copied_as", { format: t(`table.format.${f}`) })));
+  const copy = (f: "csv" | "markdown"): void => copyText(exportTable(table(), f), t("table.copied_as", { format: t(`table.format.${f}`) }));
   const saveAs = async (f: "csv" | "markdown"): Promise<void> => {
     const ext = f === "csv" ? "csv" : "md";
     const path = await save({ title: t("table.save_as", { format: t(`table.format.${f}`) }), defaultPath: `matrix.${ext}`, filters: [{ name: t(`table.format.${f}`), extensions: [ext] }] });

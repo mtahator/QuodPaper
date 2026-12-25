@@ -13,6 +13,7 @@ import { needsModel } from "../shell/engine-call";
 import { NoModel } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
+import { copyText } from "../text/copy";
 
 const W = 420;
 /** Height kept free for the card when choosing a side. */
@@ -261,7 +262,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                     </For>
                   </Show>
                   <Show when={anyAnswer()}>
-                    <IconButton icon="copy" size="sm" label={t("annot.copy")} onClick={() => void navigator.clipboard.writeText(s().text).then(() => showToast(t("explain.copied"))).catch(() => {})} />
+                    <IconButton icon="copy" size="sm" label={t("annot.copy")} onClick={() => copyText(s().text, t("explain.copied"))} />
                     <IconButton icon="notebook-pen" size="sm" label={t("notes.add_to_notes")} onClick={() => void quoteToNotes(s().paper, { text: s().text, page: s().page, y: s().y })} />
                   </Show>
                 </div>

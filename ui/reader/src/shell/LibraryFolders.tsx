@@ -21,6 +21,8 @@ export const newFolder = (parent: string | null): void => {
 
 interface Act {
   safe: (f: () => Promise<unknown>) => void;
+  /** Say what was done and offer the way back. */
+  undoable: (message: string, undo: () => Promise<void>) => void;
   confirm: (message: string) => Promise<boolean>;
 }
 
@@ -47,7 +49,7 @@ function menuOf(c: Collection, at: DOMRect, act: Act): void {
     [
       { label: t("library.new_folder_in"), icon: "plus", run: () => newFolder(c.id) },
       { label: t("library.rename"), icon: "pen-line", run: () => setRenaming(c.id) },
-      { label: t("library.move_folder"), icon: "folder", run: () => folderMenu(t("library.move_folder"), at, (to) => act.safe(() => moveCollection(c.id, to)), { top: t("library.top"), without: c.id }) },
+      { label: t("library.move_folder"), icon: "folder", run: () => folderMenu(t("library.move_folder"), at, (to) => act.safe(async () => act.undoable(t("library.folder_moved", { name: c.name }), await moveCollection(c, to))), { top: t("library.top"), without: c.id }) },
       { label: c.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => act.safe(() => setAirGap({ collection: c.id }, !c.air_gapped)) },
       { separator: true },
       { label: t("library.delete_folder"), icon: "trash", run: () => act.safe(() => deleteCollection(c, act.confirm)) },
@@ -112,7 +114,7 @@ export function FolderTree(props: Act): JSX.Element {
                   </button>
                 }
               >
-                <NameField value={c.name} onName={(n) => props.safe(() => renameCollection(c.id, n))} onDone={() => setRenaming(null)} />
+                <NameField value={c.name} onName={(n) => props.safe(async () => n !== c.name && props.undoable(t("library.renamed", { title: n }), await renameCollection(c, n)))} onDone={() => setRenaming(null)} />
               </Show>
               <IconButton icon="ellipsis" size="sm" class="row-action" label={t("library.folder_menu", { name: c.name })} onClick={(e) => menuOf(c, e.currentTarget.getBoundingClientRect(), props)} />
             </div>

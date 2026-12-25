@@ -737,7 +737,13 @@ impl Knowledge {
         let mut items = vec![];
         let mut turn_steps: Vec<Step> = vec![];
         if let Some(ps) = &papers {
+            // One paper that is gone does not end a question to several.
             for p in ps.iter().take(EXACT_PAPERS) {
+                if let Some(i) = self.item_there(cx, *p).await? {
+                    items.push(i);
+                }
+            }
+            if let (true, Some(p)) = (items.is_empty(), ps.first()) {
                 items.push(self.item(cx, *p).await?);
             }
         }
@@ -800,12 +806,19 @@ impl Knowledge {
         if items.is_empty() {
             // The whole library: exact words in the papers the passages came from.
             let mut seen = vec![];
+            let mut gone = vec![];
             for f in given.iter().chain(&found) {
-                if !seen.contains(&f.paper) && seen.len() < 5 {
-                    seen.push(f.paper);
-                    items.push(self.item(cx, f.paper).await?);
+                if !seen.contains(&f.paper) && !gone.contains(&f.paper) && seen.len() < 5 {
+                    if let Some(i) = self.item_there(cx, f.paper).await? {
+                        seen.push(f.paper);
+                        items.push(i);
+                    } else {
+                        gone.push(f.paper);
+                    }
                 }
             }
+            given.retain(|f| !gone.contains(&f.paper));
+            found.retain(|f| !gone.contains(&f.paper));
         }
         // Understanding: the paper as a whole comes first (its digest, else its opening).
         if understand {

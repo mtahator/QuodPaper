@@ -465,6 +465,10 @@ button.ep-status-item:hover {
   animation: ep-fade var(--dur) var(--ease);
 }
 
+.ep-dialog:focus {
+  outline: none;
+}
+
 .ep-dialog {
   display: flex;
   flex-direction: column;

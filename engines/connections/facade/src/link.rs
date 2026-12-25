@@ -98,8 +98,11 @@ impl Connections {
     ) -> Result<LibraryMap, CommandError> {
         self.fresh_edges(cx).await?;
         let t = self.tables(cx).await?;
-        let (reg, profiles) = self.library_registry(cx).await?;
-        let edges = t.edges().map_err(store_failed)?;
+        let (reg, mut profiles) = self.library_registry(cx).await?;
+        let mut edges = t.edges().map_err(store_failed)?;
+        let there = self.in_library(cx).await?;
+        profiles.retain(|p| there.contains(&p.paper));
+        edges.retain(|e| there.contains(&e.a) && there.contains(&e.b));
         let (chosen, missing) = match &i.papers {
             None => (profiles.clone(), Vec::new()),
             Some(ids) => {

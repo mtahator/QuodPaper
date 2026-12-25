@@ -20,6 +20,7 @@ import { pin as pinTo } from "./pins";
 import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
+import { copyText, copying } from "../text/copy";
 
 const W = 420;
 
@@ -319,11 +320,11 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                   size="sm"
                   label={eq()?.latex ? t("intel.copy_latex") : (eq()?.note ?? t("intel.copy_latex"))}
                   disabled={!eq()?.latex}
-                  onClick={() => void navigator.clipboard.writeText(eq()?.latex ?? "").then(() => showToast(t("intel.copied_latex")))}
+                  onClick={() => copyText(eq()?.latex ?? "", t("intel.copied_latex"))}
                 />
               </Show>
-              <IconButton icon="copy" size="sm" label={t("intel.copy_text")} disabled={!h().text} onClick={() => void navigator.clipboard.writeText(h().text).then(() => showToast(t("intel.copied_text")))} />
-              <IconButton icon="image" size="sm" label={t("intel.copy_image")} onClick={() => void copyImage(h().image.hash).catch(() => showToast(t("intel.copy_failed")))} />
+              <IconButton icon="copy" size="sm" label={t("intel.copy_text")} disabled={!h().text} onClick={() => copyText(h().text, t("intel.copied_text"))} />
+              <IconButton icon="image" size="sm" label={t("intel.copy_image")} onClick={() => copying(() => copyImage(h().image.hash), t("intel.copied_image"))} />
               <IconButton
                 icon="notebook-pen"
                 size="sm"

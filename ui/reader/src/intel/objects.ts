@@ -43,7 +43,6 @@ const picture = async (hash: string): Promise<Blob> => (await fetch(renderUrl(ha
 /** Copy a picture kept by the app. */
 export async function copyImage(hash: string): Promise<void> {
   await copyPictureLater(picture(hash));
-  showToast(t("intel.copied_image"));
 }
 
 /** Copy a part of a page as a picture. */
@@ -51,5 +50,4 @@ export async function copyPart(file: BlobRef, rect: DocObject["rect"]): Promise<
   const colors = pageColors();
   const hit = bus("document.region", { file, page: rect.page, rect, exact: true, width_px: 1200, ...(colors ? { colors } : {}) });
   await copyPictureLater(hit.then((h) => picture(h.image.hash)));
-  showToast(t("intel.copied_image"));
 }

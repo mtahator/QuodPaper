@@ -439,3 +439,31 @@ async fn passages_keep_their_meaning_whole() {
         std::fs::write(to, json!(all).to_string()).unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_removed_paper_is_not_found_and_a_restored_one_is() {
+    let Some(l) = lib(&[MANUAL, REPORT], no_model()).await else {
+        return;
+    };
+    for id in &l.ids {
+        l.ok("knowledge.index_paper", json!({ "paper": id })).await;
+    }
+    let found = async |l: &common::Lib| -> Vec<String> {
+        let r: PassageResults = serde_json::from_value(
+            l.ok(
+                "knowledge.search",
+                json!({ "query": "clean the grinder burrs", "limit": 50 }),
+            )
+            .await,
+        )
+        .unwrap();
+        r.hits.iter().map(|h| h.passage.paper.to_string()).collect()
+    };
+    assert!(found(&l).await.contains(&l.ids[0]));
+    l.ok("workspace.remove_papers", json!({ "ids": [l.ids[0]] }))
+        .await;
+    assert!(!found(&l).await.contains(&l.ids[0]));
+    l.ok("workspace.restore_papers", json!({ "ids": [l.ids[0]] }))
+        .await;
+    assert!(found(&l).await.contains(&l.ids[0]));
+}

@@ -6,11 +6,26 @@ import { test } from "node:test";
 
 import { given, whyOf } from "../src/shell/from-web.ts";
 
+test("every_way_to_write_an_arxiv_number", () => {
+  const paper = (id, version, address) => ({ doi: `10.48550/arXiv.${id}`, arxiv: { pdf: `https://arxiv.org/pdf/${id}${version}`, address } });
+  for (const text of ["arXiv:1706.03762", "arxiv: 1706.03762", " 1706.03762 "]) assert.deepEqual(given(text), paper("1706.03762", "", false), text);
+  assert.deepEqual(given("1706.03762v5"), paper("1706.03762", "v5", false));
+  assert.deepEqual(given("hep-th/9901001"), paper("hep-th/9901001", "", false));
+  assert.deepEqual(given("arXiv:math.GT/0309136"), paper("math.GT/0309136", "", false));
+  for (const text of ["https://arxiv.org/abs/1706.03762", "arxiv.org/abs/1706.03762", "https://arxiv.org/pdf/1706.03762", "http://www.arxiv.org/pdf/1706.03762.pdf", "https://export.arxiv.org/abs/1706.03762?context=cs", "https://arxiv.org/html/1706.03762"])
+    assert.deepEqual(given(text), paper("1706.03762", "", true), text);
+  assert.deepEqual(given("https://arxiv.org/pdf/1706.03762v5.pdf"), paper("1706.03762", "v5", true));
+  assert.deepEqual(given("https://arxiv.org/abs/hep-th/9901001"), paper("hep-th/9901001", "", true));
+});
+
+test("a_number_that_is_none_is_refused", () => {
+  for (const text of ["1706", "12345.6", "1799.03762"]) assert.deepEqual(given(text), { url: text }, "the host says it is no address");
+  assert.deepEqual(given("https://arxiv.org/list/cs.CL/recent"), { url: "https://arxiv.org/list/cs.CL/recent" });
+});
+
 test("a_doi_is_told_from_a_web_address", () => {
   for (const text of ["10.1371/journal.pone.0000308", " doi:10.1371/journal.pone.0000308 ", "DOI: 10.1371/journal.pone.0000308", "https://doi.org/10.1371/journal.pone.0000308", "http://dx.doi.org/10.1371/journal.pone.0000308", "doi.org/10.1371/journal.pone.0000308", "https://doi.org/10.1371%2Fjournal.pone.0000308"])
     assert.deepEqual(given(text), { doi: "10.1371/journal.pone.0000308" }, text);
-  assert.deepEqual(given("https://arxiv.org/abs/1706.03762"), { url: "https://arxiv.org/abs/1706.03762" });
-  assert.deepEqual(given("arxiv.org/abs/1706.03762"), { url: "https://arxiv.org/abs/1706.03762" });
   assert.deepEqual(given("https://link.springer.com/article/10.1007/s1"), { url: "https://link.springer.com/article/10.1007/s1" });
   assert.deepEqual(given("https://doi.org/%E0%A4%A"), { url: "https://doi.org/%E0%A4%A" });
   assert.deepEqual(given("a paper"), { url: "a paper" });

@@ -7,6 +7,7 @@ import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus } from "./host";
+import { asksWhenTold, isTyped, newestOnly } from "./library-filter";
 
 export interface Filter {
   query: string;
@@ -30,12 +31,15 @@ export async function openDefaultLibrary(): Promise<void> {
   await refresh();
 }
 
-/** Rename a paper (its title in the library and tabs; the file name stays). */
-export async function renamePaper(id: string, title: string): Promise<void> {
-  const v = title.trim();
-  if (!v) return;
-  await bus("workspace.set_paper_metadata", { id, title: v, source: "user" });
+/** Rename a paper (its title in the library and tabs; the file name stays); returns the way back. */
+export async function renamePaper(p: Paper, title: string): Promise<() => Promise<void>> {
+  await bus("workspace.set_paper_metadata", { id: p.id, title: title.trim(), source: "user" });
   await refresh();
+  return async () => {
+    // An empty title is none: the paper shows its file name again.
+    await bus("workspace.set_paper_metadata", { id: p.id, title: p.title ?? "", source: p.metadata_source ?? "" });
+    await refresh();
+  };
 }
 
 /** Keep a paper or a folder offline (plan C3): its text stays on this computer. */
@@ -45,17 +49,20 @@ export async function setAirGap(target: { paper: string } | { collection: string
 }
 
 /** Reload papers (with the current filter), collections and tags. */
-export async function refresh(): Promise<void> {
-  const f = filter();
-  const [p, c, t] = await Promise.all([
-    bus("workspace.list_papers", { limit: 1000, offset: 0, query: f.query || null, collection: f.collection, unfiled: f.unfiled && !f.query && !f.tag && !f.collection, tag: f.tag, sort: f.sort }),
-    bus("workspace.list_collections", null),
-    bus("workspace.list_tags", null),
-  ]);
+export const refresh = newestOnly(lists, ([p, c, t]) => {
   setPapers(p);
   setCollections(c);
   setTags(t);
   void fillFromFirstPages(p);
+});
+
+function lists(): Promise<[Paper[], Collection[], TagCount[]]> {
+  const f = filter();
+  return Promise.all([
+    bus("workspace.list_papers", { limit: 1000, offset: 0, query: f.query || null, collection: f.collection, unfiled: f.unfiled && !f.query && !f.tag && !f.collection, tag: f.tag, sort: f.sort }),
+    bus("workspace.list_collections", null),
+    bus("workspace.list_tags", null),
+  ]);
 }
 
 /** Papers already asked for their first page in this session. */
@@ -90,12 +97,11 @@ async function fillFromFirstPages(list: Paper[]): Promise<void> {
   if (changed) await refresh();
 }
 
-let timer: number | undefined;
-/** Change the filter; the list follows a moment later. */
+const follow = asksWhenTold(() => void refresh());
+/** Change the filter; the list follows at once, or, for typed text, when the typing pauses. */
 export function setFilter(patch: Partial<Filter>): void {
   setFilterSignal({ ...filter(), ...patch });
-  window.clearTimeout(timer);
-  timer = window.setTimeout(() => void refresh(), 150);
+  follow(isTyped(patch));
 }
 
 /** Add one PDF and record its metadata. Returns the paper. */
@@ -146,14 +152,24 @@ export async function createCollection(name: string, parent: string | null = nul
   await refresh();
 }
 
-export async function renameCollection(id: string, name: string): Promise<void> {
-  await bus("workspace.rename_collection", { id, name });
-  await refresh();
+/** Rename a folder; returns the way back. */
+export async function renameCollection(c: Collection, name: string): Promise<() => Promise<void>> {
+  const to = async (n: string): Promise<void> => {
+    await bus("workspace.rename_collection", { id: c.id, name: n });
+    await refresh();
+  };
+  await to(name);
+  return () => to(c.name);
 }
 
-export async function moveCollection(id: string, parent: string | null): Promise<void> {
-  await bus("workspace.move_collection", { id, parent });
-  await refresh();
+/** Move a folder into another (null: to the top); returns the way back. */
+export async function moveCollection(c: Collection, parent: string | null): Promise<() => Promise<void>> {
+  const to = async (p: string | null): Promise<void> => {
+    await bus("workspace.move_collection", { id: c.id, parent: p });
+    await refresh();
+  };
+  await to(parent);
+  return () => to(c.parent ?? null);
 }
 
 /** Papers that go together: into a folder, a new folder, or out of all folders. */
@@ -197,8 +213,12 @@ export async function deleteCollection(c: Collection, confirm: (message: string)
   await refresh();
 }
 
-export async function setPaperTags(paper: string, text: string): Promise<Paper> {
-  const p = await bus("workspace.set_tags", { paper, tags: text.split(",") });
-  await refresh();
-  return p;
+/** Give a paper its tags; returns the way back. */
+export async function setPaperTags(p: Paper, text: string): Promise<() => Promise<void>> {
+  const to = async (tags: string[]): Promise<void> => {
+    await bus("workspace.set_tags", { paper: p.id, tags });
+    await refresh();
+  };
+  await to(text.split(","));
+  return () => to(p.tags ?? []);
 }

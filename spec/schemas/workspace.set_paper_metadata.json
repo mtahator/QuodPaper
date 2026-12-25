@@ -45,12 +45,12 @@
         ]
       },
       "source": {
-        "description": "Where it came from.",
+        "description": "Where it came from; empty: not known (as before anything was recorded).",
         "type": "string"
       },
       "title": {
         "default": null,
-        "description": "Title.",
+        "description": "Title; an empty one takes the title away (the paper shows its file name).",
         "type": [
           "string",
           "null"

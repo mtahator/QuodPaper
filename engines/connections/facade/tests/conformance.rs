@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use ep_bus::{Bus, CommandError, Envelope};
+use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_connections::Connections;
 use ep_connections::contract::{
     Edge, EdgeKind, Graph, MethodNode, MethodUse, PackInfo, PaperId, Status, commands as cmd,
@@ -79,6 +79,24 @@ fn engines(dir: &std::path::Path) -> Vec<Engine> {
 
 fn bus_with(tables: Arc<dyn Tables>, packs: Arc<dyn PackShelf>) -> Arc<Bus> {
     let bus = Arc::new(Bus::default());
+    // The library of these tests: papers 1 to 4.
+    bus.register(
+        Spec {
+            name: "workspace.list_papers",
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        |_cx, _: Value| async {
+            Ok((1..=4)
+                .map(|n| json!({ "added_ms": 0, "air_gapped": false, "authors": [], "doi": null, "external": [],
+                    "file": { "hash": "7bd2fecb5c47bb46cdb16f962579ea18da8481e6290f7d20773178104b081c4a", "media_type": "application/pdf", "size": 1 },
+                    "id": paper(n), "metadata_source": null, "opened_ms": null, "original_name": "x.pdf", "original_path": null,
+                    "pages": 1, "source_url": null, "tags": [], "title": null }))
+                .collect::<Vec<_>>())
+        },
+    )
+    .unwrap();
     Connections::new(tables, packs).register(&bus).unwrap();
     bus
 }

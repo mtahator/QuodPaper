@@ -308,20 +308,42 @@ function keepTab(e: KeyboardEvent, box: HTMLElement): void {
   );
   const first = all[0];
   const last = all.at(-1);
-  if (!first || !last) return;
+  if (!first || !last) return e.preventDefault();
   const at = document.activeElement;
-  if (e.shiftKey ? at === first || !box.contains(at) : at === last) {
+  const nowhere = at === box || !box.contains(at);
+  if (nowhere || at === (e.shiftKey ? first : last)) {
     e.preventDefault();
     (e.shiftKey ? last : first).focus();
   }
 }
+
+/** The open dialogs, the top one last: only that one has the keys. */
+const dialogs: HTMLElement[] = [];
 
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
 /** A dialog. `size="lg"` is for settings and lists, `"wide"` for a picture that needs the window;
  *  content never sets its own width (§5.4, §9.9). */
 export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" | "wide" }): JSX.Element {
   let box!: HTMLDivElement;
+  const keys = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      props.onCancel();
+    }
+    if (e.key === "Tab") keepTab(e, box);
+  };
+  /** The focus fell out (the focused button went away or was switched off): the keys are still the dialog's. */
+  const lostKeys = (e: KeyboardEvent): void => {
+    const at = document.activeElement;
+    if (dialogs.at(-1) === box && (!at || at === document.body)) keys(e);
+  };
   onMount(() => {
+    dialogs.push(box);
+    document.addEventListener("keydown", lostKeys);
+    onCleanup(() => {
+      document.removeEventListener("keydown", lostKeys);
+      dialogs.splice(dialogs.indexOf(box), 1);
+    });
     const prev = document.activeElement as HTMLElement | null;
     (box.querySelector("[data-autofocus], input, textarea, button[data-variant='primary'], button") as HTMLElement | null)?.focus();
     onCleanup(() => prev?.focus?.());
@@ -334,14 +356,9 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
         role="dialog"
         aria-modal="true"
         aria-label={props.title}
+        tabIndex={-1}
         ref={box}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            props.onCancel();
-          }
-          if (e.key === "Tab") keepTab(e, box);
-        }}
+        onKeyDown={keys}
       >
         <h2>{props.title}</h2>
         <div class="ep-dialog-body">{props.children}</div>

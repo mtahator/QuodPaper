@@ -641,6 +641,35 @@ impl Knowledge {
         Ok(None)
     }
 
+    /// The papers a search of the whole library may show: `None` when every paper of the index is
+    /// in the library. The index keeps removed papers, which can be restored.
+    async fn not_removed(
+        &self,
+        cx: &Cx,
+        st: &Store,
+    ) -> Result<Option<HashSet<String>>, CommandError> {
+        const PAGE: usize = 10_000;
+        let mut there: HashSet<String> = HashSet::new();
+        let mut offset = 0;
+        loop {
+            let page: Vec<Paper> = self
+                .call(
+                    cx,
+                    "workspace.list_papers",
+                    json!({ "limit": PAGE, "offset": offset, "sort": "added" }),
+                )
+                .await?;
+            offset += page.len();
+            let full = page.len() == PAGE;
+            there.extend(page.into_iter().map(|p| p.id.to_string()));
+            if !full {
+                break;
+            }
+        }
+        let gone = st.papers().iter().any(|p| !there.contains(p));
+        Ok(gone.then_some(there))
+    }
+
     /// Index the papers that are not; one without text is simply not found.
     async fn index_these(&self, cx: &Cx, papers: &[PaperId]) -> Result<(), CommandError> {
         for paper in papers {
@@ -667,8 +696,10 @@ impl Knowledge {
             self.index_these(cx, ps).await?;
         }
         let st = self.store(cx).await?;
-        let allow: Option<HashSet<String>> =
-            papers.map(|p| p.iter().map(ToString::to_string).collect());
+        let allow: Option<HashSet<String>> = match papers {
+            Some(p) => Some(p.iter().map(ToString::to_string).collect()),
+            None => self.not_removed(cx, &st).await?,
+        };
         // An abbreviation is searched with the words it stands for, in the papers where it does.
         let groups = self.groups(cx, &st, &i.query, allow.as_ref()).await?;
         let t0 = std::time::Instant::now();

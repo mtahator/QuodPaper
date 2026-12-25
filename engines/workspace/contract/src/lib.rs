@@ -367,7 +367,7 @@ pub struct TagCount {
 pub struct SetPaperMetadata {
     /// Which paper.
     pub id: PaperId,
-    /// Title.
+    /// Title; an empty one takes the title away (the paper shows its file name).
     #[serde(default)]
     pub title: Option<String>,
     /// Authors.
@@ -379,7 +379,7 @@ pub struct SetPaperMetadata {
     /// Page count.
     #[serde(default)]
     pub pages: Option<u32>,
-    /// Where it came from.
+    /// Where it came from; empty: not known (as before anything was recorded).
     pub source: String,
 }
 

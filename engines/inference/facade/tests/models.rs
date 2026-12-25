@@ -158,6 +158,20 @@ async fn models_in_sub_folders_are_found_by_what_they_are() {
 }
 
 #[tokio::test]
+async fn a_model_is_listed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for folder in ["a", "b", "c"] {
+        gguf(&dir.path().join(folder).join("m.gguf"), "llama", "M", true);
+    }
+    let bus = engine(None);
+    let m = call(&bus, "inference.add_folder", json!({ "path": dir.path() }))
+        .await
+        .unwrap();
+    assert_eq!(ids(&m, ModelKind::Chat), ["m"], "three copies of one file");
+    assert_eq!(m.folders[0].models, 3, "each is a model of its folder");
+}
+
+#[tokio::test]
 async fn new_models_appear_and_the_same_name_is_told_apart() {
     let dir = tempfile::tempdir().unwrap();
     gguf(&dir.path().join("a/m.gguf"), "llama", "M", true);
@@ -165,7 +179,7 @@ async fn new_models_appear_and_the_same_name_is_told_apart() {
     call(&bus, "inference.add_folder", json!({ "path": dir.path() }))
         .await
         .unwrap();
-    gguf(&dir.path().join("b/m.gguf"), "llama", "M", true);
+    gguf(&dir.path().join("b/m.gguf"), "llama", "Another M", true);
     let m = call(&bus, "inference.search_models", Value::Null)
         .await
         .unwrap();

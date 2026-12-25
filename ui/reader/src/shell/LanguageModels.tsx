@@ -78,7 +78,9 @@ export function LanguageModels(): JSX.Element {
     <section class="llm">
       <h3>{t("settings.llm")}</h3>
       <p class="muted">{t("settings.llm_note")}</p>
-      <LocalWarning />
+      <Show when={all()?.runs !== "api"}>
+        <LocalWarning />
+      </Show>
       <DownloadList title />
 
       <GraphicsCard all={all()} status={status()} busy={searching()} onUse={(on) => void run(async () => {
@@ -218,6 +220,7 @@ function GraphicsCard(p: { all: LlmModels | null; status: LlmStatus | null; busy
   const on = (): boolean => p.all?.use_gpu ?? true;
   const card = (): string => {
     const m = p.all?.memory;
+    if (p.all?.runs === "api") return t("gpu.api");
     if (!on()) return t("gpu.off");
     if (m) return t("gpu.card", { device: m.device, free: size(m.free), total: size(m.total) });
     return p.all?.runtime.backend === "cpu" ? t("gpu.none") : t("gpu.unknown");

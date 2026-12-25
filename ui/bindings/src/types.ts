@@ -4291,9 +4291,9 @@ export type SetPaperMetadata = {
   id: PaperId;
   /** Page count. */
   pages?: number | null;
-  /** Where it came from. */
+  /** Where it came from; empty: not known (as before anything was recorded). */
   source: string;
-  /** Title. */
+  /** Title; an empty one takes the title away (the paper shows its file name). */
   title?: string | null;
 };
 

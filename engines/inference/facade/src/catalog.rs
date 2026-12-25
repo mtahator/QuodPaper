@@ -177,6 +177,23 @@ fn recognise(path: &Path, cache: &mut Cache) -> Option<Found> {
     })
 }
 
+/// The same file in another folder: its name, its size, and how it ends.
+fn same_model(a: &Found, b: &Found) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let end = |p: &Path| -> Option<Vec<u8>> {
+        let mut f = fs::File::open(p).ok()?;
+        let from = a.size.saturating_sub(64 * 1024);
+        f.seek(SeekFrom::Start(from)).ok()?;
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    a.size == b.size
+        && a.architecture == b.architecture
+        && file_name(&a.path).eq_ignore_ascii_case(&file_name(&b.path))
+        && end(&a.path).is_some_and(|e| end(&b.path) == Some(e))
+}
+
 /// Search `dir` and its sub-folders, nearest first.
 fn search(
     dir: &Path,
@@ -227,6 +244,11 @@ fn search(
                         continue;
                     }
                     if let Some(mut f) = recognise(&path, cache) {
+                        // A copy of a model already found: listed once, counted in its folder.
+                        if out.iter().any(|o| same_model(o, &f)) {
+                            r.models += 1;
+                            continue;
+                        }
                         // The same name twice: the second one is told apart by its folder.
                         if out.iter().any(|o| o.id == f.id) {
                             let parent = path.parent().map(file_name).unwrap_or_default();

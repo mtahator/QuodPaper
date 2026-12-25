@@ -478,3 +478,37 @@ async fn a_stopped_question_is_kept() {
     let said = c["turns"][1]["answer"].as_str().unwrap();
     assert!(said.starts_with("The"), "{said}");
 }
+
+#[tokio::test]
+async fn the_library_chat_goes_on_without_a_removed_paper() {
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on_with("chat.answer", None, |p| {
+            format!("It is explained here [{}].", shown(p)[0].0)
+        });
+    let inference = Inference::with_backend(Arc::new(replay));
+    let Some(l) = lib(&[MANUAL, REPORT], inference.clone()).await else {
+        return;
+    };
+    for id in &l.ids {
+        l.ok("knowledge.index_paper", json!({ "paper": id })).await;
+    }
+    l.ok("workspace.remove_papers", json!({ "ids": [l.ids[1]] }))
+        .await;
+    // Opened again, the workspace has deleted it for good; the index still has its passages.
+    l.ok("workspace.open_default_library", Value::Null).await;
+    for scope in [json!({}), json!({ "papers": l.ids })] {
+        let t = turn(
+            l.ok(
+                "knowledge.paper_chat",
+                json!({ "question": "How do I clean the grinder, and what was the revenue?", "scope": scope }),
+            )
+            .await,
+        );
+        assert!(!t.cites.is_empty(), "{scope}: {t:?}");
+        assert!(
+            t.cites.iter().all(|c| c.paper.to_string() == l.ids[0]),
+            "{scope}: {t:?}"
+        );
+    }
+}
