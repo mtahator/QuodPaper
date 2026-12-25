@@ -13,8 +13,8 @@ type Word = PageText["words"][number];
 
 /** How long one turn may take (ms): a frame at 60 a second has 16. */
 const TURN_MS = 5;
-/** Words between two looks at the clock. */
-const AT_ONCE = 25;
+/** Words between two looks at the clock. Few: the first letter of a font can take longer than a whole turn. */
+const AT_ONCE = 5;
 
 export interface WordsJob {
   /** Lower goes first (0: the page in the middle of the view). */
@@ -67,6 +67,11 @@ export function keepOneWord(target: EventTarget | null): void {
   sel.setBaseAndExtent(text, from, text, to);
 }
 
+/** `text` with a space for each sign no font has (some papers' formulas hold control characters): the
+ *  browser looks through every font for one, up to 0.4 s, for a letter nobody sees. As long as before,
+ *  so that a place in the word stays the same. */
+export const drawable = (text: string): string => text.replace(/[\p{Cc}\p{Cn}]/gu, (c) => " ".repeat(c.length));
+
 /** Points as pixels at the layer's scale. */
 const px = (points: number): string => `calc(${points}px * var(--scale))`;
 
@@ -98,7 +103,7 @@ export function fillWords(layer: HTMLElement, pt: PageText, priority: () => numb
       const to = Math.min(at + AT_ONCE, pt.words.length);
       for (; at < to; at++) {
         const w = pt.words[at] as Word;
-        part.append(wordSpan(pt.page, w, chars.slice(w.start, w.end).join("").replace("\u00ad", "")));
+        part.append(wordSpan(pt.page, w, drawable(chars.slice(w.start, w.end).join("").replace("\u00ad", ""))));
       }
       layer.append(part);
       return at >= pt.words.length;

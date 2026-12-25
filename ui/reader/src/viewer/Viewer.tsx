@@ -135,7 +135,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (amount === blurNow || !node) return;
     blurNow = amount;
     node.setAttribute("stdDeviation", `0 ${amount}`);
-    scroller.style.setProperty("--preview-filter", amount > 0 ? `url(#${blurId})` : "none");
+    // A class, not a new value of the variable: a variable reaches every word of the pages, and
+    // changing it made the browser work out the style of all of them in the middle of a scroll.
+    scroller.classList.toggle("flying", amount > 0);
   };
   const motion = (dy: number, now: number): void => {
     if (dy === 0) return;
@@ -695,8 +697,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const { scrollTop: top, clientHeight: height } = scroller;
     const dy = top - lastScroll.top;
     lastScroll = { top, at: now };
-    motion(dy, now);
     measureThumb();
+    motion(dy, now);
     setScrolling(true);
     window.clearTimeout(scrollIdle);
     scrollIdle = window.setTimeout(() => {
@@ -971,6 +973,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       <div
         class="scroller"
         ref={scroller}
+        style={{ "--preview-filter": `url(#${blurId})` }}
         tabIndex={0}
         onScroll={onScroll}
         onWheel={onWheel}

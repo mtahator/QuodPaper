@@ -6,6 +6,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
+import { fanOut } from "./fan-out";
+
 /** Call a bus command. Rejects with `BusError`. */
 export function bus<K extends CommandName>(
   command: K,
@@ -22,10 +24,12 @@ export interface BusEvent {
   at_ms: number;
 }
 
+const everyEvent = fanOut<BusEvent>((give) => listen<BusEvent>("bus-event", (e) => give(e.payload)));
+
 /** Receive hub events whose kind starts with `prefix`. Returns an unsubscribe function. */
-export async function onBusEvent(prefix: string, f: (e: BusEvent) => void): Promise<() => void> {
-  return listen<BusEvent>("bus-event", (e) => {
-    if (e.payload.kind.startsWith(prefix)) f(e.payload);
+export function onBusEvent(prefix: string, f: (e: BusEvent) => void): Promise<() => void> {
+  return everyEvent((e) => {
+    if (e.kind.startsWith(prefix)) f(e);
   });
 }
 

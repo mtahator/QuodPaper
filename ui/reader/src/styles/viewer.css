@@ -38,6 +38,10 @@
   inset: 0;
   width: 100%;
   height: 100%;
+
+  /* The words are selected, never the picture: WebKit drew the whole page blue when a drag began beside the text. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* A sharp drawing that replaces a preview fades in over it, so pages sharpen instead of popping. */
@@ -47,8 +51,8 @@
 
 /* The preview is a small drawing stretched to the page. While scrolling it blurs along the
    scroll direction in proportion to the speed (motion blur); at rest it is shown as is. */
-.page-preview {
-  filter: var(--preview-filter, none);
+.scroller.flying .page-preview {
+  filter: var(--preview-filter);
 }
 
 .motion-filter {
@@ -233,6 +237,10 @@ body,
 
   /* The same font as viewer/textfit.ts measures. */
   font-family: var(--font-fit);
+
+  /* A word is as many times wider as its size: on Linux the web view rounds each letter to whole
+   * pixels otherwise, and long words end up to 4 px beside the print. */
+  text-rendering: geometricprecision;
   font-kerning: auto;
   letter-spacing: normal;
   transform-origin: 0 0;

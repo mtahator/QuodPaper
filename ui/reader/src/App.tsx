@@ -10,6 +10,7 @@ import { createStore } from "solid-js/store";
 import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, onBusEvent, onDropFiles, onOpenFiles, onPrintFailed, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
+import { shutBrowserMenu } from "./shell/browser-menu";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
 import { type Download, percent } from "./downloads/queue";
@@ -549,6 +550,8 @@ export function App(): JSX.Element {
     window.addEventListener("keydown", stopBrowserPrint, true);
     onCleanup(() => window.removeEventListener("keydown", stopBrowserPrint, true));
   });
+
+  onMount(() => onCleanup(shutBrowserMenu()));
 
   // A paper that was opened (or added) is understood next, in the background.
   let last = "";

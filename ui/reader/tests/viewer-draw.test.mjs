@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { layout, placeAt, toScreen } from "../src/viewer/layout.ts";
-import { inTurns, keepOneWord, wordIn } from "../src/viewer/words.ts";
+import { drawable, inTurns, keepOneWord, wordIn } from "../src/viewer/words.ts";
 import { SETTLE_MS, waitToDraw } from "../src/viewer/zoom.ts";
 
 test("a_press_is_drawn_at_once_and_a_gesture_when_it_ends", () => {
@@ -84,4 +84,10 @@ test("a_double_click_takes_one_word", (t) => {
   t.after(() => delete globalThis.window);
   assert.deepEqual(select(before.firstChild, clicked.firstChild), [clicked.firstChild, 1, clicked.firstChild, 8]);
   assert.equal(select(clicked.firstChild, clicked.firstChild), null, "a right selection is left alone");
+});
+
+test("a sign no font has is a space of the same length", () => {
+  assert.equal(drawable("a\u0003b"), "a b");
+  assert.equal(drawable("\u{1FFFE}x").length, 3);
+  assert.equal(drawable("∑ε 𝑥 مدل"), "∑ε 𝑥 مدل");
 });
