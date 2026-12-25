@@ -10,6 +10,8 @@ test("every_way_to_write_an_arxiv_number", () => {
   const paper = (id, version, address) => ({ doi: `10.48550/arXiv.${id}`, arxiv: { pdf: `https://arxiv.org/pdf/${id}${version}`, address } });
   for (const text of ["arXiv:1706.03762", "arxiv: 1706.03762", " 1706.03762 "]) assert.deepEqual(given(text), paper("1706.03762", "", false), text);
   assert.deepEqual(given("1706.03762v5"), paper("1706.03762", "v5", false));
+  for (const text of ["arXiv:1706.03762v5 [cs.CL]", "1706.03762v5 [cs.CL]", "arXiv:1706.03762v5 [cs.CL] 6 Dec 2017", "arXiv:1706.03762v5  [cond-mat.mes-hall]"])
+    assert.deepEqual(given(text), paper("1706.03762", "v5", false), text);
   assert.deepEqual(given("hep-th/9901001"), paper("hep-th/9901001", "", false));
   assert.deepEqual(given("arXiv:math.GT/0309136"), paper("math.GT/0309136", "", false));
   for (const text of ["https://arxiv.org/abs/1706.03762", "arxiv.org/abs/1706.03762", "https://arxiv.org/pdf/1706.03762", "http://www.arxiv.org/pdf/1706.03762.pdf", "https://export.arxiv.org/abs/1706.03762?context=cs", "https://arxiv.org/html/1706.03762"])

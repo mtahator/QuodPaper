@@ -465,7 +465,8 @@ button.ep-status-item:hover {
   animation: ep-fade var(--dur) var(--ease);
 }
 
-.ep-dialog:focus {
+.ep-dialog:focus,
+[role="dialog"][tabindex="-1"]:focus {
   outline: none;
 }
 

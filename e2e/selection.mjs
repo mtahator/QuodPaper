@@ -88,6 +88,30 @@ await suite("selection", async (t) => {
       const wide = Math.abs(row[0] - from.x) < 12 * at.k && Math.abs(row[2] - to.x) < 12 * at.k;
       check("blue_is_what_is_copied", got.rows.length === 1 && wide && squash(got.copied).replace(/ /g, "") === under, { [`${name}_selection`]: { copied: got.copied, under, rows: got.rows.length, wide } });
 
+      // The buttons of the bar above the selection copy it too, and say so. (The clipboard belongs to
+      // the person: what the page would write is taken here instead.)
+      if (name === "paper") {
+        await s.js(`(() => {
+          window.__copied = [];
+          const c = navigator.clipboard;
+          c.writeText = async (text) => void window.__copied.push(text);
+          c.write = async (items) => void window.__copied.push(await (await items[0].getType("text/plain")).text());
+          document.addEventListener("copy", (e) => { const text = e.clipboardData?.getData("text/plain"); if (text) window.__copied.push(text); });
+        })()`);
+        const said = {};
+        for (const label of ["Copy", "Copy with the citation and page number"]) {
+          await s.js(`(() => { window.__copied = []; document.querySelector(".ep-toast .ep-icon-button, .ep-toast button")?.click(); })()`);
+          await s.until(`document.querySelector(".ep-toast") ? null : true`, 12000);
+          // The bar goes once it copied; the end of a selection brings it back.
+          await s.js(`document.querySelector(".selection-bar") || document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))`);
+          const there = await s.until(`document.querySelector('.selection-bar [aria-label="${label}"]') ? true : null`, 3000);
+          await s.click(`document.querySelector('.selection-bar [aria-label="${label}"]')`);
+          said[label] = { there, toast: await s.until(`document.querySelector(".ep-toast")?.textContent || null`, 4000), text: await s.js(`window.__copied.at(-1) ?? null`) };
+        }
+        const [plain, cited] = Object.values(said);
+        check("copying_text_says_so", /copied/i.test(plain.toast ?? "") && /copied/i.test(cited.toast ?? "") && squash(plain.text ?? "") === squash(got.copied) && (cited.text ?? "").length > (plain.text ?? "").length, said);
+      }
+
       // Scrolling (and a window that gets a little smaller) keeps the pages, and so what is selected.
       const before = await s.js(`(window.__page = document.querySelector('.pane.focused .page[data-page="1"]'), getSelection().toString())`);
       await s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: from.x, y: from.y + 60, deltaX: 0, deltaY: 90 });
@@ -108,6 +132,41 @@ await suite("selection", async (t) => {
       const after = await s.js(FIT);
       const wider = await s.js(`document.querySelector('.pane.focused .page[data-page="1"]').getBoundingClientRect().width / window.__sizes[1]`);
       check("words_fit_after_zoom", wider > at.k * 1.05 && after.n > 5 && after.bad <= after.n * 0.01, { [`${name}_zoomed`]: { ...after, from: at.k, to: wider } });
+
+      // Scroll fast, stop, and drag over words as soon as a page not seen before has them.
+      if (name === "paper") {
+        const middle = await s.js(`(() => { const r = document.querySelector(".pane.focused .scroller").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        for (let i = 0; i < 12; i++) await s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: middle.x, y: middle.y, deltaX: 0, deltaY: 600 });
+        await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`);
+        const stopped = Date.now();
+        // Three words of one line near the middle of the view, and where a drag over them begins and ends.
+        const words = await s.until(`(() => {
+          const v = document.querySelector(".pane.focused .scroller").getBoundingClientRect();
+          const all = [...document.querySelectorAll(".pane.focused .text-layer span[data-start]")].filter((e) => Number(e.dataset.page) > 1 && e.textContent.trim().length > 2);
+          const box = (e) => e.getBoundingClientRect();
+          for (let i = 0; i + 2 < all.length; i++) {
+            const [a, b, c] = [box(all[i]), box(all[i + 1]), box(all[i + 2])];
+            if (a.top < v.top + v.height * 0.3 || a.bottom > v.top + v.height * 0.8) continue;
+            // The page is wider than the pane after the zoom: a line can begin outside it.
+            if (a.left < v.left + 20 || c.right > v.right - 40) continue;
+            if (Math.abs(a.top - b.top) > 2 || Math.abs(a.top - c.top) > 2 || !(a.right < b.left && b.right < c.left) || c.right - a.left > 400) continue;
+            const between = Number(all[i + 2].dataset.start) - Number(all[i].dataset.start);
+            if (between > all[i].textContent.length + all[i + 1].textContent.length + 4) continue;
+            return { text: [all[i], all[i + 1], all[i + 2]].map((e) => e.textContent.trim()).join(" "), from: { x: a.left + 1, y: (a.top + a.bottom) / 2 }, to: { x: c.right - 1, y: (c.top + c.bottom) / 2 } };
+          }
+          return null;
+        })()`, 5000);
+        const waited = Date.now() - stopped;
+        let copied = null;
+        if (words) {
+          await mouse("mousePressed", words.from.x, words.from.y);
+          for (let i = 1; i <= 8; i++) await mouse("mouseMoved", words.from.x + ((words.to.x - words.from.x) * i) / 8, words.to.y);
+          await mouse("mouseReleased", words.to.x, words.to.y);
+          await sleep(250);
+          copied = await s.js(`(() => { const dt = new DataTransfer(); document.querySelector(".pane.focused .scroller").dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); })()`);
+        }
+        check("text_can_be_selected_after_a_scroll", !!words && waited < 1000 && squash(copied ?? "") === squash(words.text), { scrolled: { waited, want: words?.text, copied } });
+      }
     } finally {
       await s.close();
       await sleep(500);

@@ -49,7 +49,10 @@ function menuOf(c: Collection, at: DOMRect, act: Act): void {
     [
       { label: t("library.new_folder_in"), icon: "plus", run: () => newFolder(c.id) },
       { label: t("library.rename"), icon: "pen-line", run: () => setRenaming(c.id) },
-      { label: t("library.move_folder"), icon: "folder", run: () => folderMenu(t("library.move_folder"), at, (to) => act.safe(async () => act.undoable(t("library.folder_moved", { name: c.name }), await moveCollection(c, to))), { top: t("library.top"), without: c.id }) },
+      { label: t("library.move_folder"), icon: "folder", run: () => folderMenu(t("library.move_folder"), at, (to) => act.safe(async () => {
+        const undo = await moveCollection(c, to);
+        if (undo) act.undoable(t("library.folder_moved", { name: c.name }), undo);
+      }), { top: t("library.top"), without: c.id }) },
       { label: c.air_gapped ? t("library.stop_offline") : t("library.keep_offline"), icon: "cloud-off", run: () => act.safe(() => setAirGap({ collection: c.id }, !c.air_gapped)) },
       { separator: true },
       { label: t("library.delete_folder"), icon: "trash", run: () => act.safe(() => deleteCollection(c, act.confirm)) },

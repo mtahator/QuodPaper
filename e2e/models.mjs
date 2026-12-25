@@ -3,16 +3,19 @@
 //   node e2e/models.mjs <reader.exe> <scratch-dir> <out-dir>
 //
 // Made-up GGUF files in sub-folders: found, suggested, chosen per task, remembered after a restart,
-// forgotten. With EP_LLM_PARENT (a folder with real models somewhere below it): the real ones too.
+// forgotten. With every task on a server, no text of the page speaks of a model on this computer that
+// is not used. With EP_LLM_PARENT (a folder with real models somewhere below it): the real ones too.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { standInModel } from "./lib/model.mjs";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("models", async (t) => {
   const { check } = t;
   delete process.env.EP_LLM_DIR;
+  process.env.EP_KEYSTORE = "memory";
   const library = t.dir("library");
 
   const text = (s) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)]);
@@ -80,6 +83,29 @@ await suite("models", async (t) => {
     const seen = await s.js(SEEN);
     const keep = await s.js(`[...document.querySelectorAll(".llm .settings-row")].find((x) => /keep it ready/.test(x.textContent)).querySelector("input").checked`);
     check("choices_survive_a_restart", seen.order?.length === 2 && seen.order[1][1] === chosen && keep === false && seen.models.length >= 3, { order: seen.order, keep, models: seen.models });
+    // The texts name the model in use: first the one on this computer, then the server's.
+    const TEXTS = `({ warning: !!document.querySelector(".settings-page:not([hidden]) .local-warning"), gpu: document.querySelector(".gpu-card")?.textContent ?? "" })`;
+    await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
+    const onThis = await s.js(TEXTS);
+    await s.press("Escape", "Escape", 27);
+    const model = await standInModel();
+    try {
+      const server = await model.use(s);
+      await s.js(`location.reload()`);
+      await sleep(1500);
+      await s.until(`document.querySelector(".topbar") ? true : null`, 20000);
+      await settings(s);
+      await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
+      const onServer = await s.until(`(() => { const x = ${TEXTS}; return /every task goes to a server/.test(x.gpu) ? x : null; })()`, 8000);
+      await s.shot("models-on-a-server.png");
+      check("texts_name_the_model_in_use", onThis.warning === true && !/every task goes to a server/.test(onThis.gpu) && onServer?.warning === false, { onThis, onServer });
+      await s.call("inference.remove_server", { id: server });
+      await s.call("inference.choose", { runs: "local" });
+      await s.press("Escape", "Escape", 27);
+      await settings(s);
+    } finally {
+      model.close();
+    }
     await s.js(`[...document.querySelectorAll(".llm button")].find((b) => b.textContent.trim() === "Forget").click()`);
     const gone = await s.until(`document.querySelectorAll(".llm .model-row").length === 0 && !document.querySelector(".llm-searching") ? true : null`, 8000);
     const says = await s.js(`document.querySelector(".llm").innerText`);

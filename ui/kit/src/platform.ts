@@ -8,6 +8,17 @@ export const IS_MAC: boolean = typeof navigator !== "undefined" && /Macintosh|Ma
 /** Keys that macOS keeps for itself: ⌘H hides the app. */
 const TAKEN: Record<string, string> = { "ctrl+h": "Ctrl+Shift+H" };
 
+/** Where Tab goes inside a dialog of `count` controls from the control `at` (a half: from between two; -1: from none
+ *  of them), null when the system's own Tab does it. At the ends it goes round. A Mac's own Tab passes over buttons and
+ *  links unless its owner asked for them in the system settings, so there every step is taken here. */
+export function tabTo(at: number, count: number, back: boolean, mac = IS_MAC): number | null {
+  const [first, last] = [0, count - 1];
+  if (at < 0 || at === (back ? first : last)) return back ? last : first;
+  if (!mac) return null;
+  const to = back ? Math.ceil(at) - 1 : Math.floor(at) + 1;
+  return to < first ? last : to > last ? first : to;
+}
+
 /** The keys of a shortcut on this system: another one where the system keeps it. */
 export function keysHere(keys: string, mac = IS_MAC): string {
   return (mac && TAKEN[keys.toLowerCase()]) || keys;

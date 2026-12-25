@@ -1,5 +1,11 @@
 //! Signs that were broken on their way: UTF-8 read as Windows-1252 (`â€™` for `’`) and web
 //! writing left in a text (`&amp;` for `&`). Sources of titles and journals do both.
+//!
+//! Limits, on purpose: only the commonest beginnings are known (Western letters, Greek, quotation marks
+//! and dashes). Broken letters that start with `Ä` or `Å` (Polish, Czech, Turkish), Cyrillic, Arabic
+//! script and ligatures such as `ﬁ` stay broken, since `Ä` and `Å` are letters of right text too. And
+//! right text in capitals can change where `Ã`, `Â`, `Î` or `Ï` stands just before a dash or a
+//! quotation mark: `Ã–` is read as a broken `Ö`.
 
 /// The byte a character stands for in Windows-1252, when it is one of the upper half.
 fn byte(c: char) -> Option<u8> {
@@ -101,7 +107,11 @@ pub fn repaired(s: &str) -> String {
         let mut at = 0;
         while let Some(c) = text[at..].chars().next() {
             let rest = &text[at..];
-            let found = if c == '&' { written(rest) } else { broken(rest) };
+            let found = if c == '&' {
+                written(rest)
+            } else {
+                broken(rest)
+            };
             let (c, taken) = found.unwrap_or((c, c.len_utf8()));
             out.push(c);
             at += taken;

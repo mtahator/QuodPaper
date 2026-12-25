@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { asksWhenTold, isTyped, newestOnly } from "../src/library-filter.ts";
+import { asksWhenTold, isTyped, newestOnly, sameTags } from "../src/library-filter.ts";
 
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,4 +48,10 @@ test("who_asked_first_waits_for_the_newest", async () => {
   await first;
   assert.equal(shown, "new", "also when its own answer failed");
   await assert.rejects(newestOnly(() => Promise.reject(new Error("x")), () => {})(), /x/);
+});
+
+test("tags_left_as_they_were_change_nothing", () => {
+  for (const typed of ["wind, solar", " solar ,wind,", "wind, wind, solar"]) assert.equal(sameTags(["wind", "solar"], typed), true, typed);
+  for (const typed of ["wind", "wind, solar, sea", "Wind, solar", ""]) assert.equal(sameTags(["wind", "solar"], typed), false, typed);
+  assert.equal(sameTags([], " , "), true);
 });

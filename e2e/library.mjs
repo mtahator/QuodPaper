@@ -2,7 +2,7 @@
 //
 //   node e2e/library.mjs <reader.exe> <scratch-dir> <out-dir>
 //
-// Library: list and cover views, rename in place, remove with Undo. Printing: Ctrl+P opens the
+// Library: list and cover views, rename in place (Ctrl+Z takes it back), remove with Undo. Printing: Ctrl+P opens the
 // print sheet, and the real print dialog comes up with the paper in it (it is cancelled: nothing is
 // ever sent to a printer).
 // Zotero (plan C2): a collection of a sample Zotero data folder is imported through the sheet.
@@ -112,6 +112,36 @@ await suite("library", async (t) => {
     const renamed = await s.until(`[...document.querySelectorAll(".cover-title")].some((x) => x.textContent === "Grinder manual") ? true : null`, 5000).catch(() => null);
     check("rename", !!renamed, {});
 
+    // Ctrl+Z takes the rename back; pressed again there is nothing more of it to undo.
+    const names = `[...document.querySelectorAll(".cover-title")].map((x) => x.textContent)`;
+    const has = (title) => s.until(`${names}.includes(${JSON.stringify(title)}) ? true : null`, 5000).catch(() => null);
+    const rename = async (title) => {
+      await s.js(`[...document.querySelectorAll(".paper-cover")].find((c) => /Brewline|Grinder manual/.test(c.textContent)).querySelector('[aria-label="More for this paper"]').click()`);
+      await s.js(`[...document.querySelectorAll(".ep-menu-item")].find((b) => b.textContent.includes("Rename")).click()`);
+      await s.until(`document.querySelector(".rename-field")`);
+      await s.js(`(() => { const i = document.querySelector(".rename-field"); i.focus(); i.select(); })()`);
+      await s.send("Input.insertText", { text: title });
+    };
+    await s.js(`document.activeElement?.blur()`);
+    await key("z", "KeyZ", 90, 2);
+    const undone = await s.until(`${names}.some((x) => x.includes("Brewline")) ? ${names} : null`, 5000).catch(() => null);
+    await key("z", "KeyZ", 90, 2);
+    await sleep(400);
+    const twice = await s.js(names);
+    check("a_rename_is_undone_with_ctrl_z", !!undone && !undone.includes("Grinder manual") && JSON.stringify(twice) === JSON.stringify(undone), { undone, twice });
+
+    // While a name is typed, Ctrl+Z belongs to the field: the rename before it stays.
+    await rename("Grinder manual");
+    await key("Enter", "Enter", 13);
+    await has("Grinder manual");
+    await rename("Something else");
+    await key("z", "KeyZ", 90, 2);
+    await sleep(400);
+    const typed = await s.js(`document.querySelector(".rename-field")?.value ?? null`);
+    await key("Escape", "Escape", 27);
+    const keeps = await has("Grinder manual");
+    check("ctrl_z_in_a_field_stays_in_the_field", typed !== null && typed !== "Something else" && !!keeps, { typed, keeps });
+
     // Remove with the Delete key, then Undo from the toast.
     await s.js(`[...document.querySelectorAll(".paper-cover")].find((c) => c.textContent.includes("Grinder manual")).focus()`);
     // The rename lists the papers again, which can take the focus with it.
@@ -135,13 +165,41 @@ await suite("library", async (t) => {
     const toastGone = await s.js(`!document.querySelector(".ep-toast")`);
     check("undo_stays_10_s_and_ctrl_z_undoes_a_removal", !!goneAgain && stays === true && !!backByKey && toastGone === true, { removed: !!goneAgain, stays, restored: !!backByKey, toastGone });
 
+    // Behind a dialog, with the focus on nothing, the keys of the Library do nothing.
+    const chosen = `document.querySelectorAll(".paper-cover.selected").length`;
+    await s.js(`document.activeElement?.blur()`);
+    await key("a", "KeyA", 65, 2);
+    const both = await s.until(`${chosen} === 2 ? 2 : null`, 3000).catch(() => null);
+    await s.js(`[...document.querySelectorAll(".library-bar button")].find((b) => b.textContent.trim() === "From the web").click()`);
+    await s.until(`document.querySelector(".ep-dialog")`, 3000).catch(() => null);
+    await s.js(`document.activeElement?.blur()`);
+    await key("Delete", "Delete", 46);
+    await sleep(800);
+    const behind = await s.js(`({ dialog: !!document.querySelector(".ep-dialog"), papers: document.querySelectorAll(".paper-cover").length, chosen: ${chosen} })`);
+    await key("Escape", "Escape", 27);
+    await s.until(`document.querySelector(".ep-dialog") ? null : true`, 3000).catch(() => null);
+    const still = await s.js(chosen);
+    check("keys_do_nothing_behind_a_dialog", both === 2 && behind.dialog && behind.papers === 2 && behind.chosen === 2 && still === 2, { both, behind, still });
+    await key("Escape", "Escape", 27);
+
     // The list view is remembered across the switch.
     await s.js(`document.querySelector('.library-tools [aria-label="List"]').click()`);
     const list = await s.until(`document.querySelectorAll(".paper-list .paper-item").length || null`, 3000).catch(() => null);
     check("list_view", list === 2, { items: list });
 
     // Import the "Computing" collection from Zotero: its book has a PDF, its other item none.
-    await s.js(`[...document.querySelectorAll(".library-bar button")].find((b) => b.textContent.trim() === "From Zotero").click()`);
+    const sheet = await s.js(`(async () => {
+      const button = [...document.querySelectorAll(".library-bar button")].find((b) => b.textContent.trim() === "From Zotero");
+      const t0 = performance.now();
+      button.click();
+      while (performance.now() - t0 < 5000) {
+        const text = document.querySelector(".zotero-sheet")?.textContent;
+        if (text) return { ms: Math.round(performance.now() - t0), text: text.slice(0, 120) };
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return null;
+    })()`);
+    check("the_sheet_opens_at_once", !!sheet && sheet.ms < 100, { sheet });
     const listed = await s.until(`document.querySelectorAll(".zotero-collections li").length >= 3 ? document.querySelectorAll(".zotero-collections li").length : null`, 15000).catch(() => null);
     await s.js(`[...document.querySelectorAll(".zotero-collections label")].find((l) => l.textContent.startsWith("Computing")).querySelector("input").click()`);
     await s.js(`[...document.querySelectorAll(".ep-dialog button")].find((b) => b.textContent.trim() === "Import").click()`);

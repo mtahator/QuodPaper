@@ -18,6 +18,7 @@ export {
   Swatches,
   ToastHost,
   closeMenu,
+  dialogKeys,
   openMenu,
   hideToast,
   showToast,
@@ -47,3 +48,4 @@ export { PAPERS, THEMES, THEME_PAPER, applyTheme, paper, paperChoice, setPaper, 
 export type { Paper, PaperChoice, Theme } from "./theme";
 export { installTooltips } from "./tooltip";
 export { Gallery } from "./Gallery";
+export { dialogOpen } from "./dialogs";

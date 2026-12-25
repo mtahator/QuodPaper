@@ -3,11 +3,12 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
+import { canAnswer, canSee, type Kind } from "../shell/where-models";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -66,17 +67,29 @@ export async function refreshLanguageModels(): Promise<void> {
   setModels(await bus("inference.models", null).catch(() => null));
 }
 
-/** Whether an answer is possible on this machine now (a model file and a runtime are here). */
-export const canExplain = (): boolean => {
-  const m = models();
-  return !!m && m.runtime.backend !== "none" && m.models.some((x) => x.kind === "chat");
-};
+/** The state of the model on this computer: asked once, then told by the engine when it changes. */
+const [runtime, setRuntime] = createSignal<LlmStatus | null>(null);
+export { runtime as runtimeStatus };
+let following = false;
+export function followRuntime(): void {
+  if (following) return;
+  following = true;
+  let told = false;
+  void onBusEvent("inference.status_changed", (e) => {
+    told = true;
+    setRuntime(e.data as LlmStatus);
+  })
+    .then(() => bus("inference.status", null))
+    // What was told while it was asked is newer.
+    .then((s) => void (told || setRuntime(s)))
+    .catch(() => (following = false));
+}
 
-/** Whether pictures can be looked at on this machine now. */
-export const canLook = (): boolean => {
-  const m = models();
-  return !!m && m.runtime.backend !== "none" && !!m.vision;
-};
+/** Whether a model answers this kind of work now, here or on a server. */
+export const canExplain = (kind: Kind = "explain"): boolean => canAnswer(kind, models());
+
+/** Whether pictures can be looked at now. */
+export const canLook = (): boolean => canSee(models());
 
 /** Search the model folders again. */
 export async function searchModels(): Promise<void> {

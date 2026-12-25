@@ -4,13 +4,13 @@
 // at pictures is here too.
 
 import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@quodpaper/bindings";
-import { Button, Card, Dialog, IconButton, showToast, t, dismissable, place } from "@quodpaper/kit";
+import { Button, Card, Dialog, IconButton, t, dismissable, place } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount, on } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
 import { needsModel } from "../shell/engine-call";
-import { NoModel } from "../shell/NoModel";
+import { NoModel, why } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
 import { copyText } from "../text/copy";
@@ -146,7 +146,7 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                 when={s().phase !== "failed"}
                 fallback={
                   <div class="explain-failed">
-                    <Show when={modelMissing()} fallback={<p>{s().error?.message ?? ""}</p>}>
+                    <Show when={modelMissing()} fallback={<Show when={s().error}>{(e) => <p>{why(e())}</p>}</Show>}>
                       <NoModel leave={closeExplain} />
                     </Show>
                   </div>

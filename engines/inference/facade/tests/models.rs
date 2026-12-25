@@ -171,6 +171,47 @@ async fn a_model_is_listed_once() {
     assert_eq!(m.folders[0].models, 3, "each is a model of its folder");
 }
 
+/// Two fine-tunes of one model: the same file name, size and end; only the beginning names them.
+#[tokio::test]
+async fn models_that_only_end_the_same_are_both_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (folder, name) in [("a", "Tuned One"), ("b", "Tuned Two")] {
+        let p = dir.path().join(folder).join("m.gguf");
+        gguf(&p, "llama", name, true);
+        let mut b = std::fs::read(&p).unwrap();
+        b.extend(vec![7; 200 * 1024]);
+        std::fs::write(&p, b).unwrap();
+    }
+    let bus = engine(None);
+    let m = call(&bus, "inference.add_folder", json!({ "path": dir.path() }))
+        .await
+        .unwrap();
+    assert_eq!(ids(&m, ModelKind::Chat), ["m", "m@b"]);
+}
+
+/// Copies had ids of their own once: who had chosen one keeps the model.
+#[tokio::test]
+async fn a_chosen_copy_is_still_chosen_when_copies_are_listed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("models");
+    gguf(&models.join("a/m.gguf"), "llama", "M", true);
+    gguf(&models.join("a/other.gguf"), "llama", "Other", true);
+    gguf(&models.join("b/m.gguf"), "llama", "Not the same", true);
+    let choices = dir.path().join("choices.json");
+    let bus = engine_with(vec![models.clone()], Some(&choices));
+    call(&bus, "inference.choose", json!({ "order": ["m@b"] }))
+        .await
+        .unwrap();
+    // Now it is a copy; the choice is read again, as when the app starts.
+    std::fs::copy(models.join("a/m.gguf"), models.join("b/m.gguf")).unwrap();
+    let bus = engine_with(vec![models], Some(&choices));
+    let m = call(&bus, "inference.search_models", Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(ids(&m, ModelKind::Chat), ["m", "other"]);
+    assert_eq!(m.order, ["m"]);
+}
+
 #[tokio::test]
 async fn new_models_appear_and_the_same_name_is_told_apart() {
     let dir = tempfile::tempdir().unwrap();

@@ -3,7 +3,7 @@
 // commands as Settings; downloads go on in the background after the setup closes.
 
 import type { LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, setTheme, showToast, RunDot, t, theme, kept } from "@quodpaper/kit";
+import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, dialogKeys, setTheme, showToast, RunDot, t, theme, kept } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
@@ -212,9 +212,12 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
     return t("setup.ready.ai_none");
   };
 
+  let box!: HTMLDivElement;
+  // Esc does not leave it: *Skip setup* does, in words.
+  const keys = dialogKeys(() => box, () => undefined);
   return (
     <div class="setup-scrim">
-      <div class="setup" role="dialog" aria-modal="true" aria-label={t("setup.title")}>
+      <div class="setup" role="dialog" aria-modal="true" aria-label={t("setup.title")} tabIndex={-1} ref={box} onKeyDown={keys}>
         <nav class="setup-rail" aria-label={t("setup.title")}>
           <div class="setup-brand">
             <QuodMark size={28} />

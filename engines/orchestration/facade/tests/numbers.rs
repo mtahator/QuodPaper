@@ -382,13 +382,17 @@ async fn understanding_finds_what_facts_finds() {
     let Some((l, files)) = library(&all, model, &vec![]).await else {
         return;
     };
+    // One judge for every way and every run: results before and after a change can only be compared when
+    // the same one judged both. Numbers are judged by `holds` (a "5" in a cite or in "258" is none).
+    let numbers: Vec<String> = cases().into_iter().map(|c| c.q).collect();
     let ways = std::env::var("EP_WAYS").unwrap_or_else(|_| "facts,understanding".into());
     let mut right = vec![];
     for way in ways.split(',') {
         let (mut found, mut refused, mut supported_wrongly) = (0, 0, 0);
         for c in &all {
             let t0 = Instant::now();
-            let i = json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "mode": way });
+            let i =
+                json!({ "question": c.q, "scope": { "papers": [id(&l, &files, c)] }, "mode": way });
             let t: ChatTurn = serde_json::from_value(l.ok("orchestration.chat", i).await).unwrap();
             let declined = t.status == TurnStatus::CannotAnswer;
             let low = t.answer.to_lowercase().replace('-', " ");
@@ -397,7 +401,12 @@ async fn understanding_finds_what_facts_finds() {
                     .any(|a| low.contains(&a.to_lowercase().replace('-', " ")))
             };
             let ok = if c.answerable {
-                let ok = !declined && c.expect.iter().all(said);
+                let right = if numbers.contains(&c.q) {
+                    holds(&t.answer, &c.expect)
+                } else {
+                    c.expect.iter().all(said)
+                };
+                let ok = !declined && right;
                 found += usize::from(ok);
                 ok
             } else {
@@ -414,11 +423,16 @@ async fn understanding_finds_what_facts_finds() {
                 t.answer.replace('\n', " / ")
             );
         }
-        println!("{way}: right {found}/19, refused {refused}/5, said to be supported {supported_wrongly}");
+        println!(
+            "{way}: right {found}/19, refused {refused}/5, said to be supported {supported_wrongly}"
+        );
         right.push(found);
     }
     if let [facts, understanding] = right[..] {
-        assert!(understanding + 1 >= facts, "{understanding} against {facts}");
+        assert!(
+            understanding + 1 >= facts,
+            "{understanding} against {facts}"
+        );
     }
 }
 

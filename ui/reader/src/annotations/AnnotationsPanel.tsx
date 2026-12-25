@@ -40,7 +40,7 @@ export function AnnotationsPanel(props: { paper: Paper; current: number; onGoTo:
 
   return (
     <div class="notes-panel">
-      <input class="ep-input" type="search" placeholder={t("annot.search")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
+      <input class="ep-input" type="search" aria-label={t("annot.search")} placeholder={t("annot.search")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
       <div class="filters">
         <div class="ep-swatches">
           <For each={usedColors()}>

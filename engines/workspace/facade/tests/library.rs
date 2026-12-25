@@ -520,6 +520,130 @@ async fn paper_notes_save_history_restore_and_restart() {
 
 /// Design language 17.10: a removed paper leaves the lists at once, comes back with restore,
 /// and is deleted for good (with its managed copy) when the library is next opened.
+/// What undoing a rename needs: the paper as it was before anything was recorded about it.
+#[tokio::test]
+async fn an_empty_title_takes_the_title_away() {
+    let d = tempfile::tempdir().unwrap();
+    let e = env(d.path());
+    let _: ProjectInfo = call(&e.bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    let a = add(&e, d.path(), "a.pdf", "A new name", &["Ada Example"]).await;
+    let set = |title: Value, source: &str| {
+        let (bus, input) = (
+            e.bus.clone(),
+            json!({ "id": a.id, "title": title, "source": source }),
+        );
+        async move {
+            call::<Paper>(&bus, "workspace.set_paper_metadata", input)
+                .await
+                .unwrap()
+        }
+    };
+    // No title given: the one that is there stays.
+    let kept = set(json!(null), "user").await;
+    assert_eq!(kept.title.as_deref(), Some("A new name"));
+    assert_eq!(kept.metadata_source.as_deref(), Some("user"));
+    let before = set(json!(""), "").await;
+    assert_eq!(before.title, None);
+    assert_eq!(before.metadata_source, None, "an empty source is not known");
+    assert_eq!(before.authors, vec!["Ada Example"], "the rest stays");
+}
+
+/// Details from a scholarly source fill in what is missing and change nothing a person typed.
+#[tokio::test]
+async fn what_a_person_typed_stays() {
+    let d = tempfile::tempdir().unwrap();
+    let e = env(d.path());
+    let _: ProjectInfo = call(&e.bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    let set = async |input: Value| {
+        call::<Paper>(&e.bus, "workspace.set_paper_metadata", input)
+            .await
+            .unwrap()
+    };
+    let said = |id: ep_types::PaperId| {
+        json!({ "id": id, "title": "The title of the source", "authors": ["Ada Writer", "Ben Reader"],
+            "year": 2017, "venue": "arXiv", "source": "scholar", "looked_up": true })
+    };
+    let a = add(&e, d.path(), "a.pdf", "From the file", &[]).await;
+    assert_eq!((a.year, a.looked_up_ms), (None, None));
+    set(json!({ "id": a.id, "title": "My own title", "source": "user" })).await;
+    let p = set(said(a.id)).await;
+    assert_eq!(p.title.as_deref(), Some("My own title"));
+    assert_eq!(p.authors, ["Ada Writer", "Ben Reader"]);
+    assert_eq!((p.year, p.venue.as_deref()), (Some(2017), Some("arXiv")));
+    assert_eq!(p.metadata_source.as_deref(), Some("user"));
+    assert_eq!(p.looked_up_ms, Some(1_000_000));
+
+    // What only the file said is replaced; what the source did not know stays.
+    let b = add(&e, d.path(), "b.pdf", "From the file", &["A. Name"]).await;
+    let p = set(said(b.id)).await;
+    assert_eq!(p.title.as_deref(), Some("The title of the source"));
+    assert_eq!(p.authors.len(), 2);
+    assert_eq!(p.metadata_source.as_deref(), Some("scholar"));
+    let nothing = json!({ "id": b.id, "source": "scholar", "looked_up": true });
+    assert_eq!(set(nothing).await.year, Some(2017));
+    // The person's word is the last one, and undoing it goes back.
+    let p = set(json!({ "id": b.id, "title": "Mine", "source": "user" })).await;
+    assert_eq!(p.title.as_deref(), Some("Mine"));
+    let p =
+        set(json!({ "id": b.id, "title": "The title of the source", "source": "scholar" })).await;
+    assert_eq!(p.metadata_source.as_deref(), Some("scholar"));
+    // Another DOI is another work: it is looked up again.
+    let p = set(json!({ "id": b.id, "doi": "10.1000/other", "source": "pdf-page" })).await;
+    assert_eq!(p.looked_up_ms, None);
+}
+
+#[tokio::test]
+async fn details_are_kept_with_their_signs_repaired() {
+    let d = tempfile::tempdir().unwrap();
+    let e = env(d.path());
+    let _: ProjectInfo = call(&e.bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    let p = add(
+        &e,
+        d.path(),
+        "a.pdf",
+        "Newtonâ€™s method &amp; its use",
+        &["JosÃ© Example"],
+    )
+    .await;
+    assert_eq!(p.title.as_deref(), Some("Newton’s method & its use"));
+    assert_eq!(p.authors, vec!["José Example"]);
+    // Text that is right stays as it is.
+    let q = add(&e, d.path(), "b.pdf", "Équations و شبکه", &[]).await;
+    assert_eq!(q.title.as_deref(), Some("Équations و شبکه"));
+
+    // What a person typed is meant so, also when the library is opened again.
+    let typed = "Parsing &amp; in HTML";
+    let input = json!({ "id": q.id, "title": typed, "source": "user" });
+    let t: Paper = call(&e.bus, "workspace.set_paper_metadata", input)
+        .await
+        .unwrap();
+    assert_eq!(t.title.as_deref(), Some(typed));
+    // Kept with broken signs, as before they were repaired on the way in.
+    let broken =
+        json!({ "id": p.id, "title": "A &amp; B", "authors": ["JosÃ© Example"], "source": "user" });
+    for input in [broken, json!({ "id": p.id, "source": "test" })] {
+        let _: Paper = call(&e.bus, "workspace.set_paper_metadata", input)
+            .await
+            .unwrap();
+    }
+    let _: ProjectInfo = call(&e.bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    let all: Vec<Paper> = call(&e.bus, "workspace.list_papers", json!({}))
+        .await
+        .unwrap();
+    let of = |id| all.iter().find(|x| x.id == id).unwrap();
+    assert_eq!(of(q.id).title.as_deref(), Some(typed));
+    assert_eq!(of(p.id).title.as_deref(), Some("A & B"));
+    assert_eq!(of(p.id).authors, vec!["José Example"]);
+}
+
 #[tokio::test]
 async fn remove_restore_and_purge_on_next_open() {
     let d = tempfile::tempdir().unwrap();

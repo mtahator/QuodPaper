@@ -16,9 +16,12 @@ const RESOLVER = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\/(.+)$/i;
 const ARXIV = /^(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z]+(?:-[a-z]+)?(?:\.[a-z]{2})?\/\d{7})(v\d+)?$/i;
 const ARXIV_PAGE = /^(?:https?:\/\/)?(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/([^?#]+?)(?:\.pdf)?\/?(?:[?#].*)?$/i;
 
+/** Copied from arXiv it can have its subject behind it: `arXiv:1706.03762v5 [cs.CL]`, also with the date. */
+const SUBJECT = /\s*\[[a-z-]+(?:\.[a-z-]+)?\](?:\s+\d{1,2} [a-z]{3} \d{4})?$/i;
+
 function arxiv(text: string): Given | null {
   const page = ARXIV_PAGE.exec(text)?.[1];
-  const [, id, version] = ARXIV.exec(page ?? text.replace(/^arxiv:\s*/i, "")) ?? [];
+  const [, id, version] = ARXIV.exec(page ?? text.replace(/^arxiv:\s*/i, "").replace(SUBJECT, "")) ?? [];
   return id ? { doi: `10.48550/arXiv.${id}`, arxiv: { pdf: `https://arxiv.org/pdf/${id}${version ?? ""}`, address: page !== undefined } } : null;
 }
 
@@ -43,7 +46,7 @@ function decoded(link: string): string {
 }
 
 /** Kinds of failure the window has words for: `web.why.<kind>`. */
-const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "network_off", "copy_failed", "air_gapped"] as const;
+const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "sources_wait", "network_off", "copy_failed", "air_gapped"] as const;
 export type Why = (typeof KINDS)[number];
 
 /** The kind of a failure of the host (`{ kind, message }`) or of an engine; null for any other. */

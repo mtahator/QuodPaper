@@ -29,5 +29,13 @@ export function undoSlot(): UndoSlot {
   };
 }
 
+/** Do a change of a place (a folder in another one) and return the way back; null when it is there already:
+ *  nothing is asked, and the undo of the change before stays. */
+export async function moved<T>(from: T, to: T, go: (to: T) => Promise<void>): Promise<(() => Promise<void>) | null> {
+  if (from === to) return null;
+  await go(to);
+  return () => go(from);
+}
+
 /** The Library's (kept outside the view: Ctrl+Z is the app's key). */
 export const libraryUndo = undoSlot();

@@ -6,7 +6,15 @@ use serde_json::Value;
 
 fn s(v: &Value) -> Option<String> {
     v.as_str()
-        .map(|t| ep_text::repaired(&squash(t)))
+        .map(|t| squash(&ep_text::repaired(t)))
+        .filter(|x| !x.is_empty())
+}
+
+/// An abstract with markup. The tags go first: after the repair a written `&lt;` (as in "p &lt; 0.05")
+/// would look like the start of one.
+fn marked_up(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(|t| squash(&ep_text::repaired(&strip_tags(t))))
         .filter(|x| !x.is_empty())
 }
 
@@ -245,7 +253,7 @@ pub fn crossref(v: &Value) -> Option<Work> {
             .and_then(|t| t.first())
             .and_then(s),
         year: year(issued),
-        r#abstract: s(&v["abstract"]).map(|a| squash(&strip_tags(&a))),
+        r#abstract: marked_up(&v["abstract"]),
         open_access: open,
         links: WorkLinks {
             pdf: if open { pdf } else { None },
@@ -310,7 +318,7 @@ pub fn europepmc(v: &Value) -> Option<Work> {
         authors,
         venue: s(&v["journalInfo"]["journal"]["title"]).or_else(|| s(&v["journalTitle"])),
         year: year(&v["pubYear"]),
-        r#abstract: s(&v["abstractText"]).map(|a| squash(&strip_tags(&a))),
+        r#abstract: marked_up(&v["abstractText"]),
         open_access: v["isOpenAccess"].as_str() == Some("Y"),
         links: WorkLinks {
             pdf,
@@ -429,7 +437,7 @@ pub fn arxiv(xml: &str) -> Vec<Work> {
                 let name = path.pop().unwrap_or_default();
                 let parent = path.last().map(String::as_str);
                 if let Some(w) = cur.as_mut() {
-                    let t = ep_text::repaired(&squash(&text));
+                    let t = squash(&ep_text::repaired(&text));
                     match (name.as_str(), parent) {
                         ("id", Some("entry")) => {
                             w.ids.arxiv = ids::arxiv(&t);
@@ -462,12 +470,15 @@ pub fn arxiv(xml: &str) -> Vec<Work> {
     out
 }
 
+/// A tag starts with a letter, `/` or `!`: any other `<` is a sign of the text.
 fn strip_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut inside = false;
-    for c in s.chars() {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let tag = |n: &char| n.is_ascii_alphabetic() || matches!(n, '/' | '!');
         match c {
-            '<' => inside = true,
+            '<' if !inside && chars.peek().is_some_and(tag) => inside = true,
             '>' if inside => {
                 inside = false;
                 out.push(' ');

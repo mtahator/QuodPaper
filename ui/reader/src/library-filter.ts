@@ -29,3 +29,9 @@ export function newestOnly<T>(ask: () => Promise<T>, take: (answer: T) => void):
     return newest;
   };
 }
+
+/** The tags typed (with commas between) are the ones that are there: nothing to change, nothing to undo. */
+export function sameTags(there: string[], typed: string): boolean {
+  const now = typed.split(",").map((x) => x.trim().replace(/\s+/g, " ")).filter((x) => x !== "");
+  return new Set(now).size === new Set(there).size && now.every((x) => there.includes(x));
+}

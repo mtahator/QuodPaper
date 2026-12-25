@@ -10,6 +10,18 @@ import { sleep } from "./app.mjs";
 
 const MODEL = "stand-in";
 
+/** A value that fits a JSON schema: the given fields where it has them, else something short. */
+export function madeOf(schema, given = {}, root = schema) {
+  if (schema.$ref) return madeOf(root.$defs?.[schema.$ref.split("/").at(-1)] ?? {}, given, root);
+  if (schema.enum) return Object.values(given).find((v) => schema.enum.includes(v)) ?? schema.enum[0];
+  const type = [schema.type].flat().find((x) => x !== "null");
+  if (type === "object") return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, v]) => [k, k in given ? given[k] : madeOf(v, given, root)]));
+  if (type === "array") return [];
+  if (type === "boolean") return true;
+  if (type === "integer" || type === "number") return schema.minimum ?? 1;
+  return "the study";
+}
+
 /** Start one. `answer(question)` gives the text of an answer; `question` is `{ system, user, schema, body }`. */
 export async function standInModel({ answer = () => "This is what the paper says [1].", thinks = 0, waits = 0 } = {}) {
   const asked = [];

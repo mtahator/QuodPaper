@@ -268,6 +268,7 @@ function Find(props: { openPapers: Paper[]; focus: number; paper: Paper | null }
         ref={input}
         class="ep-input"
         type="search"
+        aria-label={t("find.placeholder")}
         placeholder={t("find.placeholder")}
         value={find.query}
         onInput={(e) => setFind({ query: e.currentTarget.value })}
