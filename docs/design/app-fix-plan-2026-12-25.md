@@ -1,6 +1,6 @@
 # Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **in the app and checked on GitHub runners, some goals not reached (15, 24)**; phase 8, items 3–5 and the API model of item 2, is open (state of each problem: §1) · Problems 1–7:
+Date: 2026-12-25 · Status: **in the app and checked on GitHub runners; goals 15 and 24 are not reached**; the 24 questions with the API model were not run, see phase 8 (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -41,7 +41,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 7 | Discover starts only when it is asked | done, checked below the app; not watched with real sources |
 | 8 | The chat over the whole library fails | passed on the built app (2026-12-25); the check of a chat over several papers failed in one of two runs (no answer within 15 s), cause not found |
 | 9 | *Understanding* misses answers | done, goal reached with the real Qwen3-4B (2026-12-25): 17 of 19 right and 5 of 5 refusals right, the same as *Facts*; it was 16 of 19 and 4 of 5 for both. Two are still missed: the neurons of the Y-shaped mixer, and of the hidden layers relative to each other |
-| 10 | AI buttons that give nothing | passed on the built app (2026-12-25) with a stand-in model; not tried with a real API model |
+| 10 | AI buttons that give nothing | passed on the built app (2026-12-25) with a stand-in model; with a real API model on the installed app *Suggest* gave a text three times of three, and *Explain* explained the table twice of two |
 | 11 | References are looked up again and again | passed on the built app (2026-12-25) |
 | 12 | The setup switches online sources off | passed on the built app (2026-12-25) |
 | 13 | Citations without authors and year | passed on the built app (2026-12-25) |
@@ -62,7 +62,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 28 | Calls that are not needed | passed on the built app (2026-12-25) |
 | 29 | Escape and Tab stop working in a dialog | passed on the built app (2026-12-25) |
 | 30 | Copy says nothing | passed on the built app (2026-12-25) |
-| 31 | The second half of a question is dropped | done, checked below the app; with the real Qwen3-4B both halves are answered in 5 of 6 two-part questions |
+| 31 | The second half of a question is dropped | done, checked below the app; with the real Qwen3-4B both halves are answered in 5 of 6 two-part questions; with a real API model one question had one half answered and the other named as not answered, though a table has it |
 | 32 | The explanation of a table does not see its cells | done, checked below the app |
 | 33 | Wrong or unclear texts | passed on the built app (2026-12-25) |
 | 34 | "arXiv:1706.03762" is refused | done, checked below the app |
@@ -678,6 +678,16 @@ source.
    "Fails", "Wrong" or "Poor" is left, and nothing is slower than before.
 4. What the audit could not test (its §10) is tried by hand at least once.
 5. An update over 0.2.0 with a copy of a real library: papers, marks, notes and chats are all there.
+
+**State (2026-12-25):**
+
+| Item | State |
+|---|---|
+| 1 | Commit 8ae67fd, run 51772791904: Windows, Linux and macOS (also the newest macOS) all pass; the update over 0.2.0 passes; on the installed app 7 of 8 suites pass. The speed suite fails in one check: *Discover*, every work found, took 69 s, the goal is 60 s (goal 15) |
+| 2 | Local model (Qwen3-4B): 17 of 19 right and 5 of 5 refusals, 5 of 6 two-part questions. API model: tried by hand on some questions, the 24 were not run |
+| 3 | Done on the installer: `docs/design/app-controls-after-fixes-2026-12-25.md`. No "Fails", "Wrong" or "Poor" is left. The explanation of a table is slower (18–22 s, before 5–8 s) |
+| 4 | Most of it tried; what is still open is listed in the same document |
+| 5 | Done on a GitHub runner, 0.2.0 to this version: papers, folders, tags, a note, a mark and a chat are all there. A copy of a real library was opened by this version: every row is unchanged |
 
 ## 4. The numbers to reach
 
