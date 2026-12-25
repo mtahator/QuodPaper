@@ -1,6 +1,6 @@
 # Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **in the app and checked on GitHub runners; goal 15 is reached, goal 24 most times but not every time**, see phase 8 (state of each problem: §1) · Problems 1–7:
+Date: 2026-12-25 · Status: **in the app and checked on GitHub runners; goals 15 and 24 are reached on the laptop**, see phase 8 (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -55,7 +55,7 @@ driven on Windows, macOS and Linux runners (Linux last: 85 checks, run 518108630
 | 21 | Page text and citation marks are read again | done, checked below the app |
 | 22 | A matrix is not kept | passed on the built app (2026-12-25) |
 | 23 | A question to the library does its steps in a row | passed on the built app (2026-12-25); words that stick together: no cause found |
-| 24 | Scrolling drops frames | better, not reached every time. Slow frames are in the goal everywhere (at most 0.6 %). Laptop, 13 measurements: one stop over 100 ms (121 ms), the first page under 1 s in 12 (once 1.03 s). A GitHub runner without a graphics card, 4 papers, 6 times each: one stop (177 ms), the first page after 1.02–1.05 s in 4 of 24 (goal 1 s) |
+| 24 | Scrolling drops frames | reached on the laptop: 24 measurements without a stop over 100 ms, the first page in at most 0.66 s, slow frames at most 0.4 % (second round, below). On a GitHub runner without a graphics card measured only before that round: one stop (177 ms) and the first page after 1.02–1.05 s in 4 of 24 |
 | 25 | Changing the layout takes a second | passed on the built app (2026-12-25): 0.15 s; the page in view is drawn first |
 | 26 | Marks are read twice | passed on the built app (2026-12-25) |
 | 27 | The Zotero sheet shows nothing | passed on the built app (2026-12-25) |
@@ -637,8 +637,29 @@ source.
      again. It is now a class that only the page pictures follow.
   4. 135–161 ms: the words of several new pages were laid out together, when the next scroll event read where the
      view is. Each batch of words is now laid out as it is made.
-- **What is left:** the same kind of stop, seldom (121 ms once in 13 on the laptop, 177 ms once in 24 on a runner): a
-  scroll event still pays for the layout of what was changed before it. Next step: find which change that is.
+- **Left after the first round:** the same kind of stop, seldom (121 ms once in 13 on the laptop, 177 ms once in 24 on a
+  runner): a scroll event still paid for the layout of what was changed before it.
+- **Second round (2026-12-25, after a founder report: "it must be snappy", and the page colour jumped in):**
+  1. The motion blur is gone, and so is the fade of the sharp page.
+  2. In sepia the small picture of a page was white and only the sharp one was coloured. The engine now draws every
+     picture of a page in the colours of the paper, in all five.
+  3. While the paper moves only pictures are made (`ui/reader/src/viewer/rest.ts`): words, links and marks wait until
+     it rests, and a page that flies by is not drawn sharp. The page it stops at is drawn before its neighbours.
+  4. Drawn pages are kept in the coloured papers too, so going back is at once.
+
+  | On the laptop, both versions fully optimised | Before | After |
+  |---|---|---|
+  | Late frames (over 25 ms) in a fast throw of 45, five paper colours | 2–6 | 1 |
+  | Back to a page seen before is sharp after | 50–348 ms | at once |
+  | Small pictures without the paper colour | 1 (sepia) | 0 |
+  | Sharp after a fast throw down | 131–194 ms | 152–217 ms |
+  | Words can be selected after a fast throw down | 131–194 ms | 285–349 ms |
+  | First page, 4 papers, light and dark | 571–707 ms (16 times) | 534–655 ms (24 times) |
+  | Stops over 100 ms while scrolling | 0 of 16 | 0 of 24 |
+
+  Rows four and five are the price: pages flown past are not drawn, and words wait for the picture.
+  Checked by `e2e/scroll.mjs` and `e2e/perf.mjs`.
+  Measure only a build with the release profile as it is: without `lto` the engine draws up to twice as slowly.
 - **The first page:** more than twenty listeners were set up at the host, one call each, before the first page was asked
   for. The window now has one (`ui/reader/src/fan-out.ts`).
 
