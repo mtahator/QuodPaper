@@ -89,11 +89,14 @@ await suite("library", async (t) => {
       }
       return { sheet, closedSheet, sheets, ms, before, after, whole: Date.now() - begun };
     };
-    const pages = await s.js(`Number(/\\/\\s*(\\d+)/.exec([...document.querySelectorAll(".topbar *")].map((e) => (e.children.length ? "" : e.textContent)).join(" "))?.[1])`);
-    const [some, whole] = [await print("2-4"), await print("")];
-    check("print_prints_the_chosen_pages", some.sheet && some.closedSheet && some.sheets === 3 && pages > 3 && whole.sheets === pages, { pages, some, whole });
-    check("the_print_window_goes_with_its_dialog", [some, whole].every((p) => p.before === "visible" && p.after !== "visible"), { some, whole });
-    check("the_app_goes_on_after_printing", (await s.js(`document.querySelectorAll(".tab").length`)) === 2);
+    // (On a Mac and on Linux the dialog is the system's own, which no page can look into.)
+    if (!s.webkit) {
+      const pages = await s.js(`Number(/\\/\\s*(\\d+)/.exec([...document.querySelectorAll(".topbar *")].map((e) => (e.children.length ? "" : e.textContent)).join(" "))?.[1])`);
+      const [some, whole] = [await print("2-4"), await print("")];
+      check("print_prints_the_chosen_pages", some.sheet && some.closedSheet && some.sheets === 3 && pages > 3 && whole.sheets === pages, { pages, some, whole });
+      check("the_print_window_goes_with_its_dialog", [some, whole].every((p) => p.before === "visible" && p.after !== "visible"), { some, whole });
+      check("the_app_goes_on_after_printing", (await s.js(`document.querySelectorAll(".tab").length`)) === 2);
+    }
 
     // Library: covers view with first pages.
     await s.js(`document.querySelector('.topbar [aria-label="Library"]').click()`);

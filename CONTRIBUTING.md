@@ -158,6 +158,7 @@ node e2e/reader.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>
 node e2e/annotations.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # annotations (M3)
 node e2e/perf.mjs        target/release/quodpaper-reader.exe <scratch>                 # scrolling and memory
 node e2e/speed.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # how long the steps of a person take, and how much each one asks; EP_MODELS_DIR for the start with models, EP_SPEED_SMALL=1 leaves out the library of 150
+node e2e/controls.mjs    target/release/quodpaper-reader.exe <scratch> <scratch>/out   # what the other suites leave out: a library of 300 papers, the matrix, Discover at its largest, a page model downloaded and removed (needs the internet; EP_CONTROLS_OFFLINE=1 leaves that out)
 node e2e/screens.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # design review: every screen in all five themes, control names
 node e2e/intel.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # document intelligence (M4): preparation, contents (pictures), mentions, citations, region, tables, scanned pages
 node e2e/selection.mjs   target/release/quodpaper-reader.exe <scratch> <scratch>/out   # selecting and copying text
@@ -176,6 +177,8 @@ node e2e/macos.mjs       <QuodPaper.app>/Contents/MacOS/quodpaper-reader <scratc
 ```
 
 On macOS the suites need a build made for them, which is never released: `pnpm --filter @quodpaper/reader-host tauri build --features test-port --bundles app`. CI runs `reader`, `pages`, `selection`, `annotations` and `macos` there; suites that use more of the DevTools protocol (touch, window sizes, printing to PDF) run on Windows.
+
+On Linux the same build (`--features test-port --no-bundle`) runs `reader`, `pages`, `selection`, `annotations`, `library` and `notes` with real mouse and key input. Needed: `xdotool`, `imagemagick`, and without a desktop `xvfb` with a window manager (`openbox`) and a session bus: `dbus-run-session -- node e2e/reader.mjs …`. Without a session bus GTK waits 30 s before the window opens.
 
 Each prints a JSON report and exits non-zero on a failed check; screenshots go to the out folder.
 

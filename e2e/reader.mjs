@@ -31,7 +31,9 @@ await suite("reader", async (t) => {
     const at = await s.js(`(() => { const r = document.querySelector(".pane.focused .scroller").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const calls = await watchCalls(s);
     // Sent together: on a slow computer steps sent one by one are further apart than those of fingers.
-    await Promise.all(Array.from({ length: 10 }, () => s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: -20, modifiers: 2 })));
+    // (With real input, one call turns the wheel ten times.)
+    const [turns, deltaY] = s.webkit ? [1, -1200] : [10, -20];
+    await Promise.all(Array.from({ length: turns }, () => s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY, modifiers: 2 })));
     await sleep(2000);
     const page = await s.js(`Number(document.elementFromPoint(${at.x}, ${at.y})?.closest(".page")?.dataset.page ?? 0)`);
     const drawn = (await calls.take()).filter((c) => c.command === "document.render").map((c) => JSON.parse(c.input)).filter((i) => !i.background).map((i) => i.page);

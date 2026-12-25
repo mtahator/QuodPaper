@@ -24,7 +24,7 @@ const WATCH = `(() => {
 
 /** Watch the calls of a session from now on, and from the first one after its page loads again. */
 export async function watchCalls(s) {
-  if (!s.mac) {
+  if (!s.webkit) {
     await s.send("Page.enable");
     await s.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
   }

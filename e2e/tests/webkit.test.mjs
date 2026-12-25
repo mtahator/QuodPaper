@@ -25,7 +25,7 @@ test("values, promises and errors of the page come back, and its events are told
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const [warn, events] = [console.warn, []];
   try {
-    const send = await connectWebKit(server.address().port, (e) => events.push(e));
+    const send = await connectWebKit(server.address().port, (e) => events.push(e), null);
     const js = (expression) => send("Runtime.evaluate", { expression });
     assert.deepEqual(await js("1 + 1"), { result: { result: { value: 2 } } });
     assert.deepEqual(await js("new Promise((r) => setTimeout(() => r({ a: [1] }), 30));"), { result: { result: { value: { a: [1] } } } });
@@ -44,7 +44,7 @@ test("values, promises and errors of the page come back, and its events are told
     console.warn = warn;
     server.close();
   }
-  assert.equal(await connectWebKit(1, () => undefined), null);
+  assert.equal(await connectWebKit(1, () => undefined, null), null);
 });
 
 test("Ctrl of a suite is Cmd on a Mac", () => {

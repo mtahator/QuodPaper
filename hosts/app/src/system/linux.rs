@@ -31,5 +31,5 @@ pub fn started_by() -> Option<String> {
 
 #[cfg(feature = "test-port")]
 pub fn test_input(_event: &serde_json::Value) -> anyhow::Result<()> {
-    anyhow::bail!("the web view's DevTools give the input here")
+    anyhow::bail!("the suites give the input here themselves (e2e/lib/x11.mjs)")
 }

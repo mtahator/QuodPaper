@@ -116,12 +116,12 @@ await suite("large", async (t) => {
     check("page_indicator", !!indicator.value && !!gone.value, { shown: indicator.value, hidden_after_ms: gone.ms });
 
     // 5b. Motion blur only while flying through pages: a small scroll stays sharp.
-    const filterNow = `getComputedStyle(document.querySelector(".pane.focused .scroller")).getPropertyValue("--preview-filter").trim() || "none"`;
+    const filterNow = `document.querySelector(".pane.focused .scroller").classList.contains("flying") ? "blurred" : "none"`;
     await sleep(1200);
     await s.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid.x, y: mid.y, deltaX: 0, deltaY: 120 });
     await sleep(50);
     const smallBlur = await s.js(filterNow);
-    const flightBlur = await s.js(`(async () => { const sc = document.querySelector(".pane.focused .scroller"); let seen = false; for (let k = 0; k < 20; k++) { sc.scrollTop += 500; await new Promise((r) => requestAnimationFrame(r)); if ((getComputedStyle(sc).getPropertyValue("--preview-filter").trim() || "none") !== "none") seen = true; } return seen; })()`);
+    const flightBlur = await s.js(`(async () => { const sc = document.querySelector(".pane.focused .scroller"); let seen = false; for (let k = 0; k < 20; k++) { sc.scrollTop += 500; await new Promise((r) => requestAnimationFrame(r)); if (sc.classList.contains("flying")) seen = true; } return seen; })()`);
     await sleep(1200);
     const restBlur = await s.js(filterNow);
     check("motion_blur_only_in_flight", smallBlur === "none" && flightBlur === true && restBlur === "none", { small_scroll: smallBlur, fast_flight: flightBlur, at_rest: restBlur });

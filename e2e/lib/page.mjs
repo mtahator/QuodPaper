@@ -19,7 +19,7 @@ export async function settled(s, expression) {
 
 /** The session of one started app (`conn` of `startApp`); screenshots go to `out`. */
 export function driver(conn, out) {
-  const { app, ws, send, mac = false } = conn;
+  const { app, ws, send, mac = false, webkit = false } = conn;
   /** The value of an expression in the page; `{ error }` when it throws. */
   const js = async (expr) => {
     const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
@@ -108,5 +108,5 @@ export function driver(conn, out) {
     if (await until(`document.querySelector(${JSON.stringify(quick ? ".setup-skip, .topbar" : ".setup-skip")}) ? true : null`, 2000)) await js(`document.querySelector(".setup-skip")?.click()`);
   };
 
-  return { app, ws, port: conn.port, send, mac, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
+  return { app, ws, port: conn.port, send, mac, webkit, close: conn.close, js, until, shot, key, scrollerKey, press, mouse, centre, click, call, theme, selectText, addPaper, openFromLibrary, skipSetup };
 }

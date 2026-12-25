@@ -475,7 +475,7 @@ practice: engine
 - `foundation/os-macos`: folders of `~/Library` (`MacDirs`), memory that is really free and battery (`MacMachine`), the Keychain (`Keychain`), `open` (`MacShell`) and the print sheet (`print`). Children: `foundation/os-unix`; a shell on a pipe ends them however the app ends.
 - Local models: llama.cpp's Metal build. The graphics use the computer's memory, so it is counted once (`shares_memory`, `Machine::memory_free`).
 - Shortcuts: `primary(e)` is Cmd on a Mac; `shortcut()` and `tip()` of `ui/kit/src/platform.ts` write them the Mac way.
-- WebKit has no DevTools protocol: a build with the feature `test-port` (never released) answers the suites (`hosts/reader/src-tauri/src/test_port.rs`, `e2e/lib/webkit.mjs`).
+- WebKit has no DevTools protocol: a build with the feature `test-port` (never released) answers the suites (`hosts/reader/src-tauri/src/test_port.rs`, `e2e/lib/webkit.mjs`). The same build serves the suites on Linux, where `e2e/lib/x11.mjs` moves the real mouse and keys (`xdotool`).
 - best: shortcuts are written the way each system writes them — `test:shortcuts_are_written_the_way_of_each_system`
 check: on a Mac: `cargo test -p ep-os-unix -p ep-os-macos` · `bash .github/scripts/check-dmg.sh <dmg> <pdf>` · `node e2e/macos.mjs …`; elsewhere: `cargo check -p ep-os-macos --target aarch64-apple-darwin`
 
@@ -941,10 +941,11 @@ practice: test release
 - best: a part that fails leaves the next to run, and a check that failed once stays failed — `test:a_failing_phase_leaves_the_next_one_to_run` `test:a_check_that_failed_once_stays_failed`
 - best: only a file that calls `suite(` is run as a suite — `test:a_tool_in_e2e_is_not_a_suite` `test:a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer`
 - best: a check must be able to fail: a measurement that failed is over budget, page code keeps its backslashes, a tool gives the quotes there are — `test:a_measurement_that_failed_is_over_budget` `test:no_pattern_loses_its_backslash_in_page_code` `test:a_newline_is_looked_for_as_a_newline` `test:the_fixtures_tool_carries_the_quotes_of_the_methods`
+- `e2e/controls.mjs` presses what the other suites leave out: a library of hundreds of papers, the matrix's copy and page chip, a server and a page model taken away, a section in *Contents*, Discover at its largest.
 - `e2e/speed.mjs` times the steps of a person on made-up papers (`e2e/lib/papers.mjs`) and counts the commands each one asks (`e2e/lib/calls.mjs`); `SPEED` in `e2e/lib/budgets.mjs` holds its budgets. Suites that need a model but not its wisdom use the stand-in one (`e2e/lib/model.mjs`), which can use up its room with thinking.
 - best: a step that was not measured is too slow, and the stand-ins do what they say — `test:a_step_that_was_not_measured_is_too_slow` `test:the_stand_in_model_uses_up_its_room_with_thinking` `test:a_made_up_paper_is_the_same_every_time`
 - best: CI runs every check of the list — `test:ci_runs_every_check_of_the_list` `test:every_check_runs_and_the_failed_ones_are_named`
-check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs` · `node e2e/speed.mjs <reader.exe> <scratch> <out>`
+check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs` · `node e2e/speed.mjs <reader.exe> <scratch> <out>` · `node e2e/controls.mjs <reader.exe> <scratch> <out>`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha

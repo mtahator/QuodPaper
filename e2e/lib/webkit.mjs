@@ -1,12 +1,14 @@
-// The app under test where its web view has no DevTools protocol (macOS, WebKit): the few DevTools
+// The app under test where its web view has no DevTools protocol (WebKit: macOS, Linux): the few DevTools
 // methods the page driver uses, answered through the app's test port (a build with the feature
 // `test-port`: hosts/reader/src-tauri/src/test_port.rs). Mouse and keys are real events of the
-// window; the shortcut key is Cmd, where a suite says Ctrl.
+// window (on Linux through X11: x11.mjs); on a Mac the shortcut key is Cmd, where a suite says Ctrl.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { x11 } from "./x11.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -61,8 +63,8 @@ const isExpression = (js) => {
   }
 };
 
-/** Connect to the app's test port; `null` while nothing answers. */
-export async function connectWebKit(port, onEvent) {
+/** Connect to the app's test port; `null` while nothing answers. `screen` is the X11 input of Linux. */
+export async function connectWebKit(port, onEvent, screen = process.platform === "linux" ? x11() : null) {
   const ask = async (body, ms = 25_000) => {
     const r = await fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
     const text = await r.text();
@@ -75,6 +77,7 @@ export async function connectWebKit(port, onEvent) {
     if ((await value(`document.readyState !== "loading" && !!window.__TAURI_INTERNALS__`, 2000)) !== true) return null;
     await value(LISTEN);
     await ask({ size: SIZE });
+    screen?.focus();
   } catch {
     return null;
   }
@@ -106,6 +109,11 @@ export async function connectWebKit(port, onEvent) {
   };
   let down = null;
   const mouse = async ({ type, x, y, button = "left", clickCount = 1, modifiers = 0, deltaX = 0, deltaY = 0 }) => {
+    if (screen) {
+      await screen.mouse({ type, x, y, button, clickCount, modifiers, deltaY });
+      await sleep(20);
+      return {};
+    }
     if (type === "mouseWheel" || (type === "mouseMoved" && !down)) {
       // A pointer that only hovers, or a wheel: as events of the page.
       const init = `{ clientX: ${x}, clientY: ${y}, bubbles: true, cancelable: true, composed: true, metaKey: ${(asCmd(modifiers) & 4) !== 0} }`;
@@ -137,6 +145,11 @@ export async function connectWebKit(port, onEvent) {
     return {};
   };
   const key = async ({ type, key: k, text, modifiers = 0 }) => {
+    if (screen) {
+      screen.key({ type, key: k, modifiers });
+      await sleep(20);
+      return {};
+    }
     const [types, code] = keyOf(k);
     await ask({ key: { down: type !== "keyUp", types: text && k.length === 1 ? text : types, code, modifiers: asCmd(modifiers) } });
     await sleep(20);
@@ -156,7 +169,8 @@ export async function connectWebKit(port, onEvent) {
     "Emulation.clearDeviceMetricsOverride": () => resize(...SIZE),
     "Page.captureScreenshot": async () => {
       const file = join(tmpdir(), `quodpaper-${process.pid}.png`);
-      execFileSync("/usr/sbin/screencapture", ["-x", file]);
+      if (screen) screen.picture(file);
+      else execFileSync("/usr/sbin/screencapture", ["-x", file]);
       const data = readFileSync(file).toString("base64");
       rmSync(file);
       return { result: { data } };

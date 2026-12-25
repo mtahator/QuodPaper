@@ -1,5 +1,5 @@
 // The app under test as a process: start it with a private data folder and a DevTools port, speak
-// the DevTools protocol to its page, and end it in every case. On a Mac the app's test port stands in
+// the DevTools protocol to its page, and end it in every case. On a Mac and on Linux the app's test port stands in
 // for DevTools (webkit.mjs).
 
 import { spawn } from "node:child_process";
@@ -11,6 +11,8 @@ import { connectWebKit } from "./webkit.mjs";
 
 /** Whether the suites run on a Mac: its shortcut key is Cmd. */
 export const MAC = process.platform === "darwin";
+/** Whether the app's web view is WebKit, which has no DevTools protocol (on Linux a stand-in app of the harness's tests may). */
+const WEBKIT = MAC || process.platform === "linux";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,9 +77,11 @@ export async function askPage(page, expression) {
 export async function startApp({ exe, args, data, webview, port, browserArgs = "", children, onEvent }) {
   const shared = process.env.EP_MODELS_DIR;
   const models = shared ? { EP_MODELS_DIR: ownModels(shared, data) } : {};
+  // On Linux the web view keeps its own data (which panels are open) in the user's folders.
+  const own = process.platform === "linux" ? { XDG_DATA_HOME: resolve(webview), XDG_CACHE_HOME: resolve(webview, "cache") } : {};
   const app = spawn(exe, args, {
     // Absolute: the web view takes a relative folder from the program's place, where no test clears it.
-    env: { ...process.env, ...models, EP_DATA_DIR: resolve(data), EP_TEST_PORT: String(port), WEBVIEW2_USER_DATA_FOLDER: resolve(webview), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${browserArgs}`.trim() },
+    env: { ...process.env, ...models, ...own, EP_DATA_DIR: resolve(data), EP_TEST_PORT: String(port), WEBVIEW2_USER_DATA_FOLDER: resolve(webview), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${browserArgs}`.trim() },
     stdio: "ignore",
   });
   children.add(app);
@@ -94,15 +98,15 @@ export async function startApp({ exe, args, data, webview, port, browserArgs = "
     while (!target && !webkit && Date.now() < until) {
       if (failed) throw new Error(`the app did not start: ${failed.message}`);
       if (gone(app)) throw new Error(`the app ended before it showed a page (exit ${app.exitCode ?? app.signalCode})`);
-      if (MAC) webkit = await connectWebKit(port, onEvent);
-      else {
+      if (!MAC) {
         try {
           target = (await shownPages(port)).find((t) => t.type === "page");
         } catch {}
       }
+      if (WEBKIT && !target) webkit = await connectWebKit(port, onEvent);
       if (!target && !webkit) await sleep(50);
     }
-    if (webkit) return { app, send: webkit, mac: true, close: () => end(app) };
+    if (webkit) return { app, send: webkit, mac: MAC, webkit: true, close: () => end(app) };
     if (!target) throw new Error("no DevTools page");
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((open, refused) => {
