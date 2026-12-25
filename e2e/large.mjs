@@ -199,7 +199,7 @@ await suite("large", async (t) => {
     const noMention = !mention && !!process.env.EP_LARGE_PDF;
     check("hover_popover_closes_on_scroll", noMention || (!!popover && !!closed), { mention: !!mention, opened: !!popover, closed: !!closed, ...(noMention ? { note: "no mention on the page" } : {}) });
 
-    // 8. Split view: the panes can be resized by dragging.
+    // 8. Split view: the panes can be resized by dragging (in a small window, to the 280 px a pane keeps).
     await s.js(`document.querySelector('.topbar [aria-label="Split view"]')?.click()`);
     const handle = await s.until(`(() => { const h = document.querySelector(".pane-resizer"); if (!h) return null; const b = h.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`, 5000).catch(() => null);
     let widths = null;
@@ -211,7 +211,7 @@ await suite("large", async (t) => {
       await sleep(200);
       widths = { before: w0, after: await s.js(`[...document.querySelectorAll(".pane")].map((p) => Math.round(p.getBoundingClientRect().width))`) };
     }
-    check("split_resizable", !!widths && widths.after[0] < widths.before[0] - 100, widths ?? {});
+    check("split_resizable", !!widths && widths.after[0] < widths.before[0] - 50 && widths.after[0] <= Math.max(widths.before[0] - 100, 285), widths ?? {});
     await s.shot("large-split.png");
   } finally {
     await s.close();

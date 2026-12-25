@@ -49,6 +49,12 @@ export async function setAirGap(target: { paper: string } | { collection: string
   await bus("workspace.set_air_gap", { ...target, on });
 }
 
+/** A list that could not be read keeps what it shows. Before the library is open that is no fault: its opening
+ *  reads the lists. */
+const notRead = (e: unknown): void => {
+  if (project()) console.warn("the library was not read again", e);
+};
+
 // The events of the workspace renew what they name; nothing here asks for the lists after a change.
 const lists = following({
   shows: filter,
@@ -62,6 +68,7 @@ const lists = following({
   setPapers,
   setCollections,
   setTags,
+  failed: notRead,
   // One just added is still being read by who added it.
   seen: (p, listed) => void (filling = filling.then(() => fillFromFirstPages(listed ? p : p.filter((x) => x.metadata_source)))),
 });
@@ -117,7 +124,7 @@ async function fillFromFirstPages(list: Paper[]): Promise<void> {
   }
 }
 
-const follow = asksWhenTold(() => void lists.papers());
+const follow = asksWhenTold(() => void lists.papers().catch(notRead));
 /** Change the filter; the list follows at once, or, for typed text, when the typing pauses. */
 export function setFilter(patch: Partial<Filter>): void {
   setFilterSignal({ ...filter(), ...patch });

@@ -5,7 +5,7 @@
 
 import type { DocInfo, DocObject, Link, PageRect, PageText, Paper, ReadingState } from "@quodpaper/bindings";
 import { type MenuItem, copyTextLater, openMenu, paper, showToast, t, primary, Popover, followPointer } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { For, type JSX, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
 import { citation } from "../annotations/geometry";
@@ -322,7 +322,12 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const cx = clientX === undefined ? rect.width / 2 : clientX - rect.left;
     const cy = clientY === undefined ? rect.height / 2 : clientY - rect.top;
     const anchor = toPage(lay(), scroller.scrollLeft + cx, scroller.scrollTop + cy);
-    setZoomSignal(z);
+    // The size and the place in one step: else pages that only the old place shows are drawn first.
+    batch(() => {
+      setZoomSignal(z);
+      const pt = anchor && toScreen(lay(), anchor.page, anchor.x, anchor.y);
+      if (pt) setView((v) => ({ ...v, top: Math.max(0, pt.y - cy) }));
+    });
     if (!anchor) return;
     queueMicrotask(() => {
       const pt = toScreen(lay(), anchor.page, anchor.x, anchor.y);
