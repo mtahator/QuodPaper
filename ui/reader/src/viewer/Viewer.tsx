@@ -579,6 +579,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (tool() !== "select" || !canExplain() || !(e.target as HTMLElement).closest(".text-layer")) return;
     window.setTimeout(explainSelection, 0);
   };
+  // A press on words that are already selected would drag them as text, and mark nothing: a new
+  // selection starts there instead. Shift makes the old one longer.
+  const onMouseDown = (e: MouseEvent): void => {
+    if (e.button !== 0 || e.detail > 1 || e.shiftKey || !(e.target as HTMLElement).closest(".text-layer")) return;
+    const s = window.getSelection();
+    if (s && !s.isCollapsed) s.removeAllRanges();
+  };
   const onMouseUp = (e: MouseEvent): void => {
     // Only the main button marks text; the other one opens the menu.
     if (e.button !== 0) return;
@@ -969,6 +976,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         onWheel={onWheel}
         onKeyDown={onKey}
         onCopy={onCopy}
+        onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
         onDblClick={onDblClick}
         onContextMenu={(e) => void onContextMenu(e)}

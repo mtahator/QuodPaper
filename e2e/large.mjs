@@ -64,6 +64,24 @@ await suite("large", async (t) => {
     check("highlight_by_dragging", highlighted > 0 && !!hint, { highlights: highlighted, status_hint: hint });
     await key("Escape", "Escape", 27);
 
+    // The same words marked twice, with Escape between: the bar comes both times (a press on
+    // selected words once dragged them as text, and no bar came).
+    if (span) {
+      const marking = async () => {
+        await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: span.x0, y: span.y });
+        await s.send("Input.dispatchMouseEvent", { type: "mousePressed", x: span.x0, y: span.y, button: "left", clickCount: 1 });
+        for (let k = 1; k <= 6; k++) await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: span.x0 + ((span.x1 - span.x0) * k) / 6, y: span.y, button: "left", buttons: 1 });
+        await s.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: span.x1, y: span.y, button: "left", clickCount: 1 });
+        const bar = (await timeUntil(`document.querySelector(".selection-bar") ? true : null`, 2000)).value;
+        await key("Escape", "Escape", 27);
+        await sleep(600);
+        return !!bar;
+      };
+      const bars = [await marking(), await marking(), await marking()];
+      await s.js("getSelection().removeAllRanges()");
+      check("the_same_words_can_be_marked_again", bars.every(Boolean), { bars });
+    }
+
     // 3. Find bar: answers at once, the count grows while searching, Enter steps.
     await key("f", "KeyF", 70, 2);
     const bar = await timeUntil(`document.querySelector(".find-bar input") ? true : null`, 3000);
