@@ -12,13 +12,13 @@ opened.
 
 | # | Problem | Solution | State |
 |---|---|---|---|
-| 1 | The search for method names and the comparing of links repeat the same work | One pass over the words; each paper's telling paragraphs chosen once | tried, faster (§3) |
-| 2 | The finished map is thrown away and made again at every opening | Keep it until something it is made of changes | designed |
-| 3 | Texts are embedded one at a time | Eight at a time in the same server | setting measured |
-| 4 | The map embeds paragraphs the search index has already embedded | Take the vectors that are there | overlap measured |
-| 5 | Papers taken out of the library stay on the map, named by an id | Only papers of the library on the map | designed |
-| 6 | An empty window while the map is made | Say at once that it is being made | designed |
-| 7 | Discover starts its work only when a person asks for it | Make it ahead in the background and keep it | designed |
+| 1 | The search for method names and the comparing of links repeat the same work | One pass over the words; each paper's telling paragraphs chosen once | built, same links (§3) |
+| 2 | The finished map is thrown away and made again at every opening | Keep it until something it is made of changes | built (§4) |
+| 3 | Texts are embedded one at a time | Eight at a time in the same server | built, same vectors (§5) |
+| 4 | The map embeds paragraphs the search index has already embedded | Take the vectors that are there | built (§6) |
+| 5 | Papers taken out of the library stay on the map, named by an id | Only papers of the library on the map | built; its end-to-end checks are still to run |
+| 6 | An empty window while the map is made | Say at once that it is being made | built (§2); its end-to-end checks are still to run |
+| 7 | Discover starts its work only when a person asks for it | Make it ahead in the background and keep it | built; its end-to-end checks are still to run |
 
 ## 1. What was measured
 
@@ -96,6 +96,20 @@ two words, the words must be read again from the whole piece.
 - Test: the new search and the old one give the same answer from every word of texts with `A*`,
   loose accents, hyphens, soft hyphens, plurals, articles, lost ligatures and names inside names.
 
+**Built (2026-12-25).** The engine alone with made-up papers of 60 paragraphs and a pack of 3000 methods
+(`a_large_library_in_numbers`, by hand). The first two columns are a debug build before and after; links and map are
+the same, byte for byte, with 20 and 40 papers. The last two are the new code in an optimised build:
+
+| Papers | Links, before → after (debug) | Map, before → after (debug) | Links (optimised) | Map (optimised) |
+|---|---|---|---|---|
+| 20 | 32.1 → 4.8 s | 6.6 → 3.2 s | 0.86 s | 0.71 s |
+| 40 | 134.0 → 13.2 s | 13.2 → 6.6 s | 2.0 s | 1.4 s |
+| 150 | not run | not run | 12.7–12.8 s | 5.6–6.1 s, 228 MB at most |
+
+Opening the kept map again took about 0.01 s with 20 papers and 0.32 s with 150 (0.56 s when the test also read the
+answer back into its types). The time goes with the size of the answer: these made-up papers have 7820 links with their
+quotes, 15 MB, far more than a real library had for its size (77 links for 20 papers).
+
 ## 4. Problem 2: the finished map is thrown away
 
 Each opening reads the profiles, learns the methods and compares all papers again. Nothing of it
@@ -133,7 +147,18 @@ With the e5-small-v2 model, for 64 texts:
   512. The longest text stays 512 tokens; the place where long texts are cut must go on using 512.
 - The vectors agree with today's (cosine 0.99999 or more), so kept vectors stay valid.
 - This also makes search indexing and Discover faster.
-- To check: the memory it takes, and a computer with few processor cores.
+- A computer with few processor cores gets fewer slots: half its threads, at least one, at most eight.
+
+**Built (2026-12-25).** Checked by hand with e5-small-v2 (q8_0) on 16 threads, while other work ran on the computer. The
+vectors agree (cosine at least 0.9999), and the server took 245 MB at most. 64 made-up texts in one request:
+
+| Texts | One slot | Eight slots |
+|---|---|---|
+| 9 056 tokens in all | 4.7–6.7 s | 0.48–0.72 s |
+| 14 997 tokens in all | 2.8–7.0 s | 0.78–1.7 s |
+
+So the goal of 0.7 s for 64 texts holds, just, for texts as long as a paragraph, and not for longer ones: the by-hand
+test, with still longer texts, took 2.0 s.
 
 ## 6. Problem 4: the same text is embedded twice
 

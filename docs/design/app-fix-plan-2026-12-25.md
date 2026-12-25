@@ -1,6 +1,6 @@
-# Fixing all 37 problems: rules, test cases and phases
+# Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **plan, nothing built yet** · Problems 1–7:
+Date: 2026-12-25 · Status: **code written, not yet checked in the app** (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -23,6 +23,54 @@ it is gone and keep it away. The phases say what comes first and when a phase is
 
 Phases 1, 2, 3 and 4 do not wait for each other. If they are done side by side, look out for files two
 of them change: `App.tsx` (3, 4), `library.ts` (1, 2, 4), the chat (1, 2).
+
+### The state of each problem (2026-12-25)
+
+"Code done" means: written, with its tests below the app. A problem is closed only when its end-to-end checks
+passed on the built app. 38–40 were found while the others were fixed.
+
+| # | Problem | State |
+|---|---|---|
+| 1 | The map does the same work again | code done, app check by e2e pending; same links as before in the golden test |
+| 2 | The finished map is thrown away | code done, app check by e2e pending |
+| 3 | Texts are embedded one at a time | code done, app check by e2e pending; the speed goal is met only for short texts |
+| 4 | The same text is embedded twice | code done, app check by e2e pending |
+| 5 | Removed papers are on the map | code done, app check by e2e pending |
+| 6 | An empty window while the map is made | code done, app check by e2e pending |
+| 7 | Discover starts only when it is asked | code done, app check by e2e pending |
+| 8 | The chat over the whole library fails | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 9 | *Understanding* misses answers | code done, app check by e2e pending, and the 24 questions with a real model |
+| 10 | AI buttons that give nothing | code done, app check by e2e pending, and a try with a real API model |
+| 11 | References are looked up again and again | code done, app check by e2e pending |
+| 12 | The setup switches online sources off | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 13 | Citations without authors and year | code done, app check by e2e pending |
+| 14 | The window waits for the page models | code done, app check by e2e pending; the start is not measured yet |
+| 15 | Discover asks one at a time | code done, app check by e2e pending |
+| 16 | Checking links takes minutes | code done, app check by e2e pending, and whether links are as right as before with a real model |
+| 17 | The Connected panel searches anew | code done, app check by e2e pending |
+| 18 | Clicks in the library wait | code done; 31 ms on a build of phase 1 (goal 80 ms), app check by e2e on the whole pending |
+| 19 | The library is read again after each change | code done, app check by e2e pending |
+| 20 | Summaries are read again at each step | code done, app check by e2e pending |
+| 21 | Page text and citation marks are read again | code done, app check by e2e pending |
+| 22 | A matrix is not kept | code done, app check by e2e pending |
+| 23 | A question to the library does its steps in a row | code done, app check by e2e pending |
+| 24 | Scrolling drops frames | code done, app check by e2e pending; the cause was read in the code, not recorded |
+| 25 | Changing the layout takes a second | code done, app check by e2e pending |
+| 26 | Marks are read twice | code done, app check by e2e pending |
+| 27 | The Zotero sheet shows nothing | code done, app check by e2e pending |
+| 28 | Calls that are not needed | code done, app check by e2e pending |
+| 29 | Escape and Tab stop working in a dialog | code done, app check by e2e pending (two of its checks could not run for problem 38) |
+| 30 | Copy says nothing | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 31 | The second half of a question is dropped | code done, app check by e2e pending, and the two-part questions with a real model |
+| 32 | The explanation of a table does not see its cells | code done, app check by e2e pending |
+| 33 | Wrong or unclear texts | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 34 | "arXiv:1706.03762" is refused | code done, app check by e2e pending |
+| 35 | Controls without a name | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 36 | A rename cannot be undone | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
+| 37 | Persian digits stay in the English text | code done, app check by e2e pending |
+| 38 | AI buttons are off when only a server is set up | code done, app check by e2e pending |
+| 39 | Keys reach the library behind a dialog | code done, app check by e2e pending |
+| 40 | Text selected after a scroll copies nothing | a fault of the check, not found in the app; the check is corrected, its run is pending |
 
 ### How each fix is made
 
@@ -208,6 +256,30 @@ These are the lines to add to `docs/best-practices.md`, each together with its f
 |---|---|---|
 | `a_rename_is_undone_with_ctrl_z` | e2e, `e2e/library.mjs` | Rename, Ctrl+Z → the old title; Ctrl+Z again → nothing more |
 | `ctrl_z_in_a_field_stays_in_the_field` | e2e, same file | Ctrl+Z while typing → only the typed text changes |
+
+#### 38. AI buttons are off when only a server is set up
+
+- **Cause:** `canExplain` asked for a chat model and a program on this computer, whatever kind of work it was for, so a
+  matrix said "No language model was found" while a server answered the chat.
+- **Rule:** whether a button works is decided by the same rule that later chooses the model.
+- **Do:** `canAnswer(kind, models)` in `where-models.ts`; every button asks for its own kind of work.
+
+| Test | Level and place | Given, when, then |
+|---|---|---|
+| `a_server_alone_answers_everything` | unit, `ui/reader/tests/where-models.test.mjs` | Only a server → every kind of work is on |
+| `in_hybrid_each_kind_goes_its_own_way` | unit, same file | Hybrid without a local model → on only where a server is chosen |
+| `pictures_are_looked_at_on_this_computer` | unit, same file | Only a server → looking at a picture stays off |
+
+#### 39. Keys reach the library behind a dialog
+
+- **Cause:** the library looked only at where the focus is. With a dialog open and the focus on nothing, *Delete*
+  removed the chosen papers behind it.
+- **Rule:** while a dialog is open, no key acts on what is behind it.
+- **Do:** the kit says whether a dialog is open (`dialogOpen`); the library's keys do nothing then.
+
+| Test | Level and place | Given, when, then |
+|---|---|---|
+| `keys_do_nothing_behind_a_dialog` | e2e, `e2e/library.mjs` | Two papers chosen, a dialog open, Delete → both are there and still chosen |
 
 **Phase 1 is finished when** all these tests pass, and by hand: remove a paper, ask the library, open the map.
 
@@ -472,7 +544,7 @@ Solutions in `docs/design/faster-map-2026-12-24.md`; here only the rules and the
 | Test | Level and place | Given, when, then |
 |---|---|---|
 | `the_quick_search_finds_the_same_names` | unit, `connections/core` | From every word of texts with `A*`, loose accents, hyphens, plurals, lost ligatures, names inside names → the same as the old search |
-| `the_links_are_the_same` | engine, `connections/facade/tests/pipeline.rs` | The fixtures → the same links and scores |
+| `the_links_are_the_same` | engine, `connections/facade/tests/map.rs` | The fixtures → the same links and scores |
 | `telling_paragraphs_are_chosen_once` | unit, `connections/core` | One pair → chosen once for each paper |
 | `map_made_anew` | e2e, `e2e/speed.mjs` | 20 papers **under 1 s**; 150 papers **under 10 s** (now about 70) |
 
@@ -483,7 +555,7 @@ Solutions in `docs/design/faster-map-2026-12-24.md`; here only the rules and the
 
 | Test | Level and place | Given, when, then |
 |---|---|---|
-| `a_second_opening_makes_nothing` | engine, `connections/facade/tests/pipeline.rs` | Open twice → made once |
+| `a_second_opening_makes_nothing` | engine, `connections/facade/tests/map.rs` | Open twice → made once |
 | `each_change_makes_a_new_map` | engine, same file | One case each: profile, add, remove, restore, link, explanation, pack in and out, other library, both versions |
 | `a_map_overtaken_by_a_change_is_not_kept` | engine, same file | A paper is added while the map is made → made again |
 | `the_map_is_kept_over_a_restart` | e2e, `e2e/connections.mjs` | Restart, open → nothing made |
@@ -508,7 +580,7 @@ Solutions in `docs/design/faster-map-2026-12-24.md`; here only the rules and the
 
 | Test | Level and place | Given, when, then |
 |---|---|---|
-| `vectors_that_are_there_are_taken` | engine, `connections/facade/tests/pipeline.rs` | All passages indexed → nothing embedded |
+| `vectors_that_are_there_are_taken` | engine, `connections/facade/tests/map.rs` | All passages indexed → nothing embedded |
 | `another_model_embeds_everything` | engine, same file | Another embedding model → all embedded |
 | `a_text_with_a_lead_is_not_the_same` | engine, same file | A lead before the passage, or a shortened paragraph → embedded itself |
 
@@ -561,6 +633,13 @@ source.
 | `frames_while_scrolling_fast` | e2e, `e2e/perf.mjs` | Under 5 % of frames over 50 ms (now 21 %) |
 | `text_can_be_selected_after_a_scroll` | e2e, `e2e/selection.mjs` | Stop and drag at once → the right words |
 
+#### 40. Text selected right after a scroll copies nothing
+
+- **Cause:** a fault of the check, as far as found: on a page wider than its pane it began to drag at a word that was cut
+  off, so the press landed beside the page. If the corrected check still copies nothing, this is a problem of the app.
+- **Rule:** a check presses only what a person can see.
+- **Do:** `text_can_be_selected_after_a_scroll` (`e2e/selection.mjs`) takes only words inside the pane.
+
 #### 25. Changing the layout takes a second
 
 - **Rule:** the page in view first, sharp; everything else after.
@@ -605,21 +684,25 @@ source.
 
 | What | 0.2.0 | 0.2.1 | Goal | Problem |
 |---|---|---|---|---|
-| Library seen after the start | 3.3–3.8 s | | 1.5 s | 14 |
-| Click on a folder | 172–196 ms | | 80 ms | 18 |
+| Library seen after the start | 3.3–3.8 s | 3.3 s * | 1.5 s | 14 |
+| Click on a folder | 172–196 ms | 180 ms * | 80 ms | 18 |
 | Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 1 s | 1 |
 | Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.2 s | 2 |
 | Connected panel | 0.9–1.7 s | | 0.3 s, then 0.1 s | 17 |
 | Discover, 1 level × 10 | 261 s | | first work 5 s, all 60 s | 15 |
 | Checking links, 95 % under | 75.9 s | | 20 s | 16 |
-| Matrix opened again | 22.1 s | | 0.2 s | 22 |
+| Matrix opened again | 22.1 s | 2.7 s, 8 questions * | 0.2 s | 22 |
 | Question to the library, first papers | 16.7–22.8 s | | 1 s | 23 |
 | Zotero closed, sheet seen | 2.1 s | | 0.1 s | 27 |
 | Zoom out | 1.1 s | | 0.5 s | 25 |
 | Fast scrolling, frames over 50 ms | 21 % | | 5 % | 24 |
 | *Understanding*, right of 19 | 12 | | as many as *Facts*, or one fewer | 9 |
 | *Suggest*, tries with a text | 0 of 5 | | 5 of 5 | 10 |
-| List calls for one added paper | 5 | | 1 | 19 |
+| List calls for one added paper | 5 | 7 * | 1 | 19 |
+
+\* `e2e/speed.mjs`: 20 made-up papers, a stand-in model that answers after 0.3 s. The other numbers are of a real
+library, so compare a starred one only with a later run of the same suite. That run also gave: 21 calls for the
+highlights of the library (goal 1), 15 `inference.status` calls in 30 quiet seconds (goal 0).
 
 ## 5. To decide
 
