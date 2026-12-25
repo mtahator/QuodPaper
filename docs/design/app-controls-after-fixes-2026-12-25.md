@@ -14,8 +14,8 @@ The same controls, pressed in the same way, on a copy of the same library with t
 - Against the first report, 69 controls settle faster, 261 are about the same and 40 look slower (†).
 - **†** For these the window changes about as quickly as before. The rest of the time is an answer of the model or of an online
   source, or background work, and two copies of the app ran on the laptop at once. Most of
-  the app's own calls behind them took 3 to 40 ms. Some answers do take longer now: the explanation of a table (18–22 s, before 5–8 s), each
-  sentence is now checked against the paper.
+  the app's own calls behind them took 3 to 40 ms. The explanation of a table took 18–22 s here (before 5–8 s): each sentence
+  is now checked against the paper. The checks have run side by side since: 5–12 s for six tables, asked twice each.
 - **Function**: "Works" means that the control did what it does; for most of them that was seen by the change in the
   window and the calls to the engines, not by reading every result.
 
@@ -45,11 +45,28 @@ number from the table, and the look-up of references went from 16 to 20 of 34 fo
 | *Ask Table 3* to its answer | Works: the right number, 3.3 s |
 | *Add to project* | Works: two papers are copied, the same two are not added again; a folder that is no project is refused with the reason. The app itself has no way to make a project |
 
-Still not tried: 3 levels and 20 works each in Discover, printing to paper, downloading a model to the end, scanned
-papers without text, removing the real server or a model, an open Zotero, the window on Linux by hand, a library with
-hundreds of papers.
+### Tried after that, on GitHub's computers
 
-Not measured this time: Library: list: Menu: Move to; Library: matrix: A page chip; Library: matrix: Copy as Markdown; Reader: opening: ... until text can be selected; Reader: side panel: Contents: a section.
+`e2e/controls.mjs` presses these on the installed app (Windows, made-up papers, a stand-in model, recorded sources),
+so they are tried again with one command:
+
+| Tried | Result |
+|---|---|
+| A library of 300 papers | Works: open after 0.9 s, a folder in 43 ms, all papers in 83 ms, no stop while scrolling |
+| Library: list: Menu: *Move to* | Works: 2 ms |
+| Library: matrix: *Copy as Markdown* | Works |
+| Library: matrix: a page chip | Works: the page is open after 0.3 s |
+| Until text can be selected, after a jump to another page | Works: 0.7 s |
+| Side panel: *Contents*: a section | Works: 11 ms |
+| Discover with 3 levels, 20 for each work | Works: 60 works kept of 199 read, 103 s; it says that it stopped at 200 |
+| A page model downloaded to the end, then removed | Works |
+| A server taken away | Works, with the stand-in server |
+| A scanned paper: its words recognised, and added as text | Works on the installed app (`e2e/intel.mjs`, with a scan made for the test) |
+| Linux, the window by hand (Ubuntu 24.04, X11, a computer of GitHub without a graphics card): the setup, a paper, scrolling, selecting, finding, zoom, Settings, the command list, right click, a small window | Works: the window is there after 0.1 s and drawn after 2 s. Mended on the way: the browser's own menu opened over the setup; a drag beside the text turned the page blue |
+| Linux: *Print* | Works: the system's dialog opens and closes |
+| Linux: the suites `selection`, `library`, `reader`, `pages`, `annotations`, `notes` | All 85 checks pass. Mended on the way: long words lay up to 4 px beside the print; Ctrl+Z did nothing in a text field |
+**Still not tried:** paper coming out of a printer, an open Zotero (a stand-in answers in `e2e/library.mjs`), and
+taking away the real server, which is a person's own setting.
 
 ## The controls
 

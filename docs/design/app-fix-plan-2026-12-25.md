@@ -1,6 +1,6 @@
 # Fixing all the problems: rules, test cases and phases
 
-Date: 2026-12-25 · Status: **in the app and checked on GitHub runners; goals 15 and 24 are not reached**; the 24 questions with the API model were not run, see phase 8 (state of each problem: §1) · Problems 1–7:
+Date: 2026-12-25 · Status: **in the app and checked on GitHub runners; goal 15 is reached, goal 24 most times but not every time**, see phase 8 (state of each problem: §1) · Problems 1–7:
 `docs/design/faster-map-2026-12-24.md` · Problems 8–37 with causes:
 `docs/design/app-audit-2026-12-25.md`
 
@@ -27,7 +27,7 @@ of them change: `App.tsx` (3, 4), `library.ts` (1, 2, 4), the chat (1, 2).
 ### The state of each problem (2026-12-25)
 
 "Checked below the app" means: by the tests of the engines and of the interface, not in the window. The window was
-driven on Windows and macOS runners; on Linux the engines, the build and the self-test ran, not the window.
+driven on Windows, macOS and Linux runners (Linux last: 85 checks, run 51810863045).
 38–40 were found while the others were fixed.
 
 | # | Problem | State |
@@ -46,7 +46,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 12 | The setup switches online sources off | passed on the built app (2026-12-25) |
 | 13 | Citations without authors and year | passed on the built app (2026-12-25) |
 | 14 | The window waits for the page models | passed on the built app (2026-12-25): 0.6 s to the library on a GitHub runner |
-| 15 | Discover asks one at a time | works on the built app, **goal missed**: first work after 2.3 s (goal 5 s), all after 69 s (goal 60 s; it was 261 s), with recorded sources |
+| 15 | Discover asks one at a time | passed on the built app (2026-12-25): first work after 2.4 s (goal 5 s), all after 54 s (goal 60 s; it was 261 s, then 69 s), with recorded sources |
 | 16 | Checking links takes minutes | done, checked below the app; whether links are as right as before is not compared with a real model |
 | 17 | The Connected panel searches anew | passed on the built app (2026-12-25) |
 | 18 | Clicks in the library wait | passed on the built app (2026-12-25): 13 ms on a GitHub runner (goal 80 ms) |
@@ -55,7 +55,7 @@ driven on Windows and macOS runners; on Linux the engines, the build and the sel
 | 21 | Page text and citation marks are read again | done, checked below the app |
 | 22 | A matrix is not kept | passed on the built app (2026-12-25) |
 | 23 | A question to the library does its steps in a row | passed on the built app (2026-12-25); words that stick together: no cause found |
-| 24 | Scrolling drops frames | better, **goal missed**: at most 1.3 % slow frames (goal 5 %), but 3 of 8 cases still have a long task (108–522 ms, goal 100 ms) and one paper shows its first page after 1.1–1.3 s (goal 1 s), on a runner without a graphics card; the cause was not recorded |
+| 24 | Scrolling drops frames | better, not reached every time. Slow frames are in the goal everywhere (at most 0.6 %). Laptop, 13 measurements: one stop over 100 ms (121 ms), the first page under 1 s in 12 (once 1.03 s). A GitHub runner without a graphics card, 4 papers, 6 times each: one stop (177 ms), the first page after 1.02–1.05 s in 4 of 24 (goal 1 s) |
 | 25 | Changing the layout takes a second | passed on the built app (2026-12-25): 0.15 s; the page in view is drawn first |
 | 26 | Marks are read twice | passed on the built app (2026-12-25) |
 | 27 | The Zotero sheet shows nothing | passed on the built app (2026-12-25) |
@@ -593,6 +593,7 @@ Solutions in `docs/design/faster-map-2026-12-24.md`; here only the rules and the
 
 - **Rule:** the first result is shown at once; requests go side by side, within each source's limit.
 - **Do:** the list match first; three or four requests at a time; works are published as they come (contract first).
+- **Then, from 69 s to 54 s:** arXiv, which allows one request every few seconds, is asked last and only for a preprint.
 
 | Test | Level and place | Given, when, then |
 |---|---|---|
@@ -627,6 +628,19 @@ source.
 - **Rule:** find the cause by a recording before changing anything.
 - **Do:** record a fast scroll in the window's performance tool; name the three longest blocks here; then fix. Look
   first at the text layer and the link marks of new pages.
+- **Found by the recording (2026-12-25, a runner without a graphics card):**
+  1. 349 ms: words with a character that no font has (a control character in the PDF). The browser looks for it in
+     every font of the computer. The invisible word now has a space there; what is copied comes from the engine. The
+     same for the private letters some fonts use for the pieces of tall brackets.
+  2. 179 ms: the same, on the next page.
+  3. 143 ms: the motion blur was a variable that every word of the page inherits, so each change styled all of them
+     again. It is now a class that only the page pictures follow.
+  4. 135–161 ms: the words of several new pages were laid out together, when the next scroll event read where the
+     view is. Each batch of words is now laid out as it is made.
+- **What is left:** the same kind of stop, seldom (121 ms once in 13 on the laptop, 177 ms once in 24 on a runner): a
+  scroll event still pays for the layout of what was changed before it. Next step: find which change that is.
+- **The first page:** more than twenty listeners were set up at the host, one call each, before the first page was asked
+  for. The window now has one (`ui/reader/src/fan-out.ts`).
 
 | Test | Level and place | Given, when, then |
 |---|---|---|
@@ -683,9 +697,9 @@ source.
 
 | Item | State |
 |---|---|
-| 1 | Commit 8ae67fd, run 51772791904: Windows, Linux and macOS (also the newest macOS) all pass; the update over 0.2.0 passes; on the installed app 7 of 8 suites pass. The speed suite fails in one check: *Discover*, every work found, took 69 s, the goal is 60 s (goal 15) |
-| 2 | Local model (Qwen3-4B): 17 of 19 right and 5 of 5 refusals, 5 of 6 two-part questions. API model: tried by hand on some questions, the 24 were not run |
-| 3 | Done on the installer: `docs/design/app-controls-after-fixes-2026-12-25.md`. No "Fails", "Wrong" or "Poor" is left. The explanation of a table is slower (18–22 s, before 5–8 s) |
+| 1 | Commit 8ae67fd, run 51772791904: Windows, Linux and macOS (also the newest macOS) all pass; the update over 0.2.0 passes; on the installed app 7 of 8 suites pass. The speed suite fails in one check: *Discover*, every work found, took 69 s, the goal is 60 s (goal 15). Mended after that: 54 s, and all 12 suites pass on the installed app (run 51815707418) |
+| 2 | Local model (Qwen3-4B): 17 of 19 right and 5 of 5 refusals, 5 of 6 two-part questions. API model: the 24 questions were asked three times in both modes: `docs/accuracy.md`, "With a model on a server" |
+| 3 | Done on the installer: `docs/design/app-controls-after-fixes-2026-12-25.md`. No "Fails", "Wrong" or "Poor" is left. The explanation of a table took 18–22 s (before the fixes 5–8 s, unchecked); its checks now run side by side: 5–12 s, first words after 1.3–6.3 s |
 | 4 | Most of it tried; what is still open is listed in the same document |
 | 5 | Done on a GitHub runner, 0.2.0 to this version: papers, folders, tags, a note, a mark and a chat are all there. A copy of a real library was opened by this version: every row is unchanged |
 
@@ -700,13 +714,13 @@ source.
 | Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 0.2 s | 1 s | 1 |
 | Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.16–0.2 s | 0.2 s | 2 |
 | Connected panel | 0.9–1.7 s | | 5–6 ms, then 4 ms | 0.3 s, then 0.1 s | 17 |
-| Discover, 1 level × 10 | 261 s | | first work 2.3 s, all 69 s | first work 5 s, all 60 s | 15 |
+| Discover, 1 level × 10 | 261 s | | first work 2.4 s, all 54 s | first work 5 s, all 60 s | 15 |
 | Checking links, 95 % under | 75.9 s | | not measured in the app | 20 s | 16 |
 | Matrix opened again | 22.1 s | 2.7 s, 8 questions * | 23 ms, 0 questions | 0.2 s | 22 |
 | Question to the library, first papers | 16.7–22.8 s | | not measured | 1 s | 23 |
 | Zotero closed, sheet seen | 2.1 s | | not measured | 0.1 s | 27 |
 | Zoom out | 1.1 s | | 0.14 s | 0.5 s | 25 |
-| Fast scrolling, frames over 50 ms | 21 % | | at most 1.3 % | 5 % | 24 |
+| Fast scrolling, frames over 50 ms | 21 % | | at most 0.6 % | 5 % | 24 |
 | *Understanding*, right of 19 | 12 | | 17 | as many as *Facts*, or one fewer | 9 |
 | *Suggest*, tries with a text | 0 of 5 | | a text each time in the check, stand-in model | 5 of 5 | 10 |
 | List calls for one added paper | 5 | 7 * | 1 | 1 | 19 |
