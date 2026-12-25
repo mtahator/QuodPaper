@@ -73,15 +73,15 @@ three. What differs between them has one place for each system, with the same na
 | Branch | What it holds | Merged into |
 |---|---|---|
 | `main` | Released code only. Every release is a `v*` tag on `main`. Protected. | — |
-| `test` | The next release, being tested: installers are built and tried here. | `main` |
-| `develop` | Finished work, waiting for the next release. | `test` |
+| `develop` | Finished work, waiting for the next release. | `main` |
 | `feature/<name>` | One new feature, started from `develop`. | `develop` |
 | `fix/<name>` | One bug fix, started from `develop` (a fix to a release: from `main`, then merged back into `develop`). | `develop` |
 | `docs/<name>` | Documentation only, started from `develop`. | `develop` |
 
 - Names are short, lowercase, words joined by `-`: `feature/first-run-setup`, `fix/linux-download`.
   A branch is named for its work, never for a person or a tool.
-- Every merge goes through a pull request, and CI must be green first.
+- `develop` goes straight to `main` through a pull request. CI runs there, on all three systems, and not for
+  pushes or other branches: run `cargo xtask check` before you merge into `develop`.
 - A branch is deleted once it is merged.
 
 ## Licence and contributions

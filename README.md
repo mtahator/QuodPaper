@@ -16,7 +16,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="Platform: Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
-  <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mtahator/QuodPaper/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 <p align="center">
