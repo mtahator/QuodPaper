@@ -12,8 +12,8 @@ import type { BlobRef, Link, PageRect, PageText } from "@quodpaper/bindings";
 import { t } from "@quodpaper/kit";
 import { clean, selectionRows } from "../annotations/geometry";
 import { type CharRange, selectionRanges } from "../annotations/selection";
-import { fitX } from "./textfit";
-import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { For, type JSX, Show, createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { unwrap } from "solid-js/store";
 
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
 import { bus, renderUrl } from "../host";
@@ -23,6 +23,7 @@ import { HOVER_MS, looksLikeSymbol, symbolFor } from "../intel/symbol-hover";
 import type { PDFDocumentProxy } from "./pdf";
 import { drawnOf, keepDrawn, previewKey, previewOf } from "./previews";
 import { enqueue } from "./queue";
+import { fillWords } from "./words";
 
 /** Largest drawing for one page (pixels), so high zoom does not exhaust memory. */
 const MAX_PIXELS = 16_000_000;
@@ -132,7 +133,7 @@ export function Page(props: PageProps): JSX.Element {
           </For>
         </Show>
       </div>
-      <TextLayer text={props.text} scale={props.layoutScale} file={props.file} />
+      <TextLayer text={props.text} scale={props.layoutScale} file={props.file} priority={props.priority} />
       <Show when={props.flash !== null && props.flash !== undefined}>
         <div class="flash-band" style={{ top: `${(props.flash ?? 0) * props.layoutScale - 4}px`, height: `${18 * props.layoutScale}px` }} />
       </Show>
@@ -184,7 +185,15 @@ export function Page(props: PageProps): JSX.Element {
 
 /** Transparent words over the drawing, for selecting and copying (P1.M2.VW.5). Each word carries
  *  its character range, so copied text comes from the Document engine, not from the DOM. */
-function TextLayer(props: { text: PageText | undefined; scale: number; file: BlobRef }): JSX.Element {
+function TextLayer(props: { text: PageText | undefined; scale: number; file: BlobRef; priority: () => number }): JSX.Element {
+  let layer!: HTMLDivElement;
+  createEffect(() => {
+    const pt = props.text;
+    // Read here, so that the words are made when they arrive (the page is known before its text).
+    if (!pt || pt.words.length === 0) return;
+    // The plain values: reading a word through the store costs more than making it.
+    onCleanup(fillWords(layer, unwrap(pt), props.priority));
+  });
   // A symbol the paper defines opens its card after a short pause (plan C5); not while selecting,
   // and not over a card that was opened by a click.
   let timer: number | undefined;
@@ -214,44 +223,7 @@ function TextLayer(props: { text: PageText | undefined; scale: number; file: Blo
     if (peek()?.kind === "symbol") hoverLeave();
   };
   return (
-    <div class="text-layer" onMouseOver={enter} onMouseLeave={leave}>
-      <Show when={props.text}>
-        {(pt) => {
-          // The words arrive after the layer is first built: keep the characters reactive.
-          const chars = createMemo(() => Array.from(pt().text));
-          return (
-            <For each={pt().words}>
-              {(w) => {
-                const text = createMemo(() => chars().slice(w.start, w.end).join("").replace("­", ""));
-                // Functions, not constants: the scale changes with the zoom.
-                const h = (): number => (w.rect.y1 - w.rect.y0) * props.scale;
-                const size = (): number => h() * 0.85;
-                // dir="auto": a Persian word is laid out right to left, so the pointer at its
-                // right edge is at its first letter (the paper's text, not the interface).
-                return (
-                  <span
-                    dir="auto"
-                    data-page={pt().page}
-                    data-start={w.start}
-                    data-end={w.end}
-                    style={{
-                      left: `${w.rect.x0 * props.scale}px`,
-                      top: `${w.rect.y0 * props.scale}px`,
-                      height: `${h()}px`,
-                      "line-height": `${h()}px`,
-                      "font-size": `${size()}px`,
-                      transform: `scaleX(${fitX(text(), size(), (w.rect.x1 - w.rect.x0) * props.scale)})`,
-                    }}
-                  >
-                    {text()}
-                  </span>
-                );
-              }}
-            </For>
-          );
-        }}
-      </Show>
-    </div>
+    <div class="text-layer" ref={layer} style={{ "--scale": props.scale }} onMouseOver={enter} onMouseLeave={leave} />
   );
 }
 

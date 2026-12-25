@@ -19,17 +19,17 @@ export function selectionRanges(texts: (page: number) => PageText | undefined): 
   const range = sel.getRangeAt(0);
   const spans = Array.from(document.querySelectorAll<HTMLSpanElement>(".pane.focused .text-layer span[data-page]")).filter((s) => range.intersectsNode(s));
   const byPage = new Map<number, CharRange>();
+  const original = (page: number, start: number, end: number): string => Array.from(texts(page)?.text ?? "").slice(start, end).join("");
   for (const s of spans) {
     const page = Number(s.dataset.page);
     let start = Number(s.dataset.start);
     let end = Number(s.dataset.end);
     const pt = texts(page);
-    const original = pt ? Array.from(pt.text).slice(start, end).join("") : "";
     if (pt && s.contains(range.startContainer) && range.startContainer.nodeType === Node.TEXT_NODE) {
-      start += charIndex(original, range.startOffset);
+      start += charIndex(original(page, start, end), range.startOffset);
     }
     if (pt && s.contains(range.endContainer) && range.endContainer.nodeType === Node.TEXT_NODE) {
-      end = Number(s.dataset.start) + charIndex(original, range.endOffset);
+      end = Number(s.dataset.start) + charIndex(original(page, Number(s.dataset.start), end), range.endOffset);
     }
     if (end <= start) continue;
     const cur = byPage.get(page);

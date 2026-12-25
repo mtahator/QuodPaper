@@ -1,0 +1,92 @@
+// The transparent words over the pages (design language §9.10), made a few at a time.
+//
+// A dense page has more than a thousand words. Made in one go for every page that comes by, they hold
+// up the frames of a fast scroll; so they are made in short turns, those of the page in view first, and
+// not at all for a page that is gone before its turn. Their places are in points; the layer's `--scale`
+// makes them pixels, so a zoom changes one value and not every word.
+
+import type { PageText } from "@quodpaper/bindings";
+
+import { fitX } from "./textfit.ts";
+
+type Word = PageText["words"][number];
+
+/** How long one turn may take (ms): a frame at 60 a second has 16. */
+const TURN_MS = 5;
+/** Words between two looks at the clock. */
+const AT_ONCE = 25;
+
+export interface WordsJob {
+  /** Lower goes first (0: the page in the middle of the view). */
+  priority: () => number;
+  /** Make some more; true when all are made. */
+  some: () => boolean;
+}
+
+/** Runs jobs in short turns, the most urgent first. `later` starts the next turn, `now` is a clock (both for tests). */
+export function inTurns(later: (turn: () => void) => void, now: () => number, turnMs = TURN_MS): (job: WordsJob) => () => void {
+  const waiting = new Set<WordsJob>();
+  let planned = false;
+  const plan = (): void => {
+    if (planned || waiting.size === 0) return;
+    planned = true;
+    later(turn);
+  };
+  const turn = (): void => {
+    planned = false;
+    const end = now() + turnMs;
+    while (waiting.size > 0 && now() < end) {
+      const [first] = [...waiting].sort((a, b) => a.priority() - b.priority());
+      if (first?.some()) waiting.delete(first);
+    }
+    plan();
+  };
+  return (job) => {
+    waiting.add(job);
+    plan();
+    return () => void waiting.delete(job);
+  };
+}
+
+/** Points as pixels at the layer's scale. */
+const px = (points: number): string => `calc(${points}px * var(--scale))`;
+
+function wordSpan(page: number, w: Word, text: string): HTMLSpanElement {
+  const e = document.createElement("span");
+  // A Persian word is laid out right to left, so the pointer at its right edge is at its first letter
+  // (the paper's text, not the interface).
+  e.dir = "auto";
+  e.dataset.page = String(page);
+  e.dataset.start = String(w.start);
+  e.dataset.end = String(w.end);
+  const h = w.rect.y1 - w.rect.y0;
+  const size = h * 0.85;
+  e.style.cssText = `left:${px(w.rect.x0)};top:${px(w.rect.y0)};height:${px(h)};line-height:${px(h)};font-size:${px(size)};transform:scaleX(${fitX(text, size, w.rect.x1 - w.rect.x0)})`;
+  e.textContent = text;
+  return e;
+}
+
+const add = inTurns((turn) => void window.setTimeout(turn, 0), () => performance.now());
+
+/** Fill `layer` with the words of a page; returns a function that stops and empties it. */
+export function fillWords(layer: HTMLElement, pt: PageText, priority: () => number): () => void {
+  const chars = Array.from(pt.text);
+  let at = 0;
+  const stop = add({
+    priority,
+    some: () => {
+      const part = document.createDocumentFragment();
+      const to = Math.min(at + AT_ONCE, pt.words.length);
+      for (; at < to; at++) {
+        const w = pt.words[at] as Word;
+        part.append(wordSpan(pt.page, w, chars.slice(w.start, w.end).join("").replace("\u00ad", "")));
+      }
+      layer.append(part);
+      return at >= pt.words.length;
+    },
+  });
+  return () => {
+    stop();
+    layer.replaceChildren();
+  };
+}

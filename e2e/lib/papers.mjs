@@ -65,6 +65,40 @@ function lines(text, width) {
   return out;
 }
 
+/** Pages of text commands as a PDF file. */
+function pdfOf(pages) {
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", null, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>"];
+  const kids = [];
+  for (const p of pages) {
+    const text = p.join("\n");
+    objects.push(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${objects.length} 0 R >>`);
+    kids.push(`${objects.length} 0 R`);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+  let pdf = "%PDF-1.4\n";
+  const at = objects.map((o, i) => {
+    const here = pdf.length;
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return here;
+  });
+  const table = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+/** Pages full of small print, about 2300 words on each, as the pages with the slowest text are. */
+export function densePdf(pages = 40) {
+  const roll = dice(97);
+  return pdfOf(
+    Array.from({ length: pages }, () =>
+      Array.from({ length: 100 }, (_, i) => {
+        const text = Array.from({ length: 30 }, () => WORDS[roll(WORDS.length)]).join(" ").slice(0, 150);
+        return `BT /F1 6 Tf 40 ${750 - i * 7} Td (${text}) Tj ET`;
+      }),
+    ),
+  );
+}
+
 /** Paper `n` as a PDF with real text. */
 export function madeUpPdf(n) {
   const { title, parts } = madeUpText(n);
@@ -89,24 +123,7 @@ export function madeUpPdf(n) {
       y -= 7;
     }
   }
-  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", null, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>"];
-  const kids = [];
-  for (const p of pages) {
-    const text = p.join("\n");
-    objects.push(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${objects.length} 0 R >>`);
-    kids.push(`${objects.length} 0 R`);
-  }
-  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
-  let pdf = "%PDF-1.4\n";
-  const at = objects.map((o, i) => {
-    const here = pdf.length;
-    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
-    return here;
-  });
-  const table = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
-  return Buffer.from(pdf, "latin1");
+  return pdfOf(pages);
 }
 
 /** Write papers 0 to `n` - 1 into a folder; their paths. */

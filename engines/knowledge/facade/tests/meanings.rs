@@ -126,6 +126,47 @@ async fn a_search_finds_both_meanings_and_says_which() {
     }
 }
 
+/// The model writes an abbreviation out in words of its own: the reader sees the paper's.
+#[tokio::test]
+async fn a_short_form_stands_for_what_the_paper_says() {
+    let replay = Replay::new()
+        .on("chat.step", common::ENOUGH)
+        .on(
+            "chat.answer",
+            "The computed flow data (CFD) give the pressure [1].",
+        )
+        .on(
+            "find.understand",
+            r#"{"looking_for":"text","things":[{"thing":"turbulence model","names":["CFD"]}]}"#,
+        )
+        .on(
+            "find.papers",
+            r#"{"papers":[{"n":1,"why":"CFD (cash flow deficit) of a blade","fit":"yes"}]}"#,
+        );
+    let Some(l) = library(Inference::with_backend(Arc::new(replay))).await else {
+        return;
+    };
+    let ask = json!({ "question": "What gives the pressure?", "scope": { "papers": [l.ids[1]] } });
+    let said = l.ok("knowledge.paper_chat", ask).await;
+    let answer = said["answer"].as_str().unwrap().to_lowercase();
+    assert!(
+        answer.contains("the computational fluid dynamics (cfd) give the pressure"),
+        "{answer}"
+    );
+
+    // The quick summary of so short a text has no topics: the paper is found by its title.
+    let titled = json!({ "id": l.ids[1], "title": "A turbulence model", "source": "user" });
+    l.ok("workspace.set_paper_metadata", titled).await;
+    common::digested(&l).await;
+    let ask = json!({ "question": "turbulence model", "papers": [l.ids[1]] });
+    let r = l.ok("knowledge.find", ask).await;
+    let why = r["related"][0]["why"]
+        .as_str()
+        .unwrap_or_default()
+        .to_lowercase();
+    assert_eq!(why, "cfd (computational fluid dynamics) of a blade", "{r}");
+}
+
 #[tokio::test]
 async fn the_chat_is_told_the_meaning_in_each_paper() {
     let shown = Arc::new(Mutex::new(String::new()));

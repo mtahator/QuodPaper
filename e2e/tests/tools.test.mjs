@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { judgePerf, judgeSpeed, middle } from "../lib/budgets.mjs";
 import { standInModel } from "../lib/model.mjs";
-import { madeUpPdf } from "../lib/papers.mjs";
+import { densePdf, madeUpPdf } from "../lib/papers.mjs";
 
 const e2e = resolve(import.meta.dirname, "..");
 const sources = () =>
@@ -46,13 +46,14 @@ test("a_newline_is_looked_for_as_a_newline", () => {
 });
 
 test("a_measurement_that_failed_is_over_budget", () => {
-  const good = { pages: 31, scroll_steps: 40, first_page_ms: 200, longest_task_ms: 60, canvas_mb: 40, js_heap_mb: 60, drawn_by: "pdfium" };
-  const all = (v) => [v.measured, v.first_page, v.long_tasks, v.memory];
-  assert.deepEqual(all(judgePerf(good)), [true, true, true, true]);
+  const good = { pages: 31, scroll_steps: 40, first_page_ms: 200, longest_task_ms: 60, canvas_mb: 40, js_heap_mb: 60, flick_over_50ms_pct: 1, drawn_by: "pdfium" };
+  const all = (v) => [v.measured, v.first_page, v.long_tasks, v.frames, v.memory];
+  assert.deepEqual(all(judgePerf(good)), [true, true, true, true, true]);
   for (const broken of [undefined, { error: "x" }, { ...good, js_heap_mb: null }, { ...good, longest_task_ms: null }, { ...good, first_page_ms: null }, { ...good, scroll_steps: 0 }, { ...good, drawn_by: "nothing" }]) {
-    assert.deepEqual(all(judgePerf(broken)), [false, false, false, false], JSON.stringify(broken));
+    assert.deepEqual(all(judgePerf(broken)), [false, false, false, false, false], JSON.stringify(broken));
   }
   assert.equal(judgePerf({ ...good, longest_task_ms: 101 }).long_tasks, false);
+  assert.equal(judgePerf({ ...good, flick_over_50ms_pct: 21 }).frames, false);
   assert.equal(judgePerf({ ...good, first_page_ms: 1200 }).first_page, false);
   assert.equal(judgePerf({ ...good, js_heap_mb: 120 }).memory, false);
   assert.equal(judgePerf({ ...good, pages: 286, js_heap_mb: 400 }).memory, true, "the budget is for about 30 pages");

@@ -1,0 +1,46 @@
+# Asking the library (`knowledge.find`): ten questions over ten open papers (`fixtures/papers.toml`), as
+# a reader would ask them. The paper named is the right one to be shown first. Run by
+# engines/knowledge/facade/tests/golden_chat.rs (`the_right_paper_first`), by words alone.
+
+# Questions whose paper must come first.
+least = 9
+
+[[case]]
+paper = "arxiv-2111.12066v2.pdf"
+q = "predict the room temperature of a building for its control"
+
+[[case]]
+paper = "gcbb-13013.pdf"
+q = "what does the demand for wood bioenergy do to forest carbon"
+
+[[case]]
+paper = "natcomm-s41467-020-19578-z.pdf"
+q = "how much does it cost to keep more carbon in forests by planting and management"
+
+[[case]]
+paper = "arxiv-2510.08338v3.pdf"
+q = "can language models answer consumer surveys like people do"
+
+[[case]]
+paper = "arxiv-2211.08985v1.pdf"
+q = "solitons of the nonlinear Schrödinger equation in optical fibres"
+
+[[case]]
+paper = "arxiv-2207.11567v1.pdf"
+q = "lattice Boltzmann simulation of combustion"
+
+[[case]]
+paper = "arxiv-1909.13129v1.pdf"
+q = "modes of the wake behind a wind turbine"
+
+[[case]]
+paper = "arxiv-2112.12067v1.pdf"
+q = "introduction to principal component analysis"
+
+[[case]]
+paper = "arxiv-2511.21915v1.pdf"
+q = "make Gaussian process regression fast for many points"
+
+[[case]]
+paper = "arxiv-2402.12652v3.pdf"
+q = "a foundation model for one-dimensional partial differential equations"

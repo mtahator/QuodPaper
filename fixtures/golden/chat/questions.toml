@@ -492,3 +492,35 @@ answerable = false
 paper = "gcbb-13013.pdf"
 q = "Which neural network architecture did the authors train?"
 answerable = false
+
+# --- questions that ask two things: words of the answer to each half (made of the questions above)
+
+[[two]]
+paper = "arxiv-2601.12341v1.pdf"
+q = "About how many utterances does the dataset contain, and how is the dataset ordered after noise cleaning?"
+expect = ["258", "timestamp|chronolog"]
+
+[[two]]
+paper = "arxiv-2601.12341v1.pdf"
+q = "What does the proposed architecture introduce, and why are these models treated as black boxes?"
+expect = ["affective", "opacity|opaque"]
+
+[[two]]
+paper = "arxiv-2207.11567v1.pdf"
+q = "What is deflagration modelled in first, and what measurements are the 3-D results compared with?"
+expect = ["chamber|obstacle", "laser doppler|lda"]
+
+[[two]]
+paper = "arxiv-2207.11567v1.pdf"
+q = "What chemical mechanism is used to model propane combustion, and what is the main novelty compared to previous contributions?"
+expect = ["two-step|two step", "collision operator"]
+
+[[two]]
+paper = "arxiv-2207.11567v1.pdf"
+q = "How does the 2-D flame surface evolution compare with the literature? What chemical mechanism is used to model propane combustion?"
+expect = ["agreement", "two-step|two step"]
+
+[[two]]
+paper = "plos-pone-0232683.pdf"
+q = "Which equations do the authors solve with PINN, and what can reduce the number of examples needed to train?"
+expect = ["diffusivity|biot", "a priori|prior"]

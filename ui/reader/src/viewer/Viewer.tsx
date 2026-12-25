@@ -27,7 +27,7 @@ import { quoteToNotes } from "../notes/state";
 import { marginView } from "../shell/frame";
 import { History, type Place } from "./history";
 import { pageTakes } from "./keys";
-import { zoomStep } from "./zoom";
+import { waitToDraw, zoomStep } from "./zoom";
 import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, scaleFor, toPage, toScreen, visible } from "./layout";
 import { Page, selectedText } from "./Page";
 import { type PDFDocumentProxy, acquire, release } from "./pdf";
@@ -247,10 +247,23 @@ export function Viewer(props: ViewerProps): JSX.Element {
     ),
   );
 
-  // Redraw sharply only when the zoom has settled (CSS scaling meanwhile).
+  // Redraw sharply when the zoom has settled (CSS scaling meanwhile): after a press at once, but not before
+  // the page in view is scrolled to its new place, since it is drawn first.
+  let pressed = false;
+  let sizedAt = Number.NEGATIVE_INFINITY;
+  const press = (change: () => void): void => {
+    pressed = true;
+    try {
+      change();
+    } finally {
+      pressed = false;
+    }
+  };
   createEffect(
     on(scale, (s) => {
-      const id = window.setTimeout(() => setRenderScale(s), 180);
+      const now = performance.now();
+      const id = window.setTimeout(() => setRenderScale(s), waitToDraw(pressed, now - sizedAt));
+      sizedAt = now;
       onCleanup(() => window.clearTimeout(id));
     }),
   );
@@ -289,6 +302,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const near = Math.abs(to - scroller.scrollTop) < 2.5 * scroller.clientHeight;
       if (exact || !near || reducedMotion()) {
         scroller.scrollTop = to;
+        // Known at once, not with the scroll event: what is in view is drawn first.
+        setView((v) => ({ ...v, top: scroller.scrollTop }));
         // The page in view, even when the position did not change (no scroll event).
         if (mode() !== "single") setCurrent(pageAt(lay(), to + scroller.clientHeight / 2));
       }
@@ -315,6 +330,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (pt) {
         scroller.scrollLeft = pt.x - cx;
         scroller.scrollTop = pt.y - cy;
+        setView((v) => ({ ...v, top: scroller.scrollTop }));
       }
     });
   };
@@ -332,11 +348,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (p) goTo(p.page, p.y, false, true);
       setHistTick((v) => v + 1);
     },
-    zoomBy: (f) => zoomAround({ kind: "scale", factor: clamp(scale() * f) }),
-    setZoom: (z) => zoomAround(z),
+    zoomBy: (f) => press(() => zoomAround({ kind: "scale", factor: clamp(scale() * f) })),
+    setZoom: (z) => press(() => zoomAround(z)),
     setMode: (m) => {
       const p = here();
-      setModeSignal(m);
+      press(() => setModeSignal(m));
       setCurrent(p.page);
       goTo(p.page, p.y, false, true);
     },
@@ -492,7 +508,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const x = await textOf(o.rect, own);
       await quoteToNotes(props.paper.id, { text: x || name, page: o.rect.page, y: o.rect.y0 });
     };
-    const notes: MenuItem = { label: t("notes.add_to_notes"), icon: "notebook-pen", run: () => void toNotes().catch(() => {}) };
+    const notes: MenuItem = { label: t("notes.add_to_notes"), icon: "notebook-pen", run: () => void toNotes().catch((e) => showToast(e instanceof Error ? e.message : String(e))) };
     return [...ai, ...(ai.length > 0 ? [{ separator: true as const }] : []), ...copy, { separator: true }, notes];
   };
   /** Where a part of a page is on screen. */
@@ -663,8 +679,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // Save the place a moment after scrolling stops.
   const onScroll = (): void => {
     const now = performance.now();
-    const dy = scroller.scrollTop - lastScroll.top;
-    lastScroll = { top: scroller.scrollTop, at: now };
+    // Read once, before anything is changed: reading it after would lay the pages out in the middle of the work.
+    const { scrollTop: top, clientHeight: height } = scroller;
+    const dy = top - lastScroll.top;
+    lastScroll = { top, at: now };
     motion(dy, now);
     measureThumb();
     setScrolling(true);
@@ -676,10 +694,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
       setBlur(0);
     }, 900);
     if (preview()) setPreview(null);
-    setView((v) => ({ ...v, top: scroller.scrollTop }));
+    setView((v) => ({ ...v, top }));
     place = here();
     if (selBar()) setSelBar(selectionBox());
-    if (mode() !== "single") setCurrent(pageAt(lay(), scroller.scrollTop + scroller.clientHeight / 2));
+    if (mode() !== "single") setCurrent(pageAt(lay(), top + height / 2));
     window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => void save(), 1500);
   };
@@ -704,12 +722,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
           (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ??
           ((f: () => void) => window.setTimeout(f, 30));
         idle(() => {
+          // Scrolled past already: asked for when the page is shown again.
+          if (!untrack(shownPages).includes(p)) return setTexts(produce((all) => void delete all[p]));
           void bus("document.text", { file: props.paper.file, page: p }).then((tx) => setTexts(p, tx)).catch(() => {});
+          if (untrack(() => p in links)) return;
+          setLinks(p, []);
+          void bus("document.links", { file: props.paper.file, page: p }).then((ls) => setLinks(p, ls)).catch(() => {});
         }, { timeout: 150 });
-      }
-      if (!(p in links)) {
-        setLinks(p, []);
-        void bus("document.links", { file: props.paper.file, page: p }).then((ls) => setLinks(p, ls)).catch(() => {});
       }
     }
     // Keep text and links only near the view, so memory stays flat in long papers.
@@ -760,7 +779,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const now = performance.now();
       if (now - lastTap.at < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
         const z = zoom();
-        zoomAround(z.kind === "fit_width" ? { kind: "scale", factor: clamp(scale() * 2) } : { kind: "fit_width" }, e.clientX, e.clientY);
+        press(() => zoomAround(z.kind === "fit_width" ? { kind: "scale", factor: clamp(scale() * 2) } : { kind: "fit_width" }, e.clientX, e.clientY));
         lastTap = { at: 0, x: 0, y: 0 };
       } else {
         lastTap = { at: now, x: e.clientX, y: e.clientY };
@@ -971,8 +990,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     renderScale={renderScale()}
                     priority={() => {
                       const mid = view().top + view().h / 2;
-                      const d = Math.abs(s().top + s().height / 2 - mid);
-                      return s().top + s().height >= view().top && s().top <= view().top + view().h ? 0 : d;
+                      // In view: below 1, the page over the middle first. Out of view: how far away.
+                      if (s().top + s().height >= view().top && s().top <= view().top + view().h) return Math.max(0, s().top - mid, mid - s().top - s().height) / 1e5;
+                      return Math.max(1, Math.abs(s().top + s().height / 2 - mid));
                     }}
                     colors={colors()}
                     text={texts[p]}
