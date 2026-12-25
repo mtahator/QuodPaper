@@ -177,7 +177,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     safe(async () => {
       const undo = await applyFolders(groups);
       clear();
-      undoable(t("sort.done", { n: groups.reduce((a, g) => a + g.papers.length, 0), folders: groups.length }), undo);
+      undoable(t(groups.length === 1 ? "sort.done_one" : "sort.done", { n: groups.reduce((a, g) => a + g.papers.length, 0), folders: groups.length }), undo);
     });
   };
 

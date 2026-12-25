@@ -767,6 +767,7 @@ const en = {
   "sort.failed_answer": "The model did not give a usable answer.",
   "sort.again": "Try again",
   "sort.done": "{n} papers sorted into {folders} folders",
+  "sort.done_one": "{n} papers sorted into 1 folder",
   "ask.title": "Ask the library",
   "ask.placeholder": "Ask a question, or describe what you are looking for",
   "ask.search": "Search",

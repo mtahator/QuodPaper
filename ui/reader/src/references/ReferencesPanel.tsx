@@ -20,10 +20,12 @@ async function thisWork(p: Paper): Promise<Work | null> {
 }
 
 export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+  // The paper is renewed with every change of it (a found title, a mark): only another one counts.
+  const id = createMemo(() => props.paper.id);
   const [version, setVersion] = createSignal(0);
   const [refs] = createResource(
-    () => [props.paper.id, version(), matched()] as const,
-    ([id]) => referencesOf(id),
+    () => [id(), version(), matched()] as const,
+    ([paper]) => referencesOf(paper),
   );
   const [open, setOpen] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal<number | null>(null);
@@ -40,7 +42,7 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
   // At the end the list is read again: a paper found may be in the library.
   createEffect(on(() => !!lookingAll(), (now, before) => before && !now && setVersion(version() + 1), { defer: true }));
 
-  createEffect(on(() => props.paper.id, () => setOpen(null), { defer: true }));
+  createEffect(on(id, () => setOpen(null), { defer: true }));
 
   const openOne = async (r: Entry): Promise<void> => {
     if (r.in_library) return openPaper(r.in_library);

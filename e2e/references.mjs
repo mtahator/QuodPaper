@@ -76,6 +76,17 @@ await suite("references", async (t) => {
     const stopped = await s.until(`/Look up all/.test(document.querySelector(".refs-head").textContent) || null`, 5000);
     check("references_found_by_themselves", !!all && all.links === rows && !!stopped, { all, rows, stopped });
 
+    // The paper is renewed behind the panel (a found title): the reference that is open stays open.
+    const [first] = await s.call("workspace.list_papers", {});
+    if (!(await s.js(`!!document.querySelector(".refs-list li.open")`))) await s.js(`document.querySelector(".refs-list .work-row").click()`);
+    const wasOpen = await s.until(`document.querySelector(".refs-list li.open") ? true : null`, 4000).catch(() => null);
+    await s.call("workspace.set_paper_metadata", { id: first.id, title: "A renewed title", source: "user" });
+    const renewed = await s.until(`document.querySelector(".tabs, [role=tablist]") && /A renewed title/.test(document.body.innerText) ? true : null`, 6000).catch(() => null);
+    await sleep(500);
+    const stays = await s.js(`!!document.querySelector(".refs-list li.open")`);
+    check("an_open_reference_stays_open", !!wasOpen && !!renewed && stays, { wasOpen, renewed, stays });
+    await s.call("workspace.set_paper_metadata", { id: first.id, title: first.title ?? "", source: first.metadata_source ?? "" });
+
     // A citation marker shows the card with what is known of the work.
     await click(".side.left .ep-panel [aria-label^='Close'], .side.left [aria-label^='Close']");
     await sleep(300);
