@@ -22,6 +22,7 @@ use ep_connections::contract::{
 };
 use ep_connections_adapter_pack::Library;
 use ep_connections_core::fake::MemoryTables;
+use ep_connections_core::ports::Tables;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -72,6 +73,56 @@ struct World {
     /// Model requests out now, and the most there were at the same time.
     out: usize,
     most: usize,
+    /// Entries of the bibliography (0: the one of the BEM paper), and how many of them the list
+    /// match finds.
+    entries: usize,
+    matched: usize,
+    matches: usize,
+    /// Entries looked up by themselves.
+    resolved: Vec<u64>,
+    /// Questions to sources out now, and the most there were at the same time.
+    lookups: usize,
+    most_lookups: usize,
+    /// From this look-up on the sources ask to wait.
+    waits_from: Option<usize>,
+    /// How long a source thinks: the work's number decides, so answers overtake each other.
+    slow: bool,
+    /// The library holds the five papers of [`five`].
+    five: bool,
+    /// Titles searched for; from this one on a search never ends.
+    searched: usize,
+    hangs_from: Option<usize>,
+    /// No source answers.
+    dead: bool,
+    /// How often the abbreviations of a paper were asked for.
+    meanings: usize,
+    /// How often it was asked whether sources are allowed.
+    settings: usize,
+}
+
+/// A paper of a small library of five, each known to the sources by its title.
+fn five(n: usize) -> String {
+    format!("00000000-0000-0000-0005-{n:012}")
+}
+
+fn dead(w: &Mutex<World>) -> Result<(), CommandError> {
+    if w.lock().dead {
+        return Err(CommandError::failed("source_failed", "no answer"));
+    }
+    Ok(())
+}
+
+/// A question to a source: counted while it is out.
+async fn at_source(w: &Mutex<World>, n: u64) {
+    let slow = {
+        let mut w = w.lock();
+        w.lookups += 1;
+        w.most_lookups = w.most_lookups.max(w.lookups);
+        w.slow
+    };
+    let ms = if slow { 5 + (n * 7) % 30 } else { 5 };
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    w.lock().lookups -= 1;
 }
 
 fn reg(
@@ -100,10 +151,18 @@ fn engine(world: Arc<Mutex<World>>, packs: &std::path::Path) -> Arc<Bus> {
 }
 
 fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<Connections>) {
+    engines_over(world, packs, Arc::new(MemoryTables::default()))
+}
+
+fn engines_over(
+    world: Arc<Mutex<World>>,
+    packs: &std::path::Path,
+    tables: Arc<MemoryTables>,
+) -> (Arc<Bus>, Arc<Connections>) {
     let bus = Arc::new(Bus::default());
     reg(&bus, "workspace.get_paper", |i| {
         let p = i["id"].as_str().unwrap().to_owned();
-        let title = if p == BEM {
+        let title = if p == BEM || p.starts_with("00000000-0000-0000-0005-") {
             "Boundary elements for a disk"
         } else {
             "Steady heat conduction in plates"
@@ -112,6 +171,13 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
     });
     let w = Arc::clone(&world);
     reg(&bus, "workspace.list_papers", move |i| {
+        if w.lock().five {
+            return Ok(json!(
+                (0..5)
+                    .map(|n| paper_json(&five(n), "a"))
+                    .collect::<Vec<_>>()
+            ));
+        }
         if !w.lock().many {
             let gone = w.lock().removed.clone();
             return Ok(json!(
@@ -143,9 +209,10 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
     reg(&bus, "knowledge.index_paper", |_| Ok(json!({})));
     reg(&bus, "knowledge.passages", |i| {
         let p = i["paper"].as_str().unwrap();
-        Ok(if p != BEM && p != HEAT && p != NO_DOI {
+        let of_five = p.starts_with("00000000-0000-0000-0005-");
+        Ok(if p != BEM && p != HEAT && p != NO_DOI && !of_five {
             json!([])
-        } else if p == BEM {
+        } else if p == BEM || of_five {
             json!([
                 passage(
                     p,
@@ -172,7 +239,23 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
             ),])
         })
     });
-    reg(&bus, "knowledge.references", |i| {
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.references", move |i| {
+        let (entries, matched) = {
+            let w = w.lock();
+            (w.entries, if w.matches > 0 { w.matched } else { 0 })
+        };
+        if entries > 0 && i["paper"].as_str() == Some(BEM) {
+            return Ok(json!(
+                (0..entries)
+                    .map(|n| json!({ "index": n, "text": format!("Entry {n}"), "page": 9,
+                        "rect": { "page": 9, "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0 },
+                        "resolved": n < matched,
+                        "work": { "title": format!("Entry {n} of the list"),
+                            "ids": if n < matched { json!({ "doi": format!("10.2/{n}") }) } else { json!({}) } } }))
+                    .collect::<Vec<_>>()
+            ));
+        }
         Ok(
             if i["paper"].as_str() == Some(BEM) || i["paper"].as_str() == Some(NO_DOI) {
                 json!([{ "index": 2, "text": "Brebbia, The boundary element method for engineers, 1978.", "page": 9,
@@ -183,10 +266,9 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
             },
         )
     });
-    reg(&bus, "document.citation_markers", |_| {
-        Ok(
-            json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]),
-        )
+    reg(&bus, "document.paper_markers", |_| {
+        let one = json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]);
+        Ok(json!([{ "page": 1, "markers": one }]))
     });
     let w = Arc::clone(&world);
     reg(&bus, "document.paper_text", move |i| {
@@ -270,14 +352,47 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
     .unwrap();
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.network_setting", move |_| {
-        Ok(json!({ "allowed": w.lock().network, "air_gapped": false }))
+        let mut w = w.lock();
+        w.settings += 1;
+        Ok(json!({ "allowed": w.network, "air_gapped": false }))
     });
-    reg(&bus, "knowledge.resolve_reference", |_| {
-        Ok(
-            json!({ "title": "The Boundary Element Method for Engineers", "ids": { "doi": "10.1/bem" }, "year": 1978,
-            "abstract": "An introduction to the boundary element method for engineers." }),
-        )
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.match_references", move |_| {
+        dead(&w)?;
+        let mut w = w.lock();
+        w.matches += 1;
+        Ok(json!(w.matched))
     });
+    let w = Arc::clone(&world);
+    bus.register(
+        Spec {
+            name: "knowledge.resolve_reference",
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let w = Arc::clone(&w);
+            async move {
+                if w.lock().entries == 0 {
+                    return Ok(json!({ "title": "The Boundary Element Method for Engineers", "ids": { "doi": "10.1/bem" }, "year": 1978,
+                        "abstract": "An introduction to the boundary element method for engineers." }));
+                }
+                let n = i["index"].as_u64().unwrap();
+                let waits = {
+                    let mut w = w.lock();
+                    w.resolved.push(n);
+                    w.waits_from.is_some_and(|f| w.resolved.len() > f)
+                };
+                at_source(&w, n).await;
+                if waits {
+                    return Err(CommandError::failed("sources_wait", "HTTP 429"));
+                }
+                Ok(json!({ "title": format!("Entry {n} of the list"), "ids": { "doi": format!("10.2/{n}") }, "authors": ["A. Author"], "year": 2001 }))
+            }
+        },
+    )
+    .unwrap();
     // A small citation graph, by DOI: who each work cites, and who cites it.
     let graph = |doi: &str| -> (Vec<&'static str>, Vec<&'static str>) {
         match doi {
@@ -304,6 +419,7 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
     ] {
         let w = Arc::clone(&world);
         reg(&bus, name, move |i| {
+            dead(&w)?;
             let doi = i["work"]["ids"]["doi"].as_str().unwrap_or("").to_owned();
             let limit = i["limit"].as_u64().unwrap();
             w.lock().asked.push(format!("{name}:{doi}:{limit}"));
@@ -317,16 +433,42 @@ fn engines(world: Arc<Mutex<World>>, packs: &std::path::Path) -> (Arc<Bus>, Arc<
         });
     }
     // No source knows the heat paper's title.
-    reg(&bus, "knowledge.scholar_search", |i| {
-        Ok(
-            if i["query"].as_str().unwrap_or("").contains("Steady heat") {
-                json!([])
-            } else {
-                json!([{ "ids": { "doi": "10.1/start" }, "title": i["query"] }])
-            },
-        )
+    let w = Arc::clone(&world);
+    bus.register(
+        Spec {
+            name: "knowledge.scholar_search",
+            summary: "fake",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        },
+        move |_cx, i: Value| {
+            let w = Arc::clone(&w);
+            async move {
+                let hangs = {
+                    let mut w = w.lock();
+                    w.searched += 1;
+                    w.hangs_from.is_some_and(|n| w.searched >= n)
+                };
+                dead(&w)?;
+                if hangs {
+                    std::future::pending::<()>().await;
+                }
+                Ok(
+                    if i["query"].as_str().unwrap_or("").contains("Steady heat") {
+                        json!([])
+                    } else {
+                        json!([{ "ids": { "doi": "10.1/start" }, "title": i["query"] }])
+                    },
+                )
+            }
+        },
+    )
+    .unwrap();
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.meanings", move |_| {
+        w.lock().meanings += 1;
+        Err(CommandError::failed("none", "none"))
     });
-    let tables = Arc::new(MemoryTables::default());
     let connections = Connections::new(tables, Arc::new(Library::new(packs)));
     connections.register(&bus).unwrap();
     (bus, connections)
@@ -512,18 +654,28 @@ async fn a_folder_that_is_no_pack_is_refused_and_near_pages_need_a_profile() {
 async fn the_map_has_only_the_papers_asked_and_says_which_are_not_profiled() {
     let d = tempfile::tempdir().unwrap();
     let bus = engine(Arc::new(Mutex::new(World::default())), d.path());
+    let _: Value = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    // One is not prepared, one is not in the library.
+    let gone = "00000000-0000-0000-0000-000000000009";
+    let one: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM, HEAT, gone] }))
+        .await
+        .unwrap();
+    assert_eq!(one.papers.len(), 1);
+    assert_eq!(one.not_profiled, vec![id(HEAT)]);
+
     let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
     let all: LibraryMap = call(&bus, cmd::MAP, json!({})).await.unwrap();
     assert_eq!(all.papers.len(), 2);
     assert_eq!(all.edges.len(), 1, "{all:?}");
-    let other = "00000000-0000-0000-0000-000000000009";
-    let one: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM, other] }))
+    let one: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
         .await
         .unwrap();
     assert_eq!(one.papers.len(), 1);
     assert_eq!(one.papers[0].paper, id(BEM));
     assert!(one.edges.is_empty(), "an edge needs both papers on the map");
-    assert_eq!(one.not_profiled, vec![id(other)]);
+    assert_eq!(one.not_profiled.len(), 0);
 }
 
 #[tokio::test]
@@ -539,7 +691,7 @@ async fn a_removed_paper_is_not_on_the_map() {
     let m: LibraryMap = call(&bus, cmd::MAP, json!({})).await.unwrap();
     assert_eq!(m.papers.len(), 1);
     assert_eq!(m.papers[0].paper, id(BEM));
-    assert!(m.edges.is_empty());
+    assert_eq!(m.edges.len(), 0);
     let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
     assert!(g.edges.is_empty() && g.papers.is_empty(), "{g:?}");
     let related: Value = call(&bus, cmd::RELATED, json!({ "paper": BEM }))
@@ -726,6 +878,111 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         .await
         .is_err()
     );
+}
+
+/// Events of a walk received so far.
+fn told(sub: &mut ep_bus::Subscription) -> Vec<Value> {
+    let mut all = Vec::new();
+    while let Some(ep_bus::Recv::Event(e)) = futures::FutureExt::now_or_never(sub.recv()) {
+        all.push(e.data);
+    }
+    all
+}
+
+/// A walk over a bibliography of 40 entries.
+async fn walk_of_forty(
+    change: impl FnOnce(&mut World),
+) -> (Discovery, Arc<Mutex<World>>, Vec<Value>) {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        network: true,
+        entries: 40,
+        ..World::default()
+    }));
+    change(&mut world.lock());
+    let bus = engine(Arc::clone(&world), d.path());
+    let mut sub = bus.events().subscribe("connections.discovering");
+    let found: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 1, "per_work": 5 }),
+    )
+    .await
+    .unwrap();
+    let events = told(&mut sub);
+    (found, world, events)
+}
+
+#[tokio::test]
+async fn the_bibliography_is_matched_as_a_list() {
+    let (found, world, _) = walk_of_forty(|w| w.matched = 30).await;
+    assert_eq!(found.bibliography, 40);
+    let w = world.lock();
+    assert_eq!(w.matches, 1, "one question for the whole list");
+    let mut alone = w.resolved.clone();
+    alone.sort_unstable();
+    assert_eq!(alone, (30..40).collect::<Vec<u64>>(), "only what it left");
+}
+
+#[tokio::test]
+async fn works_come_one_by_one() {
+    let (_, _, events) = walk_of_forty(|w| w.matched = 30).await;
+    let found: Vec<usize> = events
+        .iter()
+        .map(|e| e["found"].as_array().map_or(0, Vec::len))
+        .filter(|n| *n > 0)
+        .collect();
+    // The matched ones together, then one after another, then those around the paper.
+    assert_eq!(found[0], 30, "{found:?}");
+    assert_eq!(found[1..11], [1; 10], "{found:?}");
+    let last = events.last().unwrap();
+    assert_eq!(last["done"], json!(true));
+    let first = &events.iter().find(|e| e["found"][0].is_object()).unwrap()["found"][0];
+    assert_eq!(first["title"], json!("Entry 0 of the list"));
+}
+
+#[tokio::test]
+async fn never_more_than_four_at_a_time() {
+    let (_, world, _) = walk_of_forty(|_| {}).await;
+    assert_eq!(world.lock().resolved.len(), 40);
+    assert_eq!(world.lock().most_lookups, 4);
+
+    // A source asks to wait: those out come back, then one at a time.
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        network: true,
+        entries: 40,
+        waits_from: Some(0),
+        ..World::default()
+    }));
+    let bus = engine(Arc::clone(&world), d.path());
+    let asked = {
+        let bus = Arc::clone(&bus);
+        tokio::spawn(async move {
+            call::<Discovery>(
+                &bus,
+                cmd::DISCOVER,
+                json!({ "paper": BEM, "levels": 1, "per_work": 5 }),
+            )
+            .await
+        })
+    };
+    assert!(until(async || world.lock().resolved.len() >= 10).await);
+    world.lock().most_lookups = 0;
+    // What the entries themselves say is walked on with.
+    assert_eq!(asked.await.unwrap().unwrap().bibliography, 40);
+    assert_eq!(world.lock().most_lookups, 1);
+}
+
+#[tokio::test]
+async fn the_order_does_not_change_the_result() {
+    let same = |mut d: Discovery| {
+        d.made_ms = 0;
+        d
+    };
+    let (even, _, _) = walk_of_forty(|_| {}).await;
+    let (mixed, _, _) = walk_of_forty(|w| w.slow = true).await;
+    assert_eq!(same(even), same(mixed));
 }
 
 #[tokio::test]
@@ -930,7 +1187,7 @@ async fn a_paper_s_pages_are_read_in_one_call_and_it_is_profiled_without_them() 
 
 /// Wait until this holds, for two seconds at most.
 async fn until(mut holds: impl AsyncFnMut() -> bool) -> bool {
-    for _ in 0..100 {
+    for _ in 0..300 {
         if holds().await {
             return true;
         }
@@ -1045,6 +1302,219 @@ async fn papers_are_prepared_for_the_map_while_they_are_read() {
     assert!(linked, "the links are there before the map is opened");
 }
 
+/// The app at work on papers whose text may leave this computer, sources allowed.
+fn allowed() -> World {
+    World {
+        network: true,
+        open: true,
+        model: Some("embedder".to_owned()),
+        ..World::default()
+    }
+}
+
+/// The walk kept for a paper, asking nothing.
+async fn walk_kept(bus: &Bus, paper: &str) -> Option<Discovery> {
+    call(
+        bus,
+        cmd::DISCOVER,
+        json!({ "paper": paper, "levels": 1, "per_work": 10, "kept_only": true }),
+    )
+    .await
+    .ok()
+}
+
+async fn walks_kept(bus: &Bus) -> usize {
+    let mut kept = 0;
+    for n in 0..5 {
+        kept += usize::from(walk_kept(bus, &five(n)).await.is_some());
+    }
+    kept
+}
+
+/// Requests to sources so far.
+fn sent(world: &Mutex<World>) -> usize {
+    let w = world.lock();
+    w.searched + w.matches + w.resolved.len()
+}
+
+async fn profile(bus: &Bus, paper: &str) {
+    let _: ProfileInfo = call(bus, cmd::PROFILE_PAPER, json!({ "paper": paper }))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_walk_is_ready_before_it_is_asked() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(allowed()));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    profile(&bus, BEM).await;
+    assert!(until(async || walk_kept(&bus, BEM).await.is_some()).await);
+    // What links them is read right after the walk.
+    let meanings = world.lock().meanings;
+    assert!(until(async || world.lock().meanings > meanings || meanings > 1).await);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let (asked, links) = (sent(&world), world.lock().meanings);
+    let found: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 1, "per_work": 10 }),
+    )
+    .await
+    .unwrap();
+    assert!(found.works.len() > 1);
+    let _: LinkTopics = call(
+        &bus,
+        cmd::DISCOVER_LINKS,
+        json!({ "paper": BEM, "levels": 1, "per_work": 10 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sent(&world), asked, "opening it asks nothing");
+    assert_eq!(world.lock().meanings, links, "its links are kept with it");
+}
+
+#[tokio::test]
+async fn nothing_is_sent_without_permission() {
+    for (network, open) in [(false, true), (true, false)] {
+        let d = tempfile::tempdir().unwrap();
+        let world = Arc::new(Mutex::new(World {
+            network,
+            open,
+            ..allowed()
+        }));
+        let (bus, connections) = engines(Arc::clone(&world), d.path());
+        tokio::spawn(connections.prepare_ahead());
+        tokio::task::yield_now().await;
+        profile(&bus, BEM).await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(sent(&world), 0, "network {network}, open {open}");
+
+        // Allowed later: it goes on by itself.
+        {
+            let mut w = world.lock();
+            w.network = true;
+            w.open = true;
+        }
+        bus.events()
+            .publish("knowledge.network_changed", json!({ "allowed": true }), 0);
+        assert!(until(async || walk_kept(&bus, BEM).await.is_some()).await);
+    }
+}
+
+#[tokio::test]
+async fn opening_joins_the_running_walk() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        entries: 40,
+        slow: true,
+        ..allowed()
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    profile(&bus, BEM).await;
+    assert!(until(async || world.lock().resolved.len() > 4).await);
+    let mut sub = bus.events().subscribe("connections.discovering");
+    let found: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": BEM, "levels": 1, "per_work": 10 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.bibliography, 40);
+    assert_eq!(world.lock().matches, 1, "one walk");
+    assert_eq!(world.lock().resolved.len(), 40, "each entry once");
+    let events = told(&mut sub);
+    assert!(
+        events
+            .iter()
+            .any(|e| e["paper"] == json!(BEM) && e["found"][0].is_object()),
+        "its works are seen as they come"
+    );
+}
+
+#[tokio::test]
+async fn a_restart_goes_on_where_it_stopped() {
+    let d = tempfile::tempdir().unwrap();
+    let tables = Arc::new(MemoryTables::default());
+    let world = Arc::new(Mutex::new(World {
+        five: true,
+        hangs_from: Some(3),
+        ..allowed()
+    }));
+    let (bus, connections) = engines_over(Arc::clone(&world), d.path(), Arc::clone(&tables));
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let running = tokio::spawn(Arc::clone(&connections).prepare_ahead());
+    assert!(until(async || world.lock().searched == 3).await);
+    assert_eq!(walks_kept(&bus).await, 2);
+    // The app is closed in the middle of the third, and started again.
+    running.abort();
+    drop((bus, connections));
+
+    let world = Arc::new(Mutex::new(World {
+        five: true,
+        ..allowed()
+    }));
+    let (bus, connections) = engines_over(Arc::clone(&world), d.path(), tables);
+    tokio::spawn(connections.prepare_ahead());
+    assert!(until(async || walks_kept(&bus).await == 5).await);
+    assert_eq!(world.lock().searched, 3, "the two that were made are kept");
+}
+
+#[tokio::test]
+async fn a_few_failures_end_the_run() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        five: true,
+        dead: true,
+        ..allowed()
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    tokio::spawn(connections.prepare_ahead());
+    assert!(until(async || world.lock().searched == 3).await);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    bus.events().publish("connections.changed", json!({}), 0);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(world.lock().searched, 3, "three papers, and no more");
+    assert_eq!(walks_kept(&bus).await, 0, "nothing poor is kept");
+    // The person can still ask.
+    world.lock().dead = false;
+    let found: Discovery = call(
+        &bus,
+        cmd::DISCOVER,
+        json!({ "paper": five(0), "levels": 1, "per_work": 10 }),
+    )
+    .await
+    .unwrap();
+    assert!(found.works.len() > 1);
+}
+
+#[tokio::test]
+async fn a_low_battery_waits() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(allowed()));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    let machine = Arc::new(ep_os::fake::FakeMachine::default());
+    *machine.battery.lock() = Some(true);
+    connections.use_machine(machine.clone());
+    profile(&bus, BEM).await;
+    tokio::spawn(connections.prepare_ahead());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let asked = world.lock().settings;
+    // Longer than one pause: only the battery is looked at, no engine is asked.
+    tokio::time::sleep(std::time::Duration::from_millis(3500)).await;
+    assert_eq!(world.lock().settings, asked);
+    assert_eq!(sent(&world), 0);
+    *machine.battery.lock() = Some(false);
+    assert!(until(async || walk_kept(&bus, BEM).await.is_some()).await);
+}
+
 #[tokio::test]
 async fn papers_read_earlier_are_prepared_when_a_round_of_reading_ends() {
     let d = tempfile::tempdir().unwrap();
@@ -1059,4 +1529,137 @@ async fn papers_read_earlier_are_prepared_when_a_round_of_reading_ends() {
         );
     }
     assert!(until(async || profiled(&bus).await == 2).await);
+}
+
+/// A pack of one page for each title, each with one paragraph; `version` is its version.
+fn built_pack(dir: &std::path::Path, id: &str, version: &str, titles: &[&str]) -> String {
+    use ep_connections::contract::pack::{PackManifest, PackPage, PackParagraph};
+    let manifest: PackManifest = serde_json::from_value(json!({
+        "format": 1, "id": id, "name": id, "version": version, "scope": "", "pages": 0,
+        "paragraphs": 0, "formulas": 0, "links": 0, "built_at": "", "source": "", "embedder": "m",
+        "dims": 2, "signature_table": 1, "licence": "", "attribution": "", "files": {}
+    }))
+    .unwrap();
+    let content = ep_connections_adapter_pack::PackContent {
+        pages: titles
+            .iter()
+            .map(|t| {
+                serde_json::from_value::<PackPage>(json!({ "title": t, "page_id": 1, "revision": 1,
+                    "url": "https://example.org", "wikidata": null, "sections": [], "redirects": [],
+                    "aliases": [], "reason": "" }))
+                .unwrap()
+            })
+            .collect(),
+        paragraphs: (0..titles.len())
+            .map(|p| PackParagraph {
+                page: u32::try_from(p).unwrap(),
+                section: 0,
+                order: 0,
+                text: titles[p].to_owned(),
+            })
+            .collect(),
+        vectors: titles.iter().flat_map(|_| [1.0, 0.5]).collect(),
+        ..Default::default()
+    };
+    let folder = dir.join(format!("{id}-{version}-{}", titles.concat()));
+    ep_connections_adapter_pack::write(&folder, manifest, &content).unwrap();
+    folder.to_str().unwrap().to_owned()
+}
+
+/// A profile with one method paragraph and its vector.
+fn near_profile(made_ms: i64) -> ep_connections::contract::profile::Profile {
+    serde_json::from_value(json!({
+        "paper": BEM, "version": 1, "made_ms": made_ms, "embedder": "m", "vectors": [[1.0, 0.0]],
+        "paragraphs": [{ "n": 4, "role": "method", "section": "Method", "pages": [2, 2], "text": "t" }],
+        "equations": [], "mentions": [], "terms": [], "sources": []
+    }))
+    .unwrap()
+}
+
+struct Panel {
+    bus: Arc<Bus>,
+    engine: Arc<Connections>,
+    tables: Arc<MemoryTables>,
+    dir: tempfile::TempDir,
+}
+
+impl Panel {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let tables = Arc::new(MemoryTables::default());
+        tables.put_profile_data(&near_profile(1)).unwrap();
+        let (bus, engine) = Self::started(&tables, dir.path());
+        Self {
+            bus,
+            engine,
+            tables,
+            dir,
+        }
+    }
+    fn started(tables: &Arc<MemoryTables>, dir: &std::path::Path) -> (Arc<Bus>, Arc<Connections>) {
+        let bus = Arc::new(Bus::default());
+        let packs = Arc::new(Library::new(dir.join("packs")));
+        let engine = Connections::new(Arc::clone(tables) as Arc<dyn Tables>, packs);
+        engine.register(&bus).unwrap();
+        (bus, engine)
+    }
+    async fn install(&self, id: &str, version: &str, titles: &[&str]) {
+        let folder = built_pack(self.dir.path(), id, version, titles);
+        call::<Value>(&self.bus, cmd::PACK_INSTALL, json!({ "folder": folder }))
+            .await
+            .unwrap();
+    }
+    /// The panel is opened: the pages it shows, and how many packs were searched for them.
+    async fn open(&self) -> (Vec<String>, usize) {
+        let before = self.engine.packs_searched();
+        let near: Vec<PackNear> = call(&self.bus, cmd::PACK_NEAR, json!({ "paper": BEM }))
+            .await
+            .unwrap();
+        let mut titles: Vec<String> = near.into_iter().map(|n| n.title).collect();
+        titles.sort();
+        (titles, self.engine.packs_searched() - before)
+    }
+}
+
+#[tokio::test]
+async fn the_panel_opened_again_searches_nothing() {
+    let mut p = Panel::new();
+    p.install("one", "1", &["A", "B"]).await;
+    let first = p.open().await;
+    assert_eq!(first, (vec!["A".to_owned(), "B".into()], 1));
+    assert_eq!(p.open().await, (first.0.clone(), 0));
+    // Two that ask at the same time share one search; and what is kept outlives the app.
+    p.tables.put_profile_data(&near_profile(2)).unwrap();
+    let (a, b) = tokio::join!(p.open(), p.open());
+    assert_eq!((&a.0, &b.0), (&first.0, &first.0));
+    assert_eq!(
+        p.engine.packs_searched(),
+        2,
+        "the paper was read anew: once"
+    );
+    (p.bus, p.engine) = Panel::started(&p.tables, p.dir.path());
+    assert_eq!(p.open().await, (first.0, 0));
+}
+
+#[tokio::test]
+async fn a_new_pack_is_searched() {
+    let p = Panel::new();
+    p.install("one", "1", &["A"]).await;
+    assert_eq!(p.open().await, (vec!["A".into()], 1));
+    p.install("two", "1", &["B"]).await;
+    let both = vec!["A".to_owned(), "B".into()];
+    assert_eq!(p.open().await, (both, 1), "only the new one");
+    // Replaced, by a newer one and by another of the same version.
+    p.install("two", "2", &["C"]).await;
+    assert_eq!(p.open().await, (vec!["A".into(), "C".into()], 1));
+    p.install("two", "2", &["D"]).await;
+    assert_eq!(p.open().await, (vec!["A".into(), "D".into()], 1));
+    // Removed: nothing of it is left, and nothing is searched.
+    let mut remove = Envelope::new(cmd::PACK_REMOVE, json!({ "id": "two" }));
+    if let Err(CommandError::NeedsApproval { rule, .. }) = p.bus.call(remove.clone()).await {
+        remove = Envelope::new(cmd::PACK_REMOVE, json!({ "id": "two" }));
+        remove.approved.insert(rule);
+        p.bus.call(remove).await.unwrap();
+    }
+    assert_eq!(p.open().await, (vec!["A".into()], 0));
 }

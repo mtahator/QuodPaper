@@ -12,11 +12,14 @@ use ep_connections_contract::{PaperId, errors, events};
 use ep_connections_core::discover::{self, Walked, work_key};
 use ep_connections_core::map::{meaning_vector, opening_text};
 use ep_connections_core::profile::same_embedder;
+use ep_knowledge_contract::errors::SOURCES_WAIT;
 use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
 use ep_text::head;
 use ep_workspace_contract::Paper;
-use serde_json::json;
+use futures::StreamExt as _;
+use serde_json::{Value, json};
 
+use crate::gate::{Gate, SIDE_BY_SIDE};
 use crate::{Connections, store_failed};
 
 /// Most works in one walk.
@@ -24,6 +27,8 @@ pub const MAX_WORKS: usize = 200;
 /// Characters of "title. abstract" embedded.
 const EMBED_CHARS: usize = 900;
 const MEMO: &str = "discovery-2";
+/// What the links of a walk are about, with the walk they were read from.
+const LINKS_MEMO: &str = "discovery-links-1";
 /// Works kept with the paper: the most alike to it (design §18.7).
 pub const KEEP: usize = 60;
 /// Bibliography entries read.
@@ -45,6 +50,27 @@ fn key_of(w: &Work) -> String {
         w.ids.openalex.as_deref(),
         &w.title,
     )
+}
+
+/// Tells how far a walk is: the level, the works asked about, those found, and the new ones.
+struct Told<'a> {
+    me: &'a Connections,
+    cx: &'a Cx,
+    paper: PaperId,
+}
+
+impl Told<'_> {
+    fn say(&self, level: u8, read: usize, works: usize, found: &[&Work]) {
+        let found: Vec<_> = found
+            .iter()
+            .map(|w| json!({ "title": w.title, "authors": w.authors, "year": w.year }))
+            .collect();
+        self.me.publish(
+            self.cx,
+            events::DISCOVERING,
+            json!({ "paper": self.paper, "level": level, "read": read, "works": works, "found": found }),
+        );
+    }
 }
 
 /// The works found so far, one record per work.
@@ -112,6 +138,23 @@ struct Done {
     keep: usize,
 }
 
+/// The pairs of works a walk joins, each once, and whether one cites the other.
+fn pairs_of(d: &Discovery) -> Vec<(usize, usize, bool)> {
+    let mut seen: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
+    for l in &d.links {
+        if seen.insert((l.from.min(l.to), l.from.max(l.to))) {
+            pairs.push((l.from, l.to, true));
+        }
+    }
+    for l in &d.near {
+        if seen.insert((l.a.min(l.b), l.a.max(l.b))) {
+            pairs.push((l.a, l.b, false));
+        }
+    }
+    pairs
+}
+
 impl Connections {
     /// The walk kept for a paper's choices, else `not_found`.
     async fn kept(
@@ -146,6 +189,9 @@ impl Connections {
                 "levels are 1 to 3 and works per work 5 to 20",
             ));
         }
+        let _asked = self.walks.asked(i.paper);
+        let turn = self.walks.turn_of(i.paper);
+        let _one = turn.lock().await;
         let (key, kept) = self.kept(cx, i.paper, i.levels, i.per_work).await?;
         if i.from >= kept.works.len() {
             return Err(CommandError::failed(
@@ -154,12 +200,10 @@ impl Connections {
             ));
         }
         self.network_on(cx).await?;
-        let progress = |level: u8, read: usize, works: usize| {
-            self.publish(
-                cx,
-                events::DISCOVERING,
-                json!({ "paper": i.paper, "level": level, "read": read, "works": works }),
-            );
+        let told = Told {
+            me: self,
+            cx,
+            paper: i.paper,
         };
         let mut walk = Walk {
             keys: kept
@@ -186,7 +230,8 @@ impl Connections {
                     per_work: i.more_per_work,
                     own: None,
                 },
-                &progress,
+                &told,
+                &Gate::new(None),
             )
             .await?;
         let added = walk.works.len() - before;
@@ -224,7 +269,16 @@ impl Connections {
         cx: &Cx,
         q: &DiscoverLinksQuery,
     ) -> Result<LinkTopics, CommandError> {
-        let (_, d) = self.kept(cx, q.paper, q.levels, q.per_work).await?;
+        let (key, d) = self.kept(cx, q.paper, q.levels, q.per_work).await?;
+        let tables = self.tables(cx).await?;
+        // Made again when the walk is another, or was walked on.
+        let of = json!([d.made_ms, d.works.len(), d.links.len(), d.near.len()]);
+        if let Some(kept) = tables.memo(LINKS_MEMO, &key).map_err(store_failed)?
+            && let Ok((was, topics)) = serde_json::from_str::<(Value, LinkTopics)>(&kept)
+            && was == of
+        {
+            return Ok(topics);
+        }
         let mut works: Vec<Walked> = d
             .works
             .iter()
@@ -244,24 +298,16 @@ impl Connections {
                 walked.meanings = self.meanings(cx, paper).await.unwrap_or_default();
             }
         }
-        let mut seen: BTreeSet<(usize, usize)> = BTreeSet::new();
-        let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
-        for l in &d.links {
-            if seen.insert((l.from.min(l.to), l.from.max(l.to))) {
-                pairs.push((l.from, l.to, true));
-            }
-        }
-        for l in &d.near {
-            if seen.insert((l.a.min(l.b), l.a.max(l.b))) {
-                pairs.push((l.a, l.b, false));
-            }
-        }
+        let pairs = pairs_of(&d);
         let ab: Vec<(usize, usize)> = pairs.iter().map(|&(a, b, _)| (a, b)).collect();
         let topics = discover::link_topics(&works, &ab);
         let mut count: Vec<TopicCount> = Vec::new();
         for t in topics.iter().flatten() {
-            let k = discover::topic_key(&t.name);
-            match count.iter_mut().find(|c| discover::topic_key(&c.name) == k) {
+            let name = discover::topic_key(&t.name);
+            match count
+                .iter_mut()
+                .find(|c| discover::topic_key(&c.name) == name)
+            {
                 Some(c) => c.links += 1,
                 None => count.push(TopicCount {
                     name: t.name.clone(),
@@ -285,7 +331,7 @@ impl Connections {
                 c.insert(l.to);
             }
         }
-        Ok(LinkTopics {
+        let told = LinkTopics {
             links: pairs
                 .into_iter()
                 .zip(topics)
@@ -308,16 +354,57 @@ impl Connections {
                 })
                 .collect(),
             topics: count,
-        })
+        };
+        if let Ok(s) = serde_json::to_string(&(of, &told)) {
+            tables
+                .put_memo(LINKS_MEMO, &key, &s)
+                .map_err(store_failed)?;
+        }
+        Ok(told)
+    }
+
+    /// The walk of a paper made last, whatever its choices.
+    pub(crate) async fn newest_walk(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+    ) -> Result<Option<Discovery>, CommandError> {
+        let mut newest: Option<Discovery> = None;
+        for levels in 1..=3u8 {
+            for per in [5u32, 10, 20] {
+                let d = match self.kept(cx, paper, levels, per).await {
+                    Ok((_, d)) => d,
+                    Err(CommandError::Failed { kind, .. }) if kind == errors::NOT_FOUND => continue,
+                    Err(e) => return Err(e),
+                };
+                if newest.as_ref().is_none_or(|n| d.made_ms > n.made_ms) {
+                    newest = Some(d);
+                }
+            }
+        }
+        Ok(newest)
     }
 
     /// Walk the references and citations of one paper and keep the works most alike to it
     /// (design §18, §18.7).
-    #[allow(clippy::too_many_lines)] // the walk's steps in the order of the design
     pub(crate) async fn discover(
         &self,
         cx: &Cx,
         i: &DiscoverRequest,
+    ) -> Result<Discovery, CommandError> {
+        // Reading what is kept waits for nobody.
+        let _asked = (!i.kept_only).then(|| self.walks.asked(i.paper));
+        self.walk_of(cx, i, false).await
+    }
+
+    /// The walk of a paper, kept or made; one made `ahead`, unasked, is kept only when the sources
+    /// answered.
+    #[allow(clippy::too_many_lines)] // the walk's steps in the order of the design
+    pub(crate) async fn walk_of(
+        &self,
+        cx: &Cx,
+        i: &DiscoverRequest,
+        ahead: bool,
     ) -> Result<Discovery, CommandError> {
         if !(1..=3).contains(&i.levels) || !(5..=20).contains(&i.per_work) {
             return Err(CommandError::failed(
@@ -327,27 +414,16 @@ impl Connections {
         }
         let t = self.tables(cx).await?;
         if i.kept_only {
-            let mut newest: Option<Discovery> = None;
-            for levels in 1..=3u8 {
-                for per in [5u32, 10, 20] {
-                    let k = format!("{}:{levels}:{per}", i.paper);
-                    if let Some(d) = t
-                        .memo(MEMO, &k)
-                        .map_err(store_failed)?
-                        .and_then(|s| serde_json::from_str::<Discovery>(&s).ok())
-                        && newest.as_ref().is_none_or(|n| d.made_ms > n.made_ms)
-                    {
-                        newest = Some(d);
-                    }
-                }
-            }
-            let mut d = newest.ok_or_else(|| {
+            let mut d = self.newest_walk(cx, i.paper).await?.ok_or_else(|| {
                 CommandError::failed(errors::NOT_FOUND, "no walk is kept for this paper")
             })?;
             discover::refresh(&mut d);
             return Ok(d);
         }
         let memo_key = format!("{}:{}:{}", i.paper, i.levels, i.per_work);
+        // Whoever comes while this paper is walked from waits for that walk, and finds it kept.
+        let turn = self.walks.turn_of(i.paper);
+        let _one = turn.lock().await;
         if !i.again
             && let Some(kept) = t.memo(MEMO, &memo_key).map_err(store_failed)?
             && let Ok(mut d) = serde_json::from_str::<Discovery>(&kept)
@@ -359,14 +435,17 @@ impl Connections {
         let paper: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": i.paper }))
             .await?;
-        let (start, known) = self.start_work(cx, &paper).await?;
-        let progress = |level: u8, read: usize, works: usize| {
-            self.publish(
-                cx,
-                events::DISCOVERING,
-                json!({ "paper": i.paper, "level": level, "read": read, "works": works }),
-            );
+        let told = Told {
+            me: self,
+            cx,
+            paper: i.paper,
         };
+        let gate = Gate::new(ahead.then_some(i.paper));
+        // The paper's own bibliography first (design §18.7), while the paper itself is looked up.
+        let ((start, known), bibliography) = futures::try_join!(
+            self.start_work(cx, &paper, &gate),
+            self.bibliography(cx, i.paper, &told, &gate)
+        )?;
 
         let mut walk = Walk {
             works: Vec::new(),
@@ -390,10 +469,8 @@ impl Connections {
             phrases: Vec::new(),
             expanded: false,
         });
-        // The paper's own bibliography first (design §18.7).
-        let bibliography = self.bibliography(cx, i.paper, &progress).await?;
         let read_from_bibliography = bibliography.len();
-        let asked = self
+        let walked = self
             .walk_on(
                 cx,
                 &mut walk,
@@ -404,9 +481,17 @@ impl Connections {
                     per_work: i.per_work,
                     own: Some((&bibliography, known)),
                 },
-                &progress,
+                &told,
+                &gate,
             )
-            .await?;
+            .await;
+        if ahead && gate.gave_little() {
+            return Err(CommandError::failed(
+                SOURCES_WAIT,
+                "the sources did not answer",
+            ));
+        }
+        let asked = walked?;
         let pool = walk.works.len();
         let d = self
             .finish(
@@ -434,7 +519,7 @@ impl Connections {
     }
 
     /// Scholarly sources may be asked: else `network_off`.
-    async fn network_on(&self, cx: &Cx) -> Result<(), CommandError> {
+    pub(crate) async fn network_on(&self, cx: &Cx) -> Result<(), CommandError> {
         let net: NetworkSetting = self
             .call(cx, "knowledge.network_setting", json!(null))
             .await?;
@@ -448,71 +533,54 @@ impl Connections {
     }
 
     /// Walk `levels` levels out from one work of the walk, `per_work` references and citing works
-    /// from each; the number of works asked about.
+    /// from each; the number of works asked about. The works of a level are asked about side by
+    /// side and taken in in their order, so the walk is the same whoever answers first.
     async fn walk_on(
         &self,
         cx: &Cx,
         walk: &mut Walk,
         step: Step<'_>,
-        progress: &impl Fn(u8, usize, usize),
+        told: &Told<'_>,
+        gate: &Gate,
     ) -> Result<usize, CommandError> {
         let mut frontier = vec![step.from];
         let mut asked = 0usize;
         for l in 1..=step.levels {
             let level = step.base.saturating_add(l);
             let mut ahead = Vec::new();
+            if walk.capped {
+                break;
+            }
+            told.say(level, asked, walk.works.len(), &[]);
+            let mut of = Vec::with_capacity(frontier.len());
             for &from in &frontier {
+                let work = walk.works[from].work.clone();
+                of.push(async move { (from, self.around(cx, gate, step, from, &work).await) });
+            }
+            let mut answers = futures::stream::iter(of).buffered(SIDE_BY_SIDE);
+            while let Some((from, around)) = answers.next().await {
+                let (mut refs, cites) = around?;
                 if walk.capped {
                     break;
                 }
-                progress(level, asked, walk.works.len());
                 asked += 1;
                 let own = step.own.filter(|_| from == 0);
-                let (refs, cites) = if own.is_some_and(|(_, known)| !known) {
-                    (Ok(Vec::new()), Ok(Vec::new()))
-                } else {
-                    let ask =
-                        json!({ "work": walk.works[from].work.clone(), "limit": step.per_work });
-                    // A bibliography that read short (two-column pages, an odd style) is made
-                    // up from the sources' list of the paper's references (design §20.8).
-                    let short = own.is_some_and(|(b, _)| b.len() < SHORT_BIBLIOGRAPHY);
-                    let refs_ask = if short {
-                        json!({ "work": walk.works[from].work.clone(), "limit": 50 })
-                    } else {
-                        ask.clone()
-                    };
-                    (
-                        self.call::<Vec<Work>>(cx, "knowledge.work_references", refs_ask)
-                            .await,
-                        self.call::<Vec<Work>>(cx, "knowledge.citing", ask).await,
-                    )
-                };
-                for r in [&refs, &cites] {
-                    if let Err(CommandError::Cancelled) = r {
-                        return Err(CommandError::Cancelled);
-                    }
-                }
-                let mut refs = refs.unwrap_or_default();
                 if let Some((bibliography, _)) = own {
                     let mut mine = bibliography.to_vec();
                     mine.append(&mut refs);
                     refs = mine;
                 }
-                for w in refs {
-                    if let Some(j) = walk.add(w, level, Reached::Reference, from)
+                let before = walk.works.len();
+                for (w, reached) in refs
+                    .into_iter()
+                    .map(|w| (w, Reached::Reference))
+                    .chain(cites.into_iter().map(|w| (w, Reached::Citing)))
+                {
+                    if let Some(j) = walk.add(w, level, reached, from)
                         && j != from
                     {
-                        walk.links.insert((from, j));
-                        if walk.works[j].level == level {
-                            ahead.push(j);
-                        }
-                    }
-                }
-                for w in cites.unwrap_or_default() {
-                    if let Some(j) = walk.add(w, level, Reached::Citing, from)
-                        && j != from
-                    {
-                        walk.links.insert((j, from));
+                        let cites = reached == Reached::Citing;
+                        walk.links.insert(if cites { (j, from) } else { (from, j) });
                         if walk.works[j].level == level {
                             ahead.push(j);
                         }
@@ -524,12 +592,53 @@ impl Connections {
                         "nothing to walk: the paper has no bibliography that could be read and no source knows it",
                     ));
                 }
+                let new: Vec<&Work> = walk.works[before..].iter().map(|w| &w.work).collect();
+                told.say(level, asked, walk.works.len(), &new);
             }
+            drop(answers);
             ahead.sort_unstable();
             ahead.dedup();
             frontier = ahead;
         }
         Ok(asked)
+    }
+
+    /// The works one work cites and those citing it; what a source did not give is left out.
+    async fn around(
+        &self,
+        cx: &Cx,
+        gate: &Gate,
+        step: Step<'_>,
+        from: usize,
+        work: &Work,
+    ) -> Result<(Vec<Work>, Vec<Work>), CommandError> {
+        let own = step.own.filter(|_| from == 0);
+        if own.is_some_and(|(_, known)| !known) {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        // A bibliography that read short (two-column pages, an odd style) is made up from the
+        // sources' list of the paper's references (design §20.8).
+        let short = own.is_some_and(|(b, _)| b.len() < SHORT_BIBLIOGRAPHY);
+        let most = if short { 50 } else { step.per_work };
+        let (refs, cites) = futures::join!(
+            gate.ask(
+                self,
+                cx,
+                "knowledge.work_references",
+                json!({ "work": work, "limit": most })
+            ),
+            gate.ask(
+                self,
+                cx,
+                "knowledge.citing",
+                json!({ "work": work, "limit": step.per_work })
+            )
+        );
+        let or_none = |r: Result<Vec<Work>, CommandError>| match r {
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            r => Ok(r.unwrap_or_default()),
+        };
+        Ok((or_none(refs)?, or_none(cites)?))
     }
 
     /// Keep the works most alike to the paper (`keep`), place them, and tell each one's kind and
@@ -633,13 +742,27 @@ impl Connections {
         })
     }
 
-    /// The paper's bibliography, each entry resolved with the network (at most 60).
+    /// The paper's bibliography (at most 60 entries): matched as a whole with what the sources say
+    /// the paper cites, a request or two, and only what that leaves open looked up by itself.
     async fn bibliography(
         &self,
         cx: &Cx,
         paper: PaperId,
-        progress: &impl Fn(u8, usize, usize),
+        told: &Told<'_>,
+        gate: &Gate,
     ) -> Result<Vec<Work>, CommandError> {
+        told.say(1, 0, 0, &[]);
+        let list = gate
+            .ask::<u32>(
+                self,
+                cx,
+                "knowledge.match_references",
+                json!({ "paper": paper }),
+            )
+            .await;
+        if let Err(CommandError::Cancelled) = list {
+            return Err(CommandError::Cancelled);
+        }
         let entries = match self
             .call::<Vec<ReferenceEntry>>(cx, "knowledge.references", json!({ "paper": paper }))
             .await
@@ -648,31 +771,57 @@ impl Connections {
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             Err(_) => return Ok(Vec::new()),
         };
+        let titled = |w: &Work| !w.title.trim().is_empty();
+        let known: Vec<&Work> = entries
+            .iter()
+            .take(MAX_BIBLIOGRAPHY)
+            .filter(|e| e.resolved)
+            .filter_map(|e| e.work.as_ref())
+            .filter(|w| titled(w))
+            .collect();
+        let mut works = known.len();
+        told.say(1, works, works, &known);
+        let mut each = Vec::new();
+        for e in entries.into_iter().take(MAX_BIBLIOGRAPHY) {
+            each.push(async move {
+                if e.resolved || e.unknown {
+                    return Ok((e.resolved, e.work));
+                }
+                let one = json!({ "paper": paper, "index": e.index, "network": true });
+                match gate
+                    .ask::<Work>(self, cx, "knowledge.resolve_reference", one)
+                    .await
+                {
+                    Ok(w) => Ok((false, Some(w))),
+                    Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+                    Err(_) => Ok((false, e.work)),
+                }
+            });
+        }
+        let mut answers = futures::stream::iter(each).buffered(SIDE_BY_SIDE);
         let mut out = Vec::new();
-        for (n, e) in entries.into_iter().take(MAX_BIBLIOGRAPHY).enumerate() {
-            progress(1, n, out.len());
-            let w = match self
-                .call::<Work>(
-                    cx,
-                    "knowledge.resolve_reference",
-                    json!({ "paper": paper, "index": e.index, "network": true }),
-                )
-                .await
-            {
-                Ok(w) => Some(w),
-                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                Err(_) => e.work,
+        while let Some(w) = answers.next().await {
+            let (matched, w) = w?;
+            let Some(w) = w.filter(|w| titled(w)) else {
+                continue;
             };
-            if let Some(w) = w.filter(|w| !w.title.trim().is_empty()) {
-                out.push(w);
+            if !matched {
+                works += 1;
+                told.say(1, works, works, &[&w]);
             }
+            out.push(w);
         }
         Ok(out)
     }
 
     /// The paper as scholarly sources know it: its DOI, else the work found by its title.
     /// `false` when no source knows it (it is then walked from its bibliography alone).
-    async fn start_work(&self, cx: &Cx, p: &Paper) -> Result<(Work, bool), CommandError> {
+    async fn start_work(
+        &self,
+        cx: &Cx,
+        p: &Paper,
+        gate: &Gate,
+    ) -> Result<(Work, bool), CommandError> {
         // What the library lacks, from the file's first page (design §20.6).
         let page_one = self.page_one(cx, p).await;
         let title = p
@@ -705,8 +854,9 @@ impl Connections {
             return Ok((mine, true));
         }
         if let Some(title) = &title {
-            let found: Vec<Work> = match self
-                .call(
+            let found: Vec<Work> = match gate
+                .ask(
+                    self,
                     cx,
                     "knowledge.scholar_search",
                     json!({ "query": title, "limit": 3 }),

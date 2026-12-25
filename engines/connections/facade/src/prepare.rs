@@ -29,7 +29,7 @@ const FAILURES: usize = 3;
 const TASK: &str = "connections";
 
 /// A context of its own within `cx`: what it may send is marked apart from the others at work.
-fn apart(cx: &Cx) -> Cx {
+pub(crate) fn apart(cx: &Cx) -> Cx {
     let mut own = cx.detached();
     own.cancel = cx.cancel.clone();
     own
@@ -166,6 +166,7 @@ impl Connections {
         };
         let ids = Arc::new(RandomIds);
         let cx = Cx::new(Actor::System, ids.next(), Arc::new(SystemClock), ids);
+        tokio::spawn(Arc::clone(&self).walk_ahead(apart(&cx)));
         let mut ahead = Ahead::default();
         let mut work = JoinSet::new();
         let mut links = Links::new();

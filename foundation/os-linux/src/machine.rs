@@ -25,7 +25,11 @@ fn read_batteries(root: &Path) -> Vec<(String, String)> {
     entries
         .flatten()
         .filter(|e| {
-            std::fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery")
+            let is = |file: &str, what: &str| {
+                std::fs::read_to_string(e.path().join(file)).is_ok_and(|t| t.trim() == what)
+            };
+            // The battery of a mouse or a headset says nothing about the computer.
+            is("type", "Battery") && !is("scope", "Device")
         })
         .filter_map(|e| {
             let status = std::fs::read_to_string(e.path().join("status")).ok()?;
@@ -90,5 +94,8 @@ mod tests {
         std::fs::write(bat.join("status"), "Discharging\n").unwrap_or_else(|e| unreachable!("{e}"));
         std::fs::write(bat.join("capacity"), "30\n").unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(low_on_power(&read_batteries(d.path())), Some(true));
+        // The same battery in a wireless mouse: this computer has none.
+        std::fs::write(bat.join("scope"), "Device\n").unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(low_on_power(&read_batteries(d.path())), None);
     }
 }
