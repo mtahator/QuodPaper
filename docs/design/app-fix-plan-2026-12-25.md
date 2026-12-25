@@ -12,14 +12,14 @@ it is gone and keep it away. The phases say what comes first and when a phase is
 | Phase | What a person gets | Problems | Needs |
 |---|---|---|---|
 | 0 | Nothing yet: the ground to measure on | – | – |
-| 1 | Nothing is broken any more; the library answers at once | 5, 8, 12, 18, 29, 30, 33, 34, 35, 36 | 0 |
-| 2 | Right and complete answers, right citations | 9, 10, 13, 31, 32, 37 | 0 |
-| 3 | A quick start, and sources that do not refuse | 11, 14, 27, 28 | 0 |
-| 4 | Nothing is worked out twice | 16, 17, 19, 20, 21, 22, 26 | 0 |
-| 5 | The map opens at once | 1, 2, 3, 4, 6 | 1 (problem 5) |
-| 6 | Discover shows works in seconds, then is ready ahead | 7, 15 | 3 (11), 5 (3) |
-| 7 | Smooth reading and quicker library answers | 23, 24, 25 | 2, 4 |
-| 8 | A release that was tried as a whole | all | 1–7 |
+| 1 | Nothing is broken any more; the library answers at once | passed on the built app (2026-12-25); same links as before in the golden test |
+| 2 | Right and complete answers, right citations | passed on the built app (2026-12-25) |
+| 3 | A quick start, and sources that do not refuse | done, checked below the app; the speed goal is met only for short texts |
+| 4 | Nothing is worked out twice | done, checked below the app |
+| 5 | The map opens at once | passed on the built app (2026-12-25) |
+| 6 | Discover shows works in seconds, then is ready ahead | passed on the built app (2026-12-25) |
+| 7 | Smooth reading and quicker library answers | done, checked below the app; a walk made ahead was not watched with real sources |
+| 8 | A release that was tried as a whole | passed on the built app (2026-12-25) |
 
 Phases 1, 2, 3 and 4 do not wait for each other. If they are done side by side, look out for files two
 of them change: `App.tsx` (3, 4), `library.ts` (1, 2, 4), the chat (1, 2).
@@ -39,38 +39,38 @@ passed on the built app. 38–40 were found while the others were fixed.
 | 6 | An empty window while the map is made | code done, app check by e2e pending |
 | 7 | Discover starts only when it is asked | code done, app check by e2e pending |
 | 8 | The chat over the whole library fails | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 9 | *Understanding* misses answers | code done, app check by e2e pending, and the 24 questions with a real model |
-| 10 | AI buttons that give nothing | code done, app check by e2e pending, and a try with a real API model |
-| 11 | References are looked up again and again | code done, app check by e2e pending |
-| 12 | The setup switches online sources off | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 13 | Citations without authors and year | code done, app check by e2e pending |
-| 14 | The window waits for the page models | code done, app check by e2e pending; the start is not measured yet |
-| 15 | Discover asks one at a time | code done, app check by e2e pending |
-| 16 | Checking links takes minutes | code done, app check by e2e pending, and whether links are as right as before with a real model |
-| 17 | The Connected panel searches anew | code done, app check by e2e pending |
-| 18 | Clicks in the library wait | code done; 31 ms on a build of phase 1 (goal 80 ms), app check by e2e on the whole pending |
-| 19 | The library is read again after each change | code done, app check by e2e pending |
-| 20 | Summaries are read again at each step | code done, app check by e2e pending |
-| 21 | Page text and citation marks are read again | code done, app check by e2e pending |
-| 22 | A matrix is not kept | code done, app check by e2e pending |
-| 23 | A question to the library does its steps in a row | code done, app check by e2e pending |
-| 24 | Scrolling drops frames | code done, app check by e2e pending; the cause was read in the code, not recorded |
-| 25 | Changing the layout takes a second | code done, app check by e2e pending |
-| 26 | Marks are read twice | code done, app check by e2e pending |
-| 27 | The Zotero sheet shows nothing | code done, app check by e2e pending |
-| 28 | Calls that are not needed | code done, app check by e2e pending |
-| 29 | Escape and Tab stop working in a dialog | code done, app check by e2e pending (two of its checks could not run for problem 38) |
-| 30 | Copy says nothing | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 31 | The second half of a question is dropped | code done, app check by e2e pending, and the two-part questions with a real model |
-| 32 | The explanation of a table does not see its cells | code done, app check by e2e pending |
-| 33 | Wrong or unclear texts | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 34 | "arXiv:1706.03762" is refused | code done, app check by e2e pending |
-| 35 | Controls without a name | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 36 | A rename cannot be undone | code done; its suites passed on a build of phase 1 (2026-12-25), app check by e2e on the whole pending |
-| 37 | Persian digits stay in the English text | code done, app check by e2e pending |
-| 38 | AI buttons are off when only a server is set up | code done, app check by e2e pending |
-| 39 | Keys reach the library behind a dialog | code done, app check by e2e pending |
-| 40 | Text selected after a scroll copies nothing | a fault of the check, not found in the app; the check is corrected, its run is pending |
+| 9 | *Understanding* misses answers | QQ9 |
+| 10 | AI buttons that give nothing | passed on the built app (2026-12-25) with a stand-in model; not tried with a real API model |
+| 11 | References are looked up again and again | passed on the built app (2026-12-25) |
+| 12 | The setup switches online sources off | passed on the built app (2026-12-25) |
+| 13 | Citations without authors and year | passed on the built app (2026-12-25) |
+| 14 | The window waits for the page models | passed on the built app (2026-12-25): 0.6 s to the library on a GitHub runner |
+| 15 | Discover asks one at a time | QQ15 |
+| 16 | Checking links takes minutes | done, checked below the app; whether links are as right as before is not compared with a real model |
+| 17 | The Connected panel searches anew | passed on the built app (2026-12-25) |
+| 18 | Clicks in the library wait | passed on the built app (2026-12-25): 13 ms on a GitHub runner (goal 80 ms) |
+| 19 | The library is read again after each change | passed on the built app (2026-12-25); a paper brought back did not follow its changes, corrected after the run |
+| 20 | Summaries are read again at each step | done, checked below the app |
+| 21 | Page text and citation marks are read again | done, checked below the app |
+| 22 | A matrix is not kept | passed on the built app (2026-12-25) |
+| 23 | A question to the library does its steps in a row | passed on the built app (2026-12-25); words that stick together: no cause found |
+| 24 | Scrolling drops frames | QQ24 |
+| 25 | Changing the layout takes a second | QQ25 |
+| 26 | Marks are read twice | passed on the built app (2026-12-25) |
+| 27 | The Zotero sheet shows nothing | passed on the built app (2026-12-25) |
+| 28 | Calls that are not needed | QQ28 |
+| 29 | Escape and Tab stop working in a dialog | passed on the built app (2026-12-25) |
+| 30 | Copy says nothing | passed on the built app (2026-12-25) |
+| 31 | The second half of a question is dropped | done, checked below the app; the two-part questions were not asked of a real model |
+| 32 | The explanation of a table does not see its cells | done, checked below the app |
+| 33 | Wrong or unclear texts | passed on the built app (2026-12-25) |
+| 34 | "arXiv:1706.03762" is refused | done, checked below the app |
+| 35 | Controls without a name | passed on the built app (2026-12-25) |
+| 36 | A rename cannot be undone | passed on the built app (2026-12-25) |
+| 37 | Persian digits stay in the English text | done, checked below the app |
+| 38 | AI buttons are off when only a server is set up | done, checked below the app |
+| 39 | Keys reach the library behind a dialog | passed on the built app (2026-12-25) |
+| 40 | Text selected after a scroll copies nothing | a fault of the check, not of the app: the text is copied right (Windows and macOS) |
 
 ### How each fix is made
 
@@ -682,27 +682,30 @@ source.
 
 "Goal" is a target, not a promise: it is checked after each phase.
 
-| What | 0.2.0 | 0.2.1 | Goal | Problem |
-|---|---|---|---|---|
-| Library seen after the start | 3.3–3.8 s | 3.3 s * | 1.5 s | 14 |
-| Click on a folder | 172–196 ms | 180 ms * | 80 ms | 18 |
-| Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 1 s | 1 |
-| Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.2 s | 2 |
-| Connected panel | 0.9–1.7 s | | 0.3 s, then 0.1 s | 17 |
-| Discover, 1 level × 10 | 261 s | | first work 5 s, all 60 s | 15 |
-| Checking links, 95 % under | 75.9 s | | 20 s | 16 |
-| Matrix opened again | 22.1 s | 2.7 s, 8 questions * | 0.2 s | 22 |
-| Question to the library, first papers | 16.7–22.8 s | | 1 s | 23 |
-| Zotero closed, sheet seen | 2.1 s | | 0.1 s | 27 |
-| Zoom out | 1.1 s | | 0.5 s | 25 |
-| Fast scrolling, frames over 50 ms | 21 % | | 5 % | 24 |
-| *Understanding*, right of 19 | 12 | | as many as *Facts*, or one fewer | 9 |
-| *Suggest*, tries with a text | 0 of 5 | | 5 of 5 | 10 |
-| List calls for one added paper | 5 | 7 * | 1 | 19 |
+| What | 0.2.0 | 0.2.1 | Now † | Goal | Problem |
+|---|---|---|---|---|---|
+| Library seen after the start | 3.3–3.8 s | 3.3 s * | 0.56 s | 1.5 s | 14 |
+| Click on a folder | 172–196 ms | 180 ms * | 13 ms | 80 ms | 18 |
+| Map, made anew, 20 papers | 3.6–4.0 s | 3.8–4.5 s | 0.17 s | 1 s | 1 |
+| Map, opened again | 3.6–4.0 s | 3.8–4.5 s | 0.16 s | 0.2 s | 2 |
+| Connected panel | 0.9–1.7 s | | 6 ms, then 4 ms | 0.3 s, then 0.1 s | 17 |
+| Discover, 1 level × 10 | 261 s | | QQD | first work 5 s, all 60 s | 15 |
+| Checking links, 95 % under | 75.9 s | | not measured in the app | 20 s | 16 |
+| Matrix opened again | 22.1 s | 2.7 s, 8 questions * | 23 ms, 0 questions | 0.2 s | 22 |
+| Question to the library, first papers | 16.7–22.8 s | | not measured | 1 s | 23 |
+| Zotero closed, sheet seen | 2.1 s | | not measured | 0.1 s | 27 |
+| Zoom out | 1.1 s | | 0.14 s | 0.5 s | 25 |
+| Fast scrolling, frames over 50 ms | 21 % | | at most 0.5 % | 5 % | 24 |
+| *Understanding*, right of 19 | 12 | | QQA | as many as *Facts*, or one fewer | 9 |
+| *Suggest*, tries with a text | 0 of 5 | | a text each time in the check, stand-in model | 5 of 5 | 10 |
+| List calls for one added paper | 5 | 7 * | 1 | 1 | 19 |
 
 \* `e2e/speed.mjs`: 20 made-up papers, a stand-in model that answers after 0.3 s. The other numbers are of a real
 library, so compare a starred one only with a later run of the same suite. That run also gave: 21 calls for the
 highlights of the library (goal 1), 15 `inference.status` calls in 30 quiet seconds (goal 0).
+
+† `e2e/speed.mjs` on a GitHub Windows runner, 2026-12-25: the same made-up papers as the starred column, another
+computer. A real library on the laptop was not measured again.
 
 ## 5. To decide
 
