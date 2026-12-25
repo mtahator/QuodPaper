@@ -267,6 +267,15 @@
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
+          "context": {
+            "description": "How many tokens it reads, when its server says so.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "error": {
             "description": "Why it did not answer.",
             "type": [

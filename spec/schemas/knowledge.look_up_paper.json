@@ -1,0 +1,55 @@
+{
+  "command": "knowledge.look_up_paper",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.passages`.",
+    "properties": {
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "PaperRequest",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `knowledge.look_up_paper`.",
+    "properties": {
+      "asked": {
+        "description": "Sources were asked: not when they may not be, the paper is kept offline, has no DOI or\narXiv id, or was looked up before.",
+        "type": "boolean"
+      },
+      "found": {
+        "description": "They knew the paper, and its details are kept with it.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "asked",
+      "found"
+    ],
+    "title": "LookedUp",
+    "type": "object"
+  },
+  "permission": {
+    "data": [
+      "public_paper"
+    ],
+    "destination": "external",
+    "operation": "external_api"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Look the details of a paper up by its DOI, once, and keep them with it"
+}

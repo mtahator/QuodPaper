@@ -218,6 +218,17 @@ pub struct AnnotationSet {
     pub can_redo: bool,
     /// There are changes not yet saved into the PDF.
     pub unsaved: bool,
+    /// Counts the changes of the paper's annotations since the engine started. An event
+    /// `document.annotations_changed` with the same number or a lower one is already in this set.
+    #[serde(default)]
+    pub revision: u64,
+}
+
+/// Input of `document.annotations_of_papers`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PapersFiles {
+    /// The papers, each with its current file.
+    pub papers: Vec<PaperFile>,
 }
 
 /// Input of `document.annotations_goto`: make a step of the paper's history its state.
@@ -349,6 +360,7 @@ pub mod annotation_errors {
 
 /// Hub events.
 pub mod annotation_events {
-    /// The annotations of a paper changed: `{ paper }`.
+    /// The annotations of a paper changed: `{ paper, changes, revision }`
+    /// (`AnnotationSet::revision` after the change).
     pub const CHANGED: &str = "document.annotations_changed";
 }

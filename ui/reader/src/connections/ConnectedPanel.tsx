@@ -5,7 +5,8 @@
 
 import type { MessageKey } from "@quodpaper/kit";
 import { Button, Icon, showToast, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import type { NearPage } from "@quodpaper/bindings";
+import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
@@ -17,9 +18,14 @@ import { failureOf, needsModel } from "../shell/engine-call";
 
 export function ConnectedPanel(props: { paper: { id: string; title?: string | null; original_name?: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
-  const [edges] = createResource(() => [props.paper.id, version()] as const, ([id]) => related(id).catch(() => [] as Edge[]));
-  const [uses] = createResource(() => [props.paper.id, version()] as const, ([id]) => methods(id).catch(() => [] as MethodUse[]));
-  const [near] = createResource(() => [props.paper.id, version()] as const, ([id]) => nearPages(id).catch(() => []));
+  // By the id alone: the paper itself is renewed with every change of it, and asks nothing anew.
+  const id = createMemo(() => props.paper.id);
+  const asked = createMemo(() => [id(), version()] as const);
+  const [edges] = createResource(asked, ([p]) => related(p).catch(() => [] as Edge[]));
+  const [uses] = createResource(asked, ([p]) => methods(p).catch(() => [] as MethodUse[]));
+  const [found] = createResource(asked, ([p]) => nearPages(p).catch(() => []));
+  // The packs come when they come: nothing else in the panel waits for them.
+  const near = (): NearPage[] => (found.state === "ready" ? found() : []);
   const [busy, setBusy] = createSignal(false);
   const [map, setMap] = createSignal(false);
 
@@ -64,7 +70,7 @@ export function ConnectedPanel(props: { paper: { id: string; title?: string | nu
         </ul>
         <MethodCardView paper={props.paper.id} />
       </Show>
-      <Show when={near()?.length}>
+      <Show when={near().length}>
         <h4 class="connected-head">{t("connections.near")}</h4>
         <ul class="connected-list">
           <For each={near()}>

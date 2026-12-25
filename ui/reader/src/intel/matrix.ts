@@ -23,7 +23,47 @@ export const PRESETS: { id: string; kinds: MatrixKind[] }[] = [
   { id: "pico", kinds: ["population", "intervention", "comparison", "outcome"] },
 ];
 
-export const cellKey = (paper: string, column: number): string => `${paper}:${column}`;
+/** A column by what it asks: columns may come, go and move, their cells stay theirs. */
+export const columnKey = (c: Column): string => (c.kind === "custom" ? `custom:${(c.question ?? "").trim()}` : c.kind);
+
+export const cellKey = (paper: string, column: Column): string => `${paper}:${columnKey(column)}`;
+
+/** One cell to fill. */
+export interface Todo {
+  paper: string;
+  column: Column;
+}
+
+/** The cells that are not there yet, row by row. */
+export function missing(papers: string[], columns: Column[], cells: ReadonlyMap<string, Cell>): Todo[] {
+  return papers.flatMap((paper) => columns.filter((c) => !cells.has(cellKey(paper, c))).map((column) => ({ paper, column })));
+}
+
+/** How a cell went: `stop` when no other can go better (no model, the person stopped). */
+export type Went = "done" | "failed" | "stop";
+
+/** So many failures in a row, and the model is not there at all. */
+const IN_A_ROW = 4;
+
+/** Fill cells, `atOnce` at the same time. One that fails does not hold back the rest. Says whether
+ *  all were tried. */
+export async function fillAll(todo: Todo[], atOnce: number, fill: (t: Todo) => Promise<Went>): Promise<boolean> {
+  let next = 0;
+  let failures = 0;
+  let stopped = false;
+  const worker = async (): Promise<void> => {
+    while (!stopped) {
+      const t = todo[next];
+      if (!t) return;
+      next += 1;
+      const went = await fill(t);
+      failures = went === "failed" ? failures + 1 : 0;
+      if (went === "stop" || failures >= IN_A_ROW) stopped = true;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, atOnce) }, worker));
+  return !stopped;
+}
 
 /** A cell as text in an export: the value and where it stands, or "Not stated". */
 export function cellText(c: Cell | undefined, notStated: string, page: (n: number) => string): string {
@@ -35,15 +75,15 @@ export function cellText(c: Cell | undefined, notStated: string, page: (n: numbe
 /** The matrix as a table: a header row, then one row per paper. */
 export function matrixTable(
   papers: { id: string; title: string }[],
-  names: string[],
+  columns: { column: Column; name: string }[],
   cells: ReadonlyMap<string, Cell>,
   words: { paper: string; notStated: string; page: (n: number) => string },
 ): ExportTable {
   return {
     header_rows: 1,
     rows: [
-      [{ text: words.paper }, ...names.map((n) => ({ text: n }))],
-      ...papers.map((p) => [{ text: p.title }, ...names.map((_, c) => ({ text: cellText(cells.get(cellKey(p.id, c)), words.notStated, words.page) }))]),
+      [{ text: words.paper }, ...columns.map((c) => ({ text: c.name }))],
+      ...papers.map((p) => [{ text: p.title }, ...columns.map((c) => ({ text: cellText(cells.get(cellKey(p.id, c.column)), words.notStated, words.page) }))]),
     ],
   };
 }

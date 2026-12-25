@@ -2,10 +2,14 @@
 //! (E3), cards (E4), the registry (E5), packs (E6), sources (E7), edges (E8) and explanations
 //! (E9), over the engine's tables and the pack shelf.
 
+mod ahead;
 mod discover;
+mod gate;
 mod gather;
+mod kept;
 mod link;
 mod model;
+mod near;
 mod prepare;
 mod sources;
 
@@ -54,6 +58,16 @@ pub struct Connections {
     /// The bus, and the language models on it.
     model: Model,
     registry: Mutex<Option<Arc<Registry>>>,
+    /// The maps made last.
+    maps: Arc<Mutex<kept::KeptMaps>>,
+    /// Maps are made by one task at a time.
+    mapping: tokio::sync::Mutex<()>,
+    maps_made: std::sync::atomic::AtomicUsize,
+    /// Packs are searched by one task at a time.
+    nearing: tokio::sync::Mutex<()>,
+    packs_searched: std::sync::atomic::AtomicUsize,
+    /// Changes are counted one at a time.
+    counting: Mutex<()>,
     /// The links are made, or one of them changed, by one task at a time.
     work: tokio::sync::Mutex<()>,
     /// Links are explained ahead by one task at a time.
@@ -62,6 +76,8 @@ pub struct Connections {
     profiling: Mutex<BTreeMap<PaperId, Arc<tokio::sync::Mutex<()>>>>,
     /// What this computer does itself while many papers are profiled.
     pub(crate) turns: Turns,
+    /// Who walks from which paper (Discover).
+    pub(crate) walks: ahead::Walks,
 }
 
 /// Turns of the work done on this computer (design §21).
@@ -81,6 +97,15 @@ impl Default for Turns {
             reading: tokio::sync::Semaphore::new(2),
             vectors: tokio::sync::Semaphore::new(1),
         }
+    }
+}
+
+impl Turns {
+    /// No paper is being profiled here.
+    pub(crate) fn idle(&self) -> bool {
+        self.here.available_permits() == 1
+            && self.reading.available_permits() == 2
+            && self.vectors.available_permits() == 1
     }
 }
 
@@ -124,11 +149,23 @@ impl Connections {
             packs,
             model: Model::default(),
             registry: Mutex::new(None),
+            maps: Arc::default(),
+            mapping: tokio::sync::Mutex::new(()),
+            maps_made: std::sync::atomic::AtomicUsize::new(0),
+            nearing: tokio::sync::Mutex::new(()),
+            packs_searched: std::sync::atomic::AtomicUsize::new(0),
+            counting: Mutex::new(()),
             work: tokio::sync::Mutex::new(()),
             explaining: tokio::sync::Mutex::new(()),
             profiling: Mutex::default(),
             turns: Turns::default(),
+            walks: ahead::Walks::default(),
         })
+    }
+
+    /// Ask `machine` whether it is low on power.
+    pub fn use_machine(&self, machine: Arc<dyn ep_os::Machine>) {
+        *self.walks.machine.lock() = Some(machine);
     }
 
     /// The turn of this paper: whoever profiles it keeps others from doing so.

@@ -14,6 +14,7 @@ use ep_connections_contract::pack::{
     PACK_FILES, PACK_FORMAT, PackFormula, PackLink, PackManifest, PackPage, PackParagraph,
 };
 use half::f16;
+use half::slice::HalfFloatSliceExt as _;
 use sha2::{Digest, Sha256};
 
 /// Why a pack could not be written or opened.
@@ -261,32 +262,55 @@ impl Pack {
     /// first, as (paragraph index, score). A query of the wrong length finds nothing.
     #[must_use]
     pub fn nearest(&self, query: &[f32], k: usize) -> Vec<(usize, f32)> {
-        if query.len() != self.dims || k == 0 {
-            return Vec::new();
-        }
-        let norm = query.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if norm == 0.0 {
-            return Vec::new();
-        }
-        let mut scored: Vec<(usize, f32)> = self
-            .vectors
-            .chunks_exact(self.dims)
-            .enumerate()
-            .map(|(i, v)| {
-                (
-                    i,
-                    v.iter()
-                        .zip(query)
-                        .map(|(a, b)| a.to_f32() * b)
-                        .sum::<f32>()
-                        / norm,
-                )
-            })
-            .collect();
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        scored.truncate(k);
-        scored
+        self.nearest_all(&[query], k).pop().unwrap_or_default()
     }
+
+    /// [`Self::nearest`] for several queries at once, in their order: the vectors, which are
+    /// far more than fit in the processor's cache, are read once for all of them.
+    #[must_use]
+    pub fn nearest_all(&self, queries: &[&[f32]], k: usize) -> Vec<Vec<(usize, f32)>> {
+        let mut best: Vec<Vec<(usize, f32)>> = vec![Vec::new(); queries.len()];
+        let asked: Vec<(usize, f32)> = queries
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| q.len() == self.dims && k > 0)
+            .map(|(at, q)| (at, q.iter().map(|x| x * x).sum::<f32>().sqrt()))
+            .filter(|(_, norm)| *norm != 0.0)
+            .collect();
+        if asked.is_empty() {
+            return best;
+        }
+        // The queries side by side: all of them take a step together, each in its own order.
+        let steps: Vec<f32> = (0..self.dims)
+            .flat_map(|d| asked.iter().map(move |(at, _)| queries[*at][d]))
+            .collect();
+        let mut row = vec![0.0_f32; self.dims];
+        let mut sums = vec![0.0_f32; asked.len()];
+        for (i, v) in self.vectors.chunks_exact(self.dims).enumerate() {
+            v.convert_to_f32_slice(&mut row);
+            sums.fill(-0.0); // where a sum of floats starts
+            for (a, step) in row.iter().zip(steps.chunks_exact(asked.len())) {
+                for (sum, b) in sums.iter_mut().zip(step) {
+                    *sum += a * b;
+                }
+            }
+            for ((at, norm), sum) in asked.iter().zip(&sums) {
+                keep_best(&mut best[*at], (i, sum / norm), k);
+            }
+        }
+        best
+    }
+}
+
+/// Put `new` in its place among the `k` best, which are in order; of equal ones the first stays
+/// first.
+fn keep_best(best: &mut Vec<(usize, f32)>, new: (usize, f32), k: usize) {
+    if best.len() == k && best.last().is_some_and(|l| new.1.total_cmp(&l.1).is_le()) {
+        return;
+    }
+    let at = best.partition_point(|b| b.1.total_cmp(&new.1).is_ge());
+    best.insert(at, new);
+    best.truncate(k);
 }
 
 pub mod shelf;

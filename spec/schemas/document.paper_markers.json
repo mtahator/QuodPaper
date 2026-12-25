@@ -1,0 +1,271 @@
+{
+  "command": "document.paper_markers",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input naming a file.",
+    "properties": {
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The file."
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "title": "FileOnly",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "CitationMarker": {
+        "description": "An in-text citation marker (\"[12]\", \"[3–5, 9]\", \"(Smith et al., 2020)\").",
+        "properties": {
+          "confidence": {
+            "default": 1.0,
+            "description": "1 when the code is sure; lower when a link had to be guessed (a surname shared by entries).",
+            "format": "float",
+            "type": "number"
+          },
+          "entries": {
+            "description": "Indexes into the reference list (0-based), in order.",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "quads": {
+            "description": "Where it is.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LinkReview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the language model changed, added or doubted this link."
+          },
+          "style": {
+            "$ref": "#/$defs/MarkerStyle",
+            "default": "bracket",
+            "description": "How it is printed."
+          },
+          "text": {
+            "description": "The text as printed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "quads",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "LinkReview": {
+        "description": "What the language model said about a link (A6), kept with the link it changed.",
+        "properties": {
+          "id": {
+            "description": "The override's id (for `document.clear_link_override`).",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "description": "The model that said it.",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/$defs/OverrideKind",
+            "description": "`changed`, `added` or `unsure`."
+          },
+          "why": {
+            "default": "",
+            "description": "Why, in a few words, as the model said it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "MarkerStyle": {
+        "description": "How a citation is printed.",
+        "oneOf": [
+          {
+            "const": "bracket",
+            "description": "\"[12]\", \"[3–5, 9]\", \"Ref. 12\".",
+            "type": "string"
+          },
+          {
+            "const": "superscript",
+            "description": "Raised small numbers: \"emissions¹²\".",
+            "type": "string"
+          },
+          {
+            "const": "author_year",
+            "description": "\"(Smith et al., 2020a, b; Lee, 2019)\".",
+            "type": "string"
+          },
+          {
+            "const": "narrative",
+            "description": "\"Smith et al. (2020)\".",
+            "type": "string"
+          },
+          {
+            "const": "link",
+            "description": "Found from the PDF's own link into the reference list.",
+            "type": "string"
+          }
+        ]
+      },
+      "OverrideKind": {
+        "description": "What an override does.",
+        "oneOf": [
+          {
+            "const": "changed",
+            "description": "The link now points elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "added",
+            "description": "A link the code had missed.",
+            "type": "string"
+          },
+          {
+            "const": "unsure",
+            "description": "The link is kept, but the model doubts it.",
+            "type": "string"
+          }
+        ]
+      },
+      "PageCitations": {
+        "description": "The citation markers of one page (`document.paper_markers`).",
+        "properties": {
+          "markers": {
+            "description": "Its markers, as `document.citation_markers` gives them.",
+            "items": {
+              "$ref": "#/$defs/CitationMarker"
+            },
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "markers"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/PageCitations"
+    },
+    "title": "Array_of_PageCitations",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Citation markers of every page at once, linked to the reference list"
+}

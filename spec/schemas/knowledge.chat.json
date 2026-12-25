@@ -481,7 +481,7 @@
           },
           {
             "const": "partly",
-            "description": "Some of it was taken out (a number not in the cited passages).",
+            "description": "Some of it was taken out (a number not in the cited passages), or a part of the question\nis not in the papers or could not be asked (the answer says which).",
             "type": "string"
           },
           {

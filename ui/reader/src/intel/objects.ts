@@ -2,7 +2,7 @@
 // popover, the right-click menu and the Explain card).
 
 import type { BlobRef, DocObject } from "@quodpaper/bindings";
-import { copyPictureLater, showToast, t } from "@quodpaper/kit";
+import { copyPictureLater, t } from "@quodpaper/kit";
 
 import type { ThingKind } from "../assistant/explain";
 import { bus, renderUrl } from "../host";

@@ -1,0 +1,82 @@
+{
+  "command": "knowledge.passage_vectors",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.passages`.",
+    "properties": {
+      "paper": {
+        "$ref": "#/$defs/PaperId",
+        "description": "The paper."
+      }
+    },
+    "required": [
+      "paper"
+    ],
+    "title": "PaperRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "TextVector": {
+        "description": "A text and its vector.",
+        "properties": {
+          "text": {
+            "description": "Exactly what was embedded: a passage with the caption and header of its table before it.",
+            "type": "string"
+          },
+          "vector": {
+            "description": "Its vector, unit length.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "text",
+          "vector"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "The vectors a paper's passages have, for another engine that needs the same texts embedded\n(`knowledge.passage_vectors`).",
+    "properties": {
+      "model": {
+        "description": "The embedding model that made them; `None` when there are none.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "vectors": {
+        "description": "The texts and their vectors, in no order.",
+        "items": {
+          "$ref": "#/$defs/TextVector"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "vectors"
+    ],
+    "title": "PassageVectors",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The vectors a paper's passages have, and their model; none is made"
+}

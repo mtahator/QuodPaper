@@ -1,0 +1,280 @@
+{
+  "command": "knowledge.matrix_kept",
+  "input": {
+    "$defs": {
+      "MatrixColumn": {
+        "description": "A column of the matrix.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/MatrixKind",
+            "description": "What it asks."
+          },
+          "question": {
+            "description": "The question of a custom column.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "MatrixKind": {
+        "description": "What a column asks.",
+        "oneOf": [
+          {
+            "const": "datasets",
+            "description": "Datasets used.",
+            "type": "string"
+          },
+          {
+            "const": "metrics",
+            "description": "Metrics reported.",
+            "type": "string"
+          },
+          {
+            "const": "baselines",
+            "description": "Baselines compared with.",
+            "type": "string"
+          },
+          {
+            "const": "hyperparameters",
+            "description": "Hyperparameters.",
+            "type": "string"
+          },
+          {
+            "const": "population",
+            "description": "PICO: the population.",
+            "type": "string"
+          },
+          {
+            "const": "intervention",
+            "description": "PICO: the intervention.",
+            "type": "string"
+          },
+          {
+            "const": "comparison",
+            "description": "PICO: the comparison.",
+            "type": "string"
+          },
+          {
+            "const": "outcome",
+            "description": "PICO: the outcomes.",
+            "type": "string"
+          },
+          {
+            "const": "custom",
+            "description": "The person's own question (`question`).",
+            "type": "string"
+          }
+        ]
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.matrix_kept`.",
+    "properties": {
+      "columns": {
+        "description": "The columns.",
+        "items": {
+          "$ref": "#/$defs/MatrixColumn"
+        },
+        "type": "array"
+      },
+      "papers": {
+        "description": "The rows.",
+        "items": {
+          "$ref": "#/$defs/PaperId"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "papers",
+      "columns"
+    ],
+    "title": "MatrixKeptRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "CellStatus": {
+        "description": "Whether the paper says it.",
+        "oneOf": [
+          {
+            "const": "stated",
+            "description": "Said in the paper; `value` and `quote` are filled.",
+            "type": "string"
+          },
+          {
+            "const": "not_stated",
+            "description": "Not found in the paper (or the answer's quote did not stand in it).",
+            "type": "string"
+          }
+        ]
+      },
+      "KeptCell": {
+        "description": "A cell that is there already.",
+        "properties": {
+          "cell": {
+            "$ref": "#/$defs/MatrixCell",
+            "description": "The cell."
+          },
+          "column": {
+            "description": "Its column, as a place in the columns asked about.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "column",
+          "cell"
+        ],
+        "type": "object"
+      },
+      "MatrixCell": {
+        "description": "Output of `knowledge.matrix_cell`.",
+        "properties": {
+          "model": {
+            "default": "",
+            "description": "The model that answered (empty when no passage was found).",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page of the quote.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "paper": {
+            "$ref": "#/$defs/PaperId",
+            "description": "The paper."
+          },
+          "quads": {
+            "default": [],
+            "description": "Where the passage holding the quote is.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "The words of the paper it rests on, exactly as printed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/$defs/CellStatus",
+            "description": "Stated or not."
+          },
+          "value": {
+            "description": "The answer, short.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paper",
+          "status"
+        ],
+        "type": "object"
+      },
+      "PagePoint": {
+        "description": "A point on a page.",
+        "properties": {
+          "x": {
+            "description": "Distance from the left edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "description": "Distance from the top edge.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PageQuad": {
+        "description": "Four corners of text that may be rotated or skewed (upper-left, upper-right, lower-left,\nlower-right — the order PDF `/QuadPoints` use in practice).",
+        "properties": {
+          "p": {
+            "description": "Corners.",
+            "items": {
+              "$ref": "#/$defs/PagePoint"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "page": {
+            "description": "1-based page number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "p"
+        ],
+        "type": "object"
+      },
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `knowledge.matrix_kept`.",
+    "properties": {
+      "at_once": {
+        "description": "How many of the others are worth asking for at the same time: one when a model on this\ncomputer answers, a few when a server does.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "cells": {
+        "description": "The cells that are there, row by row.",
+        "items": {
+          "$ref": "#/$defs/KeptCell"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "cells",
+      "at_once"
+    ],
+    "title": "MatrixKept",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The cells of a matrix that are there already; none is made"
+}

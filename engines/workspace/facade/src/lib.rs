@@ -17,7 +17,7 @@ use ep_events::{Event, EventLog};
 use ep_os::AppDirs;
 use ep_store::rusqlite::{self, OptionalExtension, params};
 use ep_store::{Migration, Store};
-use ep_types::{BlobRef, Hash, MediaType, PaperId, ProjectId};
+use ep_types::{BlobRef, CollectionId, Hash, MediaType, PaperId, ProjectId};
 use ep_workspace_contract::{
     Added, Classification, CreateProject, FileKind, FilePath, GetPaper, OpenProject, Paper,
     PaperIds, ProjectInfo, ProjectKind, SetPaperFile, SetPaperMetadata, commands as cmd, errors,
@@ -57,18 +57,32 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// Titles saved before broken signs were repaired on the way in.
-    fn repair_titles(&self) -> Result<(), CommandError> {
+    /// Titles and authors saved before broken signs were repaired on the way in. What a person typed
+    /// stays as it is.
+    fn repair_details(&self) -> Result<(), CommandError> {
         self.db
             .write(|t| {
-                let broken: Vec<(String, String)> = t
-                    .prepare("SELECT id, title FROM paper WHERE title IS NOT NULL")?
-                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                let kept: Vec<(String, Option<String>, Option<String>)> = t
+                    .prepare(
+                        "SELECT id, title, authors FROM paper WHERE coalesce(metadata_source, '') <> 'user'",
+                    )?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                     .collect::<Result<_, _>>()?;
-                for (id, title) in broken {
-                    let right = ep_text::repaired(&title);
-                    if right != title {
-                        t.execute("UPDATE paper SET title = ?2 WHERE id = ?1", [id, right])?;
+                for (id, title, authors) in kept {
+                    if let Some(title) = title {
+                        let right = ep_text::repaired(&title);
+                        if right != title {
+                            t.execute("UPDATE paper SET title = ?2 WHERE id = ?1", [&id, &right])?;
+                        }
+                    }
+                    let names: Vec<String> = authors
+                        .and_then(|a| serde_json::from_str(&a).ok())
+                        .unwrap_or_default();
+                    let right: Vec<String> = names.iter().map(|n| ep_text::repaired(n)).collect();
+                    if right != names
+                        && let Ok(right) = serde_json::to_string(&right)
+                    {
+                        t.execute("UPDATE paper SET authors = ?2 WHERE id = ?1", [&id, &right])?;
                     }
                 }
                 Ok(())
@@ -214,10 +228,15 @@ fn row_to_paper(r: &rusqlite::Row<'_>) -> rusqlite::Result<Paper> {
         title: r.get("title")?,
         authors: serde_json::from_str(&authors).unwrap_or_default(),
         doi: r.get("doi")?,
+        year: r
+            .get::<_, Option<i64>>("year")?
+            .and_then(|y| u32::try_from(y).ok()),
+        venue: r.get("venue")?,
         pages: r
             .get::<_, Option<i64>>("pages")?
             .and_then(|p| u32::try_from(p).ok()),
         metadata_source: r.get("metadata_source")?,
+        looked_up_ms: r.get("looked_up_ms")?,
         tags: r
             .get::<_, Option<String>>("tags")?
             .map(|t| t.split('\u{1f}').map(str::to_string).collect())
@@ -449,8 +468,8 @@ impl Workspace {
                 if let Err(e) = opened.purge_removed() {
                     tracing::warn!(error = %e, "removed papers could not be deleted");
                 }
-                if let Err(e) = opened.repair_titles() {
-                    tracing::warn!(error = %e, "titles could not be repaired");
+                if let Err(e) = opened.repair_details() {
+                    tracing::warn!(error = %e, "titles and authors could not be repaired");
                 }
             });
         }
@@ -461,15 +480,17 @@ impl Workspace {
             events::OPENED,
             json!({ "id": info.id, "format": info.format }),
         );
+        let log = opened.events.clone();
+        // Open before it is told: whoever hears of it asks at once.
+        *self.open.write() = Some(opened);
         if let Some(bus) = self.bus.read().upgrade() {
-            bus.set_provenance_log(opened.events.clone());
+            bus.set_provenance_log(log);
             bus.events().publish(
                 events::OPENED,
                 serde_json::to_value(&info).unwrap_or_default(),
                 cx.clock.now_ms(),
             );
         }
-        *self.open.write() = Some(opened);
         Ok(info)
     }
 
@@ -478,6 +499,17 @@ impl Workspace {
             bus.events().publish(
                 kind,
                 serde_json::to_value(paper).unwrap_or_default(),
+                cx.clock.now_ms(),
+            );
+        }
+    }
+
+    /// Folders changed, or what is in them.
+    fn say_folders(&self, cx: &Cx, collections: &[CollectionId], papers: &[PaperId]) {
+        if let Some(bus) = self.bus.read().upgrade() {
+            bus.events().publish(
+                events::FOLDERS_CHANGED,
+                json!({ "collections": collections, "papers": papers }),
                 cx.clock.now_ms(),
             );
         }
@@ -697,6 +729,18 @@ impl Workspace {
             "The AI outlines kept with papers",
             Permission::read(),
             get_outlines
+        );
+        reg!(
+            cmd::SAVE_MATRIX,
+            "Keep a paper's cells of the matrix with it",
+            Permission::create(),
+            save_matrix
+        );
+        reg!(
+            cmd::GET_MATRICES,
+            "The cells of the matrix kept with papers",
+            Permission::read(),
+            get_matrices
         );
         reg!(
             cmd::SAVE_MEANINGS,
@@ -1009,6 +1053,8 @@ impl Workspace {
         for p in papers {
             self.publish(cx, events::PAPER_ADDED, p);
         }
+        // They are in the folders they were in.
+        self.say_folders(cx, &[], &ids);
     }
 
     async fn set_paper_metadata(
@@ -1017,22 +1063,43 @@ impl Workspace {
         i: SetPaperMetadata,
     ) -> Result<Paper, CommandError> {
         let o = self.require()?;
-        let authors = i
-            .authors
-            .as_ref()
-            .map(|a| {
-                let names: Vec<String> = a.iter().map(|n| ep_text::repaired(n)).collect();
-                serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
-            });
-        let title = i.title.as_deref().map(ep_text::repaired);
+        // What a person types is meant so.
+        let typed = i.source == "user";
+        let right = |s: &str| {
+            if typed {
+                s.to_string()
+            } else {
+                ep_text::repaired(s)
+            }
+        };
+        let authors = i.authors.as_ref().map(|a| {
+            let names: Vec<String> = a.iter().map(|n| right(n)).collect();
+            serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
+        });
+        let title = i.title.as_deref().map(right);
         let source = Some(&i.source).filter(|s| !s.is_empty());
         let doi = i.doi.as_ref().map(|d| d.trim().to_lowercase());
+        let venue = i.venue.as_deref().map(right);
+        let venue = venue.filter(|v| !v.trim().is_empty());
+        let looked_up = i.looked_up.then(|| cx.clock.now_ms());
         let changed = o
             .db
             .write(|t| {
                 t.execute(
-                    "UPDATE paper SET title = nullif(coalesce(?2, title), ''), authors = coalesce(?3, authors), doi = coalesce(?4, doi), pages = coalesce(?5, pages), metadata_source = ?6 WHERE id = ?1",
-                    params![i.id.to_string(), title, authors, doi, i.pages, source],
+                    // `given.kept`: what is there was typed, or came from Zotero; a source fills
+                    // in what is missing.
+                    "WITH given AS (SELECT ?9 IS NOT NULL AND coalesce(metadata_source, '') IN ('user', 'zotero') AS kept FROM paper WHERE id = ?1)
+                     UPDATE paper SET
+                        title = CASE WHEN given.kept AND title IS NOT NULL THEN title ELSE nullif(coalesce(?2, title), '') END,
+                        authors = CASE WHEN given.kept AND authors <> '[]' THEN authors ELSE coalesce(?3, authors) END,
+                        doi = CASE WHEN given.kept AND doi IS NOT NULL THEN doi ELSE coalesce(?4, doi) END,
+                        pages = coalesce(?5, pages),
+                        year = CASE WHEN given.kept AND year IS NOT NULL THEN year ELSE coalesce(?7, year) END,
+                        venue = CASE WHEN given.kept AND venue IS NOT NULL THEN venue ELSE coalesce(?8, venue) END,
+                        metadata_source = CASE WHEN given.kept THEN metadata_source ELSE ?6 END,
+                        looked_up_ms = CASE WHEN ?9 IS NOT NULL THEN ?9 WHEN ?4 IS NOT NULL AND ?4 IS NOT doi THEN NULL ELSE looked_up_ms END
+                     FROM given WHERE id = ?1",
+                    params![i.id.to_string(), title, authors, doi, i.pages, source, i.year, venue, looked_up],
                 )
             })
             .map_err(sql_err)?;
@@ -1190,8 +1257,11 @@ fn store_file(
         title: None,
         authors: vec![],
         doi: None,
+        year: None,
+        venue: None,
         pages: None,
         metadata_source: None,
+        looked_up_ms: None,
         tags: vec![],
         external: vec![],
         air_gapped: false,

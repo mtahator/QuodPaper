@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.23.0";
+pub const VERSION: &str = "0.25.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -47,6 +47,8 @@ pub mod commands {
     pub const FIND: &str = "knowledge.find";
     /// One cell of the cross-paper matrix, from its paper, with a located quote (plan C9).
     pub const MATRIX_CELL: &str = "knowledge.matrix_cell";
+    /// The cells of a matrix that are there; none is made.
+    pub const MATRIX_KEPT: &str = "knowledge.matrix_kept";
     /// The AI outline of a paper: bullets per key section, each with a located quote.
     pub const OUTLINE: &str = "knowledge.outline";
     /// The AI outline kept with a paper, if there is one; nothing is made.
@@ -59,6 +61,8 @@ pub mod commands {
     pub const INDEX_STATUS: &str = "knowledge.index_status";
     /// The passages of a paper.
     pub const PASSAGES: &str = "knowledge.passages";
+    /// The vectors a paper's passages have; none is made.
+    pub const PASSAGE_VECTORS: &str = "knowledge.passage_vectors";
     /// Hybrid search over passages.
     pub const SEARCH: &str = "knowledge.search";
     /// A quote's exact place on the page.
@@ -97,6 +101,8 @@ pub mod commands {
     pub const WORK_REFERENCES: &str = "knowledge.work_references";
     /// Look a work up by its DOI.
     pub const FIND_WORK: &str = "knowledge.find_work";
+    /// Look the details of a paper up, once, and keep them with it.
+    pub const LOOK_UP_PAPER: &str = "knowledge.look_up_paper";
     /// Add the open-access copy of a work to the library.
     pub const FETCH_FULLTEXT: &str = "knowledge.fetch_fulltext";
     /// What was asked of the network.
@@ -130,6 +136,8 @@ pub mod events {
     pub const CHATTING: &str = "knowledge.chatting";
     /// A request to the network: `NetworkEntry`.
     pub const NETWORK: &str = "knowledge.network";
+    /// Asking scholarly sources was allowed or stopped: `NetworkSetting`.
+    pub const NETWORK_CHANGED: &str = "knowledge.network_changed";
 }
 
 /// Error kinds besides those of the engines used.
@@ -150,6 +158,8 @@ pub mod errors {
     pub const UNKNOWN_WORK: &str = "unknown_work";
     /// A scholarly source failed after retries.
     pub const SOURCE_FAILED: &str = "source_failed";
+    /// A scholarly source asks to be left alone for a while; what was asked may be had later.
+    pub const SOURCES_WAIT: &str = "sources_wait";
     /// No judge of that name.
     pub const UNKNOWN_JUDGE: &str = "unknown_judge";
 }

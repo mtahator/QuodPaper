@@ -12,6 +12,7 @@ mod passages;
 mod provenance;
 mod reading;
 mod references;
+mod settle;
 mod tables;
 mod terms;
 
@@ -25,10 +26,11 @@ pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
     AiOutline, AtWork, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
     DigestRequest, DigestStatus, FetchFulltext, FindRequest, FindWork, IndexRequest, JudgeRequest,
-    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MeaningsRequest,
-    NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest, Papers,
-    PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch, ScopeRequest,
-    SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest, commands as cmd, events,
+    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MatrixKeptRequest,
+    MeaningsRequest, NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest,
+    Papers, PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch,
+    ScopeRequest, SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest,
+    commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
 use parking_lot::{Mutex, RwLock};
@@ -70,6 +72,8 @@ pub struct Knowledge {
     embed_seen: Mutex<Option<(i64, Option<String>)>>,
     /// AI outlines made since the app started, by paper file.
     outlines: Mutex<HashMap<String, AiOutline>>,
+    /// One cell of the matrix is added to those kept at a time.
+    keeping_cells: tokio::sync::Mutex<()>,
     /// Scholarly sources: the client, the person's choice, the log.
     net: Mutex<references::Net>,
     /// Itself, for callbacks that must not keep it alive.
@@ -760,6 +764,12 @@ impl Knowledge {
             }
         );
         reg!(
+            cmd::MATRIX_KEPT,
+            "The cells of a matrix that are there already; none is made",
+            Permission::read(),
+            |me, cx, i: MatrixKeptRequest| me.matrix_kept(&cx, i).await
+        );
+        reg!(
             cmd::OUTLINE,
             "The AI outline of a paper: bullets per key section, each with a located quote",
             Permission::read(),
@@ -800,6 +810,12 @@ impl Knowledge {
             "The passages of a paper, with their place on the page",
             Permission::read(),
             |me, cx, i: PaperRequest| me.passages_of(&cx, i.paper).await
+        );
+        reg!(
+            cmd::PASSAGE_VECTORS,
+            "The vectors a paper's passages have, and their model; none is made",
+            Permission::read(),
+            |me, cx, i: PaperRequest| me.passage_vectors(&cx, i.paper).await
         );
         reg!(
             cmd::SEARCH,
@@ -929,6 +945,12 @@ impl Knowledge {
             |me, cx, i: FindWork| me.find_work(&cx, i).await
         );
         reg!(
+            cmd::LOOK_UP_PAPER,
+            "Look the details of a paper up by its DOI, once, and keep them with it",
+            Permission::scholarly(),
+            |me, cx, i: PaperRequest| me.look_up_paper(&cx, i.paper).await
+        );
+        reg!(
             cmd::FETCH_FULLTEXT,
             "Add the open-access copy of a work to the library",
             Permission::scholarly(),
@@ -956,7 +978,13 @@ impl Knowledge {
             cmd::SET_NETWORK,
             "Allow or stop asking scholarly sources",
             Permission::create(),
-            |me, _cx, i: NetworkSetting| me.set_network(i)
+            |me, cx, i: NetworkSetting| {
+                let set = me.set_network(i)?;
+                me.bus()?
+                    .events()
+                    .publish(events::NETWORK_CHANGED, json!(set), cx.clock.now_ms());
+                Ok::<_, CommandError>(set)
+            }
         );
         reg!(
             cmd::HISTORY,
@@ -994,6 +1022,7 @@ mod prompt_tests {
             include_str!("find.rs"),
             include_str!("matrix.rs"),
             include_str!("reading.rs"),
+            include_str!("settle.rs"),
             include_str!("tables.rs"),
         ]
         .concat();

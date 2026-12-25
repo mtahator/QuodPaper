@@ -297,7 +297,7 @@ pub struct LibraryMap {
     pub fields: Vec<MapField>,
     /// Shared methods and equations.
     pub marks: Vec<MapMark>,
-    /// Papers asked for that are not profiled yet.
+    /// Papers asked for that are in the library and not profiled yet.
     pub not_profiled: Vec<PaperId>,
 }
 

@@ -9,6 +9,7 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
 import { bus, onBusEvent } from "../host";
+import { current } from "./current";
 import { newId } from "./geometry";
 
 /** What a click or drag on the page does. */
@@ -88,11 +89,16 @@ function put(set: AnnotationSet): void {
   setSets(set.paper, reconcile(set, { key: "id", merge: true }));
 }
 
+const marks = current<AnnotationSet>(async (paper) => {
+  const file = files.get(paper);
+  return file ? bus("document.annotations", { paper, file }) : null;
+}, put);
+
 /** Load a paper's annotations (imports those already in its PDF the first time). */
 export async function load(paper: Paper): Promise<void> {
   files.set(paper.id, paper.file);
   try {
-    put(await bus("document.annotations", { paper: paper.id, file: paper.file }));
+    marks.hold(await bus("document.annotations", { paper: paper.id, file: paper.file }));
   } catch (e) {
     report(e);
   }
@@ -102,7 +108,7 @@ export async function load(paper: Paper): Promise<void> {
 export async function apply(paper: string, ops: AnnotationOp[]): Promise<boolean> {
   if (ops.length === 0) return true;
   try {
-    put(await bus("document.annotations_apply", { paper, ops }));
+    await marks.change(paper, () => bus("document.annotations_apply", { paper, ops }));
     setSavedAt(Date.now());
     return true;
   } catch (e) {
@@ -121,7 +127,7 @@ export const remove = (paper: string, id: string): Promise<boolean> => {
 
 export async function undo(paper: string): Promise<void> {
   try {
-    put(await bus("document.annotations_undo", { paper }));
+    await marks.change(paper, () => bus("document.annotations_undo", { paper }));
     setSavedAt(Date.now());
   } catch (e) {
     report(e);
@@ -132,7 +138,7 @@ export async function undo(paper: string): Promise<void> {
  *  starts a branch. */
 export async function goToStep(paper: string, step: number): Promise<boolean> {
   try {
-    put(await bus("document.annotations_goto", { paper, step }));
+    await marks.change(paper, () => bus("document.annotations_goto", { paper, step }));
     setSavedAt(Date.now());
     return true;
   } catch (e) {
@@ -143,7 +149,7 @@ export async function goToStep(paper: string, step: number): Promise<boolean> {
 
 export async function redo(paper: string): Promise<void> {
   try {
-    put(await bus("document.annotations_redo", { paper }));
+    await marks.change(paper, () => bus("document.annotations_redo", { paper }));
     setSavedAt(Date.now());
   } catch (e) {
     report(e);
@@ -154,32 +160,27 @@ export async function redo(paper: string): Promise<void> {
  *  paper's managed copy and point the paper at it. The previous version stays in the library. */
 export async function saveIntoPdf(paperId: string): Promise<Paper | null> {
   try {
-    const paper = await bus("workspace.get_paper", { id: paperId });
-    const saved = await bus("document.annotate", { paper: paperId, file: paper.file });
-    const updated = await bus("workspace.set_paper_file", { id: paperId, file: saved.file });
-    files.set(paperId, updated.file);
-    await refresh(paperId);
-    return updated;
+    return await marks.after(paperId, async () => {
+      const paper = await bus("workspace.get_paper", { id: paperId });
+      const saved = await bus("document.annotate", { paper: paperId, file: paper.file });
+      const updated = await bus("workspace.set_paper_file", { id: paperId, file: saved.file });
+      files.set(paperId, updated.file);
+      return updated;
+    });
   } catch (e) {
     report(e);
     return null;
   }
 }
 
-async function refresh(paper: string): Promise<void> {
-  const file = files.get(paper);
-  if (!file) return;
-  try {
-    put(await bus("document.annotations", { paper, file }));
-  } catch {
-    // The next edit brings the state back.
-  }
-}
-
-/** Keep every view of a paper current when another pane changes it. */
+/** Keep every view of a paper current when something else changes it. */
 void onBusEvent("document.annotations_changed", (e) => {
-  const paper = (e.data as { paper?: string }).paper;
-  if (paper) void refresh(paper);
+  const { paper, revision } = e.data as { paper?: string; revision?: number };
+  if (paper && files.has(paper)) marks.told(paper, revision);
+}).catch(() => {});
+/** Events were lost: which papers they named is not known. */
+void onBusEvent("bus.missed", () => {
+  for (const paper of files.keys()) marks.told(paper, undefined);
 }).catch(() => {});
 
 /** The tool's colour: highlight colours for text marks and notes, ink colours otherwise. */

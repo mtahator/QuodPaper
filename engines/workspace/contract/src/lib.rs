@@ -25,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.16.0";
+pub const VERSION: &str = "0.18.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -86,6 +86,10 @@ pub mod commands {
     pub const SAVE_OUTLINE: &str = "workspace.save_outline";
     /// The AI outlines kept with papers.
     pub const GET_OUTLINES: &str = "workspace.get_outlines";
+    /// Keep a paper's cells of the matrix with it.
+    pub const SAVE_MATRIX: &str = "workspace.save_matrix";
+    /// The cells of the matrix kept with papers.
+    pub const GET_MATRICES: &str = "workspace.get_matrices";
     /// Keep the meanings a person gave to a paper's abbreviations with it.
     pub const SAVE_MEANINGS: &str = "workspace.save_meanings";
     /// The meanings persons gave to the abbreviations of papers.
@@ -260,12 +264,22 @@ pub struct Paper {
     /// DOI (lowercase, without `https://doi.org/`).
     #[serde(default)]
     pub doi: Option<String>,
+    /// Year it came out, when known.
+    #[serde(default)]
+    pub year: Option<u32>,
+    /// Journal, conference or repository, when known.
+    #[serde(default)]
+    pub venue: Option<String>,
     /// Number of pages, when known.
     #[serde(default)]
     pub pages: Option<u32>,
     /// Where the metadata came from (e.g. `pdf-info`), when set.
     #[serde(default)]
     pub metadata_source: Option<String>,
+    /// When scholarly sources were asked for its details, ms since the Unix epoch: it is done
+    /// once, also when they knew nothing. A new DOI is looked up again.
+    #[serde(default)]
+    pub looked_up_ms: Option<i64>,
     /// Tags.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -379,8 +393,18 @@ pub struct SetPaperMetadata {
     /// Page count.
     #[serde(default)]
     pub pages: Option<u32>,
+    /// Year it came out.
+    #[serde(default)]
+    pub year: Option<u32>,
+    /// Journal, conference or repository.
+    #[serde(default)]
+    pub venue: Option<String>,
     /// Where it came from; empty: not known (as before anything was recorded).
     pub source: String,
+    /// What scholarly sources said (nothing, when they knew nothing). What a person typed, or
+    /// Zotero gave, is not changed by it: only what is missing is filled in, and the source stays.
+    #[serde(default)]
+    pub looked_up: bool,
 }
 
 /// Input of `workspace.set_paper_file`: a new version of the paper's managed copy, already in
@@ -421,6 +445,9 @@ pub mod events {
     pub const NOTES_CHANGED: &str = "workspace.notes_changed";
     /// A library or project was opened. Data: `ProjectInfo`.
     pub const OPENED: &str = "workspace.opened";
+    /// Folders changed, or what is in them. Data: `{ collections, papers }`: the folders, and the
+    /// papers that are in other folders than before.
+    pub const FOLDERS_CHANGED: &str = "workspace.folders_changed";
     /// A paper was added. Data: `Paper`.
     pub const PAPER_ADDED: &str = "workspace.paper_added";
     /// A paper's metadata changed. Data: `Paper`.

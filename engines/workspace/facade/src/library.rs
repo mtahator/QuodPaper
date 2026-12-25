@@ -44,6 +44,18 @@ pub(crate) fn row_to_collection(r: &rusqlite::Row<'_>) -> rusqlite::Result<Colle
 
 pub(crate) const COLLECTION_SELECT: &str = "SELECT c.*, (SELECT count(*) FROM collection_paper cp JOIN paper p ON p.id = cp.paper WHERE cp.collection = c.id AND p.removed_ms IS NULL) AS papers FROM collection c";
 
+/// The papers in a folder and in the folders inside it.
+fn papers_under(t: &rusqlite::Transaction<'_>, id: CollectionId) -> rusqlite::Result<Vec<PaperId>> {
+    let mut s = t.prepare(
+        "WITH RECURSIVE inside(id) AS (SELECT ?1 UNION SELECT c.id FROM collection c JOIN inside ON c.parent = inside.id)
+         SELECT DISTINCT paper FROM collection_paper WHERE collection IN (SELECT id FROM inside)",
+    )?;
+    let ids = s
+        .query_map([id.to_string()], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids.iter().filter_map(|p| p.parse().ok()).collect())
+}
+
 fn view_mode_str(v: ViewMode) -> &'static str {
     match v {
         ViewMode::Continuous => "continuous",
@@ -159,6 +171,7 @@ impl Workspace {
             "workspace.collection_created",
             json!({ "collection": id, "name": name }),
         );
+        self.say_folders(&cx, &[id], &[]);
         self.collection(id)
     }
 
@@ -196,6 +209,7 @@ impl Workspace {
             "workspace.collection_renamed",
             json!({ "collection": i.id, "name": name }),
         );
+        self.say_folders(&cx, &[i.id], &[]);
         self.collection(i.id)
     }
 
@@ -205,9 +219,13 @@ impl Workspace {
         i: CollectionRef,
     ) -> Result<(), CommandError> {
         let o = self.require()?;
-        let n =
-            o.db.write(|t| t.execute("DELETE FROM collection WHERE id = ?1", [i.id.to_string()]))
-                .map_err(sql_err)?;
+        let (n, papers) =
+            o.db.write(|t| {
+                let papers = papers_under(t, i.id)?;
+                let n = t.execute("DELETE FROM collection WHERE id = ?1", [i.id.to_string()])?;
+                Ok::<_, rusqlite::Error>((n, papers))
+            })
+            .map_err(sql_err)?;
         if n == 0 {
             return Err(not_found(format!("collection {}", i.id)));
         }
@@ -216,6 +234,7 @@ impl Workspace {
             "workspace.collection_deleted",
             json!({ "collection": i.id }),
         );
+        self.say_folders(&cx, &[i.id], &papers);
         Ok(())
     }
 
@@ -250,6 +269,7 @@ impl Workspace {
             "workspace.collection_changed",
             json!({ "collection": i.collection, "added": i.papers }),
         );
+        self.say_folders(&cx, &[i.collection], &i.papers);
         self.collection(i.collection)
     }
 
@@ -274,6 +294,7 @@ impl Workspace {
             "workspace.collection_changed",
             json!({ "collection": i.collection, "removed": i.papers }),
         );
+        self.say_folders(&cx, &[i.collection], &i.papers);
         self.collection(i.collection)
     }
 

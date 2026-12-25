@@ -416,6 +416,13 @@
         "$ref": "#/$defs/PaperId",
         "description": "The paper."
       },
+      "revision": {
+        "default": 0,
+        "description": "Counts the changes of the paper's annotations since the engine started. An event\n`document.annotations_changed` with the same number or a lower one is already in this set.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
       "unsaved": {
         "description": "There are changes not yet saved into the PDF.",
         "type": "boolean"
