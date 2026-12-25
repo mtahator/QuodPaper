@@ -25,3 +25,23 @@ export function judgePerf(r) {
     memory_mb: memory,
   };
 }
+
+/** What `speed.mjs` holds the steps of a person to, in ms (docs/design/app-fix-plan-2026-12-25.md, §4). */
+export const SPEED = {
+  start: 1500,
+  library_clicks: 80,
+  connected_panel: 300,
+  connected_panel_again: 100,
+  layout_change: 500,
+  map_first: 1000,
+  map_made_anew: 1000,
+  kept_map: 200,
+  map_150_first: 10_000,
+  matrix_again: 200,
+};
+
+/** Within its budget; what was not measured is not. */
+export const judgeSpeed = (name, ms) => number(ms) && number(SPEED[name]) && ms <= SPEED[name];
+
+/** The middle of some measurements; `null` when one of them is missing. */
+export const middle = (all) => (all.length > 0 && all.every(number) ? [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] : null);

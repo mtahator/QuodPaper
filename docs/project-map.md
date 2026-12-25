@@ -930,8 +930,10 @@ practice: test release
 - best: a part that fails leaves the next to run, and a check that failed once stays failed — `test:a_failing_phase_leaves_the_next_one_to_run` `test:a_check_that_failed_once_stays_failed`
 - best: only a file that calls `suite(` is run as a suite — `test:a_tool_in_e2e_is_not_a_suite` `test:a_release_runs_no_tool_as_a_suite_and_the_app_of_this_computer`
 - best: a check must be able to fail: a measurement that failed is over budget, page code keeps its backslashes, a tool gives the quotes there are — `test:a_measurement_that_failed_is_over_budget` `test:no_pattern_loses_its_backslash_in_page_code` `test:a_newline_is_looked_for_as_a_newline` `test:the_fixtures_tool_carries_the_quotes_of_the_methods`
+- `e2e/speed.mjs` times the steps of a person on made-up papers (`e2e/lib/papers.mjs`) and counts the commands each one asks (`e2e/lib/calls.mjs`); `SPEED` in `e2e/lib/budgets.mjs` holds its budgets. Suites that need a model but not its wisdom use the stand-in one (`e2e/lib/model.mjs`), which can use up its room with thinking.
+- best: a step that was not measured is too slow, and the stand-ins do what they say — `test:a_step_that_was_not_measured_is_too_slow` `test:the_stand_in_model_uses_up_its_room_with_thinking` `test:a_made_up_paper_is_the_same_every_time`
 - best: CI runs every check of the list — `test:ci_runs_every_check_of_the_list` `test:every_check_runs_and_the_failed_ones_are_named`
-check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs`
+check: `cargo xtask check --fast` · `cargo test -p xtask` · `node --test e2e/tests/*.test.mjs` · `node e2e/speed.mjs <reader.exe> <scratch> <out>`
 
 ## #pitfalls Things that cost time
 tags: pitfall, bug, lesson, gotcha

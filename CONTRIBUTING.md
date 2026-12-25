@@ -157,6 +157,7 @@ After `pnpm --filter @quodpaper/reader-host tauri build --no-bundle` and `cargo 
 node e2e/reader.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # reading (M1–M2)
 node e2e/annotations.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # annotations (M3)
 node e2e/perf.mjs        target/release/quodpaper-reader.exe <scratch>                 # scrolling and memory
+node e2e/speed.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # how long the steps of a person take, and how much each one asks; EP_MODELS_DIR for the start with models, EP_SPEED_SMALL=1 leaves out the library of 150
 node e2e/screens.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # design review: every screen in all five themes, control names
 node e2e/intel.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # document intelligence (M4): preparation, contents (pictures), mentions, citations, region, tables, scanned pages
 node e2e/selection.mjs   target/release/quodpaper-reader.exe <scratch> <scratch>/out   # selecting and copying text

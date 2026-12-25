@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { judgePerf } from "../lib/budgets.mjs";
+import { judgePerf, judgeSpeed, middle } from "../lib/budgets.mjs";
+import { standInModel } from "../lib/model.mjs";
+import { madeUpPdf } from "../lib/papers.mjs";
 
 const e2e = resolve(import.meta.dirname, "..");
 const sources = () =>
@@ -87,4 +89,33 @@ console.log(JSON.stringify(answer()));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test("a_step_that_was_not_measured_is_too_slow", () => {
+  assert.equal(middle([300, 100, 200]), 200);
+  assert.equal(middle([100, null, 200]), null);
+  assert.equal(judgeSpeed("library_clicks", 60), true);
+  for (const ms of [null, undefined, NaN, 5000]) assert.equal(judgeSpeed("library_clicks", ms), false, String(ms));
+  assert.equal(judgeSpeed("a step nobody has a budget for", 1), false);
+});
+
+test("the_stand_in_model_uses_up_its_room_with_thinking", async () => {
+  const model = await standInModel({ thinks: 200, answer: () => "The error is small [1]." });
+  const ask = async (max_tokens) => {
+    const r = await fetch(`${model.address}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "q" }], max_tokens }) });
+    const events = (await r.text()).split("\n\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+    return { text: events.map((e) => e.choices[0].delta.content ?? "").join(""), end: events.at(-1).choices[0].finish_reason };
+  };
+  try {
+    assert.deepEqual(await ask(80), { text: "", end: "length" });
+    assert.deepEqual(await ask(2000), { text: "The error is small [1].", end: "stop" });
+    assert.equal(model.asked.length, 2);
+  } finally {
+    model.close();
+  }
+});
+
+test("a_made_up_paper_is_the_same_every_time", () => {
+  assert.ok(madeUpPdf(3).equals(madeUpPdf(3)));
+  assert.ok(!madeUpPdf(3).equals(madeUpPdf(4)));
 });

@@ -1158,6 +1158,11 @@ impl Inference {
                 .complete(&prepared, &on_token, &cancelled)
                 .await
                 .map_err(from_backend)?;
+            // How it ended: a cut or empty answer is told apart from a wrong one in the log.
+            tracing::info!(
+                task = %req.task, %model, cut = c.cut, empty = c.text.trim().is_empty(),
+                written = c.completion_tokens, room = prepared.max_tokens, "a model answered"
+            );
             let content = join(&prefill, &c.text);
             if let Some(s) = &req.schema
                 && let Err(e) = schema::parse_checked(&content, s)
