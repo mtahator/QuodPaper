@@ -93,8 +93,8 @@ await suite("new-version", async (t) => {
       await s.shot("new-version-1-notice.png");
       check("a_new_version_is_said_without_taking_the_focus", came === true && card.text.includes("QuodPaper 9.9.9 is ready") && card.buttons.join() === `${replaces(t.exe) ? "Update" : "Open the download page"},What's new,Later` && !card.focus, card);
       // Nothing but the list was asked, and it is in the network log.
-      const log = await s.call("knowledge.network_log", null).catch((e) => String(e));
-      check("only_the_list_was_asked", web.asked.join() === "/releases" && JSON.stringify(log).includes('"update"'), { asked: web.asked, log: JSON.stringify(log).slice(0, 400) });
+      const log = await s.call("knowledge.network_log", { limit: 50 }).catch((e) => String(e));
+      check("only_the_list_was_asked", web.asked.join() === "/releases" && JSON.stringify(log).includes('"update"'), { asked: [...web.asked], log: JSON.stringify(log).slice(0, 400) });
 
       if (replaces(t.exe)) {
         const before = statSync(t.exe);

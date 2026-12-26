@@ -60,6 +60,7 @@ export function About(): JSX.Element {
               <strong>{t("updates.ready", { version: u().version })}</strong>
               <p class="muted small">{t(u().installs ? "updates.ready_text" : "updates.ready_page")}</p>
               <UpdateProgress />
+              <UpdateProblem />
               <div class="update-actions">
                 <UpdateButtons />
               </div>
@@ -67,7 +68,9 @@ export function About(): JSX.Element {
             </div>
           )}
         </Show>
-        <UpdateProblem />
+        <Show when={!update()}>
+          <UpdateProblem />
+        </Show>
         <label class="settings-row">
           <span>{t("about.automatic")}</span>
           <input type="checkbox" checked={automatic()} onChange={(e) => setAutomatic(e.currentTarget.checked)} />

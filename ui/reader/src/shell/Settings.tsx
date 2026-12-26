@@ -77,7 +77,7 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
         <div class="settings-nav" role="tablist" aria-label={t("settings.title")} aria-orientation="vertical" onKeyDown={onNavKey}>
           <For each={PAGES}>
             {([p, icon]) => (
-              <button type="button" role="tab" class="settings-tab" data-page={p} aria-selected={page() === p} tabIndex={page() === p ? 0 : -1} onClick={() => setPage(p)}>
+              <button type="button" role="tab" class="settings-tab" data-page={p} aria-selected={page() === p} data-autofocus={page() === p ? "" : undefined} tabIndex={page() === p ? 0 : -1} onClick={() => setPage(p)}>
                 <Icon name={icon} size={16} />
                 <span>{t(`settings.page.${p}` as MessageKey)}</span>
               </button>

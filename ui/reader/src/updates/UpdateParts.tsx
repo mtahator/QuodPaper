@@ -37,6 +37,9 @@ export function UpdateProblem(): JSX.Element {
   );
 }
 
+/** Pressing Update again would end the same way. */
+const hopeless = (): boolean => problem() === "not_signed" || problem() === "place";
+
 /** Update, or get it from its page: always when the app cannot replace itself, and after a failure. */
 export function UpdateButtons(): JSX.Element {
   return (
@@ -49,7 +52,7 @@ export function UpdateButtons(): JSX.Element {
       }
     >
       <Show
-        when={update()?.installs}
+        when={update()?.installs && !hopeless()}
         fallback={
           <Button variant="primary" icon="external-link" onClick={() => void openPage()}>
             {t("updates.get")}
