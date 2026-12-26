@@ -73,6 +73,7 @@ import Sparkles from "lucide-solid/icons/sparkles";
 import Send from "lucide-solid/icons/send";
 import Pencil from "lucide-solid/icons/pencil";
 import Cloud from "lucide-solid/icons/cloud";
+import Unplug from "lucide-solid/icons/unplug";
 import Laptop from "lucide-solid/icons/laptop";
 import Globe from "lucide-solid/icons/globe";
 import ArrowUp from "lucide-solid/icons/arrow-up";
@@ -167,6 +168,7 @@ export const ICONS = {
   send: Send,
   pencil: Pencil,
   cloud: Cloud,
+  unplug: Unplug,
   laptop: Laptop,
   "cloud-off": CloudOff,
   pin: Pin,

@@ -6,7 +6,7 @@ import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindin
 import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
-import { canExplain, explain } from "../assistant/explain";
+import { aiMissing, canExplain, explain } from "../assistant/explain";
 import { bus, renderUrl } from "../host";
 import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
@@ -17,7 +17,8 @@ import { undoOverride } from "./review";
 import { titleOf } from "../library";
 import { openPapers } from "../shell/session";
 import { pin as pinTo } from "./pins";
-import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
+import { hoverLeave, hoverStay, type Peek, peek, setPeek, setTableOpen, tableOpen } from "./state";
+import { openSettings } from "../shell/settings-page";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
 import { copyText, copying } from "../text/copy";
@@ -298,7 +299,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                 </Button>
               </Show>
               <span class="ep-spacer" />
-              <Show when={canExplain()}>
+              <Show when={canExplain() || aiMissing()}>
                 <IconButton icon="sparkles" size="sm" label={t("explain.action")} onClick={() => explainIt(h())} />
               </Show>
               <IconButton
@@ -353,7 +354,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                     <Show
                       when={eq()?.latex}
                       fallback={
-                        <button type="button" class="link-button small" onClick={() => (setPeek(null), setSettingsOpen(true))}>
+                        <button type="button" class="link-button small" onClick={() => (setPeek(null), openSettings("models"))}>
                           {t("intel.latex_offer")}
                         </button>
                       }

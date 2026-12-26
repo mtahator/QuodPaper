@@ -7,7 +7,7 @@ import { createSignal } from "solid-js";
 import { showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 
 import { onBusEvent } from "../host";
-import { setSettingsOpen } from "../intel/state";
+import { openSettings } from "../shell/settings-page";
 import { digestStatus, makeDigests, refreshDigests, stopDigests } from "./ask";
 import { languageModels, refreshLanguageModels } from "./explain";
 import { needsModel } from "../shell/engine-call";
@@ -58,6 +58,6 @@ export function startUnderstanding(): void {
     told = key;
     await refreshLanguageModels();
     // The person decides what the second choice is.
-    showToast(t(`llm.fallback.${d.reason}`, { wanted: nameOf(d.wanted), used: nameOf(d.used) }), { label: t("llm.choose_order"), run: () => setSettingsOpen(true) });
+    showToast(t(`llm.fallback.${d.reason}`, { wanted: nameOf(d.wanted), used: nameOf(d.used) }), { label: t("llm.choose_order"), run: () => openSettings("llm") });
   });
 }

@@ -37,6 +37,8 @@ await suite("models", async (t) => {
     for (const type of ["rawKeyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: ",", code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
     await s.until(`document.querySelector(".llm") ? true : null`, 5000);
     await s.until(`document.querySelector(".llm-searching") ? null : true`, 15000);
+    // The rarely used parts are folded away.
+    await s.js(`document.querySelectorAll(".llm .ai-more").forEach((d) => (d.open = true))`);
   };
   const SEEN = `(() => ({
     folders: document.querySelector(".llm .llm-folders")?.innerText ?? "",

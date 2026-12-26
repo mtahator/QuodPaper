@@ -130,7 +130,7 @@ await suite("objects", async (t) => {
     const w = await wordAt(s, WORD);
     const m = await h.menu(w);
     await s.shot("objects-menu-place.png");
-    check("a_place_has_its_menu_without_ai", rowsOk(m, ["Copy text", "Copy page as image"]), { menu: m });
+    check("a_place_has_its_menu_without_ai", rowsOk(m, ["Connect AI to explain this", "Copy text", "Copy page as image"]), { menu: m });
     await h.esc();
     check("esc_closes_the_menu", (await h.closed(".ep-menu")) === true);
     // The other mouse button marks nothing.
@@ -142,7 +142,7 @@ await suite("objects", async (t) => {
     await sleep(400);
     const sel = await h.menu(w);
     await s.shot("objects-menu-selection.png");
-    check("a_selection_has_its_own_menu", sel && sel.rows.includes("Copy") && sel.rows.includes("Highlight") && !sel.rows.some((r) => /Explain/.test(r)) && sel.rows.length <= 9, { menu: sel });
+    check("a_selection_has_its_own_menu", sel && sel.rows.includes("Copy") && sel.rows.includes("Highlight") && sel.rows[0] === "Connect AI to explain this" && !sel.rows.some((r) => /Explain/.test(r)) && sel.rows.length <= 9, { menu: sel });
     const kept = await s.js(`getSelection().toString().trim()`);
     check("the_menu_keeps_the_selection", w.text.includes(kept) && kept.length > 2, { kept, word: w.text });
     await h.choose("Highlight");

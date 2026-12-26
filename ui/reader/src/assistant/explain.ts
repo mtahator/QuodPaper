@@ -88,6 +88,9 @@ export function followRuntime(): void {
 /** Whether a model answers this kind of work now, here or on a server. */
 export const canExplain = (kind: Kind = "explain"): boolean => canAnswer(kind, models());
 
+/** Known to have no model for this kind of work, here or on a server (not while the list is still read). */
+export const aiMissing = (kind: Kind = "explain"): boolean => models() !== null && !canExplain(kind);
+
 /** Whether pictures can be looked at now. */
 export const canLook = (): boolean => canSee(models());
 

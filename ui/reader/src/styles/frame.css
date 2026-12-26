@@ -159,6 +159,8 @@
 }
 
 .side.right {
+  /* What one writes in stays usable: in a window snapped smaller than 800 px the paper gives way. */
+  max-width: max(320px, calc(100vw - var(--rail-w) - 320px));
   border-inline-start: 1px solid var(--border);
 }
 

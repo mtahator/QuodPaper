@@ -97,10 +97,10 @@ jobs:
           key: papers-${{ hashFiles('fixtures/papers.toml') }}
       - name: papers of the end-to-end suites
         run: cargo xtask fetch-fixtures arxiv-2111.12066v2 plos-pone-0232683
-      - name: end-to-end (reading, pages, selection, annotations)
+      - name: end-to-end (reading, pages, selection, annotations, connecting a service)
         shell: pwsh
         run: |
-          foreach ($s in "reader", "pages", "selection", "annotations") {
+          foreach ($s in "reader", "pages", "selection", "annotations", "connect") {
             node "e2e/$s.mjs" target/release/quodpaper-reader.exe "$env:RUNNER_TEMP/e2e" "$env:RUNNER_TEMP/e2e/out"
             if ($LASTEXITCODE) { throw "e2e $s failed" }
           }

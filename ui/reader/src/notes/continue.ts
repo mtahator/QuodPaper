@@ -10,6 +10,7 @@ import { showToast, t } from "@quodpaper/kit";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf, needsModel, saidNothing } from "../shell/engine-call";
+import { sayNoModel } from "../shell/NoModel";
 import { chip } from "./state";
 import { joined, nextWord } from "./writing";
 
@@ -81,7 +82,6 @@ void onBusEvent("understanding.explaining", (e) => {
 
 function problem(e: unknown): string {
   const { kind } = failureOf(e);
-  if (needsModel(kind)) return t("explain.no_model");
   if (saidNothing(kind)) return t("explain.empty_answer");
   if (kind === "nothing_to_continue") return t("notes.nothing_to_continue");
   if (kind === "cancelled") return "";
@@ -121,6 +121,7 @@ export function startContinue(view: EditorView, file: BlobRef | undefined): bool
     .catch((e: unknown) => {
       if (!here()) return;
       view.dispatch({ effects: set.of(null) });
+      if (needsModel(failureOf(e).kind)) return sayNoModel();
       const say = problem(e);
       if (say) showToast(say);
     })

@@ -78,7 +78,7 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 **Density.** Two densities: *comfortable* (default) and *compact* (−4 px row height, for small screens). No other variation.
 
-**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
+**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. Only in a window snapped below 800 px does the paper give way: the right panel, in which one writes, never goes below its 320 px. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
 
 ---
 
@@ -413,7 +413,8 @@ AI helps when asked and then gets out of the way. These rules apply to every AI 
 5. **Calm streaming.** Text streams in at reading pace without moving the rest of the layout; no blinking cursor; the card or panel has a Stop button while generating.
 6. **Short by default.** First answer ≤ 4 sentences or 5 bullets, with *More* to expand. The user's preferred length is remembered.
 7. **State in the status line.** Model loading, downloading or unavailable is shown in the status line (`sparkles` icon + short text), with details on click — never as a modal or a banner over the page unless the user's action failed.
-   - **Explain:** double-click a word, or `sparkles` in the selection bar. A double-click never opens a card that can only say "no model": without a model only the selection bar answers, with a way to Settings. Closing the card or Stop ends the answer.
+   - **Explain:** double-click a word, or `sparkles` in the selection bar. A double-click never opens a card that can only say "no model": without a model only the selection bar answers, with a way to Settings.
+   - **Not connected** (founder request, 2026-12-26): when no model is set up, here or on a service, every place that needs one says so *before* it is used, always with the same card (`shell/NoModel.tsx`): an `unplug` icon, *AI is not connected*, one sentence, and **Connect AI**, which opens Settings → AI model. In the chat it stands over the composer, which still finds passages; in a menu it is one row in the place of *Explain*; where there is no room, a short message with the same button. It goes by itself once a model is connected, and never shows in parts that need no model. Closing the card or Stop ends the answer.
 8. **Respect the reading space.** Opening the assistant never changes the zoom or scroll of the page; inline cards never cover the text they explain; one AI card open at a time.
 9. **The user stays in charge.** Every AI output can be copied, pinned to notes, or dismissed; nothing is written into the user's notes or the PDF without an explicit action.
 10. **Privacy visible.** Anything that leaves the device (only with consent) shows a `cloud` icon and the destination before it is sent.
@@ -664,13 +665,16 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 
 **Settings in pages.** The Settings sheet was one long scroll mixing looks, keys, downloads and model order. It is now a sheet with a list of pages on the left (on narrow windows a row of tabs on top), each page one subject with one sentence that says what it is for:
 
-1. **Appearance** — app theme, paper colours, text size, compact layout.
+1. **AI model** — first, because nothing else in the app needs setting up (founder request, 2026-12-26). On top one card says what answers now, in one line, with *Connect a service*, *Download a model* and *Help* (the guide). Connecting is three small steps in the page: the service, its key, its model from the service's own list. How to get a key is behind *Help*, never in the page (founder request, 2026-12-26). What a person rarely changes is folded away below: *Models on this computer* (order, keep ready, folders, the graphics card) and *Where models run* (local, API or hybrid, air-gapped, the work of each model, a server by hand).
 2. **Chat** — send with, the default way to answer (Facts / Understanding), understanding papers in the background.
-3. **Language model** — the graphics card (below), which model answers (order, keep ready), the model folders and every model found.
-4. **Page models** — figures/tables, scanned pages, equations as LaTeX.
+3. **Appearance** — app theme, paper colours, text size, compact layout.
+4. **Figures and scans** — the models for figures/tables, scanned pages, equations as LaTeX.
 5. **Sources** — the network and scholarly sources.
+6. **Knowledge packs** — offline encyclopaedia pages.
 
-**Graphics card.** A card at the top of *Language model* says plainly where the model runs:
+A button that says something is missing opens the page that has it, never the page that was open last.
+
+**Graphics card.** A card under *AI model → Models on this computer* says plainly where the model runs:
 - The card found (*NVIDIA GeForce RTX 3050 Ti · 3.3 GB free of 4.0 GB*), or *No graphics card that the model can use*.
 - Where the running model is: **All on the graphics card** (success colour), **Partly on the graphics card, partly on the processor — slower** (warning; with *needs about 3.5 GB, 3.3 GB free*: close other programs that use the card, or choose a smaller model) or **On the processor — slow** (warning).
 - A switch **Use the graphics card** (on by default). Off: the model runs on the processor only (for a card that is busy or unstable); turning it on or off starts the model again.
@@ -691,7 +695,7 @@ The founder's report: the chat was hidden inside Notes, the Library showed the t
    - Back and forward stand apart from the page number, so they are not taken for the previous and next page.
    - Undo and redo at the top are known at once; the clock beside them is read as history, and its tip says of what.
    - The chat's composer has no `+`: it was taken for attaching a file. What the chat is about is chosen at its top.
-   - In a narrow chat the chosen way to answer keeps its word beside its icon; *Web* has a tint only while it is on.
+   - In a narrow chat the chosen way to answer keeps its word beside its icon; narrower still (22 rem, so sooner with large text) the row becomes one button that opens a menu with all three ways, and *Model* is its dot and arrow (founder report, 2026-12-26); *Web* has a tint only while it is on.
 
 ### 17.21 Groups that fold in a small window (founder request, 2026-12-23)
 

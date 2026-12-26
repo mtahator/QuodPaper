@@ -2,19 +2,19 @@
 // Shown once on the first start and again from the command palette. Every choice uses the same
 // commands as Settings; downloads go on in the background after the setup closes.
 
-import type { LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, dialogKeys, setTheme, showToast, RunDot, t, theme, kept } from "@quodpaper/kit";
+import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, dialogKeys, setTheme, showToast, t, theme, kept } from "@quodpaper/kit";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
-import { addModelFolder, addServer, checkServerModel, chooseModels, languageModels, offerServerModels, removeServer, searchModels } from "../assistant/explain";
+import { addModelFolder, chooseModels, languageModels, searchModels } from "../assistant/explain";
 import { DownloadList } from "../downloads/Downloads";
 import { ggufName } from "../downloads/queue";
 import { downloads, fetchLink, fetchModel, fetchOffered } from "../downloads/state";
 import { models, refreshModels } from "../intel/state";
 import { network, setNetwork } from "../references/state";
-import { KINDS, routesFromRows } from "./where-models";
+import { ConnectService, type Connected } from "./ConnectService";
 import { LocalWarning } from "./LocalWarning";
+import { routesFromRows } from "./where-models";
 import { shown, writeChosen } from "./untouched";
 
 const DONE = kept("ep.setup-done", false, (v) => typeof v === "boolean");
@@ -29,8 +29,8 @@ function markDone(): void {
   DONE.write(true);
 }
 
-const STEPS = ["welcome", "look", "ai", "pages", "online", "ready"] as const;
-type Step = (typeof STEPS)[number];
+const ALL_STEPS = ["welcome", "look", "ai", "pages", "online", "ready"] as const;
+type Step = (typeof ALL_STEPS)[number];
 const STEP_ICON: Record<Step, IconName> = { welcome: "sparkles", look: "sun-moon", ai: "brain", pages: "scan-text", online: "globe", ready: "book-open" };
 
 /** Colours of each theme's preview card (the theme tokens, ui/kit/src/tokens.css). */
@@ -43,10 +43,6 @@ const PREVIEW: Record<Theme, { bg: string; panel: string; fg: string; accent: st
 };
 
 type AiChoice = "found" | "service" | "local" | "later";
-type Kind = LlmServerKind | "compatible";
-const ADDRESS: Record<Kind, string> = { openai: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com", ollama: "http://localhost:11434", compatible: "https://" };
-const MODEL_HINT: Record<Kind, string> = { openai: "gpt-5", anthropic: "claude-sonnet-5-5", ollama: "qwen3:8b", compatible: "model name" };
-const KIND_NAME: Record<Kind, string> = { openai: "OpenAI", anthropic: "Anthropic", ollama: "Ollama", compatible: "" };
 
 /** How a model would run on this computer (hosts/reader/src-tauri/src/models.rs, `fit`). */
 type Fit = "gpu" | "good" | "slow" | "no" | "unknown";
@@ -93,24 +89,19 @@ export function QuodMark(props: { size: number }): JSX.Element {
   );
 }
 
-export function Setup(props: { onClose: () => void }): JSX.Element {
-  const [step, setStep] = createSignal<Step>("welcome");
+/** `at="ai"`: only the choice of a model, opened from Settings; nothing else is asked, downloaded or written. */
+export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX.Element {
+  const only = props.at === "ai";
+  const STEPS: readonly Step[] = only ? ["ai", "ready"] : ALL_STEPS;
+  const [step, setStep] = createSignal<Step>(props.at);
   const at = (): number => STEPS.indexOf(step());
   const [offer, setOffer] = createSignal<LlmOffer | null>(null);
   const found = (): string | null => languageModels()?.models.find((m) => m.kind === "chat")?.name ?? null;
-  const [ai, setAi] = createSignal<AiChoice>("later");
+  const [ai, setAi] = createSignal<AiChoice>(only ? "local" : "later");
   const [pick, setPick] = createSignal("");
   const [url, setUrl] = createSignal("");
   const chosen = (): LlmChoice | undefined => offer()?.models.find((m) => m.id === pick());
-  const [kind, setKind] = createSignal<Kind>("openai");
-  const [address, setAddress] = createSignal(ADDRESS.openai);
-  const [key, setKey] = createSignal("");
-  const [model, setModel] = createSignal("");
-  const [connected, setConnected] = createSignal<string | null>(null);
-  /** The system has no keyring: the key goes when the app closes. */
-  const [keyForNow, setKeyForNow] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const [connected, setConnected] = createSignal<Connected | null>(null);
   const [layout, setLayout] = createSignal(true);
   const [latex, setLatex] = createSignal(false);
   /** Null until the person uses the switch: the setting may load later than this page. */
@@ -126,60 +117,26 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
         setOffer(o);
         const here = o.models.find((m) => m.present);
         setPick(here?.id ?? o.models.find((m) => m.best)?.id ?? o.models[0]?.id ?? "");
+        if (only) return;
         if (found()) setAi("found");
         else if (here) setAi("local");
       })
       .catch(() => setOffer(null));
   });
 
-  const pickKind = (k: Kind): void => {
-    setKind(k);
-    setAddress(ADDRESS[k]);
-    setConnected(null);
-  };
-
-  /** Connect the service: the server, its model, and every kind of work routed to it. */
-  const connect = async (): Promise<boolean> => {
-    setError(null);
-    setBusy(true);
-    try {
-      const k = kind();
-      const name = KIND_NAME[k] || address().replace(/^https?:\/\//, "").split("/")[0] || "Server";
-      const server = await addServer({ kind: k === "compatible" ? "openai" : k, name, address: address().trim(), key: key().trim() || undefined });
-      const m = model().trim();
-      if (m) {
-        await offerServerModels(server.id, [m]);
-        // Next only when the model answered; the person corrects the address, key or name and tries again.
-        const c = await checkServerModel(server.id, m);
-        if (!c.ok) {
-          await removeServer(server.id);
-          setError(t("server.check_failed", { model: m, why: c.error ?? "" }));
-          return false;
-        }
-        await chooseModels({ runs: "api", routes: routesFromRows(server.id, [{ model: m, kinds: [...KINDS] }], {}) });
-      }
-      setKeyForNow(server.key_until_closed ?? false);
-      setConnected(name);
-      return true;
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  /** Every kind of work goes to the service that was connected. */
+  const useService = (id: string, model: string, kinds: string[]): Promise<void> => chooseModels({ runs: "api", routes: routesFromRows(id, [{ model, kinds }], {}) });
 
   const canNext = (): boolean => {
     if (step() !== "ai") return true;
-    if (ai() === "service") return address().trim().length > 8 && model().trim().length > 0 && !busy();
+    if (ai() === "service") return !!connected();
     if (ai() === "local") return pick() === CUSTOM ? ggufName(url()) !== null : !!chosen();
     return true;
   };
 
   const next = async (): Promise<void> => {
-    if (step() === "ai" && ai() === "service" && !connected() && !(await connect())) return;
     if (step() === "online") await writeChosen(onlineChoice(), (allowed) => setNetwork({ allowed })).catch((e: unknown) => showToast(String((e as Error).message ?? e)));
-    if (step() === "online") start();
+    if (step() === (only ? "ai" : "online")) start();
     setStep(STEPS[Math.min(at() + 1, STEPS.length - 1)] ?? "ready");
   };
 
@@ -188,8 +145,8 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
   const start = (): void => {
     if (started) return;
     started = true;
-    if (layout() && !page("egret-medium")?.present) void fetchModel("egret-medium");
-    if (latex() && !page("latex-ocr")?.present) void fetchModel("latex-ocr");
+    if (!only && layout() && !page("egret-medium")?.present) void fetchModel("egret-medium");
+    if (!only && latex() && !page("latex-ocr")?.present) void fetchModel("latex-ocr");
     const o = offer();
     const c = chosen();
     if (ai() === "local" && pick() === CUSTOM) void fetchLink(url().trim());
@@ -203,7 +160,7 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
   };
 
   const aiSummary = (): string => {
-    if (ai() === "service" && connected()) return [t("setup.ready.ai_service", { name: connected() ?? "" }), keyForNow() ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ");
+    if (ai() === "service" && connected()) return [t("setup.ready.ai_service", { name: connected()?.name ?? "" }), connected()?.keyForNow ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ");
     // Nothing new was chosen: a service set up earlier may answer, not the model found here.
     const answers = languageModels()?.runs === "api" ? languageModels()?.servers?.find((s) => (s.models ?? []).length > 0) : undefined;
     if (answers && (ai() === "found" || ai() === "later")) return t("setup.ready.ai_service", { name: answers.name });
@@ -237,7 +194,7 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
           </ol>
           <Show when={step() !== "ready"}>
             <button type="button" class="setup-skip" onClick={close}>
-              {t("setup.skip")}
+              {only ? t("common.cancel") : t("setup.skip")}
             </button>
           </Show>
         </nav>
@@ -302,35 +259,7 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
                   </Show>
                   <Option on={ai() === "service"} icon="cloud" title={t("setup.ai.service")} text={t("setup.ai.service_text")} pick={() => setAi("service")}>
                     <div class="setup-form">
-                      <div class="setup-kinds" role="radiogroup" aria-label={t("setup.ai.kind")}>
-                        <For each={["openai", "anthropic", "ollama", "compatible"] as Kind[]}>
-                          {(k) => (
-                            <button type="button" role="radio" class="setup-chip" aria-checked={kind() === k} onClick={() => pickKind(k)}>
-                              {KIND_NAME[k] || t("setup.ai.compatible")}
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                      <label class="setup-field">
-                        <span>{t("setup.ai.address")}</span>
-                        <input class="ep-input" value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
-                      </label>
-                      <Show when={kind() !== "ollama"}>
-                        <label class="setup-field">
-                          <span>{t("setup.ai.key")}</span>
-                          <input class="ep-input" type="password" autocomplete="off" value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
-                          <small class="muted">{t("setup.ai.key_note")}</small>
-                        </label>
-                      </Show>
-                      <label class="setup-field">
-                        <span>{t("setup.ai.model")}</span>
-                        <input class="ep-input" placeholder={MODEL_HINT[kind()]} value={model()} onInput={(e) => setModel(e.currentTarget.value)} />
-                      </label>
-                      <Show when={connected() || busy()}>
-                        <p class="setup-ok" role="status">
-                          <RunDot state={connected() ? "ok" : "loading"} /> {connected() ? t("setup.ai.connected", { name: connected() ?? "" }) : t("server.light.loading")}
-                        </p>
-                      </Show>
+                      <ConnectService connected={connected()} apply={useService} onConnected={setConnected} />
                     </div>
                   </Option>
                   <Option on={ai() === "local"} icon="file-down" title={t("setup.ai.local")} text={machine(offer())} pick={() => setAi("local")}>
@@ -379,9 +308,6 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
                   </Option>
                   <Option on={ai() === "later"} icon="circle-help" title={t("setup.ai.later")} text={t("setup.ai.later_text")} pick={() => setAi("later")} />
                 </div>
-                <Show when={error()}>
-                  <p class="error">{error()}</p>
-                </Show>
               </Match>
 
               <Match when={step() === "pages"}>
@@ -443,7 +369,7 @@ export function Setup(props: { onClose: () => void }): JSX.Element {
               when={step() === "ready"}
               fallback={
                 <Button variant="primary" disabled={!canNext()} onClick={() => void next()}>
-                  {busy() ? t("setup.ai.connecting") : t("setup.next")}
+                  {t("setup.next")}
                 </Button>
               }
             >

@@ -403,6 +403,47 @@
   }
 }
 
+/* The same choice as a menu: in a narrow panel (or with large text) it takes the place of the row. */
+.chat-mode-pick {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chat-mode-pick:hover {
+  background: var(--bg-hover);
+}
+
+.chat-mode-pick > .ep-icon {
+  flex: none;
+}
+
+.chat-mode-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 22rem) {
+  .chat-mode {
+    display: none;
+  }
+
+  .chat-mode-pick {
+    display: inline-flex;
+  }
+}
+
 .chat-models {
   align-self: flex-end;
   max-width: 100%;
@@ -541,8 +582,18 @@
 }
 
 @container (max-width: 320px) {
-  .chat-hint,
+  .chat-hint {
+    display: none;
+  }
+}
+
+/* Narrow: the model is its dot and the arrow (its tip gives the name). */
+@container (max-width: 22rem) {
   .chat-model {
+    flex: none;
+  }
+
+  .chat-model > span:not(.ep-run-dot) {
     display: none;
   }
 }

@@ -300,6 +300,9 @@ export function StatusItem(props: { icon?: IconName; tone?: "muted" | "accent" |
 
 // ------------------------------------------------------------------------------ Dialog ------
 
+/** What lies in a closed `<details>`. */
+const FOLDED = "details:not([open]) > :not(summary), details:not([open]) > :not(summary) *";
+
 /** Tab goes round inside a dialog: after its last control its first, and back. */
 function keepTab(e: KeyboardEvent, box: HTMLElement): void {
   // A field that uses Tab itself has already taken it.
@@ -311,7 +314,7 @@ function keepTab(e: KeyboardEvent, box: HTMLElement): void {
     el instanceof HTMLInputElement && el.type === "radio" && !el.checked && !!box.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`);
   const all = [
     ...box.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable='true']"),
-  ].filter((el) => el === at || (!passed(el) && !el.matches(":disabled, details:not([open]) > :not(summary) *") && el.getClientRects().length > 0 && !notChosen(el)));
+  ].filter((el) => el === at || (!passed(el) && !el.matches(`:disabled, ${FOLDED}`) && el.getClientRects().length > 0 && !notChosen(el)));
   if (!all.length) return e.preventDefault();
   let from = at === box || !box.contains(at) ? -1 : all.indexOf(at as HTMLElement);
   // The focus is on what Tab does not stop at: go on from its place.
@@ -360,7 +363,8 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
   const keys = dialogKeys(() => box, () => props.onCancel());
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
-    (box.querySelector("[data-autofocus], input, textarea, button[data-variant='primary'], button") as HTMLElement | null)?.focus();
+    // What is folded away cannot take the focus: the keys would stay with the dialog below.
+    (box.querySelector<HTMLElement>("[data-autofocus]") ?? [...box.querySelectorAll<HTMLElement>("input, textarea, button")].find((el) => !el.matches(FOLDED)))?.focus();
     onCleanup(() => prev?.focus?.());
   });
   return (

@@ -11,9 +11,10 @@ import { createStore, produce } from "solid-js/store";
 import { citation } from "../annotations/geometry";
 import { MARGIN_W, MarginNotes } from "../annotations/MarginNotes";
 import { ExplainHost } from "../assistant/ExplainCard";
-import { canExplain, canLook, explain, type ExplainSelection, type ExplainThing, lookAt } from "../assistant/explain";
+import { aiMissing, canExplain, canLook, explain, type ExplainSelection, type ExplainThing, lookAt } from "../assistant/explain";
 import { SelectionBar } from "../annotations/SelectionBar";
 import { TranslateCard } from "../intel/TranslateCard";
+import { connectItem } from "../shell/NoModel";
 import { labPresent } from "../shell/bridges";
 import { type CharRange, marksFor, selectionBox, selectionRanges } from "../annotations/selection";
 import { transformed } from "../annotations/AnnotationLayer";
@@ -432,7 +433,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   // ---- the right-click menu (P1.M5.UI.2; design language §17.13) ------------------------------
   const selectionMenu = (): MenuItem[] => [
-    ...(canExplain() ? [{ label: t("explain.action"), icon: "sparkles" as const, shortcut: "Ctrl+E", run: explainSelection }, { separator: true as const }] : []),
+    ...(canExplain() ? [{ label: t("explain.action"), icon: "sparkles" as const, shortcut: "Ctrl+E", run: explainSelection }, { separator: true as const }] : aiMissing() ? [connectItem(), { separator: true as const }] : []),
     { label: t("annot.copy"), icon: "copy", shortcut: "Ctrl+C", run: copySelection },
     { label: t("annot.copy_cite"), icon: "quote", shortcut: "Ctrl+Shift+C", run: citeSelection },
     { separator: true },
@@ -463,7 +464,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (canExplain()) {
       ai.push({ label: t(`explain.what.${kind}`, { name }), icon: "sparkles", run: () => void explain(thing) });
       if (kind === "table") ai.push({ label: t("table.ask_about", { name }), icon: "message-circle", run: () => void setTableOpen({ file, object: o, ask: true }) });
-    }
+    } else if (aiMissing()) ai.push(connectItem());
     if (kind === "figure" && canLook()) ai.push({ label: t("look.action"), icon: "eye", run: () => void lookAt(thing) });
     const own = kind === "paragraph" ? null : o.text;
     const picture: MenuItem = { label: t("intel.copy_image"), icon: "image", run: () => copying(() => copyPart(file, o.rect), t("intel.copied_image")) };
@@ -540,7 +541,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (canExplain()) {
       const thing: ExplainThing = { ...base, y: rect.y0, at: onScreen(page, rect), title: t("explain.here"), kind: "here", rect };
       items.push({ label: t("explain.what.here"), icon: "sparkles", run: () => void explain(thing) }, { separator: true });
-    }
+    } else if (aiMissing()) items.push(connectItem(), { separator: true });
     items.push({ label: t("intel.copy_text"), icon: "copy", run: () => copying(() => copyTextLater(textOf({ page: n, ...rect })), t("intel.copied_text")) });
     items.push({ label: t("intel.copy_page"), icon: "image", run: () => copying(() => copyPart(props.paper.file, { page: n, x0: 0, y0: 0, x1: size?.width ?? 1, y1: size?.height ?? 1 }), t("intel.copied_image")) });
     openMenu(t("intel.page_menu"), items, at);

@@ -14,12 +14,14 @@ const LEFT = asWritten<LeftTab | null>("ep.left", "outline");
 const RIGHT = asWritten<RightTab | null>("ep.right", null);
 const LEFT_WIDTH = asWritten("ep.left-width", 280);
 const RIGHT_WIDTH = asWritten("ep.right-width", 380);
+/** The right panel never gets narrower: the chat has room for its tools (design language §2). */
+export const RIGHT_LEAST = 320;
 const MARGINS = asWritten<Record<string, boolean>>("ep.margin", {});
 
 const [leftPanel, setLeft] = createSignal<LeftTab | null>(LEFT.read());
 const [rightPanel, setRight] = createSignal<RightTab | null>(RIGHT.read());
 const [leftWidth, setLeftW] = createSignal<number>(LEFT_WIDTH.read());
-const [rightWidth, setRightW] = createSignal<number>(RIGHT_WIDTH.read());
+const [rightWidth, setRightW] = createSignal<number>(Math.max(RIGHT_LEAST, RIGHT_WIDTH.read()));
 const [focusMode, setFocusMode] = createSignal(false);
 const [margins, setMargins] = createSignal<Record<string, boolean>>(MARGINS.read());
 

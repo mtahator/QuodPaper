@@ -90,9 +90,9 @@ await suite("find", async (t) => {
     // The summary of a paper: its sections, each with its tags; without a model it says so.
     await click(withText(".ask-paper-head button", "Summary"));
     await s.until(`document.querySelectorAll(".summary-section").length > 0 ? true : null`, 4000);
-    const sheet = await s.js(`({ sections: document.querySelectorAll(".summary-section").length, tags: document.querySelectorAll(".summary-section .tag").length, text: document.querySelector(".summary-sheet").innerText.slice(0, 300), model: [...document.querySelectorAll(".ep-dialog-actions button")].map((b) => b.textContent.trim()) })`);
+    const sheet = await s.js(`({ sections: document.querySelectorAll(".summary-section").length, tags: document.querySelectorAll(".summary-section .tag").length, text: document.querySelector(".summary-sheet").innerText.slice(0, 300), offer: document.querySelector(".summary-sheet .no-model button")?.textContent.trim() ?? null })`);
     await s.shot("find-summary-basic.png");
-    check("a_paper_has_a_summary_with_its_sections", sheet.sections > 2 && sheet.tags > 2 && /Only the headings/.test(sheet.text) && sheet.model.includes("Choose a language model"), sheet);
+    check("a_paper_has_a_summary_with_its_sections", sheet.sections > 2 && sheet.tags > 2 && /Only the headings/.test(sheet.text) && sheet.offer === "Connect AI", sheet);
     await key("Escape", "Escape", 27);
     check("esc_closes", (await count(".summary-sheet")) === 0 && (await count(".ask-place")) > 0);
 

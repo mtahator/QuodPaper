@@ -6,7 +6,9 @@ import type { AiOutline, Paper, QuotedPoint } from "@quodpaper/bindings";
 import { Button, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onMount } from "solid-js";
 
+import { aiMissing } from "../assistant/explain";
 import { bus } from "../host";
+import { NoModel } from "../shell/NoModel";
 import { goToPlace } from "../shell/frame";
 import { topOf } from "./reading";
 import { PlaceChip } from "../shell/PlaceChip";
@@ -59,9 +61,11 @@ export function AiOutlineView(props: { paper: Paper; onError: (e: unknown) => vo
         fallback={
           <Show when={!busy() && looked()} fallback={<Skeleton lines={5} />}>
             <p class="muted small">{t("ai_outline.about")}</p>
-            <Button variant="primary" icon="sparkles" onClick={() => void make(false)}>
-              {t("ai_outline.make")}
-            </Button>
+            <Show when={!aiMissing("reading")} fallback={<NoModel />}>
+              <Button variant="primary" icon="sparkles" onClick={() => void make(false)}>
+                {t("ai_outline.make")}
+              </Button>
+            </Show>
           </Show>
         }
       >

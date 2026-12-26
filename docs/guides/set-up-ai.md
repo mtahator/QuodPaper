@@ -1,0 +1,93 @@
+# How to set up AI in QuodPaper
+
+QuodPaper needs a language model to answer, explain and summarise. You set it up once, in about five
+minutes. Reading and notes work without it. The same guide is in the app: **Settings → AI model →
+Help**.
+
+## 1. Choose a way
+
+| | Connect a service | Download a model |
+|---|---|---|
+| Good for | Strong answers on any computer | Free and private: nothing leaves this computer |
+| You need | An account and a key; most services charge a little for each question | A few gigabytes of space and good hardware |
+| Keep in mind | The text a question needs is sent to the service | Small models make more mistakes |
+
+Not sure? Take a service you already have an account with.
+
+## 2. Connect a service
+
+Open **Settings** (the gear, or `Ctrl+,`). It opens at **AI model**. Press **Connect a service** and follow three
+steps: the service, its key, its model.
+
+**OpenAI**
+
+1. Open <https://platform.openai.com/api-keys> and sign in, or make an account.
+2. Add a little credit under *Billing*: a key without credit does not answer. A ChatGPT subscription does not count.
+3. Create a new secret key and copy it. It is shown only once.
+4. Paste it in QuodPaper and press **Continue**.
+
+**Anthropic**
+
+1. Open <https://platform.claude.com/settings/keys> and sign in, or make an account.
+2. Add a little credit under *Billing*: a key without credit does not answer. A Claude subscription does not count.
+3. Create a key and copy it. It begins with `sk-ant-` and is shown only once.
+4. Paste it in QuodPaper and press **Continue**.
+
+**OpenRouter** (many models with one key)
+
+1. Open <https://openrouter.ai/settings/keys> and sign in, or make an account.
+2. Add a little credit, or choose a model later that has *free* in its name.
+3. Create a key and copy it. It is shown only once.
+4. In QuodPaper choose *Another service*, write the address `https://openrouter.ai/api/v1` and paste the key.
+
+**Ollama** (free, on your own computer)
+
+1. Get it from <https://ollama.com/download>, install it and start it.
+2. In a terminal, run `ollama pull qwen3:8b`. This downloads a model of about 5 GB.
+3. Press **Continue** in QuodPaper. No key is needed.
+
+**LM Studio** (free, on your own computer)
+
+1. Get it from <https://lmstudio.ai/download>, install it and download a model in it.
+2. Start its server on the *Developer* page.
+3. In QuodPaper choose *Another service* and write the address `http://localhost:1234/v1`. No key is needed.
+
+**Another service** (vLLM, a university server)
+
+1. Look for *API* on its website, or ask who runs the server.
+2. Copy its API address. It often ends in `/v1`. Make a key there, if it needs one.
+3. In QuodPaper choose *Another service* and paste both.
+
+Then choose a model from the list and press **Connect**. QuodPaper asks one test question. When it
+says *Connected*, open a paper and ask something in **Chat**.
+
+## Or: download a model
+
+Press **Download a model** on the same page. QuodPaper looks at your computer and suggests a model
+that suits it. The download goes on while you read.
+
+## If it does not work
+
+| QuodPaper says | What to do |
+|---|---|
+| The key was not accepted | Copy the whole key again, without spaces, or make a new one |
+| The account has no credit left | Add credit on the service's billing page |
+| The service is busy or your limit is reached | Wait a minute and try again |
+| The service does not know this address or model | Check both names |
+| The service could not be reached | Check the internet connection and the address; Ollama has to be running |
+
+## Your key and your papers
+
+- The key is kept in the system's key store, never in a file. Do not share it: whoever has it can
+  spend your credit.
+- A question sends the passages it needs to the service you chose.
+- Understanding papers in the background sends their text too, and uses credit. Switch it off in
+  **Settings → Chat** if you do not want that.
+- A paper you mark **Keep offline** is never sent.
+
+## Words you will meet
+
+- **API**: the way one program talks to another. Here: how QuodPaper asks the service.
+- **API key**: a long password for programs.
+- **Model**: the AI that writes the answer. Larger ones answer better, cost more and are slower.
+- **Address**: where the service listens. For OpenAI, Anthropic and Ollama it is already filled in.

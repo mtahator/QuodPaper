@@ -1,5 +1,5 @@
-// Settings (guideline §2, design §17.19): pages, one subject each — appearance, the assistant,
-// the language model and the graphics card, the page models, sources, knowledge packs. Every page stays in the
+// Settings (guideline §2, design §17.19): pages, one subject each — the AI model, the chat,
+// appearance, the page models, sources, knowledge packs. Every page stays in the
 // document (hidden when not shown), so a setting is found wherever it is looked for.
 
 import type { ModelInfo } from "@quodpaper/bindings";
@@ -16,6 +16,7 @@ import { models, refreshModels, removeModel } from "../intel/state";
 import { KnowledgePacks } from "../connections/KnowledgePacks";
 import { ScholarlySources } from "../references/ScholarlySources";
 import { LanguageModels } from "./LanguageModels";
+import { type Page, setSettingsPage, settingsPage } from "./settings-page";
 
 /** The models a person thinks of: one row per model, its files together (size summed,
  *  present only when every file is). */
@@ -27,33 +28,24 @@ const shown = (ms: ModelInfo[]): ModelInfo[] =>
       return { ...m, size: files.reduce((a, f) => a + f.size, 0), present: files.every((f) => f.present), problem: files.find((f) => f.problem)?.problem };
     });
 
-export type Page = "appearance" | "assistant" | "llm" | "models" | "sources" | "packs";
 const PAGES: readonly (readonly [Page, Parameters<typeof Icon>[0]["name"]])[] = [
-  ["appearance", "sun-moon"],
+  ["llm", "brain"],
   ["assistant", "bot-message-square"],
-  ["llm", "cpu"],
+  ["appearance", "sun-moon"],
   ["models", "scan-text"],
   ["sources", "globe"],
   ["packs", "book-open"],
 ];
-let lastPage: Page = "appearance";
-/** Open Settings at a page next time (the chat's model menu opens Language model). */
-export function setSettingsPage(p: Page): void {
-  lastPage = p;
-}
 
 export function Settings(props: { onClose: () => void }): JSX.Element {
-  const [page, setPageSignal] = createSignal<Page>(lastPage);
-  const setPage = (p: Page): void => {
-    lastPage = p;
-    setPageSignal(p);
-  };
+  const page = settingsPage;
+  const setPage = setSettingsPage;
   const onNavKey = (e: KeyboardEvent): void => {
     const by = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (!by) return;
     e.preventDefault();
     const i = PAGES.findIndex(([p]) => p === page());
-    const next = PAGES[(i + by + PAGES.length) % PAGES.length]?.[0] ?? "appearance";
+    const next = PAGES[(i + by + PAGES.length) % PAGES.length]?.[0] ?? "llm";
     setPage(next);
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-page="${next}"]`)?.focus();
   };
@@ -137,7 +129,7 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
           </div>
           <div class="settings-page" role="tabpanel" hidden={page() !== "llm"}>
             <p class="muted settings-about">{t("settings.about.llm")}</p>
-            <LanguageModels />
+            <LanguageModels onLeave={props.onClose} />
           </div>
           <div class="settings-page" role="tabpanel" hidden={page() !== "models"}>
             <p class="muted settings-about">{t("settings.about.models")}</p>

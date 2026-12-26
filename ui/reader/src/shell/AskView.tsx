@@ -6,10 +6,10 @@ import { Button, EmptyState, Icon, type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onMount } from "solid-js";
 
 import { ask, askError, askResult, askStep, asking, digestStatus, digests, enterAsk, library, makeDigests, question, setQuestion, stopAsk, stopDigests } from "../assistant/ask";
-import { canExplain, languageModels } from "../assistant/explain";
+import { aiMissing, canExplain, languageModels } from "../assistant/explain";
 import { ObjectPicture } from "../intel/ObjectPicture";
 import { understandingNote } from "../assistant/understand";
-import { setSettingsOpen } from "../intel/state";
+import { NoModel } from "./NoModel";
 import { titleOf } from "../library";
 import { SummarySheet } from "./SummarySheet";
 
@@ -120,14 +120,7 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
               <Icon name="brain" size={16} />
               <span class="muted">{t("ask.summaries", { n: written(), total: library().size })}</span>
               <Show when={library().size > written()}>
-                <Show
-                  when={canExplain("digest")}
-                  fallback={
-                    <Button variant="quiet" icon="settings" onClick={() => setSettingsOpen(true)}>
-                      {t("ask.no_model")}
-                    </Button>
-                  }
-                >
+                <Show when={canExplain("digest")}>
                   <Button variant="quiet" icon="sparkles" onClick={() => safe(() => makeDigests({ full: true }))}>
                     {digestStatus()?.stopped ? t("summary.go_on") : t("ask.make_all")}
                   </Button>
@@ -146,8 +139,11 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
             {t("explain.stop")}
           </Button>
         </Show>
-        <Show when={understandingNote()}>{(n) => <span class="muted">{n()}</span>}</Show>
+        <Show when={!aiMissing("digest") && understandingNote()}>{(n) => <span class="muted">{n()}</span>}</Show>
       </div>
+      <Show when={aiMissing("digest")}>
+        <NoModel />
+      </Show>
 
       <div class="ask-results">
         <Show when={askStep()} fallback={<Empty onPick={run} />}>
