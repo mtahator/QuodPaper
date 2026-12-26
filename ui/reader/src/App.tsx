@@ -434,7 +434,7 @@ export function App(): JSX.Element {
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
-    { id: "guide.ai", title: () => t("guide.title"), run: () => setGuideOpen(true) },
+    { id: "guide.ai", title: () => t("guide.title"), run: () => setGuideOpen("all") },
     { id: "setup", title: () => t("setup.again"), run: () => setSetupAt("welcome") },
     { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => (session.showLibrary ? focusLibrarySearch() : openFindBar()) },
     { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", enabled: reading, run: openFind },

@@ -68,9 +68,28 @@ await suite("connect", async (t) => {
     await click('.connect-service[data-service="openai"]');
     await has(".connect-key");
     await sleep(100);
-    const ready = await s.js(`({ focus: document.activeElement?.dataset.field ?? null, steps: document.querySelectorAll(".connect-how li").length, page: document.querySelector(".connect-how button")?.textContent.trim(), address: document.querySelector('.connect [data-field="address"]').value, next: document.querySelector(".connect button[type=submit]").disabled })`);
-    check("the_key_is_asked_with_how_to_get_it", ready.focus === "key" && ready.steps === 4 && /OpenAI/.test(ready.page) && ready.address === "https://api.openai.com/v1" && ready.next === true, ready);
+    const ready = await s.js(`({ focus: document.activeElement?.dataset.field ?? null, steps: document.querySelectorAll(".connect-how").length, address: document.querySelector('.connect [data-field="address"]').value, next: document.querySelector(".connect button[type=submit]").disabled })`);
+    check("the_key_step_is_one_field", ready.focus === "key" && ready.steps === 0 && ready.address === "https://api.openai.com/v1" && ready.next === true, ready);
     await s.shot("connect-2-key.png");
+    // How to get a key is behind Help, for every service alike; the key typed so far stays.
+    await type("key", "sk-half");
+    await click(".connect-actions button", "Help");
+    await has(".guide");
+    const help = await s.js(`({ all: [...document.querySelectorAll(".guide-service")].map((e) => e.dataset.service), open: document.querySelectorAll(".connect-how").length, ringed: !!document.activeElement?.closest(".guide-service") })`);
+    await s.shot("connect-2-help.png");
+    const pages = [];
+    for (const id of help.all) {
+      await click(`.guide-service[data-service="${id}"]`);
+      await sleep(60);
+      pages.push(await s.js(`(document.querySelectorAll(".connect-how li").length >= 3) && (document.querySelector(".connect-how small")?.textContent ?? "")`));
+    }
+    await click('.guide-service[data-service="anthropic"]');
+    const onTop = await s.js(`(() => { const r = document.querySelector(".connect-how button").getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".guide"); })()`);
+    await s.shot("connect-2-help-open.png");
+    await s.press("Escape", "Escape", 27);
+    await sleep(150);
+    const closed = await s.js(`({ guide: !!document.querySelector(".guide"), key: document.querySelector('.connect [data-field="key"]')?.value ?? null })`);
+    check("help_shows_every_service_alike", onTop === true && help.open === 0 && !help.ringed && help.all.length === 6 && pages.slice(0, 5).every((x) => /^https:/.test(x)) && pages[5] === "" && !closed.guide && closed.key === "sk-half", { help, pages, onTop, closed });
     await click(".connect-actions button", "Back");
     await has(".connect-service");
     await click('.connect-service[data-service="compatible"]');
@@ -124,7 +143,7 @@ await suite("connect", async (t) => {
     // The guide lies over Settings, and Esc closes it alone.
     await s.key(",", { ctrl: true });
     await click('.settings-tab[data-page="llm"]');
-    await click(".ai-now button", "How it works");
+    await click(".ai-now button", "Help");
     const guide = await has(".guide");
     await s.shot("connect-8-guide.png");
     await s.press("Escape", "Escape", 27);

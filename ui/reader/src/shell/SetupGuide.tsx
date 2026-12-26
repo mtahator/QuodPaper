@@ -1,69 +1,113 @@
-// The guide for a person who never set up an AI model: what it is, which way to take, the steps, and
-// what to do when it does not work. The same text as docs/guides/set-up-ai.md.
+// Help for a person who never set up an AI model: what it is, which way to take, how to get a key from
+// each service, and what to do when it does not work. The same text as docs/guides/set-up-ai.md.
+// Opened at the key it shows only how to get one. No service comes first: the person chooses.
 
 import { Button, Dialog, Icon, type IconName, type MessageKey, t } from "@quodpaper/kit";
-import { For, type JSX } from "solid-js";
+import { For, type JSX, Show, createSignal } from "solid-js";
 
-import { SERVICES, SERVICE_IDS } from "./connect";
-import { ServiceSteps } from "./ConnectService";
-import { openSettings, setGuideOpen, setupAt } from "./settings-page";
+import { openExternal } from "../host";
+import { HELP, type HelpEntry } from "./connect";
+import { guideOpen, openSettings, setGuideOpen, setupAt } from "./settings-page";
 
 const TROUBLE = ["key", "credit", "reach", "missing"] as const;
 const WORDS = ["api", "key", "model", "address"] as const;
 
 export function SetupGuide(): JSX.Element {
-  const close = (): void => void setGuideOpen(false);
+  const short = (): boolean => guideOpen() === "key";
+  const close = (): void => void setGuideOpen(null);
   return (
     <Dialog
       size="lg"
-      title={t("guide.title")}
+      title={t(short() ? "guide.key_title" : "guide.title")}
       onCancel={close}
       actions={
         <>
-          <Button onClick={close}>{t("common.close")}</Button>
-          <Button variant="primary" onClick={() => (close(), setupAt() || openSettings("llm"))}>
-            {t("guide.start")}
-          </Button>
+          {/* The focus starts here: on a service it would look chosen. */}
+          <Button data-autofocus onClick={close}>{t("common.close")}</Button>
+          <Show when={!short()}>
+            <Button variant="primary" onClick={() => (close(), setupAt() || openSettings("llm"))}>
+              {t("guide.start")}
+            </Button>
+          </Show>
         </>
       }
     >
-      <div class="guide">
-        <p>{t("guide.lead")}</p>
-        <h3>{t("guide.ways")}</h3>
-        <div class="guide-ways">
-          <Way icon="cloud" way="service" />
-          <Way icon="laptop" way="here" />
+      <Show
+        when={!short()}
+        fallback={
+          <div class="guide">
+            <ServiceHelp />
+          </div>
+        }
+      >
+        <div class="guide">
+          <p>{t("guide.lead")}</p>
+          <h3>{t("guide.ways")}</h3>
+          <div class="guide-ways">
+            <Way icon="cloud" way="service" />
+            <Way icon="laptop" way="here" />
+          </div>
+          <h3>{t("guide.steps")}</h3>
+          <ServiceHelp />
+          <p>{t("guide.then")}</p>
+          <h3>{t("guide.trouble")}</h3>
+          <ul>
+            <For each={TROUBLE}>{(k) => <li>{t(`connect.why.${k}` as MessageKey)}</li>}</For>
+          </ul>
+          <h3>{t("guide.safe")}</h3>
+          <p>{t("guide.safe_text")}</p>
+          <h3>{t("guide.words")}</h3>
+          <dl class="guide-words">
+            <For each={WORDS}>
+              {(w) => (
+                <div>
+                  <dt>{t(`guide.word.${w}` as MessageKey)}</dt>
+                  <dd>{t(`guide.word.${w}_text` as MessageKey)}</dd>
+                </div>
+              )}
+            </For>
+          </dl>
         </div>
-        <h3>{t("guide.steps")}</h3>
-        <p>{t("guide.steps_note")}</p>
-        <For each={SERVICE_IDS}>
-          {(s) => (
-            <details class="guide-service">
-              <summary>{SERVICES[s].name || t("connect.other")}</summary>
-              <ServiceSteps service={s} />
-            </details>
+      </Show>
+    </Dialog>
+  );
+}
+
+/** Every service with its page and its steps; one is open at a time. */
+function ServiceHelp(): JSX.Element {
+  const [open, setOpen] = createSignal<HelpEntry | null>(null);
+  return (
+    <>
+      <p>{t("guide.steps_note")}</p>
+      <div class="guide-services">
+        <For each={HELP}>
+          {(h) => (
+            <button type="button" class="guide-service" data-service={h.id} aria-expanded={open() === h} onClick={() => setOpen(open() === h ? null : h)}>
+              {h.name || t("connect.other")}
+            </button>
           )}
         </For>
-        <p>{t("guide.then")}</p>
-        <h3>{t("guide.trouble")}</h3>
-        <ul>
-          <For each={TROUBLE}>{(k) => <li>{t(`connect.why.${k}` as MessageKey)}</li>}</For>
-        </ul>
-        <h3>{t("guide.safe")}</h3>
-        <p>{t("guide.safe_text")}</p>
-        <h3>{t("guide.words")}</h3>
-        <dl class="guide-words">
-          <For each={WORDS}>
-            {(w) => (
-              <div>
-                <dt>{t(`guide.word.${w}` as MessageKey)}</dt>
-                <dd>{t(`guide.word.${w}_text` as MessageKey)}</dd>
-              </div>
-            )}
-          </For>
-        </dl>
       </div>
-    </Dialog>
+      <Show when={open()} keyed>
+        {(h) => (
+          <div class="connect-how" role="region" aria-label={h.name || t("connect.other")}>
+            <ol>
+              <For each={Array.from({ length: h.steps }, (_, i) => i + 1)}>{(n) => <li>{t(`connect.steps.${h.id}.${n}` as MessageKey)}</li>}</For>
+            </ol>
+            <Show when={h.page}>
+              {(page) => (
+                <>
+                <Button icon="external-link" onClick={() => void openExternal(page())}>
+                  {t(h.get === "program" ? "connect.get_program" : "connect.key_page", { name: h.name })}
+                </Button>
+                <small class="muted">{page()}</small>
+                </>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+    </>
   );
 }
 

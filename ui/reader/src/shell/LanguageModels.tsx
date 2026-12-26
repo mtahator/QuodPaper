@@ -103,7 +103,7 @@ export function LanguageModels(p: { onLeave: () => void }): JSX.Element {
           <Button onClick={() => (p.onLeave(), setSetupAt("ai"))}>
             {t("ai.download")}
           </Button>
-          <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen(true)}>
+          <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("all")}>
             {t("guide.open")}
           </Button>
         </NowCard>

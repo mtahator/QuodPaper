@@ -2,7 +2,7 @@
 
 QuodPaper needs a language model to answer, explain and summarise. You set it up once, in about five
 minutes. Reading and notes work without it. The same guide is in the app: **Settings → AI model →
-How it works**.
+Help**.
 
 ## 1. Choose a way
 
@@ -33,16 +33,30 @@ steps: the service, its key, its model.
 3. Create a key and copy it. It begins with `sk-ant-` and is shown only once.
 4. Paste it in QuodPaper and press **Continue**.
 
+**OpenRouter** (many models with one key)
+
+1. Open <https://openrouter.ai/settings/keys> and sign in, or make an account.
+2. Add a little credit, or choose a model later that has *free* in its name.
+3. Create a key and copy it. It is shown only once.
+4. In QuodPaper choose *Another service*, write the address `https://openrouter.ai/api/v1` and paste the key.
+
 **Ollama** (free, on your own computer)
 
 1. Get it from <https://ollama.com/download>, install it and start it.
 2. In a terminal, run `ollama pull qwen3:8b`. This downloads a model of about 5 GB.
 3. Press **Continue** in QuodPaper. No key is needed.
 
-**Another service** (OpenRouter, LM Studio, vLLM, a university server)
+**LM Studio** (free, on your own computer)
 
-1. Find the address of its API, for example `https://openrouter.ai/api/v1`. It often ends in `/v1`.
-2. Make a key on its website, if it needs one, and paste both.
+1. Get it from <https://lmstudio.ai/download>, install it and download a model in it.
+2. Start its server on the *Developer* page.
+3. In QuodPaper choose *Another service* and write the address `http://localhost:1234/v1`. No key is needed.
+
+**Another service** (vLLM, a university server)
+
+1. Look for *API* on its website, or ask who runs the server.
+2. Copy its API address. It often ends in `/v1`. Make a key there, if it needs one.
+3. In QuodPaper choose *Another service* and paste both.
 
 Then choose a model from the list and press **Connect**. QuodPaper asks one test question. When it
 says *Connected*, open a paper and ask something in **Chat**.

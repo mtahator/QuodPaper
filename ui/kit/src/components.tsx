@@ -364,7 +364,7 @@ export function Dialog(props: { title: string; children: JSX.Element; actions: J
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
     // What is folded away cannot take the focus: the keys would stay with the dialog below.
-    [...box.querySelectorAll<HTMLElement>("[data-autofocus], input, textarea, button[data-variant='primary'], button")].find((el) => !el.matches(FOLDED))?.focus();
+    (box.querySelector<HTMLElement>("[data-autofocus]") ?? [...box.querySelectorAll<HTMLElement>("input, textarea, button")].find((el) => !el.matches(FOLDED)))?.focus();
     onCleanup(() => prev?.focus?.());
   });
   return (

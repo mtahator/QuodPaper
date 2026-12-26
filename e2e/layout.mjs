@@ -149,7 +149,7 @@ await suite("layout", async (t) => {
     settings_connect: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Connect a service"), has(".settings-page:not([hidden]) .connect-service")), close: escape },
     settings_key: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Connect a service"), await has(".connect-service"), await click(".connect-service", "OpenAI"), has(".connect-key")), close: escape },
     guide: {
-      open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "How it works"), await has(".guide"), await s.js(`document.querySelectorAll(".guide details").forEach((d) => (d.open = true))`), has(".guide .connect-how")),
+      open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Help"), await has(".guide"), await click('.guide-service[data-service="openrouter"]'), has(".guide .connect-how")),
       close: async () => (await escape(), await sleep(150), escape()),
     },
     shortcuts: {

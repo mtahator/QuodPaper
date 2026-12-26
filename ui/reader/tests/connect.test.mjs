@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { SERVICES, SERVICE_IDS, answersNow, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
+import { HELP, SERVICES, SERVICE_IDS, answersNow, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
 
 test("a_refusal_is_said_in_plain_words", () => {
   const cases = {
@@ -66,9 +66,12 @@ test("every_step_of_every_service_has_its_text", () => {
   const texts = new Set([...readFileSync(new URL("../../kit/src/i18n.ts", import.meta.url), "utf8").matchAll(/^ {2}"([\w.]+)":/gm)].map((m) => m[1]));
   for (const s of SERVICE_IDS) {
     assert.ok(texts.has(`connect.about.${s}`), s);
-    for (let n = 1; n <= SERVICES[s].steps; n++) assert.ok(texts.has(`connect.steps.${s}.${n}`), `${s} ${n}`);
-    assert.ok(!texts.has(`connect.steps.${s}.${SERVICES[s].steps + 1}`), `${s}: a step that is not shown`);
-    if (SERVICES[s].page) assert.ok(SERVICES[s].page.startsWith("https://"));
+    assert.ok(HELP.some((h) => h.id === s), `${s}: no help`);
+  }
+  for (const h of HELP) {
+    for (let n = 1; n <= h.steps; n++) assert.ok(texts.has(`connect.steps.${h.id}.${n}`), `${h.id} ${n}`);
+    assert.ok(!texts.has(`connect.steps.${h.id}.${h.steps + 1}`), `${h.id}: a step that is not shown`);
+    assert.ok(h.id === "compatible" || h.page.startsWith("https://"), h.id);
   }
   for (const r of ["key", "credit", "busy", "address", "missing", "reach", "other"]) assert.ok(texts.has(`connect.why.${r}`), r);
 });

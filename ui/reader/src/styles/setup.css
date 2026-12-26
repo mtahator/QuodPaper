@@ -3,7 +3,8 @@
 .setup-scrim {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* The layer of the dialogs: what is opened from the setup, as its Help, comes after it and lies over it. */
+  z-index: 50;
   display: grid;
   place-items: center;
   padding: var(--space-6);

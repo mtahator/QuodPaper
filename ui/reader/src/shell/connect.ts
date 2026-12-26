@@ -14,19 +14,27 @@ export interface ServiceFacts {
   address: string;
   /** An example of a model name, for the empty field. */
   model: string;
-  /** Where a key is made, or the program is got. */
-  page?: string;
-  /** How many `connect.steps.<service>.<n>` texts there are. */
-  steps: number;
 }
 
 export const SERVICES: Record<Service, ServiceFacts> = {
-  openai: { name: "OpenAI", address: "https://api.openai.com/v1", model: "gpt-5", page: "https://platform.openai.com/api-keys", steps: 4 },
-  anthropic: { name: "Anthropic", address: "https://api.anthropic.com", model: "claude-sonnet-5-5", page: "https://platform.claude.com/settings/keys", steps: 4 },
-  ollama: { name: "Ollama", address: "http://localhost:11434", model: "qwen3:8b", page: "https://ollama.com/download", steps: 3 },
-  compatible: { name: "", address: "https://", model: "model name", steps: 2 },
+  openai: { name: "OpenAI", address: "https://api.openai.com/v1", model: "gpt-5" },
+  anthropic: { name: "Anthropic", address: "https://api.anthropic.com", model: "claude-sonnet-5-5" },
+  ollama: { name: "Ollama", address: "http://localhost:11434", model: "qwen3:8b" },
+  compatible: { name: "", address: "https://", model: "model name" },
 };
 export const SERVICE_IDS = ["openai", "anthropic", "ollama", "compatible"] as const satisfies readonly Service[];
+
+/** What Help shows, all alike: the person chooses. More than the services with a tile, for those behind
+ *  *Another service* have their own page and steps too. `steps`: how many `connect.steps.<id>.<n>` texts there are. */
+export const HELP = [
+  { id: "openai", name: "OpenAI", page: "https://platform.openai.com/api-keys", get: "key", steps: 4 },
+  { id: "anthropic", name: "Anthropic", page: "https://platform.claude.com/settings/keys", get: "key", steps: 4 },
+  { id: "openrouter", name: "OpenRouter", page: "https://openrouter.ai/settings/keys", get: "key", steps: 4 },
+  { id: "ollama", name: "Ollama", page: "https://ollama.com/download", get: "program", steps: 3 },
+  { id: "lmstudio", name: "LM Studio", page: "https://lmstudio.ai/download", get: "program", steps: 3 },
+  { id: "compatible", name: "", page: null, get: null, steps: 3 },
+] as const;
+export type HelpEntry = (typeof HELP)[number];
 
 /** The engine's kind of a service. */
 export const kindOf = (s: Service): LlmServerKind => (s === "compatible" ? "openai" : s);

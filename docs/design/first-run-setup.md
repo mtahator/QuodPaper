@@ -73,7 +73,8 @@ person who never saw an API (founder request, 2026-12-26). The guide is in the a
 `docs/guides/set-up-ai.md`.
 
 1. **Service.** Four tiles; the address of a known service is filled in and stays out of the way.
-2. **Key.** How to get one in short steps, a button that opens the right page, one field, *Show*.
+2. **Key.** One field, *Show* and *Help*. *Help* lists every service alike, none chosen beforehand; the one
+   the person picks shows its link and its short steps. Nothing of this stands in the page itself.
    *Continue* tries the key by asking the service for its models.
 3. **Model.** Chosen from that list (typed, when the service has none). *Connect* asks one test
    question; only a model that answered is used.

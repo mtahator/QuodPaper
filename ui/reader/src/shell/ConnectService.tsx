@@ -6,7 +6,6 @@ import { Button, Icon, type MessageKey, RunDot, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
 
 import { addServer, checkServerModel, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
-import { openExternal } from "../host";
 import { network, setNetwork } from "../references/state";
 import { SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { setGuideOpen } from "./settings-page";
@@ -191,7 +190,7 @@ export function ConnectService(p: {
             </For>
           </div>
           <div class="connect-actions">
-            <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen(true)}>
+            <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("all")}>
               {t("connect.which")}
             </Button>
             <Show when={p.onClose}>
@@ -202,7 +201,9 @@ export function ConnectService(p: {
 
         <Match when={stage() === "key"}>
           <form class="connect-form" onSubmit={submit(find)}>
-            <ServiceSteps service={service()} />
+            <Show when={service() === "ollama"}>
+              <p>{t("connect.ollama_ready")}</p>
+            </Show>
             <Show when={service() === "compatible"}>
               <Field label={t("connect.address")} note={t("connect.address_note")}>
                 <input class="ep-input" data-field="address" value={address()} spellcheck={false} onInput={(e) => setAddress(e.currentTarget.value)} />
@@ -230,6 +231,9 @@ export function ConnectService(p: {
             <div class="connect-actions">
               <Button icon="arrow-left" disabled={busy()} onClick={back}>
                 {t("setup.back")}
+              </Button>
+              <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("key")}>
+                {t("guide.open")}
               </Button>
               <Button variant="primary" type="submit" disabled={busy() || !canFind()}>
                 {busy() ? t("connect.finding") : t("connect.find")}
@@ -331,25 +335,6 @@ export function ConnectService(p: {
           </div>
         </Match>
       </Switch>
-    </div>
-  );
-}
-
-/** How to get what the next field asks for, with the button that opens the right page. */
-export function ServiceSteps(p: { service: Service }): JSX.Element {
-  const facts = () => SERVICES[p.service];
-  return (
-    <div class="connect-how">
-      <ol>
-        <For each={Array.from({ length: facts().steps }, (_, i) => i + 1)}>{(n) => <li>{t(`connect.steps.${p.service}.${n}` as MessageKey)}</li>}</For>
-      </ol>
-      <Show when={facts().page}>
-        {(page) => (
-          <Button icon="external-link" onClick={() => void openExternal(page())}>
-            {p.service === "ollama" ? t("connect.get_ollama") : t("connect.key_page", { name: facts().name })}
-          </Button>
-        )}
-      </Show>
     </div>
   );
 }

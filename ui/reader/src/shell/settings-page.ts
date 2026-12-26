@@ -17,6 +17,6 @@ export function openSettings(page: Page): void {
 
 /** The first-run setup, opened again: at its start, or at the choice of an AI model. */
 const [setupAt, setSetupAt] = createSignal<"welcome" | "ai" | null>(null);
-/** The guide to the first AI model (SetupGuide.tsx). */
-const [guideOpen, setGuideOpen] = createSignal(false);
+/** Help with the first AI model (SetupGuide.tsx): the whole guide, or only how to get a key. */
+const [guideOpen, setGuideOpen] = createSignal<"all" | "key" | null>(null);
 export { guideOpen, setGuideOpen, setSetupAt, setupAt };

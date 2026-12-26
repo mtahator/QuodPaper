@@ -6,9 +6,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ### Easier
 - Settings open at *AI model*: one card says what answers now, and *Connect a service* takes three small steps:
-  the service, its key, its model. How to get the key is written beside the field.
+  the service, its key, its model. *Help* shows where to get a key, for every service.
 - A wrong key, no credit, a busy service or a wrong address is said in plain words, with what to do.
-- A guide for people who never set up AI: *How it works* in Settings, and `docs/guides/set-up-ai.md`.
+- A guide for people who never set up AI: *Help* in Settings, and `docs/guides/set-up-ai.md`.
 - *Download a model* in Settings opens that one step, not the whole setup. What is rarely changed is folded away.
 - "Set up AI" buttons open the right page of Settings.
 
