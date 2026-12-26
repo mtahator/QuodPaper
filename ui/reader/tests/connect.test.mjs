@@ -80,3 +80,12 @@ test("no_way_into_settings_forgets_the_page", () => {
   for (const f of ["shell/NoModel.tsx", "assistant/ChatPanel.tsx", "assistant/understand.ts", "shell/AskView.tsx", "shell/LibraryView.tsx", "shell/SummarySheet.tsx", "intel/Peek.tsx"])
     assert.ok(!readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").includes("setSettingsOpen("), f);
 });
+
+test("a_missing_model_is_shown_where_one_is_needed", () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  for (const f of ["assistant/ChatPanel.tsx", "assistant/ExplainCard.tsx", "connections/MapView.tsx", "intel/AiOutline.tsx", "intel/TableView.tsx", "intel/TranslateCard.tsx", "shell/AskView.tsx", "shell/MatrixSheet.tsx", "shell/SortSheet.tsx", "shell/SummarySheet.tsx"])
+    assert.ok(read(f).includes("<NoModel"), f);
+  for (const f of ["connections/ConnectedPanel.tsx", "notes/continue.ts", "shell/LibraryView.tsx"]) assert.ok(read(f).includes("sayNoModel("), f);
+  // Not while the list of models is still read: the card would flash at every start.
+  assert.match(read("assistant/explain.ts"), /aiMissing = .*models\(\) !== null && !canExplain\(kind\)/);
+});

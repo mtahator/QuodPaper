@@ -6,9 +6,9 @@ import { Button, Dialog, type MessageKey, Skeleton, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { digestStatus, digests, makeDigests, readingStep, stopDigests, watchDigest } from "../assistant/ask";
-import { canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
+import { aiMissing, canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
 import { bus } from "../host";
-import { openSettings } from "./settings-page";
+import { NoModel } from "./NoModel";
 import { titleOf } from "../library";
 import { GlossaryPart } from "./GlossaryPart";
 import { PlaceChip } from "./PlaceChip";
@@ -105,14 +105,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
           <Show
             when={making()}
             fallback={
-              <Show
-                when={canExplain("digest")}
-                fallback={
-                  <Button icon="settings" onClick={() => (props.onClose(), openSettings("llm"))}>
-                    {t("ask.no_model")}
-                  </Button>
-                }
-              >
+              <Show when={canExplain("digest")}>
                 <Button variant={full() ? undefined : "primary"} icon="sparkles" onClick={() => make(full() && !!digest()?.complete)}>
                   {full() ? (digest()?.complete ? t("summary.again") : t("summary.go_on")) : t("summary.make")}
                 </Button>
@@ -126,6 +119,9 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
       }
     >
       <div class="summary-sheet">
+        <Show when={aiMissing("digest")}>
+          <NoModel leave={props.onClose} />
+        </Show>
         <Show when={making()}>
           <p class="muted" role="status">
             <span class="spinner" aria-hidden="true" /> {readingStep(props.paper.id) !== null ? t("summary.making", { step: readingStep(props.paper.id) ?? "" }) : t("summary.waiting")}

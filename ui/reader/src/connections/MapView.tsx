@@ -19,7 +19,8 @@ import { project } from "../library";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
 import { failureOf, needsModel } from "../shell/engine-call";
-import { why } from "../shell/NoModel";
+import { canExplain } from "../assistant/explain";
+import { NoModel, why } from "../shell/NoModel";
 
 /** Edge colours by kind (design §17.3); the same in every theme. */
 export const KIND_COLOUR: Record<EdgeKind, string> = {
@@ -762,17 +763,20 @@ function PaperPane(props: { index: number; map: LibraryMap; title: (id: string) 
 
 function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id: string, max?: number) => string; index: Map<string, number>; onPick: (p: Picked) => void; onOpen: (id: string) => void }): JSX.Element {
   // The model is asked once for each connection; the engine keeps the sentence.
-  const [why] = createResource(
+  const [why, { refetch }] = createResource(
     () => props.edge.id,
     async (id) => {
       try {
         const e = await explain(id);
-        return { text: e.explanation ?? whyNoSentence(e), made: !!e.explanation, failed: false };
+        return { text: e.explanation ?? whyNoSentence(e), made: !!e.explanation, failed: false, missing: false };
       } catch (err) {
-        return { text: needsModel(failureOf(err).kind) ? t("map.no_model") : t("map.model_failed"), made: false, failed: true };
+        const missing = needsModel(failureOf(err).kind);
+        return { text: missing ? t("map.no_model") : t("map.model_failed"), made: false, failed: true, missing };
       }
     },
   );
+  // Connected meanwhile: asked again.
+  createEffect(() => canExplain("links") && !why.loading && why()?.missing && void refetch());
   const a = (): string => props.short(props.edge.a, 48);
   const b = (): string => props.short(props.edge.b, 48);
   const side = (s: string, source: string): string => (s === "a" ? a() : s === "b" ? b() : source === "known" ? t("connections.quote_known") : t("connections.quote_pack"));
@@ -806,6 +810,9 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
               <For each={nameSides(why()?.text ?? "", a(), b())}>{(s) => (s.side ? <em>{s.text}</em> : s.text)}</For>
             </Show>
           </p>
+          <Show when={why()?.missing}>
+            <NoModel />
+          </Show>
         </Show>
       </div>
       <ul class="connected-quotes">

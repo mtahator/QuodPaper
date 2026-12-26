@@ -10,7 +10,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
-import { canExplain } from "../assistant/explain";
+import { aiMissing, canExplain } from "../assistant/explain";
 import { bus, cancelCall } from "../host";
 import { createCall, needsModel } from "../shell/engine-call";
 import { NoModel, why } from "../shell/NoModel";
@@ -147,6 +147,9 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
           </Button>
           <IconButton icon="x" label={t("common.close")} shortcut="Esc" onClick={props.onClose} />
         </header>
+        <Show when={aiMissing("reading")}>
+          <NoModel leave={props.onClose} />
+        </Show>
         <Show when={canExplain("reading")}>
           <form
             class="table-ask"

@@ -30,9 +30,10 @@ import {
   stopAnswer,
   web,
 } from "./chat";
-import { checking, followRuntime, languageModels, refreshLanguageModels, runtimeStatus } from "./explain";
+import { aiMissing, checking, followRuntime, languageModels, refreshLanguageModels, runtimeStatus } from "./explain";
 import { modelChoices } from "../shell/model-choice";
 import { lightOf, servedNow } from "../shell/where-models";
+import { NoModel } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
 import { copyText } from "../text/copy";
@@ -432,6 +433,9 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         <Show when={failure()}>{(f) => <p class="chat-status">{t("chat.failed", { reason: f() })}</p>}</Show>
         <div ref={end} />
       </div>
+      <Show when={aiMissing("chat")}>
+        <NoModel />
+      </Show>
       <div class="chat-composer">
         <div class="chat-ask" classList={{ busy: !!asking() }}>
           <textarea
@@ -473,13 +477,15 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               class="chat-model"
               aria-haspopup="menu"
               aria-expanded={modelsOpen()}
-              data-tip={`${modelName() ?? t("chat.no_model_short")} · ${whereText()}`}
+              data-tip={aiMissing("chat") ? t("nomodel.title") : `${modelName() ?? t("chat.no_model_short")} · ${whereText()}`}
               onClick={() => {
                 setAboutOpen(false);
                 setModelsOpen(!modelsOpen());
               }}
             >
-              <RunDot state={where()} />
+              <Show when={aiMissing("chat")} fallback={<RunDot state={where()} />}>
+                <Icon name="unplug" size={14} />
+              </Show>
               <span>{t("chat.model")}</span>
               <Icon name="chevron-down" size={12} />
             </button>

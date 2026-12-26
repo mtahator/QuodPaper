@@ -15,6 +15,7 @@ import { SharedList, whyNoSentence } from "./Shared";
 import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 import { failureOf, needsModel } from "../shell/engine-call";
+import { sayNoModel } from "../shell/NoModel";
 
 export function ConnectedPanel(props: { paper: { id: string; title?: string | null; original_name?: string }; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
   const [version, setVersion] = createSignal(0);
@@ -102,7 +103,8 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
       const e = await explain(props.edge.id);
       setSentence(e.explanation ?? whyNoSentence(e));
     } catch (e) {
-      showToast(needsModel(failureOf(e).kind) ? t("map.no_model") : t("map.model_failed"));
+      if (needsModel(failureOf(e).kind)) sayNoModel(t("map.no_model"));
+      else showToast(t("map.model_failed"));
     } finally {
       setExplaining(false);
     }

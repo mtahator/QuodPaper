@@ -6,7 +6,7 @@ import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindin
 import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
-import { canExplain, explain } from "../assistant/explain";
+import { aiMissing, canExplain, explain } from "../assistant/explain";
 import { bus, renderUrl } from "../host";
 import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
@@ -299,7 +299,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                 </Button>
               </Show>
               <span class="ep-spacer" />
-              <Show when={canExplain()}>
+              <Show when={canExplain() || aiMissing()}>
                 <IconButton icon="sparkles" size="sm" label={t("explain.action")} onClick={() => explainIt(h())} />
               </Show>
               <IconButton

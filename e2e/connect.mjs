@@ -5,8 +5,10 @@
 //
 // The first-run setup and Settings connect a stand-in service with the same three steps: a wrong key is
 // said in plain words, a model that does not answer is not used, leaving half-way keeps nothing, and a
-// button that says "Set up AI" opens the AI model page.
+// button that says "Set up AI" opens the AI model page. Without a model, the parts that need one say
+// so with a button that opens that page, and stop saying it once one is connected.
 
+import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 
 import { sleep, suite } from "./lib.mjs";
@@ -32,11 +34,8 @@ async function service() {
   return { address: `http://127.0.0.1:${server.address().port}/v1`, close: () => (server.closeAllConnections(), server.close()) };
 }
 
-await suite("connect", async (t) => {
-  const { check } = t;
-  process.env.EP_KEYSTORE = "memory";
-  const api = await service();
-  const s = await t.launch({ setup: true });
+/** What a person does in the window `s`. */
+function hands(s, api) {
   const has = (sel, ms = 8000) => s.until(`document.querySelector(${JSON.stringify(sel)}) ? true : null`, ms).catch(() => false);
   const click = (sel, text = "") => s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.textContent.includes(${JSON.stringify(text)})); e?.click(); return !!e; })()`);
   const type = (field, text) => s.js(`(() => { const e = document.querySelector('.connect [data-field="${field}"]'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
@@ -53,6 +52,15 @@ await suite("connect", async (t) => {
     return has('.connect[data-stage="model"] .connect-model', 15000);
   };
   const model = (name) => s.js(`document.querySelector('.connect-model input[value="${name}"]').click()`);
+  return { has, click, type, trouble, state, toModels, model };
+}
+
+await suite("connect", async (t) => {
+  const { check } = t;
+  process.env.EP_KEYSTORE = "memory";
+  const api = await service();
+  const s = await t.launch({ setup: true });
+  const { has, click, type, trouble, state, toModels, model } = hands(s, api);
   try {
     // The setup, with a wrong key first.
     for (const step of ["welcome", "look"]) {
@@ -159,7 +167,71 @@ await suite("connect", async (t) => {
     check("a_model_is_downloaded_without_the_whole_setup", offer === true && steps === 2, { offer, steps });
     await click(".setup-skip");
   } finally {
-    api.close();
     await s.close();
   }
+
+  // ---- nothing connected: said before it is needed, with the way to connect ------------------------
+  const empty = t.dir("no-models");
+  mkdirSync(empty, { recursive: true });
+  for (const k of ["EP_LLM_DIR", "EP_MODELS_DIR"]) delete process.env[k];
+  process.env.EP_MODELS_DIR = empty;
+  await t.phase("not_connected", async () => {
+    const n = await t.launch({ args: [t.paper("arxiv-2111.12066v2.pdf")], data: t.dir("none"), webview: t.dir("none-webview") });
+    const { click, toModels, model } = hands(n, api);
+    const there = (sel, ms = 8000) => n.until(`document.querySelector(${JSON.stringify(sel)}) ? true : null`, ms).catch(() => false);
+    const gone = (sel, ms = 8000) => n.until(`document.querySelector(${JSON.stringify(sel)}) ? null : true`, ms).catch(() => false);
+    const press = (sel) => n.js(`document.querySelector(${JSON.stringify(sel)}).click()`);
+    const card = (at) => n.js(`(() => { const e = document.querySelector(${JSON.stringify(`${at} .no-model`)}); if (!e) return null; const r = e.getBoundingClientRect(), b = e.querySelector("button").getBoundingClientRect(); return { says: e.innerText, icon: !!e.querySelector("svg"), fits: b.left >= r.left && b.right <= r.right && b.bottom <= r.bottom }; })()`);
+    const good = (c) => !!c && /AI is not connected/.test(c.says) && /Connect AI/.test(c.says) && c.icon && c.fits;
+    const page = () => there('.settings-page[data-page="llm"]:not([hidden]), .settings-tab[data-page="llm"][aria-selected="true"]');
+    const leave = async () => (await n.press("Escape", "Escape", 27), gone(".settings"));
+
+    await n.until(`document.querySelector(".pane.focused .text-layer span") ? true : null`, 20000);
+    await n.key("a", { ctrl: true, shift: true });
+    await there(".chat-panel .no-model");
+    const chat = await card(".chat-panel");
+    await n.shot("connect-none-chat.png");
+    await press(".chat-panel .no-model button");
+    const opened = await page();
+    await n.shot("connect-none-settings.png");
+    await leave();
+    check("the_chat_says_it_is_not_connected", good(chat) && opened === true, { chat, opened });
+
+    // The menu of a page has one row for it.
+    const at = await n.js(`(() => { const b = document.querySelector(".pane.focused .scroller").getBoundingClientRect(); const e = [...document.querySelectorAll(".pane.focused .text-layer span")].find((x) => { const r = x.getBoundingClientRect(); return x.textContent.trim().length > 20 && r.top > b.top + 60 && r.bottom < b.bottom - 60; }); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await n.send("Input.dispatchMouseEvent", { type, ...at, button: "right", clickCount: 1 });
+    await there(".ep-menu");
+    const rows = await n.js(`[...document.querySelectorAll(".ep-menu .ep-menu-item")].map((e) => e.textContent.trim())`);
+    await n.shot("connect-none-menu.png");
+    await n.press("Escape", "Escape", 27);
+    check("a_menu_offers_to_connect", rows[0]?.startsWith("Connect AI"), { rows });
+
+    // The AI outline, in the narrow side panel.
+    await click(".outline-switch [role=radio]", "AI outline");
+    await there(".ai-outline .no-model");
+    const outline = await card(".ai-outline");
+    await n.shot("connect-none-outline.png");
+    check("the_outline_says_it_is_not_connected", good(outline), { outline });
+
+    // Asking the library.
+    await n.press("L", "KeyL", 76, 10);
+    await there(".ask .no-model");
+    const ask = await card(".ask");
+    await n.shot("connect-none-ask.png");
+    check("asking_the_library_says_it_is_not_connected", good(ask), { ask });
+
+    // Connected with the three steps: every sign goes by itself.
+    await press(".ask .no-model button");
+    await page();
+    await click(".ai-now button", "Connect a service");
+    const listed = await toModels();
+    await model("writer-large");
+    await click(".connect button[type=submit]");
+    const answers = await there('.settings .connect-done', 20000);
+    await leave();
+    const left = await gone(".no-model", 10000);
+    await n.shot("connect-none-connected.png");
+    check("the_sign_goes_once_a_model_is_connected", listed === true && answers === true && left === true && (await n.js(`!!document.querySelector(".ask")`)), { listed, answers, left });
+  });
+  api.close();
 });
