@@ -120,6 +120,8 @@ Read in the light that suits you, with the option to keep the paper's own colour
 
 Connect the model you already use: **OpenAI**, **Anthropic**, **Ollama**, or any **OpenAI-compatible** server such as vLLM, LM Studio or your university's endpoint. Or run a GGUF model on your own computer through llama.cpp, with no account.
 
+New to this? [How to set up AI](docs/guides/set-up-ai.md) shows it step by step, with where to get a key.
+
 Your papers, notes and annotations are kept on your computer, not on a QuodPaper server. Remote models, web sources and scholarly lookups are each switched on in Settings, and every request QuodPaper makes to the network is logged where you can see it.
 
 ## Also inside

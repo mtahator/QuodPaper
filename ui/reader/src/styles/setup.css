@@ -324,33 +324,12 @@
   gap: var(--space-3);
   padding: 0 var(--space-4) var(--space-4) 66px;
 }
-.setup-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.setup-chip {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.setup-chip[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
-}
 .setup-field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--text-sm);
 }
-.setup-ok,
 .setup-note {
   display: flex;
   align-items: center;

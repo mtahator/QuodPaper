@@ -9,7 +9,7 @@ import { ask, askError, askResult, askStep, asking, digestStatus, digests, enter
 import { canExplain, languageModels } from "../assistant/explain";
 import { ObjectPicture } from "../intel/ObjectPicture";
 import { understandingNote } from "../assistant/understand";
-import { setSettingsOpen } from "../intel/state";
+import { openSettings } from "./settings-page";
 import { titleOf } from "../library";
 import { SummarySheet } from "./SummarySheet";
 
@@ -123,7 +123,7 @@ export function AskView(props: { onOpenAt: (p: Paper, page: number, y: number) =
                 <Show
                   when={canExplain("digest")}
                   fallback={
-                    <Button variant="quiet" icon="settings" onClick={() => setSettingsOpen(true)}>
+                    <Button variant="quiet" icon="settings" onClick={() => openSettings("llm")}>
                       {t("ask.no_model")}
                     </Button>
                   }

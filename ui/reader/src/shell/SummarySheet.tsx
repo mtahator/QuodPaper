@@ -8,7 +8,7 @@ import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js"
 import { digestStatus, digests, makeDigests, readingStep, stopDigests, watchDigest } from "../assistant/ask";
 import { canExplain, languageModels, refreshLanguageModels } from "../assistant/explain";
 import { bus } from "../host";
-import { setSettingsOpen } from "../intel/state";
+import { openSettings } from "./settings-page";
 import { titleOf } from "../library";
 import { GlossaryPart } from "./GlossaryPart";
 import { PlaceChip } from "./PlaceChip";
@@ -108,7 +108,7 @@ export function SummarySheet(props: { paper: Paper; onClose: () => void; onError
               <Show
                 when={canExplain("digest")}
                 fallback={
-                  <Button icon="settings" onClick={() => (props.onClose(), setSettingsOpen(true))}>
+                  <Button icon="settings" onClick={() => (props.onClose(), openSettings("llm"))}>
                     {t("ask.no_model")}
                   </Button>
                 }

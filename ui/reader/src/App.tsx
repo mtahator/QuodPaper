@@ -59,9 +59,11 @@ import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
 import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
-import { Settings, setSettingsPage } from "./shell/Settings";
+import { Settings } from "./shell/Settings";
+import { guideOpen, openSettings, setGuideOpen, setSetupAt, setupAt } from "./shell/settings-page";
 import { modelChoices } from "./shell/model-choice";
 import { Setup, setupDone } from "./shell/Setup";
+import { SetupGuide } from "./shell/SetupGuide";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -103,7 +105,7 @@ export function App(): JSX.Element {
   const [palette, setPalette] = createSignal(false);
   const [keymap, setKeymap] = createSignal(false);
   /** The first-run setup: once on a new computer, and again from the palette. */
-  const [setup, setSetup] = createSignal(!setupDone());
+  if (!setupDone()) setSetupAt("welcome");
   const [confirm, setConfirm] = createSignal<{ message: string; detail?: string; answer: (ok: boolean) => void } | null>(null);
   const [urlPrompt, setUrlPrompt] = createSignal(false);
   const [savingPdf, setSavingPdf] = createSignal(false);
@@ -432,7 +434,8 @@ export function App(): JSX.Element {
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
-    { id: "setup", title: () => t("setup.again"), run: () => setSetup(true) },
+    { id: "guide.ai", title: () => t("guide.title"), run: () => setGuideOpen(true) },
+    { id: "setup", title: () => t("setup.again"), run: () => setSetupAt("welcome") },
     { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => (session.showLibrary ? focusLibrarySearch() : openFindBar()) },
     { id: "find.list", title: () => `${t("panel.find")}: ${t("panel.title_list")}`, keys: "Ctrl+Shift+F", enabled: reading, run: openFind },
     { id: "panel.left", title: () => t("frame.left_panel"), keys: "Ctrl+B", enabled: () => reading() && !typing(), run: () => setLeftPanel(leftPanel() ? null : "outline") },
@@ -575,7 +578,7 @@ export function App(): JSX.Element {
         { separator: true },
         { heading: t("brain.model") },
         ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
-        { label: t("chat.model_settings"), icon: "settings", run: () => (setSettingsPage("llm"), setSettings(true)) },
+        { label: t("chat.model_settings"), icon: "settings", run: () => openSettings("llm") },
       ],
       at,
     );
@@ -1046,7 +1049,7 @@ export function App(): JSX.Element {
               <StatusItem icon="file-plus">{t("library.adding")}</StatusItem>
             </Show>
             <Show when={network().air_gapped}>
-              <StatusItem icon="cloud-off" label={t("status.air_gapped")} onClick={() => setSettings(true)}>
+              <StatusItem icon="cloud-off" label={t("status.air_gapped")} onClick={() => openSettings("llm")}>
                 {t("status.air_gapped")}
               </StatusItem>
             </Show>
@@ -1061,7 +1064,7 @@ export function App(): JSX.Element {
               )}
             </Show>
             <Show when={netBusy()}>
-              <StatusItem icon="cloud" label={t("refs.asking")} onClick={() => setSettings(true)}>
+              <StatusItem icon="cloud" label={t("refs.asking")} onClick={() => openSettings("sources")}>
                 {t("refs.asking")}
               </StatusItem>
             </Show>
@@ -1170,8 +1173,9 @@ export function App(): JSX.Element {
       <Show when={downloadsOpen()}>
         <DownloadsDialog />
       </Show>
-      <Show when={setup()}>
-        <Setup onClose={() => setSetup(false)} />
+      <Show when={setupAt()}>{(at) => <Setup at={at()} onClose={() => setSetupAt(null)} />}</Show>
+      <Show when={guideOpen()}>
+        <SetupGuide />
       </Show>
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />

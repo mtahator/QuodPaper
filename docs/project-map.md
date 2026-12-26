@@ -217,12 +217,14 @@ practice: file setting
 - Page models: `engines/document/facade/src/models.rs` (`group_of`; the host downloads and removes a whole group, pinned by SHA-256).
 - Layout (Egret-medium) and LaTeX-OCR are optional: asked by the first-run setup, changed in Settings.
 - Every download uses the one `curl` of `hosts/reader/src-tauri/src/curl.rs`; when it is missing the app says how to install it.
+- Connect a service: three steps used by the setup and by Settings (`ui/reader/src/shell/ConnectService.tsx`; what a refusal means, `connect.ts`); every way into Settings names its page (`openSettings` in `settings-page.ts`); the guide `SetupGuide.tsx` = `docs/guides/set-up-ai.md`.
+- best: a wrong key, no credit and a model that does not answer are said in plain words, and leaving half-way keeps nothing — `test:a_wrong_key_is_said_in_plain_words`, `test:leaving_half_way_keeps_nothing`
 - Downloads can be stopped, continued and deleted: `hosts/reader/src-tauri/src/downloads.rs`, `ui/reader/src/downloads/` (`docs/design/first-run-setup.md`, Downloads).
 - best: a stopped download goes on from what is there, and only models in the app's own folder are deleted — `test:an_unfinished_model_is_found_with_what_is_here` `test:only_models_in_the_apps_own_folder_are_deleted`
 - best: downloads use this system's curl, and a missing one is explained — `test:downloads_use_this_system_s_curl` `test:a_missing_curl_says_how_to_get_it`
 - Language models: #inference.
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`
-check: `node e2e/intel.mjs <reader.exe> <scratch> <out>`
+check: `node e2e/intel.mjs <reader.exe> <scratch> <out>` · `node e2e/connect.mjs <reader.exe> <scratch> <out>`
 
 ## #natives Native libraries
 tags: natives, onnxruntime, nuget, llama.cpp, pdfium, dll
@@ -329,8 +331,8 @@ practice: page popup dialog panel setting
 - best: the Library shows only its own tools — `test:the_library_shows_only_its_tools`
 - best: Notes and Chat take each other's place — `test:notes_and_chat_take_each_others_place`
 - best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
-- Settings in pages (design §17.19): Appearance, Chat, Language model (graphics card first), Page models, Sources; every page stays in the document, hidden when not shown.
-- best: the Language model page with its graphics card fits at every size — `test:every_part_opens`
+- Settings in pages (design §17.19): AI model (what answers now, connect a service; the rest folded away), Chat, Appearance, Figures and scans, Sources, Knowledge packs; every page stays in the document, hidden when not shown.
+- best: the AI model page with its graphics card, the connecting steps and the guide fit at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
 - best: no tool is cut off or has to be scrolled to; only as many groups fold as it takes — `test:every_tool_can_be_reached` `test:only_as_many_groups_fold_as_it_takes` `test:a_step_after_the_one_that_fits_is_not_built`
 check: `node e2e/layout.mjs <reader.exe> <scratch> <out>` · `npm run lint` · `node e2e/screens.mjs <reader.exe> <scratch> <out>`
@@ -574,7 +576,7 @@ connects: #library #folders #cite
 practice: command engine dialog
 - Adapter `engines/inference/adapters/remote` (`ep-inference-remote`): OpenAI-style chat completions and Anthropic's Messages API, streamed; model lists (`/v1/models`, Ollama `/api/tags`); plain HTTP only to this computer. Facade `engines/inference/facade/src/servers.rs`: `add_server`, `remove_server`, `server_models`, `set_server_models`, the router (`served`): `choose { runs, routes }`; keys in the key store as `server:<id>` (host: Windows Credential Manager; `EP_KEYSTORE=memory` in tests).
 - Air-gap: Workspace `set_air_gap`/`air_gap` (papers and folders, migration 9); Knowledge `NetworkSetting.air_gapped` and `knowledge.sensitivity`; each Knowledge and Understanding command that sends paper text marks its call (`sensitivity.rs`), unmarked calls stay `local_only`.
-- Reader: Settings → Language model → `ui/reader/src/shell/WhereModelsRun.tsx` (switch, air-gap, servers, routing table; `where-models.ts`); *Keep offline* in paper and folder menus; status line *Answered by …*, *Offline: this paper*, *Air-gapped*.
+- Reader: Settings → AI model → *Where models run* → `ui/reader/src/shell/WhereModelsRun.tsx` (switch, air-gap, servers, routing table; `where-models.ts`); *Keep offline* in paper and folder menus; status line *Answered by …*, *Offline: this paper*, *Air-gapped*.
 - Kinds of work (route keys) come from task names in `kind_of` (`servers.rs`): chat, reading (AI outline, Quick read, matrix, methods, tables), explain, digest, links, notes, sorting, translate. *Add a server* takes model names and the kinds each does (`ModelRow`, `routesFromRows`, `tickKind` in `where-models.ts`); adding offers them and routes them, *Local only* becomes *Hybrid*.
 - Not yet: the *Get a model* catalog and downloads (needs a checked catalog of files and hashes), Ollama *Pull*, *Search Hugging Face*.
 - best: local-only text never reaches a server, whatever the switch says — `test:the_switch_and_routes_decide_where_work_runs`
@@ -687,7 +689,7 @@ practice: command engine ai page
 - Facts | Understanding (`ChatRequest.mode`, Knowledge contract *Chatting* 8, design §17.19): Understanding gives the model the stored digest — the paper's and its sections' summaries — before the passages, and does not refuse before the model; the segmented choice sits in the composer apart from Web.
 - best: what the paper never words as asked is answered from its understanding, labelled, and Facts still refuses — `test:understanding_answers_from_the_paper_as_a_whole` `test:understanding_answers_what_was_the_goal`
 - best: the choice is apart from Web and kept — `test:answer_mode_switch_apart_from_web_and_kept`
-- Model button (design §17.19): *Model* with a dot — green on the graphics card, amber on the processor, half and half partly, blinking while it loads; a click lists the models (the one picked goes first) and opens Language model settings; Web is its globe alone in a narrow composer.
+- Model button (design §17.19): *Model* with a dot — green on the graphics card, amber on the processor, half and half partly, blinking while it loads; a click lists the models (the one picked goes first) and opens AI model settings; Web is its globe alone in a narrow composer.
 - best: the model button says where the model runs and lists the models — `test:model_button_shows_where_it_runs_and_lists_models`
 check: `cargo test -p ep-knowledge --test chat --test golden_chat --test outside --test web` · `EP_LLM_DIR=… cargo test -p ep-knowledge --test golden_chat -- --ignored --nocapture` · `node e2e/chat.mjs <reader.exe> <scratch> <out>`
 

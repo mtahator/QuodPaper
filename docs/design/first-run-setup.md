@@ -38,8 +38,7 @@ command palette ("Run setup again"). A large dialog in the current theme: a step
    answers, Explain, Discover).
 2. **Look.** Light, Sepia, Dark, Night as four preview cards; a click applies the theme at once.
 3. **AI model.** Three cards:
-   - *Connect a service*: OpenAI, Anthropic, Ollama or OpenAI-compatible, with address, key and
-     model name; the key goes to the key store.
+   - *Connect a service*: OpenAI, Anthropic, Ollama or another service (see *Connecting a service*).
    - *Download a model to this computer*: the card names the computer's memory and graphics card
      and lists seven models, smallest first (Qwen3 1.7B, Phi-4 mini, Qwen3 4B Instruct, Qwen3 8B,
      Qwen3 14B, gpt-oss 20B, Qwen3 30B-A3B Instruct; GGUF, Apache-2.0 or MIT, each pinned to a
@@ -67,11 +66,29 @@ The dialog reads only from existing commands (`inference.add_server`, `inference
 memory and the graphics card, asked of the llama.cpp build), `fetch_llm` (one offered model, with
 the same checked download as the page models) and `fetch_llm_url` (a link of the user's own).
 
+## Connecting a service
+
+The setup and Settings → AI model use the same part (`ui/reader/src/shell/ConnectService.tsx`), for a
+person who never saw an API (founder request, 2026-12-26). The guide is in the app and in
+`docs/guides/set-up-ai.md`.
+
+1. **Service.** Four tiles; the address of a known service is filled in and stays out of the way.
+2. **Key.** How to get one in short steps, a button that opens the right page, one field, *Show*.
+   *Continue* tries the key by asking the service for its models.
+3. **Model.** Chosen from that list (typed, when the service has none). *Connect* asks one test
+   question; only a model that answered is used.
+
+- A refusal is said in plain words with what to do, the service's own words small below it.
+- Going back or leaving before the end removes the unfinished server, so nothing is left over.
+- The setup gives the service every kind of work. In Settings the person sees and chooses it:
+  *Everything* is chosen beforehand only where no other model is set up; else nothing is, so no work moves unasked.
+- *Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
+
 ## Downloads
 
 Every model download, a page model or a language model, is in one list: how far it is, *Stop*,
-*Continue* and *Delete*. The list is in the last step of the setup, in Settings (Language model, and
-Page understanding) and behind the download in the status line.
+*Continue* and *Delete*. The list is in the last step of the setup, in Settings (AI model, and
+Figures and scans) and behind the download in the status line.
 
 - One download runs at a time; the others wait and can be stopped too.
 - *Stop* keeps what is there (a `.part` file) and *Continue* goes on from it, also after the app was
@@ -86,6 +103,6 @@ The host commands are `stop_download`, `discard_download`, `unfinished_downloads
 ## Small models
 
 A model small enough for a personal computer can get difficult ideas wrong. The app says so once,
-where a model is chosen: in the setup as soon as a local model is picked, and in Settings → Language
+where a model is chosen: in the setup as soon as a local model is picked, and in Settings → AI
 model. Answers carry no such warning. Numbers are checked by code against the paper; meaning is not
 checked yet. Reading, search, outlines, notes, pins and references never need a model.

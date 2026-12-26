@@ -17,7 +17,8 @@ import { undoOverride } from "./review";
 import { titleOf } from "../library";
 import { openPapers } from "../shell/session";
 import { pin as pinTo } from "./pins";
-import { hoverLeave, hoverStay, type Peek, peek, setPeek, setSettingsOpen, setTableOpen, tableOpen } from "./state";
+import { hoverLeave, hoverStay, type Peek, peek, setPeek, setTableOpen, tableOpen } from "./state";
+import { openSettings } from "../shell/settings-page";
 import { TableView } from "./TableView";
 import { TermPeek } from "./TermPeek";
 import { copyText, copying } from "../text/copy";
@@ -353,7 +354,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                     <Show
                       when={eq()?.latex}
                       fallback={
-                        <button type="button" class="link-button small" onClick={() => (setPeek(null), setSettingsOpen(true))}>
+                        <button type="button" class="link-button small" onClick={() => (setPeek(null), openSettings("models"))}>
                           {t("intel.latex_offer")}
                         </button>
                       }

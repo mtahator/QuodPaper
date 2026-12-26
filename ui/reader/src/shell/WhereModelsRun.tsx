@@ -1,4 +1,4 @@
-// Settings → Language model, at the top (plan 2026-12-12 C3): where models run — Local only, API
+// Settings → AI model, folded away (plan 2026-12-12 C3): where models run — Local only, API
 // only or Hybrid — the air-gap switch, the servers the person adds (keys in Windows Credential
 // Manager) with the models each is to use and the work each model does, and, in API only and
 // Hybrid, which model does each kind of work.
@@ -64,12 +64,25 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
           </For>
         </div>
       </Show>
-      <Servers servers={servers()} runs={runs()} routes={routes()} run={p.run} busy={p.busy} />
+      <AddServer runs={runs()} routes={routes()} run={p.run} busy={p.busy} />
     </div>
   );
 }
 
-function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string, string>; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+/** The services that are connected, each model with its light. */
+export function ServerList(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+  return (
+    <div class="servers">
+      <h3>{t("server.title")}</h3>
+      <ul class="model-list">
+        <For each={p.servers}>{(s) => <ServerRow server={s} run={p.run} busy={p.busy} />}</For>
+      </ul>
+    </div>
+  );
+}
+
+/** A server by hand: its own name, and several models at once, each with its work. */
+function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
   const [kind, setKind] = createSignal<LlmServerKind>("openai");
   const [name, setName] = createSignal("");
   const [address, setAddress] = createSignal("");
@@ -96,16 +109,9 @@ function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string
       setRows([empty()]);
     });
   return (
-    <div class="servers">
-      <h4>{t("server.title")}</h4>
-      <Show when={p.servers.length > 0} fallback={<p class="muted">{t("server.none")}</p>}>
-        <ul class="model-list">
-          <For each={p.servers}>{(s) => <ServerRow server={s} run={p.run} busy={p.busy} />}</For>
-        </ul>
-      </Show>
-      <details class="server-add">
-        <summary>{t("server.add")}</summary>
-        <div class="server-add-form">
+    <details class="server-add">
+      <summary>{t("server.by_hand")}</summary>
+      <div class="server-add-form">
         <Choice label={t("server.kind")} value={kind()} options={SERVER_KINDS.map((k) => [k, t(`server.kind.${k}` as MessageKey)] as const)} onChange={(k) => setKind(k as LlmServerKind)} />
         <label class="settings-row">
           <span>{t("server.name")}</span>
@@ -159,9 +165,8 @@ function Servers(p: { servers: LlmServer[]; runs: LlmRuns; routes: Record<string
         <Button icon="plus" disabled={p.busy || !address().trim()} onClick={add}>
           {t("server.add")}
         </Button>
-        </div>
-      </details>
-    </div>
+      </div>
+    </details>
   );
 }
 

@@ -11,7 +11,7 @@ import { bus, renderUrl } from "../host";
 import { type FolderGroup, applyFolders, collections, filter, libraryShown, papers, pathOf, project, removePapers, renamePaper, setAirGap, setFilter, setPaperTags, tags, titleOf } from "../library";
 import { ask, askOpen, makeDigests, refreshDigests, setAskOpen } from "../assistant/ask";
 import { canExplain, refreshLanguageModels } from "../assistant/explain";
-import { setSettingsOpen } from "../intel/state";
+import { openSettings } from "./settings-page";
 import { attachFiles, attachmentsOf, detach, needAttachments, notAttached, supplementPapers, supplements } from "../intel/attachments";
 import { libraryKey } from "./library-keys";
 import { AskView } from "./AskView";
@@ -165,7 +165,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   const summarise = (): void =>
     safe(async () => {
       await refreshLanguageModels();
-      if (!canExplain("digest")) return void showToast(t("explain.no_model"), { label: t("explain.open_settings"), run: () => setSettingsOpen(true) });
+      if (!canExplain("digest")) return void showToast(t("explain.no_model"), { label: t("explain.open_settings"), run: () => openSettings("llm") });
       const ids = [...selected()];
       await makeDigests({ full: false, papers: ids });
       clear();

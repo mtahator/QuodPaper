@@ -219,7 +219,7 @@ await suite("library", async (t) => {
       folders: folders.map((f) => f.name),
     });
 
-    // Where models run (plan C3): Settings → Language model. A server is added (its key kept out of
+    // Where models run (plan C3): Settings → AI model. A server is added (its key kept out of
     // every answer), Hybrid is chosen and kept by the engine, then back to Local only; a paper is
     // kept offline from its menu and the status line says so when it is read.
     await key(",", "Comma", 188, 2);

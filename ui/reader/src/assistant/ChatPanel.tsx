@@ -7,8 +7,7 @@ import { Button, Dialog, Icon, IconButton, RunDot, type RunState, sendKey, sends
 import { For, type JSX, Show, createEffect, createSignal, on, onMount } from "solid-js";
 
 import { openExternal } from "../host";
-import { setSettingsOpen } from "../intel/state";
-import { setSettingsPage } from "../shell/Settings";
+import { openSettings } from "../shell/settings-page";
 import { quoteToNotes } from "../notes/state";
 import { network, setNetwork } from "../references/state";
 import { RichText } from "../text/RichText";
@@ -286,7 +285,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             </Show>
             <Show when={p.turn.status === "unsupported" && !p.turn.model}>
               {" "}
-              <button type="button" class="link-button" onClick={() => setSettingsOpen(true)}>
+              <button type="button" class="link-button" onClick={() => openSettings("llm")}>
                 {t("explain.open_settings")}
               </button>
             </Show>
@@ -515,8 +514,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
                 role="menuitem"
                 onClick={() => {
                   setModelsOpen(false);
-                  setSettingsPage("llm");
-                  setSettingsOpen(true);
+                  openSettings("llm");
                 }}
               >
                 <Icon name="settings" size={14} />

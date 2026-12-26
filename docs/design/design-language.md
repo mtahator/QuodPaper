@@ -664,13 +664,16 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 
 **Settings in pages.** The Settings sheet was one long scroll mixing looks, keys, downloads and model order. It is now a sheet with a list of pages on the left (on narrow windows a row of tabs on top), each page one subject with one sentence that says what it is for:
 
-1. **Appearance** — app theme, paper colours, text size, compact layout.
+1. **AI model** — first, because nothing else in the app needs setting up (founder request, 2026-12-26). On top one card says what answers now, in one line, with *Connect a service*, *Download a model* and *How it works* (the guide). Connecting is three small steps in the page: the service, its key with how to get one, its model from the service's own list. What a person rarely changes is folded away below: *Models on this computer* (order, keep ready, folders, the graphics card) and *Where models run* (local, API or hybrid, air-gapped, the work of each model, a server by hand).
 2. **Chat** — send with, the default way to answer (Facts / Understanding), understanding papers in the background.
-3. **Language model** — the graphics card (below), which model answers (order, keep ready), the model folders and every model found.
-4. **Page models** — figures/tables, scanned pages, equations as LaTeX.
+3. **Appearance** — app theme, paper colours, text size, compact layout.
+4. **Figures and scans** — the models for figures/tables, scanned pages, equations as LaTeX.
 5. **Sources** — the network and scholarly sources.
+6. **Knowledge packs** — offline encyclopaedia pages.
 
-**Graphics card.** A card at the top of *Language model* says plainly where the model runs:
+A button that says something is missing opens the page that has it, never the page that was open last.
+
+**Graphics card.** A card under *AI model → Models on this computer* says plainly where the model runs:
 - The card found (*NVIDIA GeForce RTX 3050 Ti · 3.3 GB free of 4.0 GB*), or *No graphics card that the model can use*.
 - Where the running model is: **All on the graphics card** (success colour), **Partly on the graphics card, partly on the processor — slower** (warning; with *needs about 3.5 GB, 3.3 GB free*: close other programs that use the card, or choose a smaller model) or **On the processor — slow** (warning).
 - A switch **Use the graphics card** (on by default). Off: the model runs on the processor only (for a card that is busy or unstable); turning it on or off starts the model again.

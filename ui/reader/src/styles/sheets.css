@@ -253,6 +253,13 @@
   gap: var(--space-1) var(--space-3);
 }
 /* The models of a server, each with the dot of the chat's model button (`RunDot`). */
+/* What it is takes the whole width, its buttons their own line: names and addresses are long. */
+.server-row > .model-text {
+  flex-basis: calc(100% - var(--space-6) - var(--space-2));
+}
+.server-lights .ep-button {
+  margin-left: auto;
+}
 .server-row > .ep-icon {
   align-self: flex-start;
   margin-top: 2px;

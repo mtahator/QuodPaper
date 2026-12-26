@@ -3,15 +3,15 @@
 import { Button, t } from "@quodpaper/kit";
 import type { JSX } from "solid-js";
 
-import { setSettingsOpen } from "../intel/state";
 import { type Failure, needsModel, saidNothing } from "./engine-call";
+import { openSettings } from "./settings-page";
 
 /** `leave` closes what is shown, so that Settings is not behind it. */
 export function NoModel(props: { leave?: () => void }): JSX.Element {
   return (
     <>
       <p>{t("explain.no_model")}</p>
-      <Button icon="settings" onClick={() => (props.leave?.(), setSettingsOpen(true))}>
+      <Button icon="settings" onClick={() => (props.leave?.(), openSettings("llm"))}>
         {t("explain.open_settings")}
       </Button>
     </>
