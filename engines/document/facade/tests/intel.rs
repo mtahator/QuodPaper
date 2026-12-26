@@ -689,7 +689,8 @@ async fn non_academic_documents() {
     assert!(poster.markers >= 1, "poster markers");
 }
 
-/// Every table of a paper (`EP_PAPER`) as it is read, to compare before and after a change.
+/// Every table of a paper (`EP_PAPER`) as it is read, to compare before and after a change; as one
+/// JSON line each in the file `EP_TABLES_OUT`.
 #[tokio::test]
 #[ignore = "debugging aid"]
 async fn print_tables() {
@@ -701,16 +702,34 @@ async fn print_tables() {
     let c: Contents = call(&bus, "document.contents", json!({ "file": file }))
         .await
         .unwrap();
-    for o in &c.tables {
+    let mut lines = String::new();
+    // As the window does it: the objects of the page first, which asks the layout model.
+    let mut pages: Vec<u32> = c.tables.iter().map(|o| o.rect.page).collect();
+    pages.dedup();
+    let mut tables = vec![];
+    for page in pages {
+        let on = json!({ "file": file, "page": page });
+        let on: PageObjects = call(&bus, "document.objects", on).await.unwrap();
+        let of = on.objects.into_iter();
+        tables.extend(of.filter(|o| o.kind == ObjectKind::Table));
+    }
+    for o in &tables {
         let object = json!({ "page": o.rect.page, "id": o.id });
         let t = json!({ "file": file, "object": object });
-        let Ok(t) = call::<ep_document_contract::Table>(&bus, "document.table", t).await else {
-            continue;
-        };
-        println!(
-            "== {name} p{} {:?}, {} heading rows\n{}",
-            t.page, o.label, t.header_rows, t.csv
-        );
+        match call::<ep_document_contract::Table>(&bus, "document.table", t).await {
+            Ok(t) => {
+                println!(
+                    "== {name} p{} {:?}, {} heading rows\n{}",
+                    t.page, o.label, t.header_rows, t.csv
+                );
+                lines += &serde_json::to_string(&t).unwrap();
+                lines.push('\n');
+            }
+            Err(e) => println!("== {name} p{} {:?}, not read: {e}", o.rect.page, o.label),
+        }
+    }
+    if let Some(out) = std::env::var_os("EP_TABLES_OUT") {
+        std::fs::write(out, lines).unwrap();
     }
 }
 

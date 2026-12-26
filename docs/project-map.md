@@ -552,6 +552,10 @@ practice: engine
 - Entries over several lines: `engines/document/core/src/intel/wrapped.rs` (lines of an entry stand closer than rows; where they do not, a row starts where every column starts). A table printed sideways is turned first (`Turn` in `tables.rs`), its words made again from the letters.
 - best: an entry over several lines is one row, wherever its neighbours stand; numbers under numbers stay rows — `test:an_entry_over_several_lines_is_one_row` `test:an_entry_beside_the_middle_of_a_long_one_is_in_its_row` `test:rows_as_close_as_lines_start_where_every_column_starts` `test:numbers_under_numbers_stay_rows`
 - best: a remark beside a number ("82,000 (broken)") does not hide the number, and the answer shows it — `test:a_remark_beside_a_number_does_not_hide_it`
+- Where a table is without the layout model, and its whole caption: `Standing` in `engines/document/core/src/intel/layout.rs`. Survey of many papers: `print_tables` in `engines/document/facade/tests/intel.rs` (`EP_PAPER`, `EP_TABLES_OUT`).
+- best: caption lines and text around a table are no rows of it — `test:every_line_of_a_caption_is_caption` `test:a_caption_set_in_behind_its_label_is_whole` `test:a_label_alone_has_its_title_in_the_next_line` `test:the_end_of_a_paragraph_above_a_table_is_no_heading` `test:a_caption_inside_the_box_is_no_heading` `test:running_text_after_a_caption_is_no_table`
+- best: a caption below its table takes the rows above — `test:a_caption_below_its_table_takes_the_rows_above`
+- best: short rows stay rows and an interval is one entry — `test:short_rows_set_close_together_stay_rows` `test:an_interval_is_one_entry` `test:steps_and_percent_over_the_columns_are_a_heading`
 - best: a table printed sideways reads as after turning the page — `test:a_table_printed_sideways_is_read_as_after_turning_the_page`
 - best: a regression table with errors below and a note — `test:a_regression_table_with_errors_below_and_a_note`
 - best: a regression table with errors in the same cell and notes under it — `test:a_regression_table_with_errors_in_the_same_cell_and_notes_under_it`

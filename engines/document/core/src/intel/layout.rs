@@ -206,80 +206,324 @@ fn xy_cut(rects: &[PageRect], idx: Vec<usize>, depth: u32) -> Vec<usize> {
     out
 }
 
-/// Without the layout model: the area of the figure or table a caption belongs to. A figure is
-/// the space above its caption up to the nearest line of running text (or the top of the text
-/// area); a table is the rows below its caption up to a clear gap. The width is the column's.
-/// `None` when there is no such space (the caption stands alone).
-#[must_use]
-pub fn caption_area(lines: &[Line], cap: &PageRect, table: bool) -> Option<PageRect> {
-    let body: Vec<&Line> = lines
-        .iter()
-        .filter(|l| {
-            l.text.chars().count() > 50 && overlap(l.rect.x0, l.rect.x1, cap.x0, cap.x1) > 0.0
-        })
-        .collect();
-    let (left, right) = if body.is_empty() {
-        (cap.x0, cap.x1)
-    } else {
-        (
-            body.iter().map(|l| l.rect.x0).fold(cap.x0, f32::min),
-            body.iter().map(|l| l.rect.x1).fold(cap.x1, f32::max),
-        )
-    };
-    let text_top = lines.iter().map(|l| l.rect.y0).fold(f32::MAX, f32::min);
-    let h = cap.height().max(6.0);
-    // Running text: a long line spanning most of the column.
-    let running = |l: &Line| l.text.chars().count() > 50 && l.rect.width() > 0.8 * (right - left);
-    let area = if table {
-        // Rows below the caption until a gap of more than two lines or running text.
-        let mut bottom = cap.y1;
-        let mut below: Vec<&Line> = lines
+/// The lines of a page as the search for tables needs them.
+struct Standing<'a> {
+    lines: &'a [Line],
+    /// The words of every line.
+    words: Vec<Vec<PageRect>>,
+}
+
+impl<'a> Standing<'a> {
+    fn new(pt: &PageText, lines: &'a [Line]) -> Self {
+        let words = lines
             .iter()
-            .filter(|l| {
-                l.rect.y0 >= cap.y1 - 1.0 && overlap(l.rect.x0, l.rect.x1, left, right) > 0.0
+            .map(|l| {
+                pt.words
+                    .iter()
+                    .filter(|w| w.start >= l.start && w.start < l.end)
+                    .map(|w| w.rect)
+                    .collect()
             })
             .collect();
-        below.sort_by(|a, b| a.rect.y0.total_cmp(&b.rect.y0));
-        // Gaps are measured in the rows' own line height (a caption can be set smaller).
-        let h = h.max(super::median(
-            below.iter().take(5).map(|l| l.rect.height()).collect(),
-        ));
-        for l in below {
-            let heading = NUMBERED_HEAD.is_match(l.text.trim());
-            if l.rect.y0 - bottom > 2.5 * h
-                || ((running(l) || heading) && l.rect.y0 - bottom > 0.8 * h)
+        Self { lines, words }
+    }
+
+    /// Left and right edge of the column of text a caption stands in.
+    fn column(&self, cap: &PageRect) -> (f32, f32) {
+        self.lines
+            .iter()
+            .filter(|l| {
+                l.text.chars().count() > 50 && overlap(l.rect.x0, l.rect.x1, cap.x0, cap.x1) > 0.0
+            })
+            .fold((cap.x0, cap.x1), |(a, b), l| {
+                (a.min(l.rect.x0), b.max(l.rect.x1))
+            })
+    }
+
+    /// The words at the height of line `i` in the column: how many, and the gaps wider than
+    /// `wide` line heights between them.
+    fn gaps(&self, i: usize, (left, right): (f32, f32), wide: f32) -> (usize, Vec<(f32, f32)>) {
+        let r = &self.lines[i].rect;
+        let mut band: Vec<(f32, f32)> = Vec::new();
+        for (l, words) in self.lines.iter().zip(&self.words) {
+            let same = overlap(l.rect.y0, l.rect.y1, r.y0, r.y1) > 0.5 * l.height().min(r.height())
+                && overlap(l.rect.x0, l.rect.x1, left, right) > 0.0;
+            if same {
+                band.extend(words.iter().map(|w| (w.x0, w.x1)));
+            }
+        }
+        band.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut gaps = Vec::new();
+        let mut end = f32::MAX;
+        for (a, b) in &band {
+            if *a - end > r.height().max(4.0) * wide {
+                gaps.push((end, *a));
+            }
+            end = if end >= f32::MAX { *b } else { end.max(*b) };
+        }
+        (band.len(), gaps)
+    }
+
+    /// Whether line `i` is (a part of) a row of a table: at its height, a gap between two words
+    /// of the column that no running text has. A formula in a sentence cuts a line in pieces
+    /// too, but the lines beside it have no gap at the same place.
+    fn row(&self, i: usize, column: (f32, f32)) -> bool {
+        let (words, gaps) = self.gaps(i, column, 1.2);
+        if !gaps.is_empty() && words < 12 * gaps.len() {
+            return true;
+        }
+        // A narrow table: its columns stand closer, but there are many of them.
+        if self.gaps(i, column, 0.7).1.len() >= 3 {
+            return true;
+        }
+        let r = &self.lines[i].rect;
+        let near = |o: &PageRect| {
+            let apart = (f32::midpoint(o.y0, o.y1) - f32::midpoint(r.y0, r.y1)).abs();
+            apart > 0.6 * r.height() && apart < 2.0 * r.height()
+        };
+        !gaps.is_empty()
+            && (0..self.lines.len())
+                .filter(|&o| near(&self.lines[o].rect))
+                .any(|o| {
+                    self.gaps(o, column, 1.2)
+                        .1
+                        .iter()
+                        .any(|g| gaps.iter().any(|h| overlap(g.0, g.1, h.0, h.1) > 0.0))
+                })
+    }
+
+    /// A long line of text over most of the column.
+    fn running(&self, i: usize, (left, right): (f32, f32)) -> bool {
+        let l = &self.lines[i];
+        l.text.chars().count() > 50
+            && l.rect.width() > 0.8 * (right - left)
+            && !self.row(i, (left, right))
+    }
+
+    /// Whether line `i` is the label of a table alone ("TABLE I"), its title in the next line.
+    fn label_alone(&self, i: usize) -> bool {
+        let l = &self.lines[i];
+        let Some(c) = CAPTION.captures(l.text.trim()) else {
+            return false;
+        };
+        let near = |gap: f32| gap > -0.5 * l.height() && gap < 0.8 * l.height();
+        let across = |o: &Line| overlap(o.rect.x0, o.rect.x1, l.rect.x0, l.rect.x1) > 0.0 && o != l;
+        c[1].to_lowercase().starts_with("tab")
+            && c[3].trim_matches([' ', '.', ':']).is_empty()
+            // The end of a sentence ("… see" / "Table 1.") has its line close above.
+            && !self
+                .lines
+                .iter()
+                .any(|o| across(o) && near(l.rect.y0 - o.rect.y1))
+            && self
+                .lines
+                .iter()
+                .any(|o| across(o) && near(o.rect.y0 - l.rect.y1))
+    }
+
+    /// Whether line `i` reads as a sentence although it has a gap: raised and lowered signs of a
+    /// formula ("(1 + α)⁻¹") leave one between its words.
+    fn sentence(&self, i: usize, column: (f32, f32)) -> bool {
+        let (words, gaps) = self.gaps(i, column, 1.2);
+        words >= 8 && words >= 5 * gaps.len()
+    }
+
+    /// The whole caption of a table that begins with line `at`: the lines that go on with it.
+    fn whole_caption(&self, at: usize) -> PageRect {
+        let mut rect = self.lines[at].rect;
+        // The last line taken: its box and its words (a formula cuts a line in pieces).
+        let (mut now, mut said) = (rect, self.lines[at].text.as_str());
+        let mut first = true;
+        let h = rect.height().max(6.0);
+        for _ in 0..16 {
+            let column = self.column(&rect);
+            let under: Vec<usize> = (0..self.lines.len())
+                .filter(|&i| {
+                    let r = &self.lines[i].rect;
+                    r.y0 >= now.y1 - 0.5 * h
+                        && r.y1 > now.y1 + 0.3 * h
+                        && overlap(r.x0, r.x1, rect.x0, rect.x1) > 0.0
+                })
+                .collect();
+            let top = under
+                .iter()
+                .map(|&i| self.lines[i].rect.y0)
+                .fold(f32::MAX, f32::min);
+            // The first piece of the next line.
+            let next = under
+                .into_iter()
+                .filter(|&i| self.lines[i].rect.y0 < top + 0.6 * h)
+                .min_by(|&a, &b| self.lines[a].rect.x0.total_cmp(&self.lines[b].rect.x0));
+            let Some(i) = next else { break };
+            let l = &self.lines[i];
+            let middle = |r: &PageRect| f32::midpoint(r.x0, r.x1);
+            let aligned = (l.rect.x0 - rect.x0).abs() < 2.0 * h
+                || (middle(&l.rect) - middle(&rect)).abs() < h;
+            let size = l.height() / h;
+            // The line above was full, or its sentence goes on here.
+            let ended = said.trim_end().ends_with(['.', '?', '!', ':']);
+            // … or the next line is as long as it, and reads as a sentence.
+            let alike = (l.rect.x0 - rect.x0).abs() < h
+                && l.rect.width() > 0.9 * now.width()
+                && !self.row(i, column)
+                && self.sentence(i, column);
+            let full = now.x1 > column.1 - 5.0 * h || alike;
+            let goes_on = !ended
+                && (l.text.trim_start().starts_with(char::is_lowercase)
+                    || l.text.split_whitespace().count() >= 5);
+            // Set in behind the label ("Table 1:").
+            let set_in = goes_on && l.rect.x0 > rect.x0 && l.rect.x0 < rect.x0 + 8.0 * h;
+            if l.rect.y0 - now.y1 > 0.8 * h
+                || !(0.6..2.6).contains(&size)
+                || !(aligned || set_in)
+                || (self.row(i, column)
+                    && !(aligned && self.sentence(i, column) && (goes_on || full)))
+                || NUMBERED_HEAD.is_match(l.text.trim())
+                || caption_label(&l.text).is_some()
             {
                 break;
             }
-            bottom = bottom.max(l.rect.y1);
+            let titled = first && caption_label(said).is_none();
+            if !(full || goes_on || titled) {
+                break;
+            }
+            let mut pieces: Vec<&Line> = self
+                .lines
+                .iter()
+                .filter(|o| {
+                    let same = overlap(o.rect.y0, o.rect.y1, l.rect.y0, l.rect.y1);
+                    same > 0.5 * o.height().min(l.height())
+                        && overlap(o.rect.x0, o.rect.x1, column.0, column.1) > 0.0
+                })
+                .collect();
+            pieces.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+            now = pieces.iter().fold(l.rect, |all, o| all.union(&o.rect));
+            said = pieces.last().map_or(l.text.as_str(), |o| o.text.as_str());
+            rect = rect.union(&now);
+            first = false;
         }
-        PageRect {
-            page: cap.page,
-            x0: left,
-            y0: cap.y1 + 1.0,
-            x1: right,
-            y1: bottom,
-        }
-    } else {
-        // Up to the nearest running text above, or the top of the text area.
-        let top = lines
-            .iter()
-            .filter(|l| {
-                l.rect.y1 <= cap.y0 - 1.0
-                    && overlap(l.rect.x0, l.rect.x1, left, right) > 0.0
-                    && running(l)
+        rect
+    }
+
+    /// The rows of the table a caption names: below it, or above it when only text follows.
+    fn table_area(&self, cap: &PageRect) -> Option<PageRect> {
+        let column = self.column(cap);
+        self.rows_beside(cap, column, true)
+            .or_else(|| self.rows_beside(cap, column, false))
+    }
+
+    fn rows_beside(&self, cap: &PageRect, column: (f32, f32), below: bool) -> Option<PageRect> {
+        let mut own: Vec<usize> = (0..self.lines.len())
+            .filter(|&i| {
+                let r = &self.lines[i].rect;
+                let side = if below {
+                    r.y0 >= cap.y1 - 1.0
+                } else {
+                    r.y1 <= cap.y0 + 1.0
+                };
+                side && overlap(r.x0, r.x1, column.0, column.1) > 0.0
             })
-            .map(|l| l.rect.y1)
-            .fold(text_top, f32::max);
-        PageRect {
-            page: cap.page,
-            x0: left,
-            y0: top + 2.0,
-            x1: right,
-            y1: cap.y0 - 1.0,
+            .collect();
+        own.sort_by(|&a, &b| {
+            let (a, b) = (&self.lines[a].rect, &self.lines[b].rect);
+            if below {
+                a.y0.total_cmp(&b.y0)
+            } else {
+                b.y1.total_cmp(&a.y1)
+            }
+        });
+        // Gaps are measured in the rows' own line height (a caption can be set smaller).
+        let h = 6.0_f32.max(super::median(
+            own.iter()
+                .take(5)
+                .map(|&i| self.lines[i].height())
+                .collect(),
+        ));
+        let mut edge = if below { cap.y1 } else { cap.y0 };
+        let (mut rows, mut text) = (0, 0);
+        // The edge before the last line, when that line is no row.
+        let mut before = None;
+        for i in own {
+            let l = &self.lines[i];
+            let gap = if below {
+                l.rect.y0 - edge
+            } else {
+                edge - l.rect.y1
+            };
+            let running = self.running(i, column);
+            let row = self.row(i, column);
+            let other = !row && (running || NUMBERED_HEAD.is_match(l.text.trim()));
+            // Rows until a gap of more than two lines or running text.
+            if gap > 2.5 * h || (other && gap > 0.8 * h) {
+                break;
+            }
+            // The caption of the next table.
+            if below && caption_label(&l.text).is_some() {
+                break;
+            }
+            // Above a caption, running text is never a part of the table, and another caption
+            // has its own table.
+            if !below && (running || caption_label(&l.text).is_some()) {
+                if running {
+                    // The short last line of a paragraph above the table is the paragraph's.
+                    if let Some(before) = before.filter(|_| gap < 0.8 * h) {
+                        edge = before;
+                    }
+                    break;
+                }
+                return None;
+            }
+            before = (!row).then_some(edge);
+            rows += usize::from(row);
+            text += usize::from(running);
+            edge = if below {
+                edge.max(l.rect.y1)
+            } else {
+                edge.min(l.rect.y0)
+            };
         }
+        // Text that only follows a caption is no table.
+        if (rows < 2 && (text > 0 || !below)) || text > 3 * rows.max(1) {
+            return None;
+        }
+        let area = PageRect {
+            page: cap.page,
+            x0: column.0,
+            y0: if below { cap.y1 + 1.0 } else { edge - 1.0 },
+            x1: column.1,
+            y1: if below { edge } else { cap.y0 - 1.0 },
+        };
+        (area.height() > 1.8 * h).then_some(area)
+    }
+}
+
+/// Without the layout model: the area of the figure a caption belongs to, the space above its
+/// caption up to the nearest line of running text (or the top of the text area). The width is
+/// the column's. `None` when there is no such space (the caption stands alone).
+#[must_use]
+fn figure_area(on: &Standing, cap: &PageRect) -> Option<PageRect> {
+    let (left, right) = on.column(cap);
+    let text_top = on.lines.iter().map(|l| l.rect.y0).fold(f32::MAX, f32::min);
+    // Up to the nearest running text above, or the top of the text area.
+    let top = on
+        .lines
+        .iter()
+        .filter(|l| {
+            l.rect.y1 <= cap.y0 - 1.0
+                && overlap(l.rect.x0, l.rect.x1, left, right) > 0.0
+                && l.text.chars().count() > 50
+                && l.rect.width() > 0.8 * (right - left)
+        })
+        .map(|l| l.rect.y1)
+        .fold(text_top, f32::max);
+    let area = PageRect {
+        page: cap.page,
+        x0: left,
+        y0: top + 2.0,
+        x1: right,
+        y1: cap.y0 - 1.0,
     };
-    (area.height() > 2.0 * h).then_some(area)
+    (area.height() > 2.0 * cap.height().max(6.0)).then_some(area)
 }
 
 /// Math-font text made safe to show or search: private-use glyphs (big brackets) and control
@@ -449,6 +693,7 @@ pub fn objects(
 ) -> Vec<DocObject> {
     let dets = dedupe(detections);
     let detected = !dets.is_empty();
+    let standing = Standing::new(pt, lines);
     let mut objs: Vec<DocObject> = dets
         .iter()
         .filter_map(|d| {
@@ -459,10 +704,10 @@ pub fn objects(
 
     // With a model: caption lines it read as text are captions too.
     if detected {
-        for l in lines {
-            if caption_label(&l.text).is_none() {
+        for (at, l) in lines.iter().enumerate() {
+            let Some((table, _, _)) = caption_label(&l.text) else {
                 continue;
-            }
+            };
             let centre = ep_types::PagePoint {
                 x: f32::midpoint(l.rect.x0, l.rect.x1),
                 y: f32::midpoint(l.rect.y0, l.rect.y1),
@@ -472,18 +717,34 @@ pub fn objects(
                     && (o.rect.contains(centre) || iou(&o.rect, &l.rect) > 0.3)
             });
             if !known {
-                objs.push(new_object(ObjectKind::Caption, l.rect, 0.6));
+                let rect = if table {
+                    standing.whole_caption(at)
+                } else {
+                    l.rect
+                };
+                objs.push(new_object(ObjectKind::Caption, rect, 0.6));
             }
         }
     }
 
     // Without a model: captions, headings and numbered equations from the text alone.
     if !detected {
-        for l in lines {
-            if let Some((table, _, _)) = caption_label(&l.text) {
-                objs.push(new_object(ObjectKind::Caption, l.rect, 1.0));
+        for (at, l) in lines.iter().enumerate() {
+            let label = caption_label(&l.text).map(|(table, _, _)| table);
+            if let Some(table) = label.or(standing.label_alone(at).then_some(true)) {
+                let rect = if table {
+                    standing.whole_caption(at)
+                } else {
+                    l.rect
+                };
+                objs.push(new_object(ObjectKind::Caption, rect, 1.0));
                 // The figure or table itself, from the space around its caption.
-                if let Some(area) = caption_area(lines, &l.rect, table) {
+                let area = if table {
+                    standing.table_area(&rect)
+                } else {
+                    figure_area(&standing, &rect)
+                };
+                if let Some(area) = area {
                     objs.push(new_object(
                         if table {
                             ObjectKind::Table
@@ -569,7 +830,13 @@ pub fn objects(
             o.number = Some(number);
             o.text = text;
             o.caption_rect = Some(cap);
-        } else if detected && let Some(area) = caption_area(lines, &cap, is_table) {
+        } else if detected
+            && let Some(area) = if is_table {
+                standing.table_area(&cap)
+            } else {
+                figure_area(&standing, &cap)
+            }
+        {
             // The model saw the caption but not what it names (a table without rulings).
             let mut o = new_object(want, area, 0.4);
             o.label = Some(label);
@@ -930,6 +1197,143 @@ mod tests {
                 y1,
             },
         }
+    }
+
+    /// The only table of a page read without the model.
+    fn only_table(lines: &[(&str, f32, f32, f32)]) -> Option<DocObject> {
+        let p = page(3, lines);
+        objects(3, LETTER, vec![], &p, &page_lines(&p), &[])
+            .into_iter()
+            .find(|x| x.kind == ObjectKind::Table)
+    }
+
+    const TEXT: &str =
+        "This is running text across the whole column, long enough to count as such.";
+
+    #[test]
+    fn every_line_of_a_caption_is_caption() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            (
+                "Table 2. Errors of all models on the four problems, given as the mean and the",
+                72.0,
+                100.0,
+                10.0,
+            ),
+            (
+                "deviation over five runs. The best value of every column is printed in bold and",
+                72.0,
+                112.0,
+                10.0,
+            ),
+            ("the second is underlined.", 72.0, 124.0, 10.0),
+            ("Model      Heat     Burgers", 72.0, 142.0, 10.0),
+            ("FNO        4.80     8.22", 72.0, 156.0, 10.0),
+            ("PINN       0.38     0.23", 72.0, 170.0, 10.0),
+            (TEXT, 72.0, 220.0, 10.0),
+        ])
+        .expect("table");
+        assert!(
+            t.rect.y0 > 130.0 && t.rect.y1 >= 180.0 && t.rect.y1 < 220.0,
+            "{t:?}"
+        );
+        assert!(t.text.unwrap().ends_with("the second is underlined."));
+    }
+
+    #[test]
+    fn a_short_caption_leaves_the_heading_to_the_table() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            ("Table 2: Training time", 72.0, 100.0, 10.0),
+            ("Network      Time", 72.0, 112.0, 10.0),
+            ("PhysNet      4.1", 72.0, 124.0, 10.0),
+            ("PINN         5.2", 72.0, 136.0, 10.0),
+        ])
+        .expect("table");
+        assert!(t.rect.y0 < 114.0, "{t:?}");
+    }
+
+    #[test]
+    fn a_label_alone_has_its_title_in_the_next_line() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            ("TABLE II", 260.0, 100.0, 10.0),
+            ("COEFFICIENTS OF THE FIT", 215.0, 112.0, 10.0),
+            ("Case      a        b", 220.0, 132.0, 10.0),
+            ("A         1.2      0.4", 220.0, 146.0, 10.0),
+            ("B         1.3      0.5", 220.0, 160.0, 10.0),
+        ])
+        .expect("table");
+        assert_eq!(t.label.as_deref(), Some("Table II"));
+        assert!(t.rect.y0 > 120.0, "{t:?}");
+    }
+
+    #[test]
+    fn a_caption_set_in_behind_its_label_is_whole() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            (
+                "Table 1: Slopes and intercepts for every level of the noise. All",
+                72.0,
+                100.0,
+                10.0,
+            ),
+            ("of the slopes are near two.", 112.0, 112.0, 10.0),
+            ("Noise      slope       intercept", 180.0, 138.0, 10.0),
+            ("0.01       2.01        -2.92", 180.0, 150.0, 10.0),
+            ("0.02       2.03        -2.95", 180.0, 162.0, 10.0),
+        ])
+        .expect("table");
+        assert!(t.rect.y0 > 120.0, "{t:?}");
+        assert!(
+            t.text.as_deref().is_some_and(|s| s.ends_with("near two.")),
+            "{t:?}"
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_paragraph_above_a_table_is_no_heading() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            (TEXT, 72.0, 72.0, 10.0),
+            ("run until the shock is steady.", 72.0, 84.0, 10.0),
+            ("Case        Density      Speed", 100.0, 106.0, 10.0),
+            ("Four        1.0          5.6", 100.0, 118.0, 10.0),
+            ("Eight       1.2          11.8", 100.0, 130.0, 10.0),
+            ("Table 4. Quantities at the start.", 72.0, 152.0, 10.0),
+            (TEXT, 72.0, 180.0, 10.0),
+        ])
+        .expect("table");
+        assert!(t.rect.y0 > 95.0 && t.rect.y0 < 107.0, "{t:?}");
+    }
+
+    #[test]
+    fn a_caption_below_its_table_takes_the_rows_above() {
+        let t = only_table(&[
+            (TEXT, 72.0, 60.0, 10.0),
+            ("Source      Frequency", 72.0, 90.0, 10.0),
+            ("LES         540", 72.0, 104.0, 10.0),
+            ("Test        510", 72.0, 118.0, 10.0),
+            ("Table 1. Frequency of the largest peak.", 72.0, 140.0, 10.0),
+            (TEXT, 72.0, 170.0, 10.0),
+            (TEXT, 72.0, 182.0, 10.0),
+        ])
+        .expect("table");
+        assert!(
+            t.rect.y0 > 70.0 && t.rect.y0 < 91.0 && t.rect.y1 < 140.0,
+            "{t:?}"
+        );
+    }
+
+    #[test]
+    fn running_text_after_a_caption_is_no_table() {
+        let t = only_table(&[
+            ("Table 1. Printed on another page.", 72.0, 100.0, 10.0),
+            (TEXT, 72.0, 113.0, 10.0),
+            (TEXT, 72.0, 125.0, 10.0),
+            (TEXT, 72.0, 137.0, 10.0),
+        ]);
+        assert!(t.is_none(), "{t:?}");
     }
 
     #[test]

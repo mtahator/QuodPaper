@@ -197,11 +197,43 @@ fn is_wrapped(row: &[Block], widths: &[f32], h: f32) -> bool {
         .filter(|(a, b, w)| no_room(a, b, *w, h))
         .count();
     let on = pairs.iter().filter(|(a, b, _)| reads_on(a, b)).count();
+    // A word under a number ("0.001", "tanh") does not go on with it.
+    let goes_on = pairs
+        .iter()
+        .filter(|(a, b, _)| !a.figures() && reads_on(a, b))
+        .count();
     // Numbers do not run over lines: they are rows as close as lines.
     let numbers = pairs.iter().any(|(a, b, _)| a.number() && b.number());
     !pairs.is_empty()
         && !numbers
+        && (goes_on != 0 || !side_by_side(row, h))
         && (full == pairs.len() || full * 5 >= pairs.len() * 3 && on * 2 >= pairs.len())
+}
+
+/// Whether every line has one beside it in each column, and a later column holds figures
+/// ("Learning rate 0.001", "Activation tanh", "Batch size 2048"): short rows set close, which a
+/// narrow column makes look like wrapped text.
+fn side_by_side(row: &[Block], h: f32) -> bool {
+    let n = row.first().map_or(0, |b| b.lines.len());
+    let figure = |l: &Line| {
+        l.words.first().is_some_and(|w| {
+            w.text
+                .trim_start_matches(['-', '\u{2212}', '<', '>', '~'])
+                .starts_with(|c: char| c.is_ascii_digit())
+        })
+    };
+    row.len() > 1
+        && row.iter().all(|b| {
+            b.lines.len() == n
+                && b.lines
+                    .iter()
+                    .zip(&row[0].lines)
+                    .all(|(a, c)| (a.y - c.y).abs() < h * 0.3)
+        })
+        && row
+            .iter()
+            .skip(1)
+            .any(|b| b.lines.iter().skip(1).any(figure))
 }
 
 /// The rows (words with their column) of a table with entries over several lines, or `None` when

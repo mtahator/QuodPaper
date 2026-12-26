@@ -7,6 +7,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ### Fixed
 - Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said
   that the cells are not numbers, or left those rows out.
+- Many more tables are found, also when their caption is below them, when the label stands alone ("TABLE I"), or
+  when the page model is not installed. Lines of the caption and of the text around are no longer rows.
+- Rows that stand close together stay rows, and an interval such as "(0.80, 0.90)" stays in one cell.
 
 ## 0.3.0-alpha (2026-12-26)
 
