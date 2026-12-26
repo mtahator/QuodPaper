@@ -4,6 +4,10 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Next
 
+### Fixed
+- Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said
+  that the cells are not numbers, or left those rows out.
+
 ## 0.3.0-alpha (2026-12-26)
 
 ### Updates

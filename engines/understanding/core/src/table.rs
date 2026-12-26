@@ -31,9 +31,24 @@ pub struct Number {
     pub unit: Option<String>,
 }
 
-/// The number in a cell: "0.209◦C", "4.80 ± 0.18", "1.2 × 10−4", "1 000", "31.54%", "1,234.5†".
+/// The number in a cell: "0.209◦C", "4.80 ± 0.18", "1.2 × 10−4", "1 000", "31.54%", "1,234.5†",
+/// "82,000 (broken)". A remark in words is no part of the number; whoever shows the cell shows it whole.
 #[must_use]
 pub fn number(text: &str) -> Option<Number> {
+    static REMARK: LazyLock<Regex> =
+        LazyLock::new(|| crate::re(r"^([^()]*\d[^()]*?)\s*\(([^()]*\p{L}[^()]*)\)\s*[*†‡∗]?$"));
+    let Some(c) = REMARK.captures(text.trim()) else {
+        return bare_number(text);
+    };
+    let n = bare_number(&c[1])?;
+    // "5 (K)" says its unit there.
+    let unit = n
+        .unit
+        .or_else(|| units::parse(c[2].trim()).map(|_| c[2].trim().to_string()));
+    Some(Number { unit, ..n })
+}
+
+fn bare_number(text: &str) -> Option<Number> {
     static TIMES: LazyLock<Regex> = LazyLock::new(|| {
         crate::re(
             r"^([-+]?\d+(?:\.\d+)?)\s*[×x·\u{22c5}]\s*10\s*\^?\s*\{?([-+]?\s?\d{1,2})\}?\s*(.*)$",
@@ -634,7 +649,11 @@ impl Grid {
             let text = squash(&body[r][c]);
             match number(&text) {
                 Some(n) if n.unit.is_none() => match self.unit_of(r, c, &n) {
-                    Some(u) => with_unit(&text, &u),
+                    // "300 µm (no crack)": the unit belongs to the number, not to the remark.
+                    Some(u) => match text.split_once(" (") {
+                        Some((n, remark)) => format!("{} ({remark}", with_unit(n, &u)),
+                        None => with_unit(&text, &u),
+                    },
                     None => text,
                 },
                 _ => text,
@@ -937,6 +956,10 @@ mod tests {
             ("1.22E-03", 0.00122, None),
             ("10−7", 1e-7, None),
             (".5", 0.5, None),
+            ("82,000 (broken)", 82000.0, None),
+            ("300 (crack at 40,000 cycles)", 300.0, None),
+            ("12.5 % (not significant)", 12.5, Some("%")),
+            ("5 (K)", 5.0, Some("K")),
         ] {
             let n = number(t).unwrap_or_else(|| panic!("{t}"));
             assert!(
@@ -956,6 +979,10 @@ mod tests {
             "[17]x",
             "2.4Mio",
             "1,2",
+            "Surface defect (154 µm)",
+            "2 layers (dense)",
+            "(broken)",
+            "12 (34)",
         ] {
             assert_eq!(number(t), None, "{t}");
         }
@@ -982,6 +1009,44 @@ mod tests {
             "n/a is left out"
         );
         assert_eq!((a.value, a.unit.as_deref()), (Some(20.0), Some("s")));
+    }
+
+    /// Founder report, 2026-12-26: "The cells this needs are not numbers." for a column of them.
+    #[test]
+    fn a_remark_beside_a_number_does_not_hide_it() {
+        let mut g = grid(
+            &[
+                "Specimen Name|σmax (MPa)|Internal Defect A (µm)|Cause of failure|Nf (cycles)",
+                "S-06|200|341 (no crack)|Surface defect (154µm)|82,000 (broken)",
+                "S-14|230|300 (crack at 40,000 cycles)|Surface defect (100µm)|73,000 (stopped)",
+                "S-17|200|386 (nucleation overlooked)|Surface defect (not within FOV)|190,000 (stopped)",
+                "S-22|200|314 (crack at 355,000)|Surface defect (not within FOV)|355,000 (broken)",
+                "S-40|240|350 (no crack)|Surface defect (80µm)|82,000 (stopped)",
+            ],
+            1,
+        );
+        g.units[2] = Some("µm".into());
+        let a = g.answer(&plan(Op::Largest, &[4], &[])).unwrap();
+        assert_eq!(a.value, Some(355_000.0));
+        assert!(a.text.contains("5 rows"), "{}", a.text);
+        assert!(
+            a.text.contains("355,000 (broken)"),
+            "the remark is shown: {}",
+            a.text
+        );
+        assert!(a.text.contains("S-22"), "{}", a.text);
+        let a = g.answer(&plan(Op::Smallest, &[2], &[])).unwrap();
+        assert_eq!(a.value, Some(300.0));
+        assert!(
+            a.text.contains("300 µm (crack at 40,000 cycles)"),
+            "{}",
+            a.text
+        );
+        assert_eq!(
+            g.answer(&plan(Op::Largest, &[3], &[])),
+            Err(Refusal::NotNumbers),
+            "words with a number in brackets are words"
+        );
     }
 
     #[test]

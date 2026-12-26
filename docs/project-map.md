@@ -551,6 +551,7 @@ practice: engine
 - UI: `ui/reader/src/intel/TableView.tsx` (merged headings, errors stay under their coefficient when sorting, notes, marked cells; *Copy as* / *Save as*), `intel/table-export.ts` (CSV, TSV, Markdown, LaTeX booktabs, pandas).
 - Entries over several lines: `engines/document/core/src/intel/wrapped.rs` (lines of an entry stand closer than rows; where they do not, a row starts where every column starts). A table printed sideways is turned first (`Turn` in `tables.rs`), its words made again from the letters.
 - best: an entry over several lines is one row, wherever its neighbours stand; numbers under numbers stay rows — `test:an_entry_over_several_lines_is_one_row` `test:an_entry_beside_the_middle_of_a_long_one_is_in_its_row` `test:rows_as_close_as_lines_start_where_every_column_starts` `test:numbers_under_numbers_stay_rows`
+- best: a remark beside a number ("82,000 (broken)") does not hide the number, and the answer shows it — `test:a_remark_beside_a_number_does_not_hide_it`
 - best: a table printed sideways reads as after turning the page — `test:a_table_printed_sideways_is_read_as_after_turning_the_page`
 - best: a regression table with errors below and a note — `test:a_regression_table_with_errors_below_and_a_note`
 - best: a regression table with errors in the same cell and notes under it — `test:a_regression_table_with_errors_in_the_same_cell_and_notes_under_it`
