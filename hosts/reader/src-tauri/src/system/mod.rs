@@ -12,7 +12,7 @@ mod this;
 #[path = "windows.rs"]
 mod this;
 
-pub use this::{configure, menu, on_event, print, without_console};
+pub use this::{configure, install, menu, on_event, package, print, without_console};
 
 /// A PDF for the system's print dialog.
 pub struct Printed {
@@ -40,4 +40,13 @@ fn on_main_thread(
     })
     .map_err(|e| e.to_string())?;
     hear.recv().map_err(|e| e.to_string())?
+}
+
+/// Whether this user may add and remove files in `folder`.
+#[cfg(not(windows))]
+fn may_change(folder: &std::path::Path) -> bool {
+    let probe = folder.join(format!(".quodpaper-{}", std::process::id()));
+    let may = std::fs::write(&probe, "").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    may
 }

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use ep_bus::Bus;
 use ep_document::ModelSpec;
+use ep_inference::RequestPurpose;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -39,18 +40,22 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
 }
 
 /// What one download is.
-struct Download<'a> {
+pub struct Download<'a> {
     /// Named in progress events.
-    id: &'a str,
-    url: &'a str,
-    dest: PathBuf,
+    pub id: &'a str,
+    pub url: &'a str,
+    pub dest: PathBuf,
     /// Checked before the file is kept; a file from a link of the user's own has none.
-    sha256: Option<&'a str>,
+    pub sha256: Option<&'a str>,
+    /// What `curl` may use (`=https`).
+    pub protocols: &'a str,
+    /// For the network log.
+    pub purpose: RequestPurpose,
 }
 
 /// Download one model file, resuming a partial one, with progress counted from `before` bytes
 /// of `total` for the whole model; verified against its SHA-256 (when known) before it is kept.
-async fn fetch_file(
+pub async fn fetch_file(
     app: &AppHandle,
     d: &Download<'_>,
     before: u64,
@@ -65,7 +70,7 @@ async fn fetch_file(
         return Err(STOPPED.into());
     }
     let bus = state.bus.clone();
-    let mut download = curl::start(bus, "=https", d.url, |cmd| {
+    let mut download = curl::start(bus, d.purpose, d.protocols, d.url, |cmd| {
         cmd.args(["--retry", "3", "--continue-at", "-", "--output"])
             .arg(&part);
     })?;
@@ -132,6 +137,8 @@ pub async fn fetch_model(
             url: f.url,
             dest: f.path(&dir),
             sha256: Some(f.sha256),
+            protocols: "=https",
+            purpose: RequestPurpose::Download,
         };
         fetch_file(&app, &d, before, total).await?;
         before += f.size;
@@ -416,6 +423,8 @@ pub async fn fetch_llm(
             url: o.spec.url,
             dest: o.spec.path(&dir),
             sha256: Some(o.spec.sha256),
+            protocols: "=https",
+            purpose: RequestPurpose::Download,
         };
         fetch_file(&app, &d, 0, o.spec.size).await?;
     }
@@ -443,7 +452,7 @@ pub fn gguf_name(url: &str) -> Option<String> {
 
 /// The size a link says, when it says.
 fn remote_size(bus: Arc<Bus>, url: &str) -> Option<u64> {
-    let out = curl::start(bus, "=https", url, |cmd| {
+    let out = curl::start(bus, RequestPurpose::Download, "=https", url, |cmd| {
         cmd.arg("--head");
     })
     .and_then(curl::Started::finish)
@@ -493,6 +502,8 @@ pub async fn fetch_llm_url(
             url: &url,
             dest: dest.clone(),
             sha256: None,
+            protocols: "=https",
+            purpose: RequestPurpose::Download,
         };
         fetch_file(&app, &d, 0, total).await?;
         let _ = std::fs::remove_file(&link);

@@ -14,6 +14,7 @@ mod shell;
 mod system;
 #[cfg(feature = "test-port")]
 mod test_port;
+mod update;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -39,6 +40,8 @@ struct AppState {
     shell: Arc<dyn ep_os::ShellOpen>,
     /// Model downloads under way.
     downloads: downloads::Downloads,
+    /// The newer version found, if any.
+    updates: update::Updates,
     /// PDFs to open, until the window has taken them; from then on (`None`) it is told of new ones.
     pending: parking_lot::Mutex<Option<Vec<String>>>,
 }
@@ -187,6 +190,7 @@ fn main() -> anyhow::Result<()> {
             workspace: workspace.clone(),
             shell: ep_app::system::shell(),
             downloads: downloads::Downloads::default(),
+            updates: update::Updates::new(dirs.cache().join("updates")),
             pending: parking_lot::Mutex::new(Some(startup_files)),
         })
         .register_asynchronous_uri_scheme_protocol("ep", move |_ctx, request, responder| {
@@ -212,7 +216,9 @@ fn main() -> anyhow::Result<()> {
             downloads::remove_llm,
             shell::save_text_file,
             shell::save_paper_copy,
-            host_bridges
+            host_bridges,
+            update::update_check,
+            update::update_install
         ])
         .setup(move |app| {
             #[cfg(feature = "test-port")]

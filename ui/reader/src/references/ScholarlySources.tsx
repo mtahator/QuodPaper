@@ -17,7 +17,7 @@ const SOURCE: Record<string, string> = {
 };
 
 /** What a request was for, when it was not a source. */
-const PURPOSE = { source: undefined, model: "refs.log_model", download: "refs.log_download" } as const;
+const PURPOSE = { source: undefined, model: "refs.log_model", download: "refs.log_download", update: "refs.log_update" } as const;
 
 const time = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 

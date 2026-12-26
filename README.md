@@ -122,7 +122,7 @@ Connect the model you already use: **OpenAI**, **Anthropic**, **Ollama**, or any
 
 New to this? [How to set up AI](docs/guides/set-up-ai.md) shows it step by step, with where to get a key.
 
-Your papers, notes and annotations are kept on your computer, not on a QuodPaper server. Remote models, web sources and scholarly lookups are each switched on in Settings, and every request QuodPaper makes to the network is logged where you can see it.
+Your papers, notes and annotations are kept on your computer, not on a QuodPaper server. Remote models, web sources and scholarly lookups are each switched on in Settings, and every request QuodPaper makes to the network is logged where you can see it. Once a day it asks GitHub for the list of versions, which sends nothing about you and can be switched off in Settings → About.
 
 ## Also inside
 

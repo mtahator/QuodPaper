@@ -92,6 +92,11 @@
             "const": "download",
             "description": "A file the person asked for: a model, a PDF from an address.",
             "type": "string"
+          },
+          {
+            "const": "update",
+            "description": "A new version of the app.",
+            "type": "string"
           }
         ]
       },

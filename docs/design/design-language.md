@@ -671,6 +671,7 @@ Nothing an answer or a note holds is ever put into the page as HTML: the text is
 4. **Figures and scans** — the models for figures/tables, scanned pages, equations as LaTeX.
 5. **Sources** — the network and scholarly sources.
 6. **Knowledge packs** — offline encyclopaedia pages.
+7. **About** — last: the version, updates, what is new, the project (§17.23).
 
 A button that says something is missing opens the page that has it, never the page that was open last.
 
@@ -716,6 +717,14 @@ The founder's report: pasting the link of a paper did nothing useful, and a DOI 
 3. **What goes wrong is said there, in plain words, with the way on.** One sentence says what happened and what can be done (not a PDF, refused, nothing there, no answer, no free copy known, DOI unknown), never a code; what was typed stays to be corrected. Where a page exists, *Open the page in the browser* stands under it. There is no way around a paywall and no hint of one.
 4. **A DOI needs the online sources.** While they are off, the dialog says what is asked and of whom, and its button becomes *Allow and download*.
 5. **Air-gapped means nothing is downloaded**, by DOI or by address: the dialog only says so, and the host refuses the download itself.
+
+### 17.23 A new version, and About (founder request, 2026-12-26)
+
+- **Said once, quietly:** a card in the lower right corner with **Update**, **What's new**, **Later**. It takes no focus, waits while a dialog or the setup is open, and *Later* is kept for a week. Offline or nobody answers: nothing is said.
+- **Update is one press:** progress in the card, Cancel while it downloads, then the app starts again. Nothing is installed before the press. Where the app cannot replace itself, the button is *Open the download page*.
+- **A failure** says in words what happened, that nothing changed, and offers the download page.
+- **About** is the last page of Settings: logo, version (with Copy), *Check for updates*, the switch with `cloud` and what is sent where, what is new, the links.
+- Why and how: `docs/design/updates-2026-12-26.md`.
 
 ### 17.7 Transient things
 Hover popovers and previews close by themselves when:

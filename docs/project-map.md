@@ -226,6 +226,20 @@ practice: file setting
 - best: without an optional model the app still works and offers it — `test:no_model_offer_and_text_links`
 check: `node e2e/intel.mjs <reader.exe> <scratch> <out>` · `node e2e/connect.mjs <reader.exe> <scratch> <out>`
 
+## #updates New versions and About
+tags: update, updater, new version, release, signature, key, about, notice, check for updates
+connects: #models #layout #natives
+practice: setting release
+- Design and reasons: `docs/design/updates-2026-12-26.md`; design language §17.23.
+- Host: `hosts/reader/src-tauri/src/update.rs` (list of releases, choice, signature), `package` and `install` in `src/system/` for each system; public key `update-key.pub` (empty: versions are offered with their page only).
+- Window: `ui/reader/src/updates/` (`schedule.ts` decides, `state.ts`, `UpdateNotice.tsx`, `About.tsx`).
+- Release: `.github/scripts/sign-packages.sh` signs; it stops the release when the key is not the one the app knows.
+- best: only the signed file under its own name is installed — `test:only_the_signed_file_under_its_own_name_is_accepted` `test:a_package_of_another_key_is_refused`
+- best: only a stand-in on this computer replaces GitHub — `test:only_a_stand_in_on_this_computer_replaces_github`
+- best: it looks at most once a day, *Later* is kept, and switched off it asks nothing — `test:it_looks_once_a_day_and_later_is_kept` `test:switched_off_it_asks_nothing`
+- best: one press replaces the app and the library stays whole — `test:one_press_replaces_the_program_and_starts_it` `test:the_library_is_whole_after_it`
+check: `node e2e/new-version.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-reader update`
+
 ## #natives Native libraries
 tags: natives, onnxruntime, nuget, llama.cpp, pdfium, dll
 connects: #models #ocr #inference #commands
@@ -331,7 +345,7 @@ practice: page popup dialog panel setting
 - best: the Library shows only its own tools — `test:the_library_shows_only_its_tools`
 - best: Notes and Chat take each other's place — `test:notes_and_chat_take_each_others_place`
 - best: the app's state classes belong to no part; focus mode's top bar comes back without moving the page — `test:the_app_state_classes_belong_to_no_part` `test:focus_mode_top_bar_keeps_the_page`
-- Settings in pages (design §17.19): AI model (what answers now, connect a service; the rest folded away), Chat, Appearance, Figures and scans, Sources, Knowledge packs; every page stays in the document, hidden when not shown.
+- Settings in pages (design §17.19): AI model (what answers now, connect a service; the rest folded away), Chat, Appearance, Figures and scans, Sources, Knowledge packs, About; every page stays in the document, hidden when not shown.
 - best: the AI model page with its graphics card, the connecting steps and the guide fit at every size — `test:every_part_opens`
 - best: every part is checked, at every size — `test:every_part_opens`
 - best: no tool is cut off or has to be scrolled to; only as many groups fold as it takes — `test:every_tool_can_be_reached` `test:only_as_many_groups_fold_as_it_takes` `test:a_step_after_the_one_that_fits_is_not_built`

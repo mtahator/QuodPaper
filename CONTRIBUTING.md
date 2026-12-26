@@ -164,6 +164,7 @@ node e2e/intel.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>
 node e2e/selection.mjs   target/release/quodpaper-reader.exe <scratch> <scratch>/out   # selecting and copying text
 node e2e/layout.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # every part of the interface at small windows and large text
 node e2e/pages.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # pages of different sizes and directions
+node e2e/new-version.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # a new version: the notice, Later, About, a package that is refused; with a setup as fourth argument it really updates (never on your own computer)
 node e2e/folders.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # library folders, several papers at once; EP_LLM_DIR for suggested sorting
 node e2e/find.mjs        target/release/quodpaper-reader.exe <scratch> <scratch>/out   # asking the library, summaries; EP_LLM_DIR for the part with a model, EP_FIND_PDF=<a real report> for the founder's question
 node e2e/meanings.mjs    target/release/quodpaper-reader.exe <scratch> <scratch>/out   # what an abbreviation stands for: the glossary, a correction and taking it back

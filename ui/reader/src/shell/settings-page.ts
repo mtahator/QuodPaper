@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 
 import { setSettingsOpen } from "../intel/state";
 
-export type Page = "llm" | "assistant" | "appearance" | "models" | "sources" | "packs";
+export type Page = "llm" | "assistant" | "appearance" | "models" | "sources" | "packs" | "about";
 
 const [settingsPage, setSettingsPage] = createSignal<Page>("llm");
 export { setSettingsPage, settingsPage };

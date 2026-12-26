@@ -3008,7 +3008,7 @@ export type NetworkLogRequest = {
 };
 
 /** What a request was for. */
-export type NetworkPurpose = "source" | "model" | "download";
+export type NetworkPurpose = "source" | "model" | "download" | "update";
 
 /** Whether scholarly sources may be asked (`knowledge.network_setting`, `knowledge.set_network`). */
 export interface NetworkSetting {
