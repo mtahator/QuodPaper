@@ -11,6 +11,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - A guide for people who never set up AI: *Help* in Settings, and `docs/guides/set-up-ai.md`.
 - *Download a model* in Settings opens that one step, not the whole setup. What is rarely changed is folded away.
 - "Set up AI" buttons open the right page of Settings.
+- The chat panel no longer gets too small to use. When it is narrow, the ways to answer are a menu, so everything fits.
 
 ## 0.2.1-alpha (2026-12-25)
 

@@ -78,7 +78,7 @@ Every app uses the same frame. Regions may be empty, never rearranged.
 
 **Density.** Two densities: *comfortable* (default) and *compact* (−4 px row height, for small screens). No other variation.
 
-**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
+**Window sizes.** The frame works from **800 × 500** up: the smallest window the app allows (`tauri.conf.json`), so there is one number, and it is tested. Tools that have no room fold into groups (§17.21). The paper always keeps at least **320 px**: side panels get narrower, and when both do not fit, opening one closes the other. Only in a window snapped below 800 px does the paper give way: the right panel, in which one writes, never goes below its 320 px. (Until 2026-11-24 this said 1024 × 640 and "panels overlay the canvas below 1280 px"; neither was built or tested.)
 
 ---
 
@@ -694,7 +694,7 @@ The founder's report: the chat was hidden inside Notes, the Library showed the t
    - Back and forward stand apart from the page number, so they are not taken for the previous and next page.
    - Undo and redo at the top are known at once; the clock beside them is read as history, and its tip says of what.
    - The chat's composer has no `+`: it was taken for attaching a file. What the chat is about is chosen at its top.
-   - In a narrow chat the chosen way to answer keeps its word beside its icon; *Web* has a tint only while it is on.
+   - In a narrow chat the chosen way to answer keeps its word beside its icon; narrower still (22 rem, so sooner with large text) the row becomes one button that opens a menu with all three ways, and *Model* is its dot and arrow (founder report, 2026-12-26); *Web* has a tint only while it is on.
 
 ### 17.21 Groups that fold in a small window (founder request, 2026-12-23)
 

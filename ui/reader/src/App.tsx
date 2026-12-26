@@ -36,6 +36,7 @@ import {
   onOpenAssistant,
   onOpenPlace,
   rightPanel,
+  RIGHT_LEAST,
   rightWidth,
   setFocusMode,
   setLeftPanel,
@@ -713,7 +714,7 @@ export function App(): JSX.Element {
     followPointer({
       move: (m) => {
         const d = side === "left" ? m.clientX - startX : startX - m.clientX;
-        const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : 300, startW + d));
+        const w = Math.min(side === "left" ? 480 : 560, Math.max(side === "left" ? 220 : RIGHT_LEAST, startW + d));
         if (side === "left") setLeftWidth(w);
         else setRightWidth(w);
       },

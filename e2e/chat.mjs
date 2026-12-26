@@ -7,6 +7,7 @@
 // chat over all open papers keeps both.
 // The composer (§17.18): Enter sends and Ctrl+Enter adds a line, swapped by Settings → Send with; it
 // grows with its text; Web turns on (allowing the network) and off.
+// Narrow (§17.19): the panel stops at 320 px, everything fits, and the ways to answer are a menu.
 // The whole library is asked after a paper was removed: it answers from the papers that are left.
 // With a model (EP_LLM_DIR names a folder with a known GGUF): the answer streams, cites page 2 with a
 // chip, and Stop ends an answer that is kept as stopped; with Web on, the answer is formatted and
@@ -68,6 +69,49 @@ await suite("chat", async (t) => {
     const closed = await s.until(`document.querySelector(".ep-dialog") ? null : true`, 3000);
     return set && closed === true;
   }
+  /** The chat as small as it goes: pulled in, in a snapped window, and with large text. */
+  async function narrow(s) {
+    const window = (width) => s.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    const look = () =>
+      s.js(`(() => { const side = document.querySelector(".side.right"), body = side.querySelector(".ep-panel-body"), card = side.querySelector(".chat-ask").getBoundingClientRect();
+        const seen = (q) => { const r = side.querySelector(q)?.getBoundingClientRect(); return !!r && r.width > 0 && r.left >= card.left && r.right <= card.right; };
+        return { width: side.getBoundingClientRect().width, sideways: body.scrollWidth - body.clientWidth, row: seen(".chat-mode"), menu: seen(".chat-mode-pick"), all: [".chat-toggle.web", ".chat-model", ".chat-send"].every(seen) }; })()`);
+    await window(1400);
+    await sleep(300);
+    const wide = await look();
+    const at = await s.js(`(() => { const r = document.querySelector(".side.right").previousElementSibling.getBoundingClientRect(); return { x: r.left + r.width / 2, y: 400 }; })()`);
+    for (const [type, x] of [["mousePressed", at.x], ["mouseMoved", at.x + 200], ["mouseMoved", at.x + 400], ["mouseReleased", at.x + 400]]) await s.send("Input.dispatchMouseEvent", { type, x, y: at.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await sleep(300);
+    const pulled = await look();
+    await s.shot("chat-narrow.png");
+    const fits = (l) => l.width >= 320 && l.sideways <= 0 && l.menu && !l.row && l.all;
+    // Each way is chosen from the menu, and the longest name fits too.
+    const chosen = [];
+    for (const [name, mode] of [["Understanding", "understanding"], ["Quick read", "quick_read"], ["Facts", "facts"]]) {
+      await click(s, ".chat-mode-pick");
+      await s.until(`document.querySelectorAll(".ep-menu .ep-menu-item").length === 3 || null`, 3000);
+      if (mode === "quick_read") await s.shot("chat-narrow-menu.png");
+      await click(s, ".ep-menu .ep-menu-item", name);
+      await sleep(150);
+      const now = await s.js(`({ kept: localStorage.getItem("ep.chat-mode"), shown: document.querySelector(".chat-mode-pick").textContent.trim(), cut: document.querySelector(".chat-mode-pick > span").scrollWidth - document.querySelector(".chat-mode-pick > span").clientWidth })`);
+      chosen.push({ ...now, ok: now.kept === mode && now.shown === name && now.cut <= 0 && fits(await look()) });
+    }
+    await window(560);
+    await sleep(300);
+    // The contents keep their place when a window shrinks; the chat, asked for, takes it.
+    if (!(await s.js(`!!document.querySelector(".side.right")`))) await s.key("a", { ctrl: true, shift: true });
+    await s.until(`document.querySelector(".side.right .chat-ask") ? true : null`, 3000);
+    await sleep(300);
+    const snapped = await look();
+    await s.shot("chat-snapped.png");
+    await s.js(`document.documentElement.style.fontSize = "150%"`);
+    await sleep(200);
+    const large = await look();
+    await s.shot("chat-snapped-large.png");
+    await s.js(`document.documentElement.style.fontSize = "100%"; localStorage.setItem("ep.right-width", "380")`);
+    await s.send("Emulation.clearDeviceMetricsOverride");
+    check("a_narrow_chat_has_room_for_everything", wide.row && !wide.menu && pulled.width === 320 && [pulled, snapped, large].every(fits) && chosen.every((c) => c.ok), { wide, pulled, chosen, snapped, large });
+  }
   const turns = (s) => s.js(`document.querySelectorAll(".chat-turns .chat-turn").length`);
   const box = (s) => s.js(`(() => { const t = document.querySelector(".chat-ask textarea"); return { value: t.value, height: t.getBoundingClientRect().height }; })()`);
 
@@ -83,6 +127,7 @@ await suite("chat", async (t) => {
     try {
       const { shown, papers } = await assistant(s, 2);
       check("assistant_tab_opens_and_papers_are_indexed", shown === true && papers?.length === 2, { papers });
+      await narrow(s);
       const t0 = Date.now();
       await ask(s, QUESTION);
       const turn = await lastTurn(s, 15000);

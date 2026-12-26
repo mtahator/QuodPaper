@@ -3,7 +3,7 @@
 // on, or, in the web colour, to the web page it comes from.
 
 import type { ChatTurn, Cite, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
-import { Button, Dialog, Icon, IconButton, RunDot, type RunState, sendKey, sends, t, primary } from "@quodpaper/kit";
+import { Button, Dialog, Icon, IconButton, RunDot, type RunState, openMenu, sendKey, sends, t, primary } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createSignal, on, onMount } from "solid-js";
 
 import { openExternal } from "../host";
@@ -43,6 +43,16 @@ export interface ChatPanelProps {
   /** Open the cited paper at the passage and mark it. */
   onCite: (cite: Cite) => void;
 }
+
+/** The ways to answer (design §17.19), as the composer offers them. */
+const WAYS = [
+  { mode: "facts", icon: "quote", label: "chat.mode_facts", tip: "chat.mode_facts_tip" },
+  { mode: "understanding", icon: "brain", label: "chat.mode_understanding", tip: "chat.mode_understanding_tip" },
+  { mode: "quick_read", icon: "zap", label: "chat.mode_quick", tip: "chat.mode_quick_tip" },
+] as const;
+const way = (): (typeof WAYS)[number] => WAYS.find((w) => w.mode === mode()) ?? WAYS[0];
+const pickWay = (at: DOMRect): void =>
+  openMenu(t("chat.mode"), WAYS.map((w) => ({ label: t(w.label), icon: w.icon, tip: t(w.tip), choice: true, checked: mode() === w.mode, run: () => setMode(w.mode) })), at);
 
 /** The answer as Markdown without its cites (to copy or keep in notes). */
 function plain(answer: string): string {
@@ -436,19 +446,21 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           />
           <div class="chat-tools">
             <div class="chat-mode" role="radiogroup" aria-label={t("chat.mode")}>
-              <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "facts"} data-tip={t("chat.mode_facts_tip")} onClick={() => setMode("facts")}>
-                <Icon name="quote" size={14} />
-                <span>{t("chat.mode_facts")}</span>
-              </button>
-              <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "understanding"} data-tip={t("chat.mode_understanding_tip")} onClick={() => setMode("understanding")}>
-                <Icon name="brain" size={14} />
-                <span>{t("chat.mode_understanding")}</span>
-              </button>
-              <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === "quick_read"} data-tip={t("chat.mode_quick_tip")} onClick={() => setMode("quick_read")}>
-                <Icon name="zap" size={14} />
-                <span>{t("chat.mode_quick")}</span>
-              </button>
+              <For each={WAYS}>
+                {(w) => (
+                  <button type="button" role="radio" class="chat-mode-option" aria-checked={mode() === w.mode} data-tip={t(w.tip)} onClick={() => setMode(w.mode)}>
+                    <Icon name={w.icon} size={14} />
+                    <span>{t(w.label)}</span>
+                  </button>
+                )}
+              </For>
             </div>
+            {/* The same choice as a menu, shown in its place when the panel is narrow (chat.css). */}
+            <button type="button" class="chat-mode-pick" aria-haspopup="menu" aria-label={`${t("chat.mode")}: ${t(way().label)}`} data-tip={t(way().tip)} onClick={(e) => pickWay(e.currentTarget.getBoundingClientRect())}>
+              <Icon name={way().icon} size={14} />
+              <span>{t(way().label)}</span>
+              <Icon name="chevron-down" size={12} />
+            </button>
             <div class="chat-toggles" role="group">
               <button type="button" class="chat-toggle web" aria-pressed={web()} aria-label={t("chat.web")} data-tip={web() ? t("chat.web_on_tip") : t("chat.web_off_tip")} onClick={() => void toggleWeb()}>
                 <Icon name="globe" size={15} />
