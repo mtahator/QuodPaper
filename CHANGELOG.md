@@ -15,6 +15,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Numbers such as "0.85 (0.80–0.90)", "47 (55%)", "2.4M" and "$12" are read, and a cell such as "<0.001" is no
   longer left out of a largest or a sum without a word.
 - Rows that stand close together stay rows, and an interval such as "(0.80, 0.90)" stays in one cell.
+- A name printed in the middle of its rows goes with all of them, a heading over several columns covers these, and a
+  sentence that names a table ("... is listed in Table 4.") is no longer taken for its title.
+- An average, a sum or a largest no longer counts the table's own rows "Average", "SD" or "Total".
 
 ## 0.3.0-alpha (2026-12-26)
 

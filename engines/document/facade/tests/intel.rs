@@ -705,6 +705,10 @@ async fn print_tables() {
     let mut lines = String::new();
     // As the window does it: the objects of the page first, which asks the layout model.
     let mut pages: Vec<u32> = c.tables.iter().map(|o| o.rect.page).collect();
+    // Pages that go on with a table ("Table 3 (continued)") name none: EP_PAGES=8,9.
+    let more = std::env::var("EP_PAGES").unwrap_or_default();
+    pages.extend(more.split(',').filter_map(|p| p.parse::<u32>().ok()));
+    pages.sort_unstable();
     pages.dedup();
     let mut tables = vec![];
     for page in pages {

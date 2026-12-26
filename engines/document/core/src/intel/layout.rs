@@ -321,6 +321,32 @@ impl<'a> Standing<'a> {
                 .any(|o| across(o) && near(o.rect.y0 - l.rect.y1))
     }
 
+    /// Whether line `i` begins a caption, and then whether it is that of a table.
+    fn labels(&self, i: usize) -> Option<bool> {
+        caption_label(&self.lines[i].text)
+            .filter(|_| !self.goes_on(i))
+            .map(|(table, _, _)| table)
+            .or(self.label_alone(i).then_some(true))
+    }
+
+    /// Whether line `i` goes on with the sentence above it ("… is listed in" / "Table 4. The
+    /// cuts are:"): its label names a table elsewhere.
+    fn goes_on(&self, i: usize) -> bool {
+        let l = &self.lines[i];
+        self.lines.iter().any(|o| {
+            let gap = l.rect.y0 - o.rect.y1;
+            gap > -0.5 * l.height()
+                && gap < 0.45 * l.height()
+                && (o.rect.x0 - l.rect.x0).abs() < 2.5 * l.height()
+                && (o.height() / l.height() - 1.0).abs() < 0.2
+                && o.text.split_whitespace().count() >= 5
+                && caption_label(&o.text).is_none()
+                && o.text
+                    .trim_end()
+                    .ends_with(|c: char| c.is_lowercase() || c == ',' || c == '(')
+        })
+    }
+
     /// Whether line `i` reads as a sentence although it has a gap: raised and lowered signs of a
     /// formula ("(1 + α)⁻¹") leave one between its words.
     fn sentence(&self, i: usize, column: (f32, f32)) -> bool {
@@ -707,7 +733,7 @@ pub fn objects(
     // With a model: caption lines it read as text are captions too.
     if detected {
         for (at, l) in lines.iter().enumerate() {
-            let Some((table, _, _)) = caption_label(&l.text) else {
+            let Some(table) = standing.labels(at) else {
                 continue;
             };
             let centre = ep_types::PagePoint {
@@ -732,8 +758,7 @@ pub fn objects(
     // Without a model: captions, headings and numbered equations from the text alone.
     if !detected {
         for (at, l) in lines.iter().enumerate() {
-            let label = caption_label(&l.text).map(|(table, _, _)| table);
-            if let Some(table) = label.or(standing.label_alone(at).then_some(true)) {
+            if let Some(table) = standing.labels(at) {
                 let rect = if table {
                     standing.whole_caption(at)
                 } else {
@@ -1268,6 +1293,32 @@ mod tests {
         .expect("table");
         assert_eq!(t.label.as_deref(), Some("Table II"));
         assert!(t.rect.y0 > 120.0, "{t:?}");
+    }
+
+    #[test]
+    fn a_sentence_that_names_a_table_is_not_its_caption() {
+        let lines = [
+            (
+                "the share of every sample that was found is listed in",
+                72.0,
+                100.0,
+                10.0,
+            ),
+            (
+                "Table 4. The cuts shown in the figure are:",
+                72.0,
+                112.0,
+                10.0,
+            ),
+            ("a - b      0.4       2.92", 72.0, 138.0, 10.0),
+            ("b - c      0.2       2.95", 72.0, 150.0, 10.0),
+            ("c - d      0.3       2.91", 72.0, 162.0, 10.0),
+        ];
+        assert!(only_table(&lines).is_none());
+        // Below the end of a sentence it is one.
+        let mut lines = lines;
+        lines[0].0 = "the share of every sample that was found is listed.";
+        assert!(only_table(&lines).is_some());
     }
 
     #[test]

@@ -795,6 +795,15 @@ impl Grid {
             });
         }
 
+        // A largest or an average is over the things of the table, not also over its own average.
+        if matches!(plan.op, Op::Largest | Op::Smallest | Op::Average | Op::Sum) {
+            let own = |r: usize| !body[r].iter().take(labels.max(1)).any(|c| sums_up(c));
+            let kept: HashSet<usize> = cells.iter().map(|c| c.0).filter(|r| own(*r)).collect();
+            if kept.len() > 1 {
+                cells.retain(|(r, _)| kept.contains(r));
+            }
+        }
+
         // Everything else computes: numbers, in one unit. "<0.001" is a number that is not read as
         // one: a largest or a sum without it would be wrong.
         if cells.iter().any(|(r, c)| unread(&body[*r][*c])) {
@@ -968,6 +977,36 @@ impl Grid {
             Op::Value | Op::List | Op::Count | Op::None => Err(Refusal::NotInTable),
         }
     }
+}
+
+/// Whether this names a row that is made of the other rows ("Total", "Mean", "(SD)").
+fn sums_up(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let name = name.trim_matches(|c: char| !c.is_alphanumeric());
+    matches!(
+        name,
+        "total"
+            | "totals"
+            | "grand total"
+            | "subtotal"
+            | "sum"
+            | "average"
+            | "averages"
+            | "avg"
+            | "mean"
+            | "median"
+            | "sd"
+            | "std"
+            | "std. dev"
+            | "std dev"
+            | "standard deviation"
+            | "mean ± sd"
+            | "min"
+            | "max"
+            | "minimum"
+            | "maximum"
+            | "overall"
+    )
 }
 
 fn same_unit(a: Option<&str>, b: Option<&str>) -> bool {
@@ -1271,6 +1310,30 @@ mod tests {
             g.answer(&plan(Op::Largest, &[1], &[])),
             Err(Refusal::DifferentUnits)
         );
+    }
+
+    #[test]
+    fn rows_that_sum_up_the_others_are_not_added_to_them() {
+        let g = grid(
+            &[
+                "Well|TDS",
+                "A|410",
+                "B|390",
+                "Average|400",
+                "(SD)|14",
+                "Total|800",
+            ],
+            1,
+        );
+        let text = |op, rows: &[usize]| g.answer(&plan(op, &[1], rows)).unwrap().text;
+        assert_eq!(text(Op::Average, &[]), "Average of TDS over 2 rows: 400.0.");
+        assert_eq!(text(Op::Sum, &[]), "Sum of TDS over 2 rows: 800.");
+        assert_eq!(
+            text(Op::Largest, &[]),
+            "Largest of TDS over 2 rows: 410, for A."
+        );
+        // Asked for by name it is given.
+        assert!(text(Op::Value, &[2]).ends_with("400."));
     }
 
     #[test]

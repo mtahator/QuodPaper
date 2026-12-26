@@ -6,6 +6,7 @@ pub mod entry;
 pub mod facing;
 pub mod formula;
 pub mod furniture;
+mod grouped;
 pub mod headings;
 pub mod layout;
 pub mod mentions;
