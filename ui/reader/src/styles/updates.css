@@ -1,0 +1,86 @@
+/* A new version (design §17.20): the notice in the corner, and Settings → About. */
+.update-notice {
+  position: fixed;
+  z-index: 60;
+  right: var(--space-4);
+  bottom: calc(var(--status-h) + 16px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: min(380px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+}
+
+.update-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.update-notice p,
+.about-updates p,
+.about-product p {
+  margin: 0;
+}
+
+.update-actions,
+.about-check,
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.about-product {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.about-name {
+  font-size: var(--text-lg);
+}
+
+.about-version,
+.about-current,
+.about-sent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.about-sent {
+  align-items: flex-start;
+}
+
+.about-sent svg {
+  flex: none;
+}
+
+.about-updates,
+.about-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.about-new {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.about-own summary {
+  cursor: pointer;
+}

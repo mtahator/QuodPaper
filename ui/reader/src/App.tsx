@@ -64,6 +64,8 @@ import { Settings } from "./shell/Settings";
 import { guideOpen, openSettings, setGuideOpen, setSetupAt, setupAt } from "./shell/settings-page";
 import { modelChoices } from "./shell/model-choice";
 import { Setup, setupDone } from "./shell/Setup";
+import { UpdateNotice } from "./updates/UpdateNotice";
+import { noticed, startUpdates, whatIsNew } from "./updates/state";
 import { SetupGuide } from "./shell/SetupGuide";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
@@ -435,6 +437,7 @@ export function App(): JSX.Element {
     { id: "palette", title: () => t("palette.title"), keys: "Ctrl+K", run: () => setPalette(true) },
     { id: "keymap", title: () => t("keymap.title"), run: () => setKeymap(true) },
     { id: "settings", title: () => t("settings.title"), keys: "Ctrl+,", run: () => setSettings(true) },
+    { id: "about", title: () => t("about.command"), run: whatIsNew },
     { id: "guide.ai", title: () => t("guide.title"), run: () => setGuideOpen("all") },
     { id: "setup", title: () => t("setup.again"), run: () => setSetupAt("welcome") },
     { id: "find", title: () => t("panel.find"), keys: "Ctrl+F", run: () => (session.showLibrary ? focusLibrarySearch() : openFindBar()) },
@@ -592,6 +595,7 @@ export function App(): JSX.Element {
       (e: unknown) => ({ e }),
     );
     startUnderstanding();
+    onCleanup(startUpdates(() => !setupAt()));
     void refreshLanguageModels();
     void refreshModels();
     // Before the waiting files are taken: from then on they come as events.
@@ -1173,6 +1177,9 @@ export function App(): JSX.Element {
       </Show>
       <Show when={downloadsOpen()}>
         <DownloadsDialog />
+      </Show>
+      <Show when={noticed() && !settings() && !setupAt()}>
+        <UpdateNotice />
       </Show>
       <Show when={setupAt()}>{(at) => <Setup at={at()} onClose={() => setSetupAt(null)} />}</Show>
       <Show when={guideOpen()}>

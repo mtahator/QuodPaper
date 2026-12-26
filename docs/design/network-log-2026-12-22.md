@@ -10,6 +10,7 @@ scholarly sources were. Requests to remote models and downloads were not.
 | `source` | Knowledge, scholarly and web sources | the source, as before |
 | `model` | Inference: answers, pictures read, lists of models, on a server that is not on this computer | the server's host |
 | `download` | the Reader: page models, local language models, the size a link says, a PDF from an address | the host |
+| `update` | the Reader: the list of versions, a package of a new version | the host |
 
 - Servers on this computer (`localhost`, loopback) are not logged: nothing leaves.
 - An entry holds the address without its query, user or password: some services take the key in the

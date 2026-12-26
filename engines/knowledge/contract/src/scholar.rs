@@ -223,6 +223,8 @@ pub enum NetworkPurpose {
     Model,
     /// A file the person asked for: a model, a PDF from an address.
     Download,
+    /// A new version of the app.
+    Update,
 }
 
 /// One request to the network (event `knowledge.network`, `knowledge.network_log`).

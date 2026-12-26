@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ep_bus::{Bus, Envelope};
+use ep_inference::RequestPurpose;
 use ep_text::{ids, webpage};
 use ep_types::Hash;
 use serde::Serialize;
@@ -123,7 +124,7 @@ pub struct NoDownload {
 }
 
 impl NoDownload {
-    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -131,7 +132,7 @@ impl NoDownload {
     }
 
     /// From how `curl` ended.
-    fn from_curl(out: &std::process::Output) -> Self {
+    pub fn from_curl(out: &std::process::Output) -> Self {
         let kind = match (curl::status(&out.stdout), out.status.code()) {
             (_, Some(63)) => "too_large",
             (_, Some(28)) | (0, _) => "no_answer",
@@ -172,7 +173,7 @@ pub async fn download_pdf(state: State<'_, AppState>, url: String) -> Result<Str
 }
 
 /// The person keeps the whole app off the network. Not known counts as yes.
-async fn air_gapped(bus: &Bus) -> bool {
+pub async fn air_gapped(bus: &Bus) -> bool {
     bus.call(Envelope::new("knowledge.network_setting", Value::Null))
         .await
         .ok()
@@ -221,16 +222,22 @@ fn download(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDow
     let dir = downloads_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{}.pdf", uuid::Uuid::new_v4()));
-    let out = curl::start(bus.clone(), protocols, url, |cmd| {
-        cmd.args([
-            "--max-filesize",
-            "209715200",
-            "--max-time",
-            "120",
-            "--output",
-        ])
-        .arg(&file);
-    })?
+    let out = curl::start(
+        bus.clone(),
+        RequestPurpose::Download,
+        protocols,
+        url,
+        |cmd| {
+            cmd.args([
+                "--max-filesize",
+                "209715200",
+                "--max-time",
+                "120",
+                "--output",
+            ])
+            .arg(&file);
+        },
+    )?
     .finish()?;
     if out.status.success() {
         Ok(file)

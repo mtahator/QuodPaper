@@ -11,6 +11,8 @@ pub enum RequestPurpose {
     Model,
     /// A file the person asked for.
     Download,
+    /// A new version of the app: the list of versions, or the package.
+    Update,
 }
 
 /// An address without its query, fragment, user and password, and its host.
@@ -33,6 +35,7 @@ pub fn report_request(bus: &Bus, purpose: RequestPurpose, url: &str, status: u16
     let purpose = match purpose {
         RequestPurpose::Model => "model",
         RequestPurpose::Download => "download",
+        RequestPurpose::Update => "update",
     };
     bus.events().publish(
         events::NETWORK_REQUEST,

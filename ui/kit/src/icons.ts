@@ -18,6 +18,7 @@ import CircleX from "lucide-solid/icons/circle-x";
 import Pin from "lucide-solid/icons/pin";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
+import Info from "lucide-solid/icons/info";
 import ChevronUp from "lucide-solid/icons/chevron-up";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
@@ -117,6 +118,7 @@ export const ICONS = {
   "columns-2": Columns2,
   command: Command,
   copy: Copy,
+  info: Info,
   ellipsis: Ellipsis,
   eraser: Eraser,
   "external-link": ExternalLink,

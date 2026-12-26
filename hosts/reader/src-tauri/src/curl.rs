@@ -53,14 +53,16 @@ impl Handle {
 pub struct Started {
     child: Arc<Mutex<Child>>,
     bus: Arc<Bus>,
+    purpose: RequestPurpose,
     url: String,
     at: Instant,
 }
 
-/// Ask for `url` with `curl`, over `protocols` (`=https`) and with what `with` adds. Its last line
+/// Ask for `url` with `curl` for this `purpose`, over `protocols` (`=https`) and with what `with` adds. Its last line
 /// of output is the HTTP status.
 pub fn start(
     bus: Arc<Bus>,
+    purpose: RequestPurpose,
     protocols: &str,
     url: &str,
     with: impl FnOnce(&mut Command),
@@ -76,6 +78,7 @@ pub fn start(
     Ok(Started {
         child: Arc::new(Mutex::new(child)),
         bus,
+        purpose,
         url: url.to_string(),
         at: Instant::now(),
     })
@@ -114,7 +117,7 @@ impl Started {
         out.status = self.child.lock().wait().map_err(|e| e.to_string())?;
         report_request(
             &self.bus,
-            RequestPurpose::Download,
+            self.purpose,
             &self.url,
             status(&out.stdout),
             u32::try_from(self.at.elapsed().as_millis()).unwrap_or(u32::MAX),
@@ -182,7 +185,7 @@ mod tests {
         let mut sub = bus.events().subscribe("network.request");
         // Nothing listens at this address of this computer.
         let url = "http://127.0.0.1:9/a.pdf?key=secret";
-        let Ok(d) = start(bus.clone(), "=http", url, |_| {}) else {
+        let Ok(d) = start(bus.clone(), RequestPurpose::Download, "=http", url, |_| {}) else {
             return; // no curl here
         };
         let out = d.finish().unwrap();
@@ -205,7 +208,13 @@ mod tests {
         // An address that accepts and never answers.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/m.gguf", silent.local_addr().unwrap());
-        let Ok(mut d) = start(Arc::new(Bus::default()), "=http", &url, |_| {}) else {
+        let Ok(mut d) = start(
+            Arc::new(Bus::default()),
+            RequestPurpose::Download,
+            "=http",
+            &url,
+            |_| {},
+        ) else {
             return; // no curl here
         };
         assert!(!d.ended().unwrap());

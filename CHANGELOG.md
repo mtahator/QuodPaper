@@ -4,6 +4,11 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Next
 
+### Updates
+- QuodPaper says when a new version is ready. *Update* downloads it, installs it and starts the app again; your
+  library, notes and settings stay as they are. It looks at most once a day, and you can switch that off.
+- *Settings → About*: the version, *Check for updates*, what is new, and the links of the project.
+
 ### Easier
 - Settings open at *AI model*: one card says what answers now, and *Connect a service* takes three small steps:
   the service, its key, its model. *Help* shows where to get a key, for every service.

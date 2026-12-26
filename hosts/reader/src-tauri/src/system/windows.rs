@@ -1,6 +1,7 @@
 //! Windows.
 
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -110,4 +111,22 @@ fn put_away(window: WebviewWindow) {
 /// A helper program without a console window of its own (`CREATE_NO_WINDOW`).
 pub fn without_console(cmd: &mut Command) {
     cmd.creation_flags(0x0800_0000);
+}
+
+/// What replaces this installation with `version`: the setup, when a setup installed it.
+pub fn package(version: &str) -> Option<String> {
+    let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let installed = folder.join("uninstall.exe").exists();
+    installed.then(|| format!("QuodPaper_{version}_x64-setup.exe"))
+}
+
+/// Run the setup over this installation: it shows only its progress, asks nothing, keeps the library
+/// and the shortcuts, and starts the app again. This app makes room for it.
+pub fn install(app: &tauri::AppHandle, setup: &Path) -> Result<(), String> {
+    Command::new(setup)
+        .args(["/P", "/R", "/UPDATE"])
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    app.exit(0);
+    Ok(())
 }

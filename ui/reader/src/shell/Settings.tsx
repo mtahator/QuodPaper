@@ -1,5 +1,5 @@
 // Settings (guideline §2, design §17.19): pages, one subject each — the AI model, the chat,
-// appearance, the page models, sources, knowledge packs. Every page stays in the
+// appearance, the page models, sources, knowledge packs, about. Every page stays in the
 // document (hidden when not shown), so a setting is found wherever it is looked for.
 
 import type { ModelInfo } from "@quodpaper/bindings";
@@ -15,6 +15,7 @@ import { downloads, fetchModel } from "../downloads/state";
 import { models, refreshModels, removeModel } from "../intel/state";
 import { KnowledgePacks } from "../connections/KnowledgePacks";
 import { ScholarlySources } from "../references/ScholarlySources";
+import { About } from "../updates/About";
 import { LanguageModels } from "./LanguageModels";
 import { type Page, setSettingsPage, settingsPage } from "./settings-page";
 
@@ -35,6 +36,7 @@ const PAGES: readonly (readonly [Page, Parameters<typeof Icon>[0]["name"]])[] = 
   ["models", "scan-text"],
   ["sources", "globe"],
   ["packs", "book-open"],
+  ["about", "info"],
 ];
 
 export function Settings(props: { onClose: () => void }): JSX.Element {
@@ -184,6 +186,9 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
           <div class="settings-page" role="tabpanel" hidden={page() !== "packs"}>
             <p class="muted settings-about">{t("settings.about.packs")}</p>
             <KnowledgePacks />
+          </div>
+          <div class="settings-page" role="tabpanel" hidden={page() !== "about"}>
+            <About />
           </div>
         </div>
       </div>
