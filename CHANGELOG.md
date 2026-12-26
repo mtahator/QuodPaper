@@ -4,6 +4,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Next
 
+## 0.3.0-alpha (2026-12-26)
+
 ### Updates
 - QuodPaper says when a new version is ready. *Update* downloads it, installs it and starts the app again; your
   library, notes and settings stay as they are. It looks at most once a day, and you can switch that off.
