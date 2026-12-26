@@ -241,14 +241,22 @@ fn stands(text: &str, part: &str) -> bool {
     })
 }
 
+/// A text for comparing: papers print "0.38◦C" and "−3" where a model writes "0.38 °C" and "-3".
+fn alike(text: &str) -> String {
+    text.to_lowercase()
+        .replace(['◦', '∘', 'º'], "°")
+        .replace(" °", "°")
+        .replace('−', "-")
+}
+
 /// The cells an answer speaks of: values it says, of rows it names where it names any.
 fn spoken_of(table: &Table, text: &str) -> Vec<CellRef> {
     let g = grid(table);
-    let text = text.to_lowercase();
+    let text = alike(text);
     let mut said: Vec<(usize, usize)> = vec![];
     for (r, row) in g.cells.iter().enumerate().skip(g.header_rows) {
         for (c, cell) in row.iter().enumerate() {
-            let cell = cell.to_lowercase();
+            let cell = alike(cell);
             let long = cell.chars().count();
             let telling = long > 1 || (c > 0 && cell.chars().any(|x| x.is_ascii_digit()));
             if telling && stands(&text, &cell) {
@@ -511,6 +519,12 @@ mod tests {
         assert!(stands("it is 0.3.", "0.3") && stands("0.3, then", "0.3"));
         assert!(!stands("it is 0.31", "0.3") && !stands("10.3", "0.3"));
         assert!(!stands("5.0.3", "0.3") && stands("(0.3)", "0.3"));
+    }
+
+    #[test]
+    fn a_degree_and_a_minus_are_compared_however_they_are_written() {
+        assert!(stands(&alike("It is 0.385 °C."), &alike("0.385◦C")));
+        assert!(stands(&alike("from -3 to 2"), &alike("−3")));
     }
 
     #[test]
