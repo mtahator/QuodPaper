@@ -422,6 +422,21 @@
   min-height: var(--control-h);
 }
 
+.table-says {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.table-words {
+  user-select: text;
+}
+
+.table-how {
+  font-size: var(--text-xs);
+}
+
 .table-answer {
   padding: 0;
   border: none;

@@ -3,6 +3,7 @@
 
 use ep_text::squash;
 use ep_text::tables::heading;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -29,23 +30,69 @@ pub struct Number {
     pub decimals: usize,
     /// Unit printed in the cell.
     pub unit: Option<String>,
+    /// Another number stands beside it in brackets ("47 (55%)"): the unit of the heading may be
+    /// the other one's.
+    pub pair: bool,
 }
 
 /// The number in a cell: "0.209◦C", "4.80 ± 0.18", "1.2 × 10−4", "1 000", "31.54%", "1,234.5†",
-/// "82,000 (broken)". A remark in words is no part of the number; whoever shows the cell shows it whole.
+/// "82,000 (broken)", "0.85 (0.80–0.90)", "47 (55%)", "2.4M", "$12". Of a number with another in
+/// brackets it is the first. What stands beside it is no part of the number; whoever shows the
+/// cell shows it whole.
 #[must_use]
 pub fn number(text: &str) -> Option<Number> {
     static REMARK: LazyLock<Regex> =
-        LazyLock::new(|| crate::re(r"^([^()]*\d[^()]*?)\s*\(([^()]*\p{L}[^()]*)\)\s*[*†‡∗]?$"));
-    let Some(c) = REMARK.captures(text.trim()) else {
-        return bare_number(text);
+        LazyLock::new(|| crate::re(r"^([^()]*\d[^()]*?)\s*\(([^()]*\p{L}[^()]*)\)\s*[*†‡∗]*$"));
+    static BESIDE: LazyLock<Regex> = LazyLock::new(|| {
+        crate::re(
+            r"^([^()\[\]]*\d[^()\[\]]*?)\s*[(\[]([^()\[\]\p{L}]*\d[^()\[\]\p{L}]*)[)\]]\s*[*†‡∗]*$",
+        )
+    });
+    static INTERVAL: LazyLock<Regex> =
+        LazyLock::new(|| crate::re(r"\d%?\s*(?:[,;–—\u{2212}-]|\.\.+|…)\s*[-\u{2212}+]?\.?\d"));
+    let text = text.trim();
+    if let Some(c) = REMARK.captures(text) {
+        let n = bare_number(&c[1])?;
+        // "5 (K)" says its unit there.
+        let unit = n
+            .unit
+            .or_else(|| units::parse(c[2].trim()).map(|_| c[2].trim().to_string()));
+        return Some(Number { unit, ..n });
+    }
+    if let Some(c) = BESIDE.captures(text) {
+        let n = bare_number(&c[1])?;
+        // An interval is about the same quantity.
+        let pair = !INTERVAL.is_match(&c[2]);
+        return Some(Number { pair, ..n });
+    }
+    let money = text.strip_prefix(['$', '€', '£']);
+    if let Some(n) = money.and_then(bare_number) {
+        let sign = text.chars().next().map(String::from);
+        return Some(Number {
+            unit: n.unit.map_or(sign.clone(), |u| sign.map(|s| s + &u)),
+            ..n
+        });
+    }
+    bare_number(text)
+}
+
+/// "<0.001": which side of which number a cell is on.
+fn bound(cell: &str) -> Option<(bool, bool, f64)> {
+    let t = cell.trim();
+    let (sign, rest) = (t.chars().next()?, t.get(t.chars().next()?.len_utf8()..)?);
+    let (below, with) = match sign {
+        '<' => (true, false),
+        '≤' => (true, true),
+        '>' => (false, false),
+        '≥' => (false, true),
+        _ => return None,
     };
-    let n = bare_number(&c[1])?;
-    // "5 (K)" says its unit there.
-    let unit = n
-        .unit
-        .or_else(|| units::parse(c[2].trim()).map(|_| c[2].trim().to_string()));
-    Some(Number { unit, ..n })
+    Some((below, with, number(rest)?.value))
+}
+
+/// Whether a cell says a number that is not read as one: nothing is worked out without it.
+fn unread(cell: &str) -> bool {
+    number(cell).is_none() && cell.chars().any(|c| c.is_ascii_digit())
 }
 
 fn bare_number(text: &str) -> Option<Number> {
@@ -71,6 +118,10 @@ fn bare_number(text: &str) -> Option<Number> {
         if s.is_empty() {
             return Some(None);
         }
+        // "2.4M" parameters: thousands, millions, billions.
+        if matches!(s, "k" | "M" | "B") {
+            return Some(Some(s.to_string()));
+        }
         // What follows a number is a unit, or it is no number at all ("2 layers").
         units::parse(s).map(|_| Some(s.to_string()))
     };
@@ -88,6 +139,7 @@ fn bare_number(text: &str) -> Option<Number> {
             value: m * 10f64.powi(e),
             decimals: usize::try_from(d.max(0)).unwrap_or(0),
             unit: tail(&c[3])?,
+            pair: false,
         });
     }
     if let Some(c) = POWER.captures(t) {
@@ -96,6 +148,7 @@ fn bare_number(text: &str) -> Option<Number> {
             value: 10f64.powi(e),
             decimals: usize::try_from(-e).unwrap_or(0),
             unit: None,
+            pair: false,
         });
     }
     // "1,234,567.8" groups by three; a comma otherwise is not read as a number.
@@ -113,6 +166,7 @@ fn bare_number(text: &str) -> Option<Number> {
         value: digits.parse().ok()?,
         decimals: decimals(&digits),
         unit: tail(&c[2])?,
+        pair: false,
     })
 }
 
@@ -352,11 +406,13 @@ impl Grid {
             let filled: Vec<_> = body.iter().filter(|r| !r[c].trim().is_empty()).collect();
             filled.iter().filter(|r| number(&r[c]).is_some()).count() * 2 >= filled.len().max(1)
         };
-        (0..self.columns())
-            .take_while(|c| !numeric(*c))
-            .count()
-            .clamp(1, 2)
-            .min(self.columns())
+        let names = (0..self.columns()).take_while(|c| !numeric(*c)).count();
+        // Where every column has words, the second is what the table gives for the first.
+        let firsts: HashSet<String> = body.iter().map(|r| squash(&r[0])).collect();
+        if names == self.columns() && firsts.len() == body.len() && !firsts.contains("") {
+            return 1;
+        }
+        names.clamp(1, 2).min(self.columns())
     }
 
     /// Names of the rows below the headings; an empty first cell has the name above it.
@@ -390,9 +446,19 @@ impl Grid {
             .collect()
     }
 
+    /// Whether these cells are most of a table of some size: not an answer, but the table again.
+    #[must_use]
+    pub fn mostly(&self, cells: usize) -> bool {
+        let filled = |r: &Vec<String>| r.iter().filter(|c| !c.trim().is_empty()).count();
+        cells > 12 && cells * 5 > self.body().iter().map(filled).sum::<usize>() * 3
+    }
+
     fn unit_of(&self, row: usize, col: usize, n: &Number) -> Option<String> {
         if n.unit.is_some() {
             return n.unit.clone();
+        }
+        if n.pair {
+            return None;
         }
         if let Some(u) = self
             .units
@@ -409,19 +475,33 @@ impl Grid {
             .or_else(|| units::in_heading(&self.body()[row][0]))
     }
 
-    fn holds(row: &[String], w: &Where) -> bool {
+    /// Whether a condition holds for a row; `None` when its cell does not decide it.
+    fn holds(row: &[String], w: &Where) -> Option<bool> {
         let Some(cell) = row.get(w.column) else {
-            return false;
+            return Some(false);
         };
         let (a, b) = (squash(cell).to_lowercase(), squash(&w.value).to_lowercase());
         let numbers = || Some((number(cell)?.value, number(&w.value)?.value));
         match w.test {
-            Test::Equals => {
-                a == b || numbers().is_some_and(|(x, y)| (x - y).abs() <= 1e-9 * y.abs().max(1.0))
+            Test::Equals => Some(
+                a == b || numbers().is_some_and(|(x, y)| (x - y).abs() <= 1e-9 * y.abs().max(1.0)),
+            ),
+            Test::Contains => Some(a.contains(&b)),
+            Test::Above | Test::Below => {
+                let below = w.test == Test::Below;
+                if let Some((x, y)) = numbers() {
+                    return Some(if below { x < y } else { x > y });
+                }
+                // "<0.001" is below 0.05, and says nothing about 0.0005.
+                if let (Some((under, with, x)), Some(y)) = (bound(cell), number(&w.value)) {
+                    let y = y.value;
+                    let same_side = if under { x < y } else { x > y };
+                    #[allow(clippy::float_cmp)]
+                    let decided = same_side || (x == y && !with);
+                    return decided.then_some(under == below);
+                }
+                (!unread(cell)).then_some(false)
             }
-            Test::Contains => a.contains(&b),
-            Test::Above => numbers().is_some_and(|(x, y)| x > y),
-            Test::Below => numbers().is_some_and(|(x, y)| x < y),
         }
     }
 
@@ -495,6 +575,9 @@ impl Grid {
         let (mut read, mut filled) = (vec![], 0);
         for at in cells {
             let text = &self.body()[at.0][at.1];
+            if unread(text) {
+                return None;
+            }
             filled += usize::from(!text.trim().is_empty());
             if let Some(n) = number(text) {
                 let unit = self.unit_of(at.0, at.1, &n);
@@ -562,11 +645,24 @@ impl Grid {
             plan.rows.clone()
         }
         .into_iter()
-        .filter(|r| {
-            body.get(*r)
-                .is_some_and(|row| plan.conditions.iter().all(|w| Self::holds(row, w)))
-        })
+        .filter(|r| *r < body.len())
         .collect();
+        // A row that may or may not count makes every count and every extreme a guess.
+        let undecided = rows.iter().any(|r| {
+            let held = plan.conditions.iter().map(|w| Self::holds(&body[*r], w));
+            let held: Vec<Option<bool>> = held.collect();
+            held.contains(&None) && !held.contains(&Some(false))
+        });
+        if undecided {
+            return Err(Refusal::NotNumbers);
+        }
+        let rows: Vec<usize> = rows
+            .into_iter()
+            .filter(|r| {
+                let mut all = plan.conditions.iter();
+                all.all(|w| Self::holds(&body[*r], w) == Some(true))
+            })
+            .collect();
         if plan.op == Op::None || rows.is_empty() {
             return Err(Refusal::NotInTable);
         }
@@ -650,8 +746,8 @@ impl Grid {
             match number(&text) {
                 Some(n) if n.unit.is_none() => match self.unit_of(r, c, &n) {
                     // "300 µm (no crack)": the unit belongs to the number, not to the remark.
-                    Some(u) => match text.split_once(" (") {
-                        Some((n, remark)) => format!("{} ({remark}", with_unit(n, &u)),
+                    Some(u) => match text.find(" (").or_else(|| text.find(" [")) {
+                        Some(i) => format!("{}{}", with_unit(&text[..i], &u), &text[i..]),
                         None => with_unit(&text, &u),
                     },
                     None => text,
@@ -699,7 +795,11 @@ impl Grid {
             });
         }
 
-        // Everything else computes: numbers, in one unit.
+        // Everything else computes: numbers, in one unit. "<0.001" is a number that is not read as
+        // one: a largest or a sum without it would be wrong.
+        if cells.iter().any(|(r, c)| unread(&body[*r][*c])) {
+            return Err(Refusal::NotNumbers);
+        }
         let mut ns: Vec<Number> = Vec::new();
         cells.retain(|(r, c)| {
             let n = number(&body[*r][*c]);
@@ -709,6 +809,11 @@ impl Grid {
             keep
         });
         if cells.is_empty() {
+            return Err(Refusal::NotNumbers);
+        }
+        // "47 (55%)" in one column and "38 (60%)" in the next count different wholes.
+        let extreme = matches!(plan.op, Op::Largest | Op::Smallest);
+        if extreme && columns.len() > 1 && ns.iter().any(|n| n.pair) {
             return Err(Refusal::NotNumbers);
         }
         let us: Vec<Option<String>> = cells
@@ -875,6 +980,9 @@ fn same_unit(a: Option<&str>, b: Option<&str>) -> bool {
 }
 
 fn with_unit(number: &str, unit: &str) -> String {
+    if let Some(sign) = unit.chars().next().filter(|c| "$€£".contains(*c)) {
+        return format!("{sign}{number}{}", &unit[sign.len_utf8()..]);
+    }
     format!("{number} {}", unit.trim().replace('\u{25e6}', "°"))
 }
 
@@ -960,6 +1068,15 @@ mod tests {
             ("300 (crack at 40,000 cycles)", 300.0, None),
             ("12.5 % (not significant)", 12.5, Some("%")),
             ("5 (K)", 5.0, Some("K")),
+            ("0.85 (0.80–0.90)", 0.85, None),
+            ("0.004 (0.002, 0.007)", 0.004, None),
+            ("0.153 [0.144, 0.161]", 0.153, None),
+            ("47 (55%)", 47.0, None),
+            ("12 (34)", 12.0, None),
+            ("0.08 (0.004)***", 0.08, None),
+            ("−1.2 (−2.0, −0.4)", -1.2, None),
+            ("2.4M", 2.4, Some("M")),
+            ("$1,250", 1250.0, Some("$")),
         ] {
             let n = number(t).unwrap_or_else(|| panic!("{t}"));
             assert!(
@@ -982,7 +1099,8 @@ mod tests {
             "Surface defect (154 µm)",
             "2 layers (dense)",
             "(broken)",
-            "12 (34)",
+            "<0.001",
+            "2.4M/2.1M",
         ] {
             assert_eq!(number(t), None, "{t}");
         }
@@ -1046,6 +1164,112 @@ mod tests {
             g.answer(&plan(Op::Largest, &[3], &[])),
             Err(Refusal::NotNumbers),
             "words with a number in brackets are words"
+        );
+    }
+
+    #[test]
+    fn a_number_with_an_interval_or_a_share_beside_it_is_read() {
+        let mut g = grid(
+            &[
+                "Characteristic|Males, n (%)|Females, n (%)|Risk (95% CI)",
+                "Diabetes|47 (55%)|38 (60%)|1.85 (1.20, 2.50)",
+                "Asthma|59 (69%)|34 (54%)|0.90 (0.40, 1.60)",
+                "Gout|12 (14%)|9 (14%)|1.10 (0.70, 1.90)",
+            ],
+            1,
+        );
+        g.units[1] = Some("%".into());
+        let a = g.answer(&plan(Op::Largest, &[1], &[])).unwrap();
+        assert_eq!((a.value, a.unit), (Some(59.0), None), "{}", a.text);
+        assert!(a.text.contains("59 (69%), for Asthma"), "{}", a.text);
+        let a = g.answer(&plan(Op::Largest, &[3], &[])).unwrap();
+        assert!(
+            a.text.contains("1.85") && a.text.contains("(1.20, 2.50), for Diabetes"),
+            "{}",
+            a.text
+        );
+        assert_eq!(
+            g.answer(&plan(Op::Largest, &[1, 2], &[])),
+            Err(Refusal::NotNumbers),
+            "counts of different groups"
+        );
+    }
+
+    #[test]
+    fn a_number_that_is_not_read_is_never_left_out_silently() {
+        let g = grid(&["Item|P", "A|0.03", "B|<0.001", "C|0.40", "D|n/a"], 1);
+        for op in [Op::Smallest, Op::Largest, Op::Average, Op::Sum] {
+            assert_eq!(
+                g.answer(&plan(op, &[1], &[])),
+                Err(Refusal::NotNumbers),
+                "{op:?}"
+            );
+        }
+        let count = |test: Test, value: &str| {
+            let conditions = vec![Where {
+                column: 1,
+                test,
+                value: value.into(),
+            }];
+            let p = Plan {
+                conditions,
+                ..plan(Op::Count, &[], &[])
+            };
+            g.answer(&p).map(|a| a.value)
+        };
+        assert_eq!(count(Test::Below, "0.05"), Ok(Some(2.0)));
+        assert_eq!(count(Test::Above, "0.05"), Ok(Some(1.0)));
+        assert_eq!(count(Test::Below, "0.0005"), Err(Refusal::NotNumbers));
+        assert!(!g.outline().contains("Smallest"), "{}", g.outline());
+    }
+
+    #[test]
+    fn in_a_table_of_words_the_first_column_names_the_rows() {
+        let g = grid(
+            &[
+                "Factor|Other name",
+                "Momentum|Price momentum",
+                "Value|Book-to-price",
+            ],
+            1,
+        );
+        assert_eq!(g.row_names(), ["Momentum", "Value"]);
+        let g = grid(
+            &[
+                "Kind|Message",
+                "Input|Not found",
+                "|Too long",
+                "Output|Full",
+            ],
+            1,
+        );
+        assert_eq!(g.row_names()[1], "Input Too long");
+    }
+
+    #[test]
+    fn most_of_a_table_is_no_answer() {
+        let rows: Vec<String> = (0..10).map(|i| format!("r{i}|{i}|{i}")).collect();
+        let mut all = vec!["Row|A|B"];
+        all.extend(rows.iter().map(String::as_str));
+        let g = grid(&all, 1);
+        assert!(
+            g.mostly(20) && !g.mostly(10),
+            "one column is a list asked for"
+        );
+        assert!(!grid(&all[..4], 1).mostly(9), "a small table can be said");
+    }
+
+    #[test]
+    fn millions_and_money_keep_their_sign() {
+        let g = grid(&["Model|Size|Price", "A|2.4M|$12", "B|13.39M|$1,250"], 1);
+        let a = g.answer(&plan(Op::Largest, &[1], &[])).unwrap();
+        assert_eq!(a.text, "Largest of Size over 2 rows: 13.39M, for B.");
+        let a = g.answer(&plan(Op::Sum, &[2], &[])).unwrap();
+        assert_eq!(a.text, "Sum of Price over 2 rows: $1262.");
+        let g = grid(&["Model|Size", "A|900k", "B|2.4M"], 1);
+        assert_eq!(
+            g.answer(&plan(Op::Largest, &[1], &[])),
+            Err(Refusal::DifferentUnits)
         );
     }
 

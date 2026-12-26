@@ -136,13 +136,14 @@ mod tests {
             include_str!("links.rs"),
             include_str!("sorting.rs"),
             include_str!("tables.rs"),
+            include_str!("table_read.rs"),
             include_str!("methods.rs"),
             include_str!("objects.rs"),
             include_str!("translate.rs"),
         ]
         .concat();
         let names: Vec<&str> = PROMPTS.all().unwrap().names().collect();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 12);
         for name in names {
             assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
             let p = PROMPTS.get(name).unwrap();

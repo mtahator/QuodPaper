@@ -83,7 +83,7 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
     const c = a.cells.find((x) => x.role === "answer") ?? a.cells[0];
     if (c) scroll?.querySelector(`[data-cell="${c.row}:${c.col}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  const says = (a: TableAnswer): string => (a.status === "computed" ? a.text : t(`table.reason.${a.reason ?? "not_in_table"}`));
+  const says = (a: TableAnswer): string => a.text || t(`table.reason.${a.reason ?? "not_in_table"}`);
 
   onMount(() => {
     (props.ask && input ? input : box).focus();
@@ -173,11 +173,16 @@ export function TableView(props: { file: BlobRef; object: DocObject; ask?: boole
             </Show>
             <Show when={answer()}>
               {(a) => (
-                <Show when={a().cells.length > 0} fallback={<span>{says(a())}</span>}>
-                  <button type="button" class="table-answer" data-tip={t("table.show_cell")} onClick={() => show(a())}>
-                    {says(a())}
-                  </button>
-                </Show>
+                <div class="table-says">
+                  <Show when={a().cells.length > 0} fallback={<span class="table-words">{says(a())}</span>}>
+                    <button type="button" class="table-answer" data-tip={t("table.show_cell")} onClick={() => show(a())}>
+                      {says(a())}
+                    </button>
+                  </Show>
+                  <Show when={a().status === "read"}>
+                    <span class="muted table-how">{t(a().cells.length > 0 ? "table.read_cells" : "table.read")}</span>
+                  </Show>
+                </div>
               )}
             </Show>
             <Show when={call.error()}>

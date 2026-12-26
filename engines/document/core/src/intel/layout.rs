@@ -453,8 +453,10 @@ impl<'a> Standing<'a> {
             let running = self.running(i, column);
             let row = self.row(i, column);
             let other = !row && (running || NUMBERED_HEAD.is_match(l.text.trim()));
-            // Rows until a gap of more than two lines or running text.
-            if gap > 2.5 * h || (other && gap > 0.8 * h) {
+            // Rows until a gap of more than two lines or running text. The first row may stand
+            // further from the caption.
+            let far = if rows == 0 && row { 4.5 } else { 2.5 };
+            if gap > far * h || (other && gap > 0.8 * h) {
                 break;
             }
             // The caption of the next table.
@@ -1305,6 +1307,18 @@ mod tests {
         ])
         .expect("table");
         assert!(t.rect.y0 > 95.0 && t.rect.y0 < 107.0, "{t:?}");
+    }
+
+    #[test]
+    fn a_table_may_stand_a_little_away_from_its_caption() {
+        let t = only_table(&[
+            ("Table 1. Data of both stars.", 72.0, 60.0, 10.0),
+            ("Star        Size      Speed", 100.0, 108.0, 10.0),
+            ("First       9.5       1.6", 100.0, 122.0, 10.0),
+            ("Second      11.1      1.7", 100.0, 136.0, 10.0),
+        ])
+        .expect("table");
+        assert!(t.rect.y1 > 140.0, "{t:?}");
     }
 
     #[test]

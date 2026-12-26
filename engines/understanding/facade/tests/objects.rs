@@ -888,17 +888,109 @@ async fn a_table_answers_with_its_cells() {
         .filter(|c| c.role == CellRole::Answer)
         .collect();
     assert_eq!((answer.len(), answer[0].row, answer[0].col), (1, 2, 1));
-    let a = ask("Add the names", "p1-table-1").await.unwrap();
+    // Only what can be computed, for who asks so: no other question to the model.
+    let exact = async |q: &str| {
+        let object = json!({ "page": 1, "id": "p1-table-1" });
+        let input = json!({ "object": object, "question": q, "exact": true });
+        let v = w.call("understanding.table_answer", input).await.unwrap();
+        serde_json::from_value::<TableAnswer>(v).unwrap()
+    };
+    let a = exact("Add the names").await;
     assert_eq!(a.reason, Some(TableReason::NotNumbers));
-    let a = ask("How is the weather?", "p1-table-1").await.unwrap();
+    let a = exact("How is the weather?").await;
     assert_eq!(
         (a.status, a.reason, a.text.as_str()),
         (TableStatus::NotInTable, Some(TableReason::NotInTable), "")
     );
+    assert!(!w.asked("table.read"));
     let e = ask("Which?", "p1-figure-1").await.unwrap_err();
     assert_eq!(kind(e), "not_a_table");
     let e = ask("  ", "p1-table-1").await.unwrap_err();
     assert_eq!(kind(e), "empty_question");
+}
+
+/// What nothing can be computed for is read from the whole table, and a question never ends
+/// without words.
+#[tokio::test]
+async fn a_table_question_never_ends_without_words() {
+    let none =
+        json!({ "operation": "none", "columns": ["all"], "rows": ["all"], "conditions": [] })
+            .to_string();
+    let all = |op: &str| none.replace("none", op);
+    let read = |found: bool, answer: &str| json!({ "found": found, "answer": answer }).to_string();
+    let w = world(
+        None,
+        Replay::new()
+            .on_containing("table.plan", "broken", "no plan at all")
+            .on_containing("table.plan", "patients", &all("count"))
+            .on_containing("table.plan", "display", &all("list"))
+            .on("table.plan", &none)
+            .on_containing(
+                "table.read",
+                "broken",
+                &read(true, "PINN has an RMSE of 0.31 K."),
+            )
+            .on_containing(
+                "table.read",
+                "weather",
+                &read(false, "It gives errors of models."),
+            )
+            .on_containing(
+                "table.read",
+                "invented",
+                &read(true, "The RMSE of PINN is 0.97 K."),
+            )
+            .on_containing(
+                "table.read",
+                "patients",
+                &read(false, "It names no patients."),
+            )
+            .on_containing(
+                "table.read",
+                "display",
+                &read(true, "It compares models by RMSE."),
+            )
+            .on_containing("table.read", "silent", "{\"found\": true, \"ans")
+            .on_containing("table.read", "duct", &read(true, "It is about a duct.")),
+    );
+    let ask = async |q: &str, id: &str| {
+        let input = json!({ "object": { "page": 1, "id": id }, "question": q });
+        let v = w.call("understanding.table_answer", input).await.unwrap();
+        serde_json::from_value::<TableAnswer>(v).unwrap()
+    };
+    // The plan was unusable; the cells the answer speaks of are found by code.
+    let a = ask("A broken plan?", "p1-table-1").await;
+    assert_eq!((a.status, a.op.as_str()), (TableStatus::Read, "read"));
+    assert_eq!(a.text, "PINN has an RMSE of 0.31 K.");
+    let cells: Vec<_> = a.cells.iter().map(|c| (c.row, c.col, c.role)).collect();
+    assert_eq!(cells, [(2, 0, CellRole::Used), (2, 1, CellRole::Answer)]);
+    // Not in the table: what it holds instead.
+    let a = ask("How is the weather?", "p1-table-1").await;
+    assert_eq!(a.status, TableStatus::NotInTable);
+    assert_eq!(a.text, "It gives errors of models.");
+    // A number the table does not have, and an answer that was cut off, are never shown.
+    for q in ["An invented number?", "A silent model?"] {
+        let a = ask(q, "p1-table-1").await;
+        assert_eq!(a.status, TableStatus::NotInTable);
+        assert_eq!(
+            a.text,
+            "This table does not say that. It gives RMSE (K) for LSTM, PINN and Mean."
+        );
+    }
+    // All cells or the number of all rows, for a question that names nothing of the table.
+    let a = ask("How many patients had a fever?", "p1-table-1").await;
+    assert_eq!(a.text, "It names no patients.");
+    let a = ask("What does it display?", "p1-table-1").await;
+    assert_eq!(
+        (a.status, a.text.as_str()),
+        (TableStatus::Read, "It compares models by RMSE.")
+    );
+    // No cells: the words in the box.
+    let a = ask("What is the duct?", "p1-table-2").await;
+    assert_eq!(
+        (a.status, a.text.as_str()),
+        (TableStatus::Read, "It is about a duct.")
+    );
 }
 
 /// A paper with a model that looks: it says `texts` one by one, then fails when there are too few.

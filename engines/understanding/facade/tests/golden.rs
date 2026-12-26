@@ -16,7 +16,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ep_bus::{Bus, Envelope};
+use ep_bus::{Bus, Envelope, Permission, Spec, Stability};
 use ep_document::{BlobAccess, Document};
 use ep_inference::Inference;
 use ep_testkit::root;
@@ -119,15 +119,15 @@ fn world() -> Option<World> {
     .unwrap();
     document.load_page_models(&[models]).unwrap();
     document.register(&bus).unwrap();
-    Inference::new(
+    let inference = Inference::new(
         vec![llm],
         vec![root().join(".natives")],
         Arc::new(Spawner),
         None,
         None,
-    )
-    .register(&bus)
-    .unwrap();
+    );
+    inference.use_keys(Arc::new(ep_os::fake::MemoryKeyStore::default()));
+    inference.register(&bus).unwrap();
     Understanding::new().register(&bus).unwrap();
     Some(World {
         bus,
@@ -137,6 +137,41 @@ fn world() -> Option<World> {
 }
 
 impl World {
+    /// With `EP_API_BASE`, `EP_API_KEY` and `EP_API_MODEL` set, that server answers. Only for
+    /// published papers.
+    async fn on_a_server(&self) {
+        let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        let (Some(address), Some(key), Some(model)) =
+            (set("EP_API_BASE"), set("EP_API_KEY"), set("EP_API_MODEL"))
+        else {
+            return;
+        };
+        // As the Knowledge engine says of a paper that need not stay offline.
+        let spec = Spec {
+            name: "knowledge.sensitivity",
+            summary: "",
+            stability: Stability::Experimental,
+            permission: Permission::read(),
+        };
+        let any = |_, _: Value| async { Ok(json!({ "local_only": false })) };
+        self.bus.register(spec, any).unwrap();
+        let add = json!({ "kind": "openai", "name": "api", "address": address, "key": key });
+        let s = self.call("inference.add_server", add).await.unwrap();
+        for (command, input) in [
+            (
+                "inference.set_server_models",
+                json!({ "id": s["id"], "models": [model] }),
+            ),
+            (
+                "inference.check_server_model",
+                json!({ "id": s["id"], "model": model }),
+            ),
+            ("inference.choose", json!({ "runs": "hybrid" })),
+        ] {
+            self.call(command, input).await.unwrap();
+        }
+    }
+
     fn open(&self, paper: &str) -> Option<BlobRef> {
         let path = root().join(".fixtures/papers").join(paper);
         let bytes = std::fs::read(&path).ok()?;
@@ -258,8 +293,8 @@ async fn the_golden_set() {
                     let meaning = x["meaning"].as_str().unwrap_or("?");
                     let _ = write!(said, " [{}: {meaning}]", x["shown"]);
                 }
-                if c.kind == "ask" && v["status"] != "computed" {
-                    said = format!("none ({})", v["reason"]);
+                if c.kind == "ask" && v["status"] == "not_in_table" {
+                    said = format!("none ({}): {said}", v["reason"]);
                 }
                 let wrong: Vec<&String> = c.expect.iter().filter(|e| !holds(&said, e)).collect();
                 let how = format!(
@@ -288,6 +323,45 @@ async fn the_golden_set() {
         }
     }
     assert!(short.is_empty(), "below what was measured: {short:?}");
+}
+
+/// Questions to tables of any papers: `EP_ASK` is a file with one JSON object a line
+/// (`{ "paper": path, "page", "id", "question", … }`), `EP_ASK_OUT` gets each with its `answer`.
+#[tokio::test]
+#[ignore = "a survey: needs the real models and a list of questions"]
+async fn ask_tables() {
+    let (Ok(list), Ok(to)) = (std::env::var("EP_ASK"), std::env::var("EP_ASK_OUT")) else {
+        println!("skipped: EP_ASK or EP_ASK_OUT is not set");
+        return;
+    };
+    let Some(w) = world() else { return };
+    w.on_a_server().await;
+    let at_once = std::env::var("EP_ASK_AT_ONCE").map_or(1, |n| n.parse().unwrap());
+    let cases: Vec<Value> = std::fs::read_to_string(list)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let mut out = String::new();
+    for some in cases.chunks(at_once) {
+        let asked = some.iter().map(|case| {
+            let file = w.open(case["paper"].as_str().unwrap()).unwrap();
+            let object = json!({ "page": case["page"], "id": case["id"] });
+            let input = json!({ "file": file, "object": object, "question": case["question"] });
+            let bus = w.bus.clone();
+            tokio::spawn(async move {
+                bus.call(Envelope::new("understanding.table_answer", input))
+                    .await
+                    .unwrap_or_else(|e| json!({ "error": e.to_string() }))
+            })
+        });
+        for (case, said) in some.iter().zip(asked.collect::<Vec<_>>()) {
+            let mut case = case.clone();
+            case["answer"] = said.await.unwrap();
+            let _ = writeln!(out, "{case}");
+        }
+        std::fs::write(&to, &out).unwrap();
+    }
 }
 
 #[tokio::test]

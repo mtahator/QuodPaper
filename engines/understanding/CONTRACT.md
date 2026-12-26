@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.12.0     Stability: experimental      Tier: T1
+Version: 0.13.0     Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -60,10 +60,11 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
   - *Units:* `UnitsCheck { result: consistent | inconsistent | unknown, sides: [unit], missing: [symbol], unread }`. Code only: the LaTeX is read as a formula and the units of the symbols are carried through it. `consistent` only when every term is known; a formula that cannot be read is `unknown` with `unread: true`.
   - Without LaTeX (no formula model) the symbols are those defined nearby that occur in the printed equation, also in mathematical letters with spaced subscripts; the units are `unknown` with `unread: true`. A formula is never the meaning of a symbol.
 
-`understanding.table_answer`: `TableQuestion { file, object: { page, id }, question }` → `TableAnswer { question, text, op, cells: [CellRef { row, col, text, rect, role: answer | used }], value?, unit?, status: computed | not_in_table, reason?, model, total_ms }`
+`understanding.table_answer`: `TableQuestion { file, object: { page, id }, question, exact? }` → `TableAnswer { question, text, op, cells: [CellRef { row, col, text, rect, role: answer | used }], value?, unit?, status: computed | read | not_in_table, reason?, model, total_ms }`
 - The model only fills a plan (enforced schema): `op` one of value, list, largest, smallest, average, sum, count, difference, ratio, change, none; `columns` and `rows` from **the table's own names**; `where` conditions on columns. The cells are chosen, the number computed and the sentence written **by code**. Where the question says a name of the table itself, the plan is narrowed to it. The sentence says what was done ("Smallest of RMSE (K) over 6 rows: 0.31 K, for PINN").
-- Refused with a reason in words: the table does not hold it (`none`, nothing selected), cells that are not numbers, different units added up.
-- At most 120 rows and 24 columns (`too_large`).
+- Not computed (`reason`): the table does not hold it (`none`, nothing selected), cells that are not numbers or hold one that is not read ("<0.001"), different units added up, more than 120 rows or 24 columns.
+- **A question never ends without words.** What cannot be computed, for any of these reasons or because the plan was unusable, the model reads from the whole table (task `table.read`; as many rows as it can take, those that share words with the question first; the words in the box when there are no cells): `status: read`, `op: read`. Every number must stand in the table and no statement may contradict its cells (corrected once, task `table.read.correct`, then taken out). When the table does not give it, `text` says what it gives instead (`not_in_table`), by code when the model has nothing usable.
+- `exact: true` gives only what is computed: an empty `text` with a `reason`, or `too_large`. The chat's calculator asks this way.
 
 `understanding.look_at_figures`: `LookAtFigures { paper, file, objects?: [{ page, id }], consent, stream? }` → `FiguresSeen { figures: [FigureSeen { object: { page, id }, label?, text, model, at_ms }], total, model?, total_ms }` (`total` = the figures of the paper)
 - Without `consent: true` it fails with `consent_needed`. Without `objects`: every figure of the paper that was not looked at yet.
@@ -124,6 +125,7 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.13.0 (2026-12-26): a table answers in words when nothing can be computed (`TableStatus.read`, `TableQuestion.exact`); numbers with an interval, a share or an error in brackets, "2.4M" and "$12" are read; a cell like "<0.001" is never left out of a largest or a sum without a word.
 - 0.12.0 (2026-12-25): an explanation with nothing after the words it begins with is `empty_answer`, never a text; a table whose cells cannot be read is explained from the words printed in it (`based_on: words`); a model that reads much at once gets every cell; `translate` writes Latin digits by code and gives the model the paper's title. `review_links` asks about many links at once, remembers what it has checked and has `again`.
 - 0.11.0 (2026-12-23): explanations and the glossary know what an abbreviation stands for in the paper when it does not define it, and what a person said (`knowledge.meanings`); `GlossaryEntry.from` (`paper`, `cues`, `person`).
 - 0.10.1 (2026-12-23): the glossary lists each meaning of an abbreviation, when a paper gives two; "H2", "CO2" and "DeepONet" are found; "CfD" and "CFD" are one spelling in `explain_span` (`ep_text::abbreviations`, shared by all engines).

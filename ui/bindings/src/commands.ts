@@ -293,7 +293,7 @@ export interface Commands {
   "understanding.review_links": { input: T.ReviewLinks; output: T.LinksReviewed };
   /** Suggest folders for papers; nothing is moved */
   "understanding.suggest_folders": { input: T.SuggestFolders; output: T.FolderSuggestion };
-  /** Answer a question from a table's cells; the number is computed */
+  /** Answer a question to a table: computed from its cells, or read from all of it */
   "understanding.table_answer": { input: T.TableQuestion; output: T.TableAnswer };
   /** Translate a selection into English with the model; numbers lost in it are named */
   "understanding.translate": { input: T.TranslateRequest; output: T.Translation };

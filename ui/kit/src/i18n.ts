@@ -1003,6 +1003,8 @@ const en = {
   "table.ask_placeholder": "Ask this table, for example: which row has the smallest error?",
   "table.looking": "Looking for the cells",
   "table.show_cell": "Show the cell",
+  "table.read": "Read by AI, not calculated. Compare it with the table.",
+  "table.read_cells": "Read by AI, not calculated. Check the marked cells.",
   "table.role.answer": "the answer",
   "table.role.used": "used for the answer",
   "table.reason.not_in_table": "This table does not answer that.",

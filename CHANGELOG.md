@@ -9,6 +9,11 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   that the cells are not numbers, or left those rows out.
 - Many more tables are found, also when their caption is below them, when the label stands alone ("TABLE I"), or
   when the page model is not installed. Lines of the caption and of the text around are no longer rows.
+- A question to a table always gets an answer in words. What cannot be calculated from the cells, the AI reads from
+  the whole table; its numbers are checked, and the window says that it was read and not calculated. When the
+  table does not give it, you are told what it gives instead.
+- Numbers such as "0.85 (0.80–0.90)", "47 (55%)", "2.4M" and "$12" are read, and a cell such as "<0.001" is no
+  longer left out of a largest or a sum without a word.
 - Rows that stand close together stay rows, and an interval such as "(0.80, 0.90)" stays in one cell.
 
 ## 0.3.0-alpha (2026-12-26)

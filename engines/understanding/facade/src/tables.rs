@@ -1,5 +1,6 @@
 //! `understanding.table_answer` (P1.M5.UND.6): the model says which cells and which operation, with
-//! names taken from the table (enforced schema); everything else is computed.
+//! names taken from the table (enforced schema); everything else is computed. What cannot be
+//! computed is read from the whole table (`table_read.rs`).
 
 use std::fmt::Write as _;
 use std::time::Instant;
@@ -7,6 +8,7 @@ use std::time::Instant;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{ObjectRef, Table};
 use ep_inference_client::{Ask, Said};
+use ep_text::words;
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     CellRef, CellRole, TableAnswer, TableQuestion, TableReason, TableStatus, errors,
@@ -15,6 +17,7 @@ use ep_understanding_core::table::{ALL, Grid, Op, Plan, Refusal, Test, Where};
 use serde_json::{Value, json};
 
 use super::prompts::PROMPTS;
+use super::table_read::unusable;
 use super::{Understanding, head, ms, squash};
 
 /// Longest question, and cell in the table shown to the model.
@@ -165,10 +168,12 @@ impl Understanding {
         }
     }
 
-    /// `understanding.table_answer`.
+    /// `understanding.table_answer`: computed from the cells where that is possible; otherwise the
+    /// model reads the whole table, unless `exact` is asked for.
     ///
     /// # Errors
-    /// No question, no table, a table that is too large, or the errors of `inference.complete`.
+    /// No question, no table, or the errors of `inference.complete`. With `exact` also a table
+    /// that is too large.
     pub async fn table_answer(
         &self,
         cx: &Cx,
@@ -182,8 +187,67 @@ impl Understanding {
                 "ask something about the table",
             ));
         }
-        let table = self.table(cx, &i.file, &i.object).await?;
-        let g = grid(&table);
+        let (table, printed) = match self.table(cx, &i.file, &i.object).await {
+            Ok(t) => {
+                let p = self.printed(cx, &i.file, &t).await;
+                (Some(t), p)
+            }
+            Err(CommandError::Failed { kind, message })
+                if kind == errors::NOT_A_TABLE && !i.exact =>
+            {
+                match self.words_of_table(cx, &i.file, &i.object).await {
+                    Some(p) => (None, p),
+                    None => return Err(CommandError::Failed { kind, message }),
+                }
+            }
+            Err(e) => return Err(e),
+        };
+        let computed = match &table {
+            Some(t) => self.compute(cx, &question, t).await,
+            None => Err(CommandError::failed(errors::NOT_A_TABLE, "no cells")),
+        };
+        let mut out = match computed {
+            Ok(a) if i.exact || a.status == TableStatus::Computed => {
+                return Ok(TableAnswer {
+                    total_ms: ms(started),
+                    ..a
+                });
+            }
+            Ok(a) => a,
+            Err(e) if i.exact => return Err(e),
+            Err(e) if !unusable(&e) && !no_plan(&e) => return Err(e),
+            Err(_) => refused(&question),
+        };
+        let read = self
+            .read_table(cx, &question, &printed, table.as_ref())
+            .await?;
+        out.op = "read".into();
+        out.text = read.text;
+        out.cells = read.cells;
+        if !read.model.is_empty() {
+            out.model = read.model;
+        }
+        (out.status, out.reason) = if read.found {
+            (TableStatus::Read, None)
+        } else {
+            (
+                TableStatus::NotInTable,
+                out.reason.or(Some(TableReason::NotInTable)),
+            )
+        };
+        out.total_ms = ms(started);
+        Ok(out)
+    }
+
+    /// The model says which cells and which operation; the rest is computed. An answer without
+    /// text says why the cells do not give it.
+    async fn compute(
+        &self,
+        cx: &Cx,
+        question: &str,
+        table: &Table,
+    ) -> Result<TableAnswer, CommandError> {
+        let g = grid(table);
         if g.cells.len() < 2 {
             return Err(CommandError::failed(
                 errors::NOT_A_TABLE,
@@ -206,20 +270,27 @@ impl Understanding {
         .data(format!("{}\n{}", head(&caption, 400), shown(&g)))
         .schema(schema(&columns, &rows));
         let Said { value: said, model } = self.model.json::<Value>(cx, ask).await?;
-        let plan = g.narrowed(read_plan(&said, &columns, &rows), &question);
+        let plan = g.narrowed(read_plan(&said, &columns, &rows), question);
         let mut out = TableAnswer {
-            question,
-            text: String::new(),
             op: plan.op.name().into(),
-            cells: vec![],
-            value: None,
-            unit: None,
-            status: TableStatus::NotInTable,
-            reason: None,
             model,
-            total_ms: 0,
+            ..refused(question)
+        };
+        // The cells one after another are no answer to "what does it show?", nor is the number of
+        // all rows one to a question that names nothing of the table.
+        let named = names_one_of(question, &g.column_names())
+            || names_one_of(question, &g.row_names())
+            || names_one_of(question, &["row".into()]);
+        let beside = |cells: usize| {
+            let unnamed = plan.conditions.is_empty() && !named;
+            match plan.op {
+                Op::Value | Op::List => g.mostly(cells) || unnamed && cells > 1,
+                Op::Count => unnamed,
+                _ => false,
+            }
         };
         match g.answer(&plan) {
+            Ok(a) if beside(a.cells.len()) => out.reason = Some(TableReason::NotInTable),
             Ok(a) => {
                 out.status = TableStatus::Computed;
                 out.text = a.text;
@@ -253,9 +324,47 @@ impl Understanding {
                 });
             }
         }
-        out.total_ms = ms(started);
         Ok(out)
     }
+}
+
+/// Whether a question has a word of these names, also in the plural.
+fn names_one_of(question: &str, names: &[String]) -> bool {
+    let telling = |t: &str| -> Vec<String> {
+        words::words(&t.to_lowercase())
+            .filter(|w| !words::is_stop(w))
+            .collect()
+    };
+    let asked = telling(question);
+    let same = |a: &str, b: &str| {
+        a == b || a.strip_suffix('s') == Some(b) || b.strip_suffix('s') == Some(a)
+    };
+    names
+        .iter()
+        .flat_map(|n| telling(n))
+        .any(|n| asked.iter().any(|a| same(a, &n)))
+}
+
+/// An answer that is not there yet.
+fn refused(question: &str) -> TableAnswer {
+    TableAnswer {
+        question: question.into(),
+        text: String::new(),
+        op: Op::None.name().into(),
+        cells: vec![],
+        value: None,
+        unit: None,
+        status: TableStatus::NotInTable,
+        reason: None,
+        model: String::new(),
+        total_ms: 0,
+    }
+}
+
+/// The table is not one to plan on: it can still be read.
+fn no_plan(e: &CommandError) -> bool {
+    matches!(e, CommandError::Failed { kind, .. }
+        if [errors::NOT_A_TABLE, errors::TOO_LARGE].contains(&kind.as_str()))
 }
 
 #[cfg(test)]
@@ -281,6 +390,14 @@ mod tests {
             &rows,
         );
         assert_eq!((p.op, p.columns.len(), p.rows.len()), (Op::None, 0, 0));
+    }
+
+    #[test]
+    fn a_list_is_asked_for_by_name() {
+        let names = ["Model".to_string(), "RMSE (K)".to_string()];
+        assert!(names_one_of("List all models", &names));
+        assert!(names_one_of("What are the RMSE values?", &names));
+        assert!(!names_one_of("What does this table show?", &names));
     }
 
     #[test]

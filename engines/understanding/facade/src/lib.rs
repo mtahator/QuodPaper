@@ -15,6 +15,7 @@ mod notes;
 mod objects;
 mod prompts;
 mod sorting;
+mod table_read;
 mod tables;
 mod translate;
 
@@ -586,7 +587,7 @@ impl Understanding {
         bus.register(
             Spec {
                 name: cmd::TABLE_ANSWER,
-                summary: "Answer a question from a table's cells; the number is computed",
+                summary: "Answer a question to a table: computed from its cells, or read from all of it",
                 stability: Stability::Experimental,
                 permission: Permission::read(),
             },

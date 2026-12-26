@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.13.0";
 
 /// Command names.
 pub mod commands {
@@ -413,6 +413,10 @@ pub struct TableQuestion {
     pub object: ObjectRef,
     /// The question.
     pub question: String,
+    /// Only an answer computed from the cells; otherwise the model reads the whole table when
+    /// nothing can be computed.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 /// Whether a cell is the answer or was used for it.
@@ -446,6 +450,9 @@ pub struct CellRef {
 pub enum TableStatus {
     /// Taken or computed from the cells.
     Computed,
+    /// Read by the model from the whole table; its numbers stand in the table, nothing was
+    /// computed.
+    Read,
     /// The table does not give it (`reason` says why).
     NotInTable,
 }
@@ -469,10 +476,11 @@ pub enum TableReason {
 pub struct TableAnswer {
     /// The question.
     pub question: String,
-    /// The answer, written by code; empty when there is none.
+    /// The answer: written by code, or by the model when it read the table (`read`). When the
+    /// table does not give it, what it gives instead; empty only for a question that was `exact`.
     pub text: String,
     /// What was done: value, list, largest, smallest, average, sum, count, difference, ratio,
-    /// change or none.
+    /// change, read or none.
     pub op: String,
     /// The cells.
     pub cells: Vec<CellRef>,

@@ -4623,7 +4623,7 @@ export type TableAnswer = {
   model: string;
   /**
    * What was done: value, list, largest, smallest, average, sum, count, difference, ratio,
-   * change or none.
+   * change, read or none.
    */
   op: string;
   /** The question. */
@@ -4632,7 +4632,10 @@ export type TableAnswer = {
   reason?: TableReason | null;
   /** Whether there is an answer. */
   status: TableStatus;
-  /** The answer, written by code; empty when there is none. */
+  /**
+   * The answer: written by code, or by the model when it read the table (`read`). When the
+   * table does not give it, what it gives instead; empty only for a question that was `exact`.
+   */
   text: string;
   /** Time taken. */
   total_ms: number;
@@ -4644,6 +4647,11 @@ export type TableAnswer = {
 
 /** Input of `understanding.table_answer`. */
 export interface TableQuestion {
+  /**
+   * Only an answer computed from the cells; otherwise the model reads the whole table when
+   * nothing can be computed.
+   */
+  exact?: boolean;
   /** The paper's file. */
   file: BlobRef;
   /** The table. */
@@ -4664,7 +4672,7 @@ export interface TableRequest {
 }
 
 /** Whether a table answered. */
-export type TableStatus = "computed" | "not_in_table";
+export type TableStatus = "computed" | "read" | "not_in_table";
 
 /** A tag and how many papers carry it. */
 export interface TagCount {
