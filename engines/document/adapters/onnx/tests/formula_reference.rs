@@ -78,7 +78,7 @@ fn same_latex_as_the_reference_on_the_spike_crops() {
         }
         let img = gray_png(&out.join("formulas").join(f["image"].as_str().unwrap()));
         let t = std::time::Instant::now();
-        let got = m.latex(&img).unwrap();
+        let got = m.latex(&img).unwrap().latex;
         total += 1;
         if got == want {
             same += 1;

@@ -1,0 +1,88 @@
+{
+  "command": "document.formula_drawn",
+  "input": {
+    "$defs": {
+      "DrawnPicture": {
+        "description": "A grey picture, dark on white.",
+        "properties": {
+          "data": {
+            "description": "One byte per pixel, rows top to bottom, in Base64.",
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "width": {
+            "description": "Width in pixels.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "data"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `document.formula_drawn`: the window's answer to a\n[`intel_events::DRAW_FORMULA`] event.",
+    "properties": {
+      "failed": {
+        "default": false,
+        "description": "The window could not draw at all: this says nothing about the LaTeX.",
+        "type": "boolean"
+      },
+      "id": {
+        "default": null,
+        "description": "The `id` of the event; without one the window only says that it can draw.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "mathml": {
+        "default": null,
+        "description": "The formula as `MathML`; none when the LaTeX cannot be drawn.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "picture": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/DrawnPicture"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Its picture, when one was asked for."
+      }
+    },
+    "title": "FormulaDrawn",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "The window's drawing of a formula that is being checked against the page"
+}

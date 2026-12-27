@@ -1,0 +1,588 @@
+//! Equations as LaTeX, checked against the page (ADR-015, ADR-019).
+//!
+//! The formula model reads the picture of a formula at one size after the other until a reading is
+//! proven to be the printed formula. Raw readings and what became of them are kept apart: a
+//! reading of an older version is used again, but it is never taken for a checked one.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use ep_bus::CommandError;
+use ep_bus::cache::cache_key;
+use ep_document_contract::{DocObject, EquationCheck};
+use ep_document_core::intel::equation::{Print, judge, print::printed, tidy};
+use ep_document_core::intel::formula::{self, FormulaModel, Gray, Reading};
+use ep_document_core::intel::resize::{Filter, resize};
+use ep_types::{BlobRef, Hash};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::drawing::Drawing;
+use crate::{Document, backend_err};
+
+/// Version of the cut-out, the lines and the reading.
+const READING_IMPL: &str = "reading-1";
+/// Version of the rule and of the choice among readings.
+const RULE_IMPL: &str = "rule-1";
+/// Sizes the picture is read at, as shares of 288 dots per inch, the best one first. Of 308
+/// equations 0.55 read 130 right and 1 read 90; one of the two was right for 150.
+const SIZES: [f64; 2] = [0.55, 1.0];
+
+/// What is known of an equation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Known {
+    /// The LaTeX; none when no reading came to its end.
+    pub(crate) latex: Option<String>,
+    /// Whether it is proven.
+    pub(crate) check: EquationCheck,
+    /// A picture model corrected it.
+    pub(crate) corrected: bool,
+    /// The picture model that looked at it: it is not asked again.
+    pub(crate) looked_by: Option<String>,
+}
+
+/// The picture of a formula without its number, and how high a line of text is in it.
+pub(crate) struct Cut {
+    picture: Gray,
+    line: u32,
+    /// The part of the page it shows.
+    rect: ep_types::PageRect,
+}
+
+fn reading_key(file: &BlobRef, o: &DocObject, model: &str, size: f64) -> Hash {
+    // The box is part of the key: after OCR an object of the same id can be another formula.
+    cache_key(
+        "document.equation_reading",
+        READING_IMPL,
+        &json!({ "file": file.hash, "object": o.id, "rect": o.rect, "model": model, "size": size }),
+    )
+}
+
+fn known_key(file: &BlobRef, o: &DocObject, model: &str) -> Hash {
+    cache_key(
+        "document.equation_known",
+        RULE_IMPL,
+        &json!({ "file": file.hash, "object": o.id, "rect": o.rect, "model": model, "reading": READING_IMPL, "sizes": SIZES }),
+    )
+}
+
+/// One reading: every line of the picture read, and the lines joined. Not whole when a line was
+/// cut off.
+fn read(model: &dyn FormulaModel, cut: &Cut, size: f64) -> Result<Reading, String> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // positive, bounded
+    let of = |v: u32| ((f64::from(v) * size) as u32).max(8);
+    let small;
+    let (g, line) = if (size - 1.0).abs() < 1e-9 {
+        (&cut.picture, cut.line)
+    } else {
+        let p = &cut.picture;
+        small = resize(p, of(p.width), of(p.height), Filter::Lanczos);
+        (&small, of(cut.line))
+    };
+    let (mut lines, mut whole) = (Vec::new(), true);
+    for (y0, y1) in formula::split_lines(g, line) {
+        let r = model.latex(&g.rows(y0.saturating_sub(4), y1 + 4))?;
+        whole &= r.whole;
+        lines.push(tidy::ended(&r.latex));
+    }
+    Ok(Reading {
+        latex: formula::join_lines(&lines),
+        whole,
+    })
+}
+
+impl Document {
+    /// What was found out about an equation before.
+    pub(crate) fn known_equation(&self, file: &BlobRef, o: &DocObject) -> Option<Known> {
+        let (_, index) = self.renders.as_ref()?;
+        let model = self.formula_id().unwrap_or("none");
+        let v = index.get(&known_key(file, o, model))?;
+        serde_json::from_value(v).ok()
+    }
+
+    /// Whether nothing is left to do for an equation: its check is done or, where nothing can be
+    /// drawn, it was read.
+    pub(crate) fn equation_done(&self, file: &BlobRef, o: &DocObject) -> bool {
+        self.known_equation(file, o).is_some()
+            || (!self.board.is_there()
+                && self
+                    .formula_id()
+                    .is_some_and(|m| self.kept_reading(file, o, m, SIZES[0]).is_some()))
+    }
+
+    fn kept_reading(
+        &self,
+        file: &BlobRef,
+        o: &DocObject,
+        model: &str,
+        size: f64,
+    ) -> Option<Reading> {
+        let (_, index) = self.renders.as_ref()?;
+        let v = index.get(&reading_key(file, o, model, size))?;
+        Some(Reading {
+            latex: v.get("latex")?.as_str()?.to_string(),
+            whole: v.get("whole")?.as_bool()?,
+        })
+    }
+
+    /// The formula cut from a drawing of the page at 288 dots per inch, without its number.
+    pub(crate) fn cut_equation(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        o: &DocObject,
+    ) -> Result<Cut, CommandError> {
+        let (sizes, _) = self.sizes(file.hash, path)?;
+        let idx = Self::page_index_of(sizes.len(), o.rect.page)?;
+        let size = sizes[idx as usize];
+        let mut r = o.rect;
+        let a = self.analysis(file, path)?;
+        if let Some(n) = Self::number_box(&a.pages[idx as usize], o) {
+            r.x1 = r.x1.min(n.x0 - 1.0);
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // positive, bounded
+        let width = ((size.width * 4.0) as u32).clamp(800, 8192);
+        let bmp = self
+            .backend()?
+            .render(path, idx, width)
+            .map_err(backend_err)?;
+        #[allow(clippy::cast_precision_loss)]
+        let s = bmp.width as f32 / size.width.max(1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let px = |v: f32| (v * s).max(0.0).round() as u32;
+        let pad = 3.0;
+        let gray = Gray::from_bitmap(
+            &bmp,
+            px(r.x0 - pad),
+            px(r.y0 - pad),
+            px(r.x1 + pad),
+            px(r.y1 + pad),
+        );
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let line = (11.0 * s) as u32;
+        // The printed number is cut off even when its box was not found in the text; then its
+        // characters do not count either.
+        let picture = formula::drop_number(&gray, line);
+        if picture.width < gray.width {
+            #[allow(clippy::cast_precision_loss)]
+            let end = (px(r.x0 - pad) + picture.width) as f32 / s;
+            r.x1 = r.x1.min(end + 1.0);
+        }
+        Ok(Cut {
+            picture,
+            line,
+            rect: r,
+        })
+    }
+
+    /// The printed formula: its picture, and what the PDF holds of it (nothing for a scan).
+    pub(crate) fn print_of(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        cut: &Cut,
+    ) -> Result<Print, CommandError> {
+        let idx = cut.rect.page - 1;
+        let pdf = self.backend()?;
+        let geom = pdf.page_geom(path, idx).map_err(backend_err)?;
+        let set = pdf.setting(path, idx).map_err(backend_err)?;
+        let scanned = {
+            let a = self.analysis(file, path)?;
+            a.sources.get(idx as usize) != Some(&ep_document_contract::TextSource::Pdf)
+        };
+        let mut around = cut.rect;
+        (around.x0, around.y0) = (around.x0 - 2.0, around.y0 - 2.0);
+        around.y1 += 2.0;
+        let chars = if scanned {
+            Vec::new()
+        } else {
+            printed(&geom, &set, &around)
+        };
+        Ok(Print::new(cut.picture.clone(), chars))
+    }
+
+    /// An equation as LaTeX, and whether that is proven: from the cache, else read and checked.
+    /// `None` when the formula model is not installed, or failed on a line (such a formula is
+    /// asked for again the next time).
+    pub(crate) fn read_equation(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        o: &DocObject,
+    ) -> Result<Option<Known>, CommandError> {
+        if let Some(k) = self.known_equation(file, o) {
+            return Ok(Some(k));
+        }
+        let Some(model) = self.formula_model() else {
+            return Ok(None);
+        };
+        self.one_at_a_time(file, o, |key| match self.known_equation(file, o) {
+            Some(k) => Ok(Some(k)),
+            None => self.read_and_check(file, path, o, &model, key),
+        })
+    }
+
+    /// Work on one equation: who asks for the same one meanwhile waits for it.
+    pub(crate) fn one_at_a_time<T>(
+        &self,
+        file: &BlobRef,
+        o: &DocObject,
+        work: impl FnOnce(&Hash) -> T,
+    ) -> T {
+        let key = known_key(file, o, self.formula_id().unwrap_or("none"));
+        let turn = self.equation_turns.lock().entry(key).or_default().clone();
+        let out = {
+            let _one = turn.lock();
+            work(&key)
+        };
+        self.equation_turns.lock().remove(&key);
+        out
+    }
+
+    pub(crate) fn keep_equation(&self, key: &Hash, known: &Known) {
+        if let Some((_, index)) = self.renders.as_ref() {
+            let _ = index.put(key, &json!(known));
+        }
+    }
+
+    fn read_and_check(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        o: &DocObject,
+        model: &Arc<dyn FormulaModel>,
+        key: &Hash,
+    ) -> Result<Option<Known>, CommandError> {
+        let index = self.renders.as_ref().map(|r| &r.1);
+        let cut = self.cut_equation(file, path, o)?;
+        let board = Drawing::new(&self.board, self.bus.lock().clone());
+        let print = if board.answered() {
+            Some(self.print_of(file, path, &cut)?)
+        } else {
+            None
+        };
+        // Without a drawing, or on a scan, nothing can be proven: one reading is enough.
+        let provable = print.as_ref().is_some_and(|p| !p.chars.is_empty());
+        let mut best: Option<(i32, String)> = None;
+        for size in SIZES {
+            let reading = match self.kept_reading(file, o, model.id(), size) {
+                Some(r) => r,
+                None => match read(model.as_ref(), &cut, size) {
+                    Ok(r) => {
+                        if let Some(index) = index {
+                            let _ = index.put(
+                                &reading_key(file, o, model.id(), size),
+                                &json!({ "latex": r.latex, "whole": r.whole }),
+                            );
+                        }
+                        r
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "formula model failed on a line");
+                        return Ok(None);
+                    }
+                },
+            };
+            if !reading.whole {
+                continue;
+            }
+            let Some(page) = print.as_ref().filter(|_| provable) else {
+                best = Some((0, reading.latex));
+                break;
+            };
+            let verdict = judge(page, &tidy::mend(&reading.latex, &board), &board);
+            if verdict.sure() {
+                let known = Known {
+                    latex: Some(verdict.latex),
+                    check: EquationCheck::Sure,
+                    corrected: false,
+                    looked_by: None,
+                };
+                self.keep_equation(key, &known);
+                return Ok(Some(known));
+            }
+            // How far it is from the characters of the PDF; one that cannot be drawn comes last.
+            // (Where a reading was right but not proven, this found it in 103 of 106 cases.)
+            let far = verdict
+                .drawn
+                .as_ref()
+                .map_or(i32::MAX, |d| page.far(&d.signs));
+            if best.as_ref().is_none_or(|b| far < b.0) {
+                best = Some((far, verdict.latex));
+            }
+        }
+        let known = Known {
+            latex: best.map(|b| b.1).filter(|l| !l.trim().is_empty()),
+            check: EquationCheck::Compare,
+            corrected: false,
+            looked_by: None,
+        };
+        // Not kept when the window did not answer: the check is still to be done.
+        if board.answered() {
+            self.keep_equation(key, &known);
+        }
+        Ok(Some(known))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use ep_bus::{Bus, Recv};
+    use ep_document_contract::{FormulaDrawn, intel_events};
+    use ep_types::MediaType;
+    use parking_lot::Mutex;
+
+    use super::*;
+    use crate::models::Lazy;
+
+    struct OneFile(PathBuf);
+    impl crate::BlobAccess for OneFile {
+        fn path_of(&self, _: &Hash) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    /// Writes down what it is shown, and always answers the same.
+    struct Reader {
+        seen: Arc<Mutex<Vec<u32>>>,
+        whole: bool,
+    }
+    impl FormulaModel for Reader {
+        fn id(&self) -> &'static str {
+            "reader"
+        }
+        fn latex(&self, g: &Gray) -> Result<Reading, String> {
+            self.seen.lock().push(g.width);
+            Ok(Reading {
+                latex: "x=1".into(),
+                whole: self.whole,
+            })
+        }
+    }
+
+    struct Desk {
+        doc: Arc<Document>,
+        file: PathBuf,
+        blob: BlobRef,
+        object: DocObject,
+        seen: Arc<Mutex<Vec<u32>>>,
+        _tmp: tempfile::TempDir,
+        bus: Arc<Bus>,
+    }
+
+    fn desk(whole: bool) -> Option<Desk> {
+        let dir = ep_testkit::pdfium()?;
+        let file = ep_testkit::root().join("fixtures/documents/report-business.pdf");
+        let tmp = tempfile::tempdir().unwrap();
+        let pdf = crate::start_pdfium(&dir).unwrap();
+        let doc =
+            Document::new(Arc::new(OneFile(file.clone())), Some(pdf), Some(tmp.path())).unwrap();
+        let seen = Arc::<Mutex<Vec<u32>>>::default();
+        let model: Arc<dyn FormulaModel> = Arc::new(Reader {
+            seen: seen.clone(),
+            whole,
+        });
+        doc.models.write().formula = Some(Lazy::new("reader", vec![], move || Ok(model.clone())));
+        let bus = Arc::new(Bus::default());
+        doc.register(&bus).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        Some(Desk {
+            doc,
+            blob: BlobRef {
+                hash: Hash::of(&bytes),
+                size: bytes.len() as u64,
+                media_type: MediaType::pdf(),
+            },
+            file,
+            // Any part of the page with print on it will do as "the formula".
+            object: serde_json::from_value(json!({
+                "id": "p1-equation-1", "kind": "equation", "score": 1.0, "order": 0,
+                "rect": { "page": 1, "x0": 40.0, "y0": 40.0, "x1": 550.0, "y1": 200.0 },
+                "label": null, "number": null, "text": "", "caption_rect": null
+            }))
+            .unwrap(),
+            seen,
+            _tmp: tmp,
+            bus,
+        })
+    }
+
+    impl Desk {
+        fn read(&self) -> Known {
+            let k = self.doc.read_equation(&self.blob, &self.file, &self.object);
+            k.unwrap().unwrap()
+        }
+
+        /// How many lines were read.
+        fn lines(&self) -> usize {
+            self.seen.lock().len()
+        }
+
+        /// A window that answers every question with "this cannot be drawn".
+        fn open_window(&self) {
+            let mut sub = self.bus.events().subscribe(intel_events::DRAW_FORMULA);
+            let doc = self.doc.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                while let Recv::Event(e) = rt.block_on(sub.recv()) {
+                    doc.board.answer(FormulaDrawn {
+                        id: e.data["id"].as_u64(),
+                        ..FormulaDrawn::default()
+                    });
+                }
+            });
+            self.doc.board.answer(FormulaDrawn::default());
+        }
+    }
+
+    #[test]
+    fn without_a_window_an_equation_is_read_once_and_never_sure() {
+        let Some(d) = desk(true) else { return };
+        let k = d.read();
+        assert_eq!(k.check, EquationCheck::Compare);
+        assert!(k.latex.is_some());
+        let once = d.lines();
+        assert_eq!(once, 4, "one size, line by line");
+        assert!(
+            d.doc.known_equation(&d.blob, &d.object).is_none(),
+            "the check is still to be done"
+        );
+        assert!(d.doc.equation_done(&d.blob, &d.object));
+        d.open_window();
+        assert!(
+            !d.doc.equation_done(&d.blob, &d.object),
+            "now it can be checked"
+        );
+        assert_eq!(d.read().check, EquationCheck::Compare);
+        assert_eq!(d.lines(), 2 * once, "only the other size is read");
+        assert!(d.doc.equation_done(&d.blob, &d.object));
+        d.read();
+        assert_eq!(d.lines(), 2 * once, "and nothing the third time");
+    }
+
+    #[test]
+    fn a_silent_window_leaves_the_check_open() {
+        let Some(d) = desk(true) else { return };
+        d.doc.board.answer(FormulaDrawn::default());
+        assert_eq!(d.read().check, EquationCheck::Compare);
+        assert!(d.doc.known_equation(&d.blob, &d.object).is_none());
+    }
+
+    #[test]
+    fn a_reading_that_was_cut_off_is_not_shown() {
+        let Some(d) = desk(false) else { return };
+        d.open_window();
+        let k = d.read();
+        assert_eq!((k.latex, k.check), (None, EquationCheck::Compare));
+    }
+
+    /// A picture model that answers `said`, and counts how often it is asked.
+    struct Eyes {
+        asked: Arc<std::sync::atomic::AtomicUsize>,
+        said: Result<&'static str, ()>,
+    }
+    impl crate::PictureModel for Eyes {
+        fn who<'a>(
+            &'a self,
+            _: &'a ep_bus::Cx,
+            _: &'a Hash,
+        ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
+            Box::pin(async { Ok("eyes".into()) })
+        }
+        fn ask<'a>(
+            &'a self,
+            _: &'a ep_bus::Cx,
+            _: &'a Hash,
+            _: &'a str,
+            q: Vec<crate::Shown>,
+        ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
+            assert!(
+                q.iter()
+                    .any(|p| matches!(p, crate::Shown::Png(b) if b.starts_with(b"\x89PNG")))
+            );
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let said = self.said;
+            Box::pin(async move {
+                said.map(str::to_string)
+                    .map_err(|()| CommandError::failed("server_failed", "no answer"))
+            })
+        }
+    }
+
+    impl Desk {
+        async fn correct(
+            &self,
+            consent: bool,
+        ) -> Result<ep_document_contract::Equation, CommandError> {
+            let object = ep_document_contract::ObjectRef {
+                page: 1,
+                id: self.object.id.clone(),
+            };
+            let i = ep_document_contract::CorrectEquation {
+                file: self.blob.clone(),
+                object,
+                consent,
+            };
+            self.doc
+                .clone()
+                .correct_equation(ep_bus::Cx::test(), i)
+                .await
+        }
+
+        /// Use any object of the page as "the equation".
+        fn with_eyes(
+            &mut self,
+            said: Result<&'static str, ()>,
+        ) -> Arc<std::sync::atomic::AtomicUsize> {
+            let page = self.doc.all_objects(&self.blob, &self.file).unwrap();
+            self.object = page[0].objects[0].clone();
+            let asked = Arc::<std::sync::atomic::AtomicUsize>::default();
+            self.doc.use_picture_model(Arc::new(Eyes {
+                asked: asked.clone(),
+                said,
+            }));
+            asked
+        }
+    }
+
+    fn kind(e: &CommandError) -> &str {
+        match e {
+            CommandError::Failed { kind, .. } => kind,
+            _ => "",
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_goes_out_only_with_consent_and_once() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let Some(mut d) = desk(true) else { return };
+        let asked = d.with_eyes(Ok("```latex\ny=2\n```"));
+        assert_eq!(kind(&d.correct(false).await.unwrap_err()), "consent_needed");
+        assert_eq!(kind(&d.correct(true).await.unwrap_err()), "not_drawn");
+        assert_eq!(asked.load(SeqCst), 0, "nothing was sent");
+        d.open_window();
+        let e = d.correct(true).await.unwrap();
+        assert_eq!(e.looked_by.as_deref(), Some("eyes"));
+        assert_eq!(e.check, EquationCheck::Compare, "its word is no proof");
+        let once = asked.load(SeqCst);
+        assert!(once > 0);
+        let again = d.correct(true).await.unwrap();
+        assert_eq!((again.latex, again.looked_by), (e.latex, e.looked_by));
+        assert_eq!(asked.load(SeqCst), once, "kept: it costs once");
+        assert_eq!(d.read().looked_by.as_deref(), Some("eyes"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_model_that_fails_changes_nothing() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Err(()));
+        d.open_window();
+        let before = d.read();
+        assert_eq!(kind(&d.correct(true).await.unwrap_err()), "server_failed");
+        assert_eq!(d.read(), before);
+    }
+}

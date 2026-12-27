@@ -59,6 +59,16 @@ impl Gray {
     }
 }
 
+/// What the model made of one line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// The LaTeX.
+    pub latex: String,
+    /// The model came to its end. Otherwise it was cut off (too long, or going round in circles)
+    /// and the LaTeX is only a beginning.
+    pub whole: bool,
+}
+
 /// Port: a formula recogniser (image of one formula line → LaTeX).
 pub trait FormulaModel: Send + Sync {
     /// Short id, part of cache keys ("latex-ocr").
@@ -67,7 +77,7 @@ pub trait FormulaModel: Send + Sync {
     ///
     /// # Errors
     /// The model failed.
-    fn latex(&self, line: &Gray) -> Result<String, String>;
+    fn latex(&self, line: &Gray) -> Result<Reading, String>;
 }
 
 /// Rows with ink: a row is blank when no pixel is darker than `ink`.

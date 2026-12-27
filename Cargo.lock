@@ -1346,6 +1346,7 @@ dependencies = [
  "ep-connections",
  "ep-document",
  "ep-inference",
+ "ep-inference-client",
  "ep-knowledge",
  "ep-knowledge-adapter-scholar",
  "ep-orchestration",
@@ -1505,6 +1506,7 @@ dependencies = [
 name = "ep-document"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "ep-blob",
  "ep-bus",
  "ep-config",
@@ -1517,6 +1519,7 @@ dependencies = [
  "ep-testkit",
  "ep-text",
  "ep-types",
+ "futures",
  "lopdf",
  "parking_lot 0.13.0",
  "png",
@@ -1679,6 +1682,7 @@ dependencies = [
 name = "ep-inference-remote"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "ep-inference-contract",
  "ep-inference-core",
  "futures",

@@ -13,6 +13,7 @@
 //! ```
 #![deny(missing_docs)]
 
+mod equations;
 pub mod system;
 
 use std::path::{Path, PathBuf};
@@ -231,6 +232,10 @@ impl Builder {
             let shown = document.clone();
             inference.use_pictures(Arc::new(move |h| shown.render_path(h)));
             inference.register(&bus)?;
+            document.use_picture_model(Arc::new(equations::EquationModel::new(
+                inference.clone(),
+                &bus,
+            )));
             Some(inference)
         };
 

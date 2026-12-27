@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.13.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -437,6 +437,10 @@ pub mod commands {
     pub const REFERENCES: &str = "document.references";
     /// An equation as LaTeX and image.
     pub const EQUATION: &str = "document.equation";
+    /// Have a picture model compare an equation with the page and correct its LaTeX.
+    pub const CORRECT_EQUATION: &str = "document.correct_equation";
+    /// The window's drawing of a formula that is being checked.
+    pub const FORMULA_DRAWN: &str = "document.formula_drawn";
     /// A table as cells.
     pub const TABLE: &str = "document.table";
     /// Add an invisible text layer to scanned pages (a new file).

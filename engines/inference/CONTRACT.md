@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.15.0     Stability: experimental      Tier: T1
+Version: 0.16.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -88,15 +88,16 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - `Server { id, kind, name, address, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
 - **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
 - **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
-- Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures are never sent to a server (guarantee 6).
+- Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures go to a server for one kind of work only, `equations` (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
   - `local` (default): every task runs on the local model; no server is asked.
   - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded (nor in `hybrid` when every kind of work has a server; `local_only` text starts it when it is needed).
   - `hybrid`: each kind of work goes where its route says; by default `chat` and `reading` go to the first server model and `explain`, `links`, `digest`, `notes`, `sorting`, `translate` stay local.
-  - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`, `tool.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`, `connections`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`).
+  - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`, `tool.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`, `connections`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`), `equations` (below).
   - *Add a server* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`), switching *Local only* to *Hybrid*. A model name need not be listed by the server (OpenRouter and others list hundreds).
   - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
+  - **`equations`: pictures on a server.** Correcting a formula shows the model the picture of that formula (Document `document.correct_equation`). This work has no default: it goes nowhere until the person routes it to a server's model, also in `api`, and it is no reason to keep the local model loaded. No command sends a picture: the host joins the Document engine to `Inference::see` in code. The model is asked to think little (`reasoning_effort: low`, left out where refused) and with its own temperature. `route.decided` carries `pictures: n`.
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
 
 ## Events (hub)
@@ -128,7 +129,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 3. The route reason is returned with every answer and published as `route.decided`.
 4. `local_only` requests never go to a backend off this computer: they run on the local model even when `runs` is `api` or `hybrid` (tested with a recorded server that fails the test if asked).
 5. Cancelling a call stops the generation (the HTTP stream is closed; llama-server stops the slot).
-6. A picture is read only with consent, and only by a model on this computer.
+6. A picture is read only with consent, and only by a model on this computer. The one exception is the picture of a formula, for the server the person chose for `equations`; never of a paper that is kept offline.
 
 ## Budget (ADR-005, spike S3)
 - Small model ready < 5 s (S3: 1.4–3.3 s); first token (warm) < 500 ms on GPU (S3: 100–340 ms).
@@ -138,6 +139,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.16.0 (2026-12-27): the kind of work `equations`: pictures of formulas for a server's model the person chose; it has no default. Guarantee 6 names this exception.
 - 0.15.0 (2026-12-25): `LlmRequest.quick`: a short answer wanted at once. A server model that thinks first is asked not to (`reasoning_effort: none`); a server that refuses the setting is asked without it. Measured with `gpt-5.6-luna`: a table explanation begins after 1–1.6 s in place of 3–7 s.
 - 0.14.0 (2026-12-25): event `inference.status_changed` with the new `Status`.
 - 0.13.0 (2026-12-25): every answer of a server model has room for thinking; an empty answer is asked for once more and then fails with `empty_answer`; `AtOnce.context` and `ModelCheck.context`: how much the model reads; `AtOnce.model`: which model would answer.

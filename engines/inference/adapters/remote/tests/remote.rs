@@ -581,3 +581,41 @@ async fn live_models_answer_whatever_settings_they_take() {
     }
     assert_eq!(failed, 0);
 }
+
+/// Pictures stand where the question marks them, in both dialects.
+#[tokio::test]
+async fn a_question_shows_its_pictures_where_it_marks_them() {
+    use ep_inference_core::{Image, PICTURE};
+    let png = |b: &[u8]| Image {
+        media_type: "image/png".into(),
+        bytes: Arc::new(b.to_vec()),
+    };
+    let text = format!("The print:\n{PICTURE}\nOurs:\n{PICTURE}\nWhich?");
+    let mut p = prepare(&LlmRequest::new(
+        "equations",
+        vec![Message::system("Compare"), Message::user(text)],
+    ));
+    p.images = vec![png(b"one"), png(b"two")];
+    let (body, _) = ep_inference_remote::openai_body("m", &p);
+    let parts = &body["messages"][1]["content"];
+    assert_eq!(parts.as_array().unwrap().len(), 5);
+    assert_eq!(parts[0]["text"], "The print:");
+    assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,b25l");
+    assert_eq!(parts[3]["image_url"]["url"], "data:image/png;base64,dHdv");
+    assert_eq!(body["reasoning_effort"], "low");
+    assert!(body.get("temperature").is_none());
+    let body = ep_inference_remote::anthropic_body("m", &p);
+    let parts = &body["messages"][0]["content"];
+    assert_eq!(parts[1]["source"]["data"], "b25l");
+    assert_eq!(parts[4]["text"], "Which?");
+
+    // One that does not take "how long to think" is asked without it.
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.model = "model-no-effort".into();
+    let c = r.complete(&p, &|_| {}, &|| false).await.unwrap();
+    assert_eq!(c.text, "Hello");
+    let sent = seen.lock().unwrap().clone();
+    assert!(sent[0].contains("\"reasoning_effort\":\"low\""));
+    assert!(!sent[1].contains("reasoning_effort") && sent[1].contains("b25l"));
+}

@@ -4,6 +4,16 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ## Next
 
+### Equations
+- An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
+  agree with the PDF; everything else says *Compare with the page*, and the picture is always beside it. An equation
+  on a scanned page is never *Sure*.
+- Equations are read at two picture sizes, and more of them are read right.
+- An equation that is not *Sure* can be checked by a model on a service you connected. Choose the model under
+  *Where models run*, *Checking equations*; nothing is chosen for you. The card then offers *Check with …*. Before the
+  first picture of a paper is sent, the app says where it goes. A paper that is kept offline is never sent. The result
+  is kept, so an equation is paid for once.
+
 ### Fixed
 - Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said
   that the cells are not numbers, or left those rows out.

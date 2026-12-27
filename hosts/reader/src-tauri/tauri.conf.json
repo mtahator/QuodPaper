@@ -30,6 +30,7 @@
     "active": true,
     "resources": {
       "licenses/llama.cpp-LICENSE.txt": "licenses/llama-cpp/llama.cpp-LICENSE.txt",
+      "../../../ui/reader/public/katex/LICENSE": "licenses/katex-LICENSE.txt",
       "../../../.natives/pdfium/LICENSE": "licenses/pdfium-LICENSE.txt",
       "../../../.natives/models/ppocrv5-det/inference.onnx": "models/ppocrv5-det/inference.onnx",
       "../../../.natives/models/ppocrv5-rec-en/inference.onnx": "models/ppocrv5-rec-en/inference.onnx",

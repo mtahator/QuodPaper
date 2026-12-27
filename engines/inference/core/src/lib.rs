@@ -34,9 +34,13 @@ pub struct Prepared {
     pub temperature: f32,
     /// Answer without thinking first.
     pub quick: bool,
-    /// Pictures that belong to the last question.
+    /// Pictures that belong to the last question, in the order of their [`PICTURE`] marks in it; all
+    /// before it when it has none.
     pub images: Vec<Image>,
 }
+
+/// Stands in a question where a picture goes (Unicode's own sign for this).
+pub const PICTURE: char = '\u{fffc}';
 
 /// A picture.
 #[derive(Debug, Clone, PartialEq, Eq)]

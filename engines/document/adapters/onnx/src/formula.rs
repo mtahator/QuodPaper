@@ -11,7 +11,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ep_document_core::intel::formula::{FormulaModel, Gray, clean_latex};
+use ep_document_core::intel::formula::{FormulaModel, Gray, Reading, clean_latex};
+use ep_document_core::intel::resize::{Filter, resize};
 use ort::session::Session;
 use ort::value::Tensor;
 use parking_lot::Mutex;
@@ -25,8 +26,9 @@ const MIN_H: u32 = 32;
 const BOS: i64 = 1;
 const EOS: i64 = 2;
 const MAX_TOKENS: usize = 512;
-/// A line that takes longer is cut off (spike S5: one wide crop looped for 18 s).
-const MAX_TIME: Duration = Duration::from_secs(5);
+/// A line that takes longer is cut off. (With 5 s one equation in eight lost its end; nearly all
+/// are read in 20 s, on a laptop that is busy with other work.)
+const MAX_TIME: Duration = Duration::from_secs(20);
 /// The same token this many times in a row is a loop.
 const MAX_REPEAT: usize = 12;
 
@@ -126,126 +128,6 @@ fn pad(g: &Gray) -> Option<Gray> {
     })
 }
 
-/// Resampling filters, as the reference's image library (Pillow) has them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Filter {
-    Bilinear,
-    Lanczos,
-}
-
-impl Filter {
-    fn support(self) -> f64 {
-        match self {
-            Self::Bilinear => 1.0,
-            Self::Lanczos => 3.0,
-        }
-    }
-
-    fn weight(self, x: f64) -> f64 {
-        let sinc = |x: f64| {
-            if x == 0.0 {
-                1.0
-            } else {
-                let px = x * std::f64::consts::PI;
-                px.sin() / px
-            }
-        };
-        match self {
-            Self::Bilinear => (1.0 - x.abs()).max(0.0),
-            Self::Lanczos if x.abs() < 3.0 => sinc(x) * sinc(x / 3.0),
-            Self::Lanczos => 0.0,
-        }
-    }
-}
-
-/// Fixed-point precision of Pillow's 8-bit resampling.
-const PRECISION_BITS: u32 = 32 - 8 - 2;
-
-/// Pillow's coefficients for one axis: for each output pixel, the first input pixel and the
-/// fixed-point weights (`precompute_coeffs` + `normalize_coeffs_8bpc`), so results match it.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
-fn coeffs(in_size: u32, out_size: u32, f: Filter) -> Vec<(usize, Vec<i64>)> {
-    let scale = f64::from(in_size) / f64::from(out_size);
-    let filterscale = scale.max(1.0);
-    let support = f.support() * filterscale;
-    (0..out_size)
-        .map(|xx| {
-            let center = (f64::from(xx) + 0.5) * scale;
-            let ss = 1.0 / filterscale;
-            let xmin = ((center - support + 0.5) as i64).max(0);
-            let xmax = ((center + support + 0.5) as i64).min(i64::from(in_size)) - xmin;
-            let k: Vec<f64> = (0..xmax.max(0))
-                .map(|x| f.weight(((x + xmin) as f64 - center + 0.5) * ss))
-                .collect();
-            let ww: f64 = k.iter().sum();
-            let k = k
-                .iter()
-                .map(|&w| {
-                    let w = if ww == 0.0 { w } else { w / ww };
-                    let v = w * f64::from(1u32 << PRECISION_BITS);
-                    (if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i64
-                })
-                .collect();
-            (xmin as usize, k)
-        })
-        .collect()
-}
-
-fn clip8(ss: i64) -> u8 {
-    u8::try_from((ss >> PRECISION_BITS).clamp(0, 255)).unwrap_or(255)
-}
-
-/// Resize as Pillow does (`Image.resize` with BILINEAR or LANCZOS on an 8-bit grey image):
-/// horizontal pass, then vertical, each rounded to 8 bits.
-#[allow(clippy::many_single_char_names)] // image, size, filter and weights, as in Pillow
-fn resize_with(g: &Gray, w: u32, h: u32, f: Filter) -> Gray {
-    let (w, h) = (w.max(1), h.max(1));
-    let mut cur = g.clone();
-    if w != cur.width {
-        let k = coeffs(cur.width, w, f);
-        let mut data = Vec::with_capacity((w * cur.height) as usize);
-        for y in 0..cur.height {
-            let row = &cur.data[(y * cur.width) as usize..((y + 1) * cur.width) as usize];
-            for (xmin, ks) in &k {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, kv) in ks.iter().enumerate() {
-                    ss += i64::from(row[xmin + i]) * kv;
-                }
-                data.push(clip8(ss));
-            }
-        }
-        cur = Gray {
-            width: w,
-            height: cur.height,
-            data,
-        };
-    }
-    if h != cur.height {
-        let k = coeffs(cur.height, h, f);
-        let mut data = Vec::with_capacity((cur.width * h) as usize);
-        for (ymin, ks) in &k {
-            for x in 0..cur.width {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, kv) in ks.iter().enumerate() {
-                    let y = u32::try_from(ymin + i).unwrap_or(0);
-                    ss += i64::from(cur.data[(y * cur.width + x) as usize]) * kv;
-                }
-                data.push(clip8(ss));
-            }
-        }
-        cur = Gray {
-            width: cur.width,
-            height: h,
-            data,
-        };
-    }
-    cur
-}
-
 /// Scale down to fit within 672 × 192, then pad (white, top left) to at least 32 × 32.
 #[allow(
     clippy::cast_precision_loss,
@@ -255,7 +137,7 @@ fn resize_with(g: &Gray, w: u32, h: u32, f: Filter) -> Gray {
 fn minmax(g: &Gray) -> Gray {
     let ratio = (f64::from(g.width) / f64::from(MAX_W)).max(f64::from(g.height) / f64::from(MAX_H));
     let g = if ratio > 1.0 {
-        resize_with(
+        resize(
             g,
             ((f64::from(g.width) / ratio).floor() as u32).max(1),
             ((f64::from(g.height) / ratio).floor() as u32).max(1),
@@ -332,7 +214,7 @@ impl LatexOcr {
             } else {
                 Filter::Lanczos
             };
-            let Some(p) = pad(&minmax(&resize_with(&input, w, h, filter))) else {
+            let Some(p) = pad(&minmax(&resize(&input, w, h, filter))) else {
                 break;
             };
             let mut s = self.resizer.lock();
@@ -379,10 +261,10 @@ impl FormulaModel for LatexOcr {
         "latex-ocr"
     }
 
-    fn latex(&self, line: &Gray) -> Result<String, String> {
+    fn latex(&self, line: &Gray) -> Result<Reading, String> {
         let started = Instant::now();
         let Some(img) = self.sized(line)? else {
-            return Ok(String::new());
+            return Ok(Reading::default());
         };
         let (cshape, context) = {
             let mut s = self.encoder.lock();
@@ -395,6 +277,7 @@ impl FormulaModel for LatexOcr {
             (shape, v.to_vec())
         };
         let mut ids: Vec<i64> = vec![BOS];
+        let mut whole = false;
         let mut dec = self.decoder.lock();
         while ids.len() <= MAX_TOKENS && started.elapsed() < MAX_TIME {
             let n = ids.len();
@@ -414,6 +297,7 @@ impl FormulaModel for LatexOcr {
                 .map_or(EOS, |(i, _)| i64::try_from(i).unwrap_or(EOS));
             ids.push(next);
             if next == EOS {
+                whole = true;
                 break;
             }
             if ids.len() > MAX_REPEAT && ids[ids.len() - MAX_REPEAT..].iter().all(|&t| t == next) {
@@ -422,7 +306,10 @@ impl FormulaModel for LatexOcr {
                 break;
             }
         }
-        Ok(self.decode(&ids[1..]))
+        Ok(Reading {
+            latex: self.decode(&ids[1..]),
+            whole,
+        })
     }
 }
 

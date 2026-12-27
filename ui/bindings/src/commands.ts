@@ -69,8 +69,12 @@ export interface Commands {
   "document.clear_link_override": { input: T.ClearLinkOverride; output: T.LinkOverride[] };
   /** Generated outline and lists of figures, tables and equations */
   "document.contents": { input: T.FileOnly; output: T.Contents };
+  /** Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent */
+  "document.correct_equation": { input: T.CorrectEquation; output: T.Equation };
   /** An equation as an image, with LaTeX when the formula model is installed */
   "document.equation": { input: T.EquationRequest; output: T.Equation };
+  /** The window's drawing of a formula that is being checked against the page */
+  "document.formula_drawn": { input: T.FormulaDrawn; output: null };
   /** Lines and pictures printed on every page that are not the paper's text */
   "document.furniture": { input: T.FileOnly; output: T.Furniture };
   /** Page count and the size of every page */

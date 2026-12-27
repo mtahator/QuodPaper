@@ -8,12 +8,14 @@ mod catalog;
 mod embed;
 mod lane;
 mod network;
+mod see;
 mod select;
 mod servers;
 mod vision;
 
 pub use catalog::MEASURED_FILE;
 pub use network::{RequestPurpose, report_request};
+pub use see::Seen;
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 

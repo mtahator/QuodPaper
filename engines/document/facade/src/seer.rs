@@ -1,0 +1,222 @@
+//! Correcting an equation with a model that sees pictures (ADR-019): only what the rule could not
+//! prove, only when the person asks and agrees, and once per equation. What the model leaves is
+//! judged by the rule again; its word alone never makes a reading sure.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use ep_bus::{CommandError, Cx};
+use ep_document_contract::{CorrectEquation, DocObject, Equation, EquationCheck, intel_errors};
+use ep_document_core::intel::equation::correct::{Part, Seer, correct};
+use ep_document_core::intel::equation::{Drawer, judge, shape::strict};
+use ep_document_core::intel::formula::Gray;
+use ep_types::{BlobRef, Hash};
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+
+use crate::drawing::Drawing;
+use crate::equations::Known;
+use crate::{Document, blocking};
+
+/// A piece of a question to the picture model.
+#[derive(Clone, Debug)]
+pub enum Shown {
+    /// Words.
+    Text(String),
+    /// A picture as PNG.
+    Png(Vec<u8>),
+}
+
+/// Port: the model the person chose for equations, wherever it runs. The host knows it, and knows
+/// which papers may leave this computer.
+pub trait PictureModel: Send + Sync {
+    /// The name of the model that may look at this file.
+    ///
+    /// # Errors
+    /// None was chosen, or the paper must stay here.
+    fn who<'a>(&'a self, cx: &'a Cx, file: &'a Hash)
+    -> BoxFuture<'a, Result<String, CommandError>>;
+
+    /// Ask it.
+    ///
+    /// # Errors
+    /// As [`PictureModel::who`], or it gave no answer.
+    fn ask<'a>(
+        &'a self,
+        cx: &'a Cx,
+        file: &'a Hash,
+        system: &'a str,
+        question: Vec<Shown>,
+    ) -> BoxFuture<'a, Result<String, CommandError>>;
+}
+
+fn grey_png(g: &Gray) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, g.width, g.height);
+    enc.set_color(png::ColorType::Grayscale);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut w = enc.write_header().map_err(|e| e.to_string())?;
+    w.write_image_data(&g.data).map_err(|e| e.to_string())?;
+    w.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+fn silent() -> CommandError {
+    CommandError::failed(
+        intel_errors::NOT_DRAWN,
+        "the window did not draw the formula, so nothing could be compared",
+    )
+}
+
+/// The picture model as the correction asks it, from threads of its own.
+struct Asked<'a> {
+    model: &'a dyn PictureModel,
+    cx: &'a Cx,
+    file: Hash,
+    board: &'a Drawing<'a>,
+    rt: tokio::runtime::Handle,
+    /// The first thing that went wrong.
+    wrong: Mutex<Option<CommandError>>,
+}
+
+impl Seer for Asked<'_> {
+    fn ask(&self, system: &str, parts: &[Part]) -> Result<String, String> {
+        if !self.board.answered() {
+            return Err("the window does not draw".into());
+        }
+        let question = parts
+            .iter()
+            .map(|p| match p {
+                Part::Text(t) => Ok(Shown::Text(t.clone())),
+                Part::Picture(g) => grey_png(g).map(Shown::Png),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.rt
+            .block_on(self.model.ask(self.cx, &self.file, system, question))
+            .map_err(|e| {
+                let said = e.to_string();
+                self.wrong.lock().get_or_insert(e);
+                said
+            })
+    }
+}
+
+impl Document {
+    /// Use this model to correct equations (the host's choice; none by default).
+    pub fn use_picture_model(&self, model: Arc<dyn PictureModel>) {
+        *self.pictures.write() = Some(model);
+    }
+
+    /// `document.correct_equation`.
+    pub(crate) async fn correct_equation(
+        self: Arc<Self>,
+        cx: Cx,
+        i: CorrectEquation,
+    ) -> Result<Equation, CommandError> {
+        if !i.consent {
+            return Err(CommandError::failed(
+                intel_errors::CONSENT_NEEDED,
+                "the picture of an equation is only sent when the person agrees",
+            ));
+        }
+        let model = self.pictures.read().clone().ok_or_else(|| {
+            CommandError::failed(
+                intel_errors::MODEL_MISSING,
+                "there is no model for equations here",
+            )
+        })?;
+        if !self.board.is_there() {
+            return Err(silent());
+        }
+        let who = model.who(&cx, &i.file.hash).await?;
+        let path = self.path(&i.file)?;
+        let me = self.clone();
+        let rt = tokio::runtime::Handle::current();
+        blocking(move || {
+            let o = me.find_object(&i.file, &path, &i.object)?;
+            let known = me.read_equation(&i.file, &path, &o)?;
+            let open = known
+                .as_ref()
+                .is_none_or(|k| k.check != EquationCheck::Sure && k.looked_by.is_none());
+            let known = if open {
+                let first = known.and_then(|k| k.latex).unwrap_or_default();
+                Some(me.look(&cx, &i.file, &path, &o, first, (&*model, who), rt)?)
+            } else {
+                known
+            };
+            me.equation_of(&i.file, &path, o, known)
+        })
+        .await
+    }
+
+    /// Have the model look at one equation, and keep what came of it.
+    #[allow(clippy::too_many_arguments)] // one equation, its reading and who is asked
+    fn look(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+        path: &Path,
+        o: &DocObject,
+        first: String,
+        (model, who): (&dyn PictureModel, String),
+        rt: tokio::runtime::Handle,
+    ) -> Result<Known, CommandError> {
+        self.one_at_a_time(file, o, |key| {
+            // Someone else may have asked for the same one meanwhile.
+            let before = self.known_equation(file, o);
+            if let Some(k) = before.filter(|k| k.looked_by.is_some()) {
+                return Ok(k);
+            }
+            let cut = self.cut_equation(file, path, o)?;
+            let print = self.print_of(file, path, &cut)?;
+            let board = Drawing::new(&self.board, self.bus.lock().clone());
+            let asked = Asked {
+                model,
+                cx,
+                file: file.hash,
+                board: &board,
+                rt,
+                wrong: Mutex::new(None),
+            };
+            let done = correct(&print, &first, &board, &asked);
+            // Nothing is changed or kept when a question had no answer.
+            let done = match done {
+                Ok(d) if board.answered() => d,
+                Ok(_) => return Err(silent()),
+                Err(why) => {
+                    return Err(match asked.wrong.into_inner() {
+                        Some(e) => e,
+                        None if !board.answered() => silent(),
+                        None => CommandError::failed(intel_errors::NO_ANSWER, why),
+                    });
+                }
+            };
+            tracing::info!(end = ?done.end, "a picture model looked at an equation");
+            let verdict = judge(&print, &done.latex, &board);
+            let (was, now) = (board.signs(&first), board.signs(&verdict.latex));
+            if !board.answered() {
+                return Err(silent());
+            }
+            // What cannot be drawn does not take the place of what can.
+            let keep = now.is_none() && was.is_some();
+            let corrected = !keep
+                && match (&was, &now) {
+                    (Some(a), Some(b)) => strict(a) != strict(b),
+                    _ => first != verdict.latex,
+                };
+            let latex = if keep { first } else { verdict.latex.clone() };
+            let known = Known {
+                latex: Some(latex).filter(|l| !l.trim().is_empty()),
+                check: if verdict.sure() {
+                    EquationCheck::Sure
+                } else {
+                    EquationCheck::Compare
+                },
+                corrected,
+                looked_by: Some(who),
+            };
+            self.keep_equation(key, &known);
+            Ok(known)
+        })
+    }
+}

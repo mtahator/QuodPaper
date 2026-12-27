@@ -195,10 +195,13 @@ connects: #text #labels #models
 practice: fact longwork ai
 - Shown as pictures at once; LaTeX-OCR (optional, 170 MB) adds LaTeX in the background: `engines/document/adapters/onnx/src/formula.rs`, ADR `docs/adr/ADR-015-formula-recognition.md`.
 - Resampling must match Pillow exactly, or the LaTeX changes.
-- Later, not built: a refinement loop with a small vision model (plan P2.EQR).
+- A reading is checked against the page without a language model (ADR `docs/adr/ADR-019-checked-equations.md`): the rule is `engines/document/core/src/intel/equation/rule.rs`, two sizes and the choice `engines/document/facade/src/equations.rs`, the drawing by the window `engines/document/facade/src/drawing.rs` and `ui/reader/src/intel/formula-drawing.ts`. Measurements: `spikes/s8-equation-loop/RESULTS.md`.
+- What is not proven can be corrected by a picture model the person chose, on request and with consent: the loop is `engines/document/core/src/intel/equation/correct.rs`, the command `engines/document/facade/src/seer.rs`, the way to the model `hosts/app/src/equations.rs` and `engines/inference/facade/src/see.rs`, the card `ui/reader/src/intel/CheckWithModel.tsx`. More rounds and pictures of every part were tried and gave nothing.
+- best: a picture is sent only with consent and to the model the person chose, and an equation costs once — `test:a_picture_goes_out_only_with_consent_and_once` `test:a_model_that_fails_changes_nothing` `test:equations_go_only_where_the_person_sent_them` `test:a_paper_kept_offline_never_reaches_a_service`
+- best: only a proven reading is called sure; a scan, an unknown font or a silent window never is — `test:only_the_same_signs_in_the_same_picture_are_sure` `test:a_scan_or_an_unknown_font_is_never_sure` `test:a_silent_window_leaves_the_check_open`
 - best: an equation is shown whole — `test:equations_are_whole`
 - best: the LaTeX equals the reference implementation's — `test:same_latex_as_the_reference_on_the_spike_crops`
-check: `cargo test -p ep-document-adapter-onnx`
+check: `cargo test -p ep-document-core equation` · `cargo test -p ep-app equations` · `node e2e/equations.mjs <reader.exe> <scratch> <out>` · `cargo test -p ep-document --lib equations` · `cargo test -p ep-document-adapter-onnx`
 
 ## #ocr Scanned pages
 tags: ocr, ppocr, scan, unlimited-ocr, oxr, english

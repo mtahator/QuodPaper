@@ -478,12 +478,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
       copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copying(() => copyTextLater(bus("document.table", { file, object: ref }).then((tb) => tb.csv)), t("intel.copied_csv")) });
       copy.push(picture);
     } else if (kind === "equation") {
+      let sure = false;
       const latex = async (): Promise<string> => {
         const e = await bus("document.equation", { file, object: ref });
         if (!e.latex) throw new Error("no LaTeX");
+        sure = e.check === "sure";
         return e.latex;
       };
-      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copying(() => copyTextLater(latex()), t("intel.copied_latex")) });
+      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copying(() => copyTextLater(latex()), () => t(sure ? "intel.copied_latex" : "intel.copied_latex_compare")) });
       copy.push(text, picture);
     } else {
       copy.push(text);

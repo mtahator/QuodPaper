@@ -5,9 +5,12 @@
 //! the reader, or read again. The spike `spikes/s8-equation-loop` holds the same rule in Python and
 //! the measurements; both give the same verdicts on the saved sets.
 
+pub mod correct;
+pub mod diff;
 pub mod levels;
 pub mod parts;
 pub mod pixels;
+pub mod print;
 pub mod rule;
 pub mod shape;
 pub mod signs;

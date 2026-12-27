@@ -26,7 +26,11 @@ pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend>
 /// Kinds of work that go to a server in *Hybrid* unless the person chose otherwise.
 const SERVED_IN_HYBRID: [&str; 2] = ["chat", "reading"];
 
-/// Every kind of work, as Settings shows them.
+/// Correcting equations: pictures of a paper go to a model that sees. It has no default, so it runs
+/// only where the person sent it, and it is no work for the local model.
+pub(crate) const EQUATIONS: &str = "equations";
+
+/// Every kind of work with a default, as Settings shows them.
 const KINDS: [&str; 8] = [
     "chat",
     "reading",
@@ -159,7 +163,7 @@ impl Inference {
     }
 
     /// The server model this kind of work goes to now, `<server id>/<model>`; `None`: the local one.
-    fn route(&self, kind: &str) -> Option<String> {
+    pub(crate) fn route(&self, kind: &str) -> Option<String> {
         let c = self.choices.read();
         let first = || {
             // A model that failed its check is not chosen by itself.
@@ -170,9 +174,11 @@ impl Inference {
             })
         };
         let route = c.routes.get(kind).cloned();
+        let chosen = |r: Option<String>| r.filter(|r| r != "local");
         match c.runs {
             Runs::Local => None,
-            Runs::Api => route.filter(|r| r != "local").or_else(first),
+            _ if kind == EQUATIONS => chosen(route),
+            Runs::Api => chosen(route).or_else(first),
             Runs::Hybrid => {
                 route.or_else(|| SERVED_IN_HYBRID.contains(&kind).then(first).flatten())
             }
@@ -286,7 +292,7 @@ impl Inference {
         Ok(())
     }
 
-    fn server(&self, id: &str) -> Result<Server, CommandError> {
+    pub(crate) fn server(&self, id: &str) -> Result<Server, CommandError> {
         self.choices
             .read()
             .servers

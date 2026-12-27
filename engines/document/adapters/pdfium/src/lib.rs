@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use ep_document_core::pdf::{
     BackendError, Bitmap, PageGeom, PageSize, PdfBackend, RawBookmark, RawChar, RawDest, RawLink,
+    SetChar, Setting,
 };
 use pdfium_render::prelude::*;
 
@@ -388,6 +389,43 @@ impl PdfBackend for PdfiumBackend {
                     }
                 })
                 .collect())
+        })
+    }
+
+    fn setting(&self, file: &Path, index: u32) -> Result<Setting, BackendError> {
+        let file = file.to_path_buf();
+        self.run(move |s| {
+            let doc = s.doc(&file)?;
+            let p = page(doc, index)?;
+            let text = p.text().map_err(|e| internal(&e))?;
+            let chars = text
+                .chars()
+                .iter()
+                .map(|c| {
+                    let font = c.font_name();
+                    let subset = font.find('+').is_some_and(|i| i == 6);
+                    SetChar {
+                        raw: RawChar {
+                            unit: c.unicode_value(),
+                            bounds: c.loose_bounds().ok().map(|r| rect(&r)),
+                        },
+                        size: c.scaled_font_size().value,
+                        font: if subset { font[7..].to_string() } else { font },
+                        drawn: !matches!(
+                            c.render_mode(),
+                            Ok(PdfPageTextRenderMode::Invisible
+                                | PdfPageTextRenderMode::InvisibleClipping)
+                        ),
+                    }
+                })
+                .collect();
+            let pictures = p
+                .objects()
+                .iter()
+                .filter(|o| o.as_image_object().is_some())
+                .filter_map(|o| o.bounds().ok().map(|q| rect(&q.to_rect())))
+                .collect();
+            Ok(Setting { chars, pictures })
         })
     }
 

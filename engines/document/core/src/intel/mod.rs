@@ -14,6 +14,7 @@ pub mod mentions;
 pub mod ocr;
 pub mod references;
 pub mod regression;
+pub mod resize;
 pub mod tables;
 mod wrapped;
 

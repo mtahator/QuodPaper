@@ -370,3 +370,50 @@ async fn a_key_that_will_not_last_is_said_so() {
     let without = add(json!(null)).await;
     assert!(!without.has_key && !without.key_until_closed);
 }
+
+/// Pictures leave this computer only for the model the person chose for equations.
+#[tokio::test]
+async fn equations_go_only_where_the_person_sent_them() {
+    use ep_bus::Cx;
+    use ep_inference::Seen;
+    use ep_inference::contract::Sensitivity;
+
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let a = asked.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Served(a.clone())) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["big-model"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let cx = Cx::test();
+    let see = async |s| {
+        let q = vec![Seen::Words("Compare".into()), Seen::Png(vec![1, 2, 3])];
+        engine.see(&cx, "You compare", q, s).await
+    };
+    let choose = async |v: Value| call::<Models>(&bus, "inference.choose", v).await.unwrap();
+    let to = format!("{}/big-model", s.id);
+    for runs in ["local", "hybrid", "api"] {
+        choose(json!({ "runs": runs })).await;
+        assert!(engine.equation_model().is_none(), "{runs}: nobody chose it");
+        assert!(see(Sensitivity::Any).await.is_err());
+    }
+    choose(json!({ "runs": "local", "routes": { "equations": to } })).await;
+    assert!(see(Sensitivity::Any).await.is_err(), "local only");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    choose(json!({ "runs": "hybrid" })).await;
+    assert_eq!(engine.equation_model(), Some(("big-model".into(), false)));
+    assert_eq!(see(Sensitivity::Any).await.unwrap(), "from the server");
+    let e = see(Sensitivity::LocalOnly).await.unwrap_err();
+    assert!(
+        matches!(&e, CommandError::Failed { kind, .. } if kind == "remote_not_allowed"),
+        "{e:?}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}

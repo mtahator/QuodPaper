@@ -10,7 +10,7 @@ import { For, type JSX, Show, createSignal } from "solid-js";
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
 import { Choice } from "./Settings";
-import { KINDS, type ModelRow, lightOf, routeOf, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
+import { choicesOf, type ModelRow, lightOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
 
 const RUNS: LlmRuns[] = ["local", "api", "hybrid"];
 const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
@@ -52,12 +52,12 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
       <Show when={runs() !== "local" && offered().length > 0}>
         <h4>{t("runs.routes")}</h4>
         <div class="runs-routes">
-          <For each={KINDS}>
+          <For each={ROUTED}>
             {(kind) => (
               <Choice
                 label={t(`runs.kind.${kind}` as MessageKey)}
                 value={routeOf(kind, runs(), routes(), servers())}
-                options={runs() === "api" ? offered() : [["local", t("runs.here")] as const, ...offered()]}
+                options={choicesOf(kind, runs(), offered(), { here: t("runs.here"), nowhere: t("runs.nowhere") })}
                 onChange={(to) => void p.run(() => chooseModels({ routes: withRoute(kind, to, runs(), routes(), servers()) }))}
               />
             )}
@@ -146,7 +146,7 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
                   </Show>
                 </div>
                 <div class="server-model-kinds" role="group" aria-label={t("server.model_work")}>
-                  <For each={KINDS}>
+                  <For each={ROUTED}>
                     {(k) => (
                       <label class="chip-check">
                         <input type="checkbox" checked={r.kinds.includes(k)} onChange={(e) => setRows(tickKind(rows(), i(), k, e.currentTarget.checked))} />

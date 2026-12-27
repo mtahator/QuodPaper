@@ -100,3 +100,61 @@ pub fn halves(latex: &str) -> String {
     SIDE.replace_all(&s, |c: &Captures<'_>| c[1].trim().to_string())
         .into_owned()
 }
+
+/// One line of LaTeX without a lone backslash at its end.
+#[must_use]
+pub fn ended(line: &str) -> String {
+    let l = line.trim_end();
+    let n = l.len() - l.trim_end_matches('\\').len();
+    if n % 2 == 1 {
+        l[..l.len() - 1].trim_end().to_string()
+    } else {
+        l.to_string()
+    }
+}
+
+static NOTHING: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"\\(?:boldmath|unboldmath|nonumber|protect|hfill|hfil|footnotesize|scriptsize|small|normalsize|large|Large|em|sl|sc)([^a-zA-Z]|$)",
+    )
+});
+static SLASH: LazyLock<Regex> = LazyLock::new(|| re(r"\\slash([^a-zA-Z]|$)"));
+static NO_SCRIPT: LazyLock<Regex> = LazyLock::new(|| re(r"[_^]\s*(\}|&|\\\\|\\end|$)"));
+static TWO_UP: LazyLock<Regex> = LazyLock::new(|| re(r"(\^\{[^{}]*\})\s*\^\{"));
+static TWO_DOWN: LazyLock<Regex> = LazyLock::new(|| re(r"(_\{[^{}]*\})\s*_\{"));
+
+/// LaTeX that cannot be drawn, made drawable by leaving out what draws nothing or by closing what
+/// was left open. Unchanged when it can be drawn, or when nothing helps.
+#[must_use]
+pub fn mend(latex: &str, by: &dyn Drawer) -> String {
+    let steps: [&dyn Fn(&str) -> String; 4] = [
+        &|s| {
+            SLASH
+                .replace_all(&NOTHING.replace_all(s, "$1"), "/$1")
+                .into_owned()
+        },
+        &halves,
+        &|s| {
+            let s = NO_SCRIPT.replace_all(s, "$1");
+            let s = TWO_UP.replace_all(&s, "$1{}^{");
+            TWO_DOWN.replace_all(&s, "$1{}_{").into_owned()
+        },
+        &|s| {
+            let n = |c: char, e: &str| s.matches(c).count() - s.matches(e).count();
+            let open = n('{', "\\{").saturating_sub(n('}', "\\}"));
+            format!("{s}{}", "}".repeat(open))
+        },
+    ];
+    let mut now = latex.to_string();
+    for step in steps {
+        if now.trim().is_empty() || by.signs(&now).is_some() {
+            return now;
+        }
+        now = step(&now);
+    }
+    if by.signs(&now).is_some() {
+        now
+    } else {
+        latex.to_string()
+    }
+}

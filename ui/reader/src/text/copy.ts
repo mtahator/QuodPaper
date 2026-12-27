@@ -5,7 +5,7 @@ import { showToast, t, writeText } from "@quodpaper/kit";
 import { copySays } from "./copy-says";
 
 /** Say how a copy went (`write` is called at once: WebKit wants it in the click). */
-export function copying(write: () => Promise<unknown>, done: string = t("text.copied")): void {
+export function copying(write: () => Promise<unknown>, done: string | (() => string) = t("text.copied")): void {
   void copySays(write, { done, failed: t("intel.copy_failed") }, showToast);
 }
 

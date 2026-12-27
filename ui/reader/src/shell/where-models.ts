@@ -8,6 +8,14 @@ import type { RunState } from "@quodpaper/kit";
 export const KINDS = ["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"] as const;
 export type Kind = (typeof KINDS)[number];
 
+/**
+ * Checking equations shows a server the picture of a formula, so it has no default: nothing goes
+ * until the person picks a model for it, and "all work" leaves it out (as the engine does).
+ */
+export const EQUATIONS = "equations";
+/** Every kind a person can route by hand. */
+export const ROUTED = [...KINDS, EQUATIONS] as const;
+
 /** Kinds that go to a server in Hybrid unless the person chose otherwise (as the engine does). */
 const SERVED_IN_HYBRID: readonly string[] = ["chat", "reading"];
 
@@ -29,6 +37,7 @@ export function routeOf(kind: string, runs: LlmRuns, routes: Record<string, stri
   // As the engine does: a model that failed its check is not chosen by itself.
   const first = servers.flatMap((s) => (s.models ?? []).filter((m) => s.checks?.[m]?.ok !== false).map((m) => `${s.id}/${m}`))[0];
   if (runs === "local") return "local";
+  if (kind === EQUATIONS) return own ?? "local";
   if (runs === "api") return own && own !== "local" ? own : (first ?? "local");
   return own ?? (SERVED_IN_HYBRID.includes(kind) && first ? first : "local");
 }
@@ -52,6 +61,12 @@ export function canAnswer(kind: Kind, all: LlmModels | null): boolean {
 
 /** Whether pictures can be looked at: always on this computer, wherever the other work goes. */
 export const canSee = (all: LlmModels | null): boolean => !!all && all.runtime.backend !== "none" && !!all.vision;
+
+/** The choices for a kind of work: with "API only" nothing else stays here, and equations may go nowhere. */
+export function choicesOf(kind: string, runs: LlmRuns, offered: readonly [string, string][], names: { here: string; nowhere: string }): [string, string][] {
+  if (kind === EQUATIONS) return [["local", names.nowhere], ...offered];
+  return runs === "api" ? [...offered] : [["local", names.here], ...offered];
+}
 
 /** The routes with one kind set; a choice equal to the default is not kept. */
 export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): Record<string, string> {

@@ -28,7 +28,7 @@ Equations in the Contents panel and popovers showed the PDF's math-font text, wh
    - the equation number is cut off;
    - blank margins are trimmed;
    - blocks taller than about 1.8 lines are split into lines and joined as `\begin{aligned} … \\ … \end{aligned}`;
-   - at most 512 tokens and 5 s per line;
+   - at most 512 tokens and 20 s per line (5 s cut off one long line in eight; changed 2026-12-27);
    - a token repeated 12 times in a row ends the line (the S5 loop).
 5. **Optional download (about 170 MB)** with resume and hash check, like the layout model:
    - offered in Settings → Page models, and the first time the user asks for LaTeX;
@@ -48,7 +48,9 @@ Equations in the Contents panel and popovers showed the PDF's math-font text, wh
 | Nougat | Weights CC-BY-NC (see ADR-013) |
 | Use the PDF's math-font text | Unreadable for many papers (the reported ","); kept only as cleaned search text |
 
-## Later: a refinement loop with a small vision model (not built; founder direction 2026-11-18)
+> Built differently on 2026-12-27: ADR-019 (a rule without a model first, then the reader's own picture model).
+
+## Later: a refinement loop with a small vision model (first idea; founder direction 2026-11-18)
 To make equations fully right without a large model (ADR-016 rejected a 24–48 GB page parser), the LaTeX is improved in a loop:
 1. LaTeX-OCR reads the formula line (as now).
 2. **Check:** the LaTeX is rendered (KaTeX or a TeX engine) and compared with the crop of the page (image similarity after normalising size and stroke).

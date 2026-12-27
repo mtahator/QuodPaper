@@ -457,7 +457,19 @@ pub struct EquationRequest {
     pub number: Option<String>,
 }
 
-/// Output of `document.equation`.
+/// Input of `document.correct_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CorrectEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The person agreed that the picture and the LaTeX go to the model chosen for equations.
+    #[serde(default)]
+    pub consent: bool,
+}
+
+/// Output of `document.equation` and `document.correct_equation`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Equation {
     /// The equation object.
@@ -474,6 +486,55 @@ pub struct Equation {
     pub image: BlobRef,
     /// Text of the equation from the PDF (often partial for math).
     pub text: String,
+    /// Whether the LaTeX was proven to be the printed formula (ADR-019).
+    #[serde(default)]
+    pub check: EquationCheck,
+    /// A picture model changed the first reading.
+    #[serde(default)]
+    pub corrected: bool,
+    /// The picture model that compared the LaTeX with the page, if one did.
+    #[serde(default)]
+    pub looked_by: Option<String>,
+}
+
+/// How far the LaTeX of an equation can be trusted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationCheck {
+    /// Its signs, their places and styles are those of the PDF, and its drawing matches the page.
+    Sure,
+    /// Not proven: compare it with the picture. Always so for scans.
+    #[default]
+    Compare,
+}
+
+/// Input of `document.formula_drawn`: the window's answer to a
+/// [`intel_events::DRAW_FORMULA`] event.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FormulaDrawn {
+    /// The `id` of the event; without one the window only says that it can draw.
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// The formula as `MathML`; none when the LaTeX cannot be drawn.
+    #[serde(default)]
+    pub mathml: Option<String>,
+    /// Its picture, when one was asked for.
+    #[serde(default)]
+    pub picture: Option<DrawnPicture>,
+    /// The window could not draw at all: this says nothing about the LaTeX.
+    #[serde(default)]
+    pub failed: bool,
+}
+
+/// A grey picture, dark on white.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DrawnPicture {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// One byte per pixel, rows top to bottom, in Base64.
+    pub data: String,
 }
 
 /// Input of `document.table`.
@@ -632,6 +693,12 @@ pub mod intel_errors {
     pub const MODEL_MISSING: &str = "model_missing";
     /// No such object, equation number or table.
     pub const NO_OBJECT: &str = "no_object";
+    /// A picture is only sent to a model with consent.
+    pub const CONSENT_NEEDED: &str = "consent_needed";
+    /// No window drew the formula, so it could not be compared.
+    pub const NOT_DRAWN: &str = "not_drawn";
+    /// The picture model said nothing of use.
+    pub const NO_ANSWER: &str = "no_answer";
 }
 
 /// Hub events.
@@ -640,6 +707,9 @@ pub mod intel_events {
     pub const PREPARING: &str = "document.preparing";
     /// Every stage finished: `Preparation`.
     pub const PREPARED: &str = "document.prepared";
+    /// The window is asked to draw a formula, to compare it with the page:
+    /// `{ id, latex, picture: bool }`. It answers with `document.formula_drawn`.
+    pub const DRAW_FORMULA: &str = "document.draw_formula";
 }
 
 // ------------------------------------------------------------------------ page furniture ----

@@ -128,3 +128,54 @@ Set on the older equations, then frozen. The first unseen set showed one real ho
 What it costs: of 29 right readings that the older rule kept on the older sets, 23 are still kept. Most of the others had really lost a style, which the score does not count.
 
 Not covered: bold brackets and operators, and an italic capital Greek letter counts as another style than the upright one.
+
+## In the app: two sizes, and what is sure
+
+The rule is now part of the app, in Rust (ADR-019). It gave the same verdict as the Python rule for 1,840 of 1,840 saved readings. 442 printed equations were read at two sizes; for 308 of them the right LaTeX is known.
+
+| Read at | Right (of 308) | Sure (of 442) | Seconds for one equation |
+|---|---|---|---|
+| 0.55 of the size used before | 130 | 65 | 5.4 |
+| the size used before | 90 | 35 | 6 |
+| both, stop at the first sure one | 150 have one right reading | **70** | 11.4 when none is sure |
+
+- **No wrong reading was called sure.** Of the 70, 44 have a known answer and all 44 are right; the other 26 were compared by eye and are right too.
+- The smaller picture is read first. The third size (0.4) was not measured with the finished rule.
+- **When nothing is sure**, the reading nearest to the characters of the PDF is shown, marked *Compare with the page*. In 106 cases one of the two readings was right without being proven; this choice found it 103 times. Always taking the smaller picture would have found 89, always the larger one 66.
+- **Repairing LaTeX that cannot be drawn** (missing braces, brackets without a partner) makes about half of it drawable: 94 of 206 readings. It seldom makes it right: 6 of 68. So it is a help for the reader and for the next step, not a gain in right readings.
+- One line may now take 20 seconds instead of 5: the old limit cut one long line in eight.
+- The app's window draws a formula in about 0.06 seconds. For 40 of 40 readings the check came out the same with its drawings as with those of the spike.
+
+## In the app: a picture model for the rest
+
+When the rule is not satisfied and the reader has chosen a picture model for equations, the card offers *Check with …*. The loop of `harness.py` is now in Rust: small edits, a second blind reader, and its own rule for when to stop. The rule then judges the result again; the word of the model alone never makes a reading sure.
+
+Measured with the app's own code and a real picture model, on two older sets of made-up equations. The model saw these sets while the loop was developed, so the numbers are a little kind.
+
+| | Ordinary (60) | Hard (51) |
+|---|---|---|
+| Right before (best reading of the app) | 36 | 22 |
+| Right after | **52** | **40** |
+| Sure without the model | 14 | 4 |
+| Sure after the model | 24 | 6 |
+| Sure but wrong | **0** | **0** |
+| Sent to the model | 46 | 47 |
+| Tokens for one sent equation | 5,300 | 8,700 |
+| Seconds for one sent equation | 12 | 22 |
+
+- **The model also does harm:** 6 right readings became wrong (3 in each set), and none of them is marked sure. That is why the card says *Compare with the page* and shows the picture of the page after the model, too.
+- The Python loop had 54 of 60 and 43 of 51 on these sets, in other runs. The app is a little lower; one run each cannot tell whether that is chance.
+- An equation is paid for once: the result is kept with the paper, and a proven equation is never sent.
+
+## In the real app
+
+`e2e/equations.mjs` runs the reader on a copy of the data, with a published paper and a stand-in for the picture model: 11 of 11 checks pass. On two pages it called 7 of 13 equations sure; compared with the page by eye, all 7 are right. One wrong reading (a `7` read as `τ`) was marked *Compare with the page*. An easy equation took 1 to 7 seconds, a long one up to 20.
+
+The run found one fault, now repaired: after the page was loaded again, one question that the old page had left open could switch off the check until the next start.
+
+## Limits
+
+- Scans and papers whose fonts have no telling names are never sure.
+- Many right readings are not called sure: about two of three right ones are only *Compare with the page*.
+- "No wrong one was called sure" is a count on these sets, not a proof for every paper.
+- The check needs the window of the app. Without one, nothing is sure.

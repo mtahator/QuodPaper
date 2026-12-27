@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canAnswer, canSee, KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { canAnswer, canSee, choicesOf, EQUATIONS, KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -152,4 +152,19 @@ test("pictures_are_looked_at_on_this_computer", () => {
     assert.equal(canSee({ ...eyes, runs, servers, runtime: { backend: "none" } }), false);
   }
   assert.equal(canSee(null), false);
+});
+
+test("equations go to a server only when the person picked one", () => {
+  const servers = [{ id: "s1", name: "S", models: ["big"] }];
+  for (const runs of ["local", "hybrid", "api"]) assert.equal(routeOf(EQUATIONS, runs, {}, servers), "local", runs);
+  assert.ok(!KINDS.includes(EQUATIONS), '"all work" leaves them out');
+  assert.equal(routeOf(EQUATIONS, "api", { equations: "s1/big" }, servers), "s1/big");
+  assert.equal(routeOf(EQUATIONS, "local", { equations: "s1/big" }, servers), "local");
+  assert.deepEqual(withRoute(EQUATIONS, "local", "api", { equations: "s1/big" }, servers), {}, "and can be taken back");
+  assert.equal(servedNow(EQUATIONS, { runs: "api", routes: {}, servers }), null);
+  const offered = [["s1/big", "big"]];
+  const names = { here: "here", nowhere: "not used" };
+  assert.deepEqual(choicesOf(EQUATIONS, "api", offered, names)[0], ["local", "not used"]);
+  assert.deepEqual(choicesOf("chat", "api", offered, names), offered);
+  assert.deepEqual(choicesOf("chat", "hybrid", offered, names)[0], ["local", "here"]);
 });

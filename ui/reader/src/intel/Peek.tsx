@@ -2,7 +2,7 @@
 // OBJ.5, EQ.3, TAB.2; the citation card of P1.M6.UI.4). One at a time; Esc or a click elsewhere closes it; "Go to" moves the view
 // and Back returns to the sentence.
 
-import type { BlobRef, DocObject, Reference, RegionHit } from "@quodpaper/bindings";
+import type { BlobRef, DocObject, Equation, EquationCheck, Reference, RegionHit } from "@quodpaper/bindings";
 import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
 import { For, type JSX, Show, createResource, createSignal } from "solid-js";
 
@@ -17,9 +17,10 @@ import { undoOverride } from "./review";
 import { titleOf } from "../library";
 import { openPapers } from "../shell/session";
 import { pin as pinTo } from "./pins";
-import { hoverLeave, hoverStay, type Peek, peek, setPeek, setTableOpen, tableOpen } from "./state";
+import { hoverLeave, hoverStay, modelReady, type Peek, peek, setPeek, setTableOpen, tableOpen } from "./state";
 import { openSettings } from "../shell/settings-page";
 import { TableView } from "./TableView";
+import { CheckWithModel } from "./CheckWithModel";
 import { TermPeek } from "./TermPeek";
 import { copyText, copying } from "../text/copy";
 
@@ -237,6 +238,21 @@ function SymbolPeek(props: { p: Extract<Peek, { kind: "symbol" }>; paper: string
   );
 }
 
+const copiedLatex = (e: { check?: EquationCheck } | null | undefined): string => t(e?.check === "sure" ? "intel.copied_latex" : "intel.copied_latex_compare");
+
+/** Whether the LaTeX is proven to be what is printed, or is to be compared with the picture. */
+function EquationMark(props: { check?: EquationCheck | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
+  const sure = (): boolean => props.check === "sure";
+  return (
+    <p class="equation-mark">
+      <span class="chip" classList={{ ok: sure() }} data-tip={t(sure() ? "intel.latex_sure_tip" : "intel.latex_compare_tip")}>
+        <Icon name={sure() ? "check" : "eye"} size={12} /> {t(sure() ? "intel.latex_sure" : "intel.latex_compare")}
+      </span>
+      <Show when={props.by}>{(model) => <span class="muted small">{t(props.corrected ? "intel.latex_corrected" : "intel.latex_looked", { model: model() })}</span>}</Show>
+    </p>
+  );
+}
+
 function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "loading" } | { kind: "term" } | { kind: "mention" } | { kind: "symbol" }>; paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
   let image: HTMLImageElement | undefined;
   const request = (): { page: number; rect?: unknown; point?: unknown } => {
@@ -258,7 +274,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
     return h && "rect" in h ? h.object : props.p.kind === "object" ? props.p.object : null;
   };
   const kind = (): { icon: IconName; label: () => string } => KIND[object()?.kind ?? ""] ?? { icon: "square", label: () => t("intel.region") };
-  const [eq] = createResource(
+  const [eq, { mutate: setEq }] = createResource(
     () => (object()?.kind === "equation" ? object() : null),
     (o) => bus("document.equation", { file: props.p.file, object: { page: o.rect.page, id: o.id } }).catch(() => null),
   );
@@ -321,7 +337,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                   size="sm"
                   label={eq()?.latex ? t("intel.copy_latex") : (eq()?.note ?? t("intel.copy_latex"))}
                   disabled={!eq()?.latex}
-                  onClick={() => copyText(eq()?.latex ?? "", t("intel.copied_latex"))}
+                  onClick={() => copyText(eq()?.latex ?? "", copiedLatex(eq()))}
                 />
               </Show>
               <IconButton icon="copy" size="sm" label={t("intel.copy_text")} disabled={!h().text} onClick={() => copyText(h().text, t("intel.copied_text"))} />
@@ -354,16 +370,29 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                     <Show
                       when={eq()?.latex}
                       fallback={
-                        <button type="button" class="link-button small" onClick={() => (setPeek(null), openSettings("models"))}>
-                          {t("intel.latex_offer")}
-                        </button>
+                        <Show
+                          when={modelReady("latex-ocr")}
+                          fallback={
+                            <button type="button" class="link-button small" onClick={() => (setPeek(null), openSettings("models"))}>
+                              {t("intel.latex_offer")}
+                            </button>
+                          }
+                        >
+                          <p class="muted small">{eq()?.note}</p>
+                        </Show>
                       }
                     >
                       {(l) => (
-                        <pre class="latex" aria-label={t("intel.latex")}>
-                          {l()}
-                        </pre>
+                        <>
+                          <EquationMark check={eq()?.check} corrected={eq()?.corrected} by={eq()?.looked_by} />
+                          <pre class="latex" aria-label={t("intel.latex")}>
+                            {l()}
+                          </pre>
+                        </>
                       )}
+                    </Show>
+                    <Show when={eq()?.check !== "sure" && !eq()?.looked_by && object()}>
+                      {(o) => <CheckWithModel file={props.p.file} paper={props.paper} object={o()} onDone={(e: Equation) => setEq(e)} />}
                     </Show>
                   </Show>
                 </Show>

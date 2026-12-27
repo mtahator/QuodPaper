@@ -762,6 +762,16 @@ export type ContinueNotes = {
   stream?: ExplainStream | null;
 };
 
+/** Input of `document.correct_equation`. */
+export interface CorrectEquation {
+  /** The person agreed that the picture and the LaTeX go to the model chosen for equations. */
+  consent?: boolean;
+  /** The file. */
+  file: BlobRef;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+}
+
 /** Input of `workspace.create_collection`. */
 export type CreateCollection = {
   /** Name. */
@@ -1115,6 +1125,16 @@ export interface DrawnFormula {
   unknown: string[];
 }
 
+/** A grey picture, dark on white. */
+export interface DrawnPicture {
+  /** One byte per pixel, rows top to bottom, in Base64. */
+  data: string;
+  /** Height in pixels. */
+  height: number;
+  /** Width in pixels. */
+  width: number;
+}
+
 /** A typed connection between two papers. */
 export type Edge = {
   /** One paper. */
@@ -1209,12 +1229,18 @@ export type Envelope = {
   input?: unknown;
 };
 
-/** Output of `document.equation`. */
+/** Output of `document.equation` and `document.correct_equation`. */
 export type Equation = {
+  /** Whether the LaTeX was proven to be the printed formula (ADR-019). */
+  check?: EquationCheck;
+  /** A picture model changed the first reading. */
+  corrected?: boolean;
   /** The equation as a PNG. */
   image: BlobRef;
   /** LaTeX from the formula model, when it is available and the conversion succeeded. */
   latex?: string | null;
+  /** The picture model that compared the LaTeX with the page, if one did. */
+  looked_by?: string | null;
   /** Why there is no LaTeX. */
   note?: string | null;
   /** The equation object. */
@@ -1224,6 +1250,9 @@ export type Equation = {
   /** Text of the equation from the PDF (often partial for math). */
   text: string;
 };
+
+/** How far the LaTeX of an equation can be trusted. */
+export type EquationCheck = "sure" | "compare";
 
 /** Input of `document.equation`: an equation object, or a printed number. */
 export type EquationRequest = {
@@ -1537,6 +1566,21 @@ export interface ForgetProvenance {
 
 /** A reference file format. */
 export type Format = "bibtex" | "ris" | "csl_json" | "endnote_xml";
+
+/**
+ * Input of `document.formula_drawn`: the window's answer to a
+ * [`intel_events::DRAW_FORMULA`] event.
+ */
+export type FormulaDrawn = {
+  /** The window could not draw at all: this says nothing about the LaTeX. */
+  failed?: boolean;
+  /** The `id` of the event; without one the window only says that it can draw. */
+  id?: number | null;
+  /** The formula as `MathML`; none when the LaTeX cannot be drawn. */
+  mathml?: string | null;
+  /** Its picture, when one was asked for. */
+  picture?: unknown & (DrawnPicture | null);
+};
 
 /** Output of `knowledge.find_work`. */
 export type FoundWork = {

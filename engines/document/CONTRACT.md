@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.12.0     Stability: experimental      Tier: T1
+Version: 0.13.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -106,13 +106,15 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.clear_link_override` | `ClearLinkOverride { file, id? }` → the file's corrections, without `id` (all of them when `id` is left out) | create |
 | `document.reference_fixes` | `FileOnly` → `Vec<ReferenceFix>`: authors, year and title of entries read by the language model where the rules left them empty | read |
 | `document.set_reference_fixes` | `SetReferenceFixes { file, fixes }` → the fixes kept; `document.references` and `document.citation_markers` use them from then on (an empty list removes them) | create |
-| `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
+| `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, check, corrected, looked_by?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
+| `document.correct_equation` | `CorrectEquation { file, object, consent }` → `Equation`: the picture model the person chose for equations compares the LaTeX with the page and corrects it in small steps (see *Equations*) | create |
+| `document.formula_drawn` | `FormulaDrawn { id?, mathml?, picture?, failed }` → `null`: the window's answer to the event `document.draw_formula`; without `id` it says that a window that can draw is there | read |
 | `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv, kinds, notes, regression }` (numbers parsed; see *Tables* below) | read |
 | `document.ocr` | `{ file }` → `Ocred { file, pages, words }`: a **new** PDF = the original bytes + an incremental update with an invisible text layer on every scanned page (ADR-013); the original is never changed | create |
 | `document.models` | `{}` → `[ModelInfo { id, purpose, size, present, licence, bundled, group, problem? }]`; a model can have several files (`group`; the file whose id equals the group stands for the model); `problem` says why a present model cannot be used, known once a page needed it | read |
 
-Errors: `no_project_open` (writing corrections), `not_found`, `unreadable`, `bad_page`, `model_missing` (a model the command needs is not installed), `no_object` (nothing at that place, or no scanned page with text), `write_failed`.
-Events: `document.preparing { file, stage }` while a stage runs; `document.prepared { file }` when preparation ends.
+Errors: `no_project_open` (writing corrections), `not_found`, `unreadable`, `bad_page`, `model_missing` (a model the command needs is not installed), `no_object` (nothing at that place, or no scanned page with text), `write_failed`, `consent_needed` (a picture is only sent when the person agreed), `not_drawn` (no window drew the formula, so nothing could be compared), `no_answer` (the picture model said nothing of use); errors of the Inference engine, such as `no_vision_model` and `remote_not_allowed`, come through.
+Events: `document.draw_formula { id, latex, picture }` asks the window to draw a formula (ADR-019); `document.preparing { file, stage }` while a stage runs; `document.prepared { file }` when preparation ends.
 
 **Not only papers.** The rules also serve manuals, reports, brochures, slides and posters (`fixtures/documents`): a contents page is never taken as the headings; when a document has no numbered or named sections, short lines clearly larger than body text are its headings (on slides, each slide's title); no reference list or citation markers are invented where there are none.
 
@@ -128,6 +130,9 @@ Events: `document.preparing { file, stage }` while a stage runs; `document.prepa
 - An equation object is the displayed formula block, without its number.
 - Without the layout model, it is found as a centred block of lines ending in a printed number; prose such as "see (3)" never counts.
 - An equation is shown as its picture (`document.region` crop) or LaTeX, never as raw math-font text.
+- `check` is `sure` only when every sign, its level and letter style are the PDF's own and every part of the drawn LaTeX stands where the print has it (ADR-019). Everything else is `compare`: scans, unknown fonts, hosts without a window, a window that does not answer. The picture is always there to compare with.
+- The picture is read at 0.55 of 288 dpi, then at the full size; the first proven reading ends it. If none is proven, the one nearest to the PDF's characters is given.
+- `document.correct_equation` is never run by the app itself: only the person starts it, for one equation, with consent. Pictures go through the port `PictureModel`; the host gives it, and refuses a paper that is kept offline. The model sees the picture of the formula, our LaTeX and its drawing, never other parts of the paper. A proven equation, or one a model already looked at (`looked_by`), is answered from what is kept and sends nothing. What the model leaves is judged by the same rule: its word alone never makes an equation `sure`. If it fails or is stopped, nothing changes and nothing is kept.
 
 ### Planned (Phase 1, contracts written before code)
 `document.extract` (Draft 2.2 §14.2, §28.6).
@@ -180,6 +185,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.13.0 (2026-12-27): `document.equation` says whether its LaTeX is proven (`check`), read at two sizes; `document.correct_equation` with a picture model (`corrected`, `looked_by`); `document.formula_drawn` and the event `document.draw_formula` (ADR-019).
 - 0.12.0 (2026-12-25): `PageColors.foreground` may be left out: the page is then only tinted by the `background` (sepia), in `document.render` and `document.region`.
 - 0.11.0 (2026-12-25): page models are loaded when a page first needs them, not at the start of the app; `ModelInfo.problem` (problem 14). `document.paper_markers`; page text, analyses and citation markers are kept by the file's hash up to a number of bytes, and two askers share one reading (problem 21). `document.links_checked` and `document.add_links_checked` (problem 16). `document.annotations_of_papers`; `AnnotationSet.revision`, also in `document.annotations_changed` (problem 26).
 - 0.10.0 (2026-12-24): `document.print_copy`, the PDF that is printed (design language §17.9).

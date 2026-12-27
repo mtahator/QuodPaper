@@ -204,6 +204,21 @@
         ],
         "type": "object"
       },
+      "EquationCheck": {
+        "description": "How far the LaTeX of an equation can be trusted.",
+        "oneOf": [
+          {
+            "const": "sure",
+            "description": "Its signs, their places and styles are those of the PDF, and its drawing matches the page.",
+            "type": "string"
+          },
+          {
+            "const": "compare",
+            "description": "Not proven: compare it with the picture. Always so for scans.",
+            "type": "string"
+          }
+        ]
+      },
       "Hash": {
         "description": "BLAKE3 content hash (hex)",
         "pattern": "^[0-9a-f]{64}$",
@@ -337,8 +352,18 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Output of `document.equation`.",
+    "description": "Output of `document.equation` and `document.correct_equation`.",
     "properties": {
+      "check": {
+        "$ref": "#/$defs/EquationCheck",
+        "default": "compare",
+        "description": "Whether the LaTeX was proven to be the printed formula (ADR-019)."
+      },
+      "corrected": {
+        "default": false,
+        "description": "A picture model changed the first reading.",
+        "type": "boolean"
+      },
       "image": {
         "$ref": "#/$defs/BlobRef",
         "description": "The equation as a PNG."
@@ -346,6 +371,14 @@
       "latex": {
         "default": null,
         "description": "LaTeX from the formula model, when it is available and the conversion succeeded.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "looked_by": {
+        "default": null,
+        "description": "The picture model that compared the LaTeX with the page, if one did.",
         "type": [
           "string",
           "null"

@@ -9,7 +9,7 @@ import { addServer, checkServerModel, modelsOfServer, offerServerModels, removeS
 import { network, setNetwork } from "../references/state";
 import { SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { setGuideOpen } from "./settings-page";
-import { KINDS } from "./where-models";
+import { KINDS, ROUTED } from "./where-models";
 
 const STAGES = ["service", "key", "model"] as const;
 type Stage = (typeof STAGES)[number] | "done";
@@ -288,7 +288,7 @@ export function ConnectService(p: {
                 <Show when={all() === false}>
                   <p class="muted">{t("connect.work_note")}</p>
                   <div class="server-model-kinds" role="group" aria-label={t("server.model_work")}>
-                    <For each={KINDS}>
+                    <For each={ROUTED}>
                       {(k) => (
                         <label class="chip-check">
                           <input type="checkbox" checked={kinds().includes(k)} onChange={(e) => setKinds(e.currentTarget.checked ? [...kinds(), k] : kinds().filter((x) => x !== k))} />

@@ -102,6 +102,28 @@ pub struct RawChar {
     pub bounds: Option<[f32; 4]>,
 }
 
+/// A character with what tells how it is set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetChar {
+    /// The character.
+    pub raw: RawChar,
+    /// Its size on the page, in points.
+    pub size: f32,
+    /// The name of its font, without the mark of a subset.
+    pub font: String,
+    /// Whether it is drawn (the text laid over a scan is not).
+    pub drawn: bool,
+}
+
+/// How a page is set: its characters, and where pictures lie on it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Setting {
+    /// Every character, in the order of the file.
+    pub chars: Vec<SetChar>,
+    /// Boxes of the pictures, `[left, bottom, right, top]` in user space.
+    pub pictures: Vec<[f32; 4]>,
+}
+
 /// A destination as the backend reports it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RawDest {
@@ -224,6 +246,15 @@ pub trait PdfBackend: Send + Sync {
     /// # Errors
     /// See [`BackendError`].
     fn chars(&self, file: &Path, index: u32) -> Result<Vec<RawChar>, BackendError>;
+    /// Characters of one page with their fonts, and the pictures on it. Nothing when the backend
+    /// cannot tell.
+    ///
+    /// # Errors
+    /// See [`BackendError`].
+    fn setting(&self, file: &Path, index: u32) -> Result<Setting, BackendError> {
+        let _ = (file, index);
+        Ok(Setting::default())
+    }
     /// Render one page at `width_px` pixels wide.
     ///
     /// # Errors

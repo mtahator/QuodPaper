@@ -1,8 +1,8 @@
 //! Models on a server (plan 2026-12-12 C3): one adapter for chat completions in the `OpenAI` way
 //! (`OpenAI`, `vLLM`, LM Studio, university servers, `Ollama`'s `/v1`) and Anthropic's Messages API, both
 //! streamed. A trailing assistant message (prefill) is continued by Anthropic; an OpenAI-style
-//! server is asked to begin with it. Pictures are never sent: only a model on this computer
-//! reads them.
+//! server is asked to begin with it. Pictures go along only when the engine puts them in: for
+//! equations, to the server the person chose for them.
 
 pub mod http;
 
@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use ep_inference_contract::{LlmRequest, Message, Role, ServerKind};
 use ep_inference_core::{
-    BackendError, Completion, InferenceBackend, IsCancelled, OnToken, Prepared, prepare,
+    BackendError, Completion, Image, InferenceBackend, IsCancelled, OnToken, PICTURE, Prepared,
+    prepare,
 };
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -211,6 +212,7 @@ pub async fn list_models(client: &Client, t: &Target) -> Result<Vec<String>, Str
 }
 
 /// A model on a server.
+#[derive(Clone)]
 pub struct Remote {
     /// Name of the server, for route reasons.
     pub server: String,
@@ -270,6 +272,44 @@ fn room(req: &Prepared) -> u32 {
     req.max_tokens.max(LEAST)
 }
 
+/// A piece of a question with pictures.
+enum Piece<'a> {
+    Words(&'a str),
+    Picture(&'a Image),
+}
+
+/// A question cut at its pictures.
+fn pieces<'a>(text: &'a str, images: &'a [Image]) -> Vec<Piece<'a>> {
+    let mut left = images.iter();
+    let mut out = Vec::new();
+    if !text.contains(PICTURE) {
+        out.extend(left.by_ref().map(Piece::Picture));
+    }
+    for (i, words) in text.split(PICTURE).enumerate() {
+        if i > 0
+            && let Some(p) = left.next()
+        {
+            out.push(Piece::Picture(p));
+        }
+        let words = words.trim();
+        if !words.is_empty() {
+            out.push(Piece::Words(words));
+        }
+    }
+    out
+}
+
+fn base64(p: &Image) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(p.bytes.as_slice())
+}
+
+/// The last question of the person, where the pictures belong.
+fn question(req: &Prepared) -> Option<usize> {
+    let last = req.messages.iter().rposition(|m| m.role == Role::User);
+    last.filter(|_| !req.images.is_empty())
+}
+
 /// The request body for an OpenAI-style server, and a beginning the answer was asked to have.
 #[must_use]
 pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
@@ -286,6 +326,20 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
             }
             Role::Assistant => "assistant",
         };
+        if question(req) == Some(i) {
+            let content: Vec<Value> = pieces(&m.content, &req.images)
+                .iter()
+                .map(|p| match p {
+                    Piece::Words(t) => json!({ "type": "text", "text": t }),
+                    Piece::Picture(p) => json!({ "type": "image_url", "image_url": {
+                        "url": format!("data:{};base64,{}", p.media_type, base64(p)),
+                        "detail": "high",
+                    } }),
+                })
+                .collect();
+            messages.push(json!({ "role": role, "content": content }));
+            continue;
+        }
         messages.push(json!({ "role": role, "content": m.content }));
     }
     if let Some(b) = begin.as_deref().filter(|b| !b.trim().is_empty())
@@ -307,6 +361,12 @@ pub fn openai_body(model: &str, req: &Prepared) -> (Value, Option<String>) {
     });
     if req.quick {
         body[EFFORT] = json!("none");
+    } else if !req.images.is_empty() {
+        // Comparing pictures needs a little thought and the model's own temperature (spike S8).
+        body[EFFORT] = json!("low");
+        if let Some(b) = body.as_object_mut() {
+            b.remove("temperature");
+        }
     }
     if let Some(s) = &req.schema {
         body["response_format"] = json!({
@@ -332,13 +392,26 @@ pub fn anthropic_body(model: &str, req: &Prepared) -> Value {
     let messages: Vec<Value> = req
         .messages
         .iter()
-        .filter(|m| m.role != Role::System)
-        .map(|m| {
+        .enumerate()
+        .filter(|(_, m)| m.role != Role::System)
+        .map(|(i, m)| {
             let role = if m.role == Role::User {
                 "user"
             } else {
                 "assistant"
             };
+            if question(req) == Some(i) {
+                let content: Vec<Value> = pieces(&m.content, &req.images)
+                    .iter()
+                    .map(|p| match p {
+                        Piece::Words(t) => json!({ "type": "text", "text": t }),
+                        Piece::Picture(p) => json!({ "type": "image", "source": {
+                            "type": "base64", "media_type": p.media_type, "data": base64(p),
+                        } }),
+                    })
+                    .collect();
+                return json!({ "role": role, "content": content });
+            }
             // The API refuses a final assistant message that ends with white space.
             json!({ "role": role, "content": m.content.trim_end() })
         })
@@ -619,11 +692,9 @@ impl Remote {
             && bad_request(why)
             && self.sends_effort(req)
         {
-            let slow = Prepared {
-                quick: false,
-                ..req.clone()
-            };
-            said = self.once(&slow, &seen, cancelled).await;
+            let mut plain = self.clone();
+            plain.leaves_out.push(EFFORT.into());
+            said = plain.once(req, &seen, cancelled).await;
         }
         match said {
             Err(NoAnswer::Broke(why))
@@ -643,12 +714,6 @@ impl Remote {
         on_token: OnToken<'_>,
         cancelled: IsCancelled<'_>,
     ) -> Result<Completion, NoAnswer> {
-        if !req.images.is_empty() {
-            return Err(BackendError::Failed(
-                "pictures are only read by a model on this computer".into(),
-            )
-            .into());
-        }
         check_secure(&self.target.address).map_err(BackendError::Failed)?;
         let anthropic = self.target.kind == ServerKind::Anthropic;
         let (body, begin, url) = self.request(req);

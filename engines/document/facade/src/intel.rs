@@ -13,18 +13,18 @@ use ep_bus::cache::cache_key;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
     AddLinksChecked, CitationMarker, ClearLinkOverride, Contents, DocObject, Equation,
-    EquationRequest, FileOnly, Furniture, FurnitureLine, Link, LinkOverride, LinkReview, LinkTo,
-    Mention, MentionKind, Missing, ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred,
-    OverrideKind, PageCitations, PageColors, PageObjects, PageText, Preparation, PrepareRequest,
-    Reference, ReferenceFix, RegionHit, RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage,
-    StageState, StageStatus, Table, TableRequest, TextSource, errors, intel_errors, intel_events,
+    EquationRequest, FileOnly, FormulaDrawn, Furniture, FurnitureLine, Link, LinkOverride,
+    LinkReview, LinkTo, Mention, MentionKind, Missing, ModelInfo, ObjectKind, ObjectRef,
+    ObjectsRequest, Ocred, OverrideKind, PageCitations, PageColors, PageObjects, PageText,
+    Preparation, PrepareRequest, Reference, ReferenceFix, RegionHit, RegionRequest,
+    SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus, Table, TableRequest,
+    TextSource, errors, intel_errors, intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
 use ep_document_core::intel::ocr::OcrEngine;
 use ep_document_core::intel::{
-    self as core, LayoutModel, Line, facing, formula, furniture, layout, mentions, references,
-    tables,
+    self as core, LayoutModel, Line, facing, furniture, layout, mentions, references, tables,
 };
 use ep_document_core::pdf::{Bitmap, PageGeom};
 use ep_types::{BlobRef, Hash, MediaType, PageRect};
@@ -37,9 +37,6 @@ use crate::{Document, ReadPage, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
 pub(crate) const INTEL_IMPL: &str = "intel-9";
-/// Version of cached LaTeX. "complete": only formulas whose every line was read are kept (before,
-/// a formula read in part stayed for good).
-const LATEX_IMPL: &str = "intel-9/complete";
 /// Width the page is rendered at for the layout model.
 const LAYOUT_RENDER_W: u32 = 800;
 /// A page with fewer characters than this has no usable text layer.
@@ -122,7 +119,7 @@ fn number_key(n: &str) -> String {
 pub(crate) struct Models {
     dirs: Vec<PathBuf>,
     layout: Option<Arc<Lazy<dyn LayoutModel>>>,
-    formula: Option<Arc<Lazy<dyn FormulaModel>>>,
+    pub(crate) formula: Option<Arc<Lazy<dyn FormulaModel>>>,
 }
 
 static RUNTIME: OnceLock<Result<ep_document_adapter_onnx::Runtime, String>> = OnceLock::new();
@@ -227,13 +224,13 @@ impl Document {
     }
 
     /// Loads the model when it was not yet, so ask only when there is work for it.
-    fn formula_model(&self) -> Option<Arc<dyn FormulaModel>> {
+    pub(crate) fn formula_model(&self) -> Option<Arc<dyn FormulaModel>> {
         let m = self.models.read().formula.clone();
         m?.get().ok()
     }
 
     /// Whether equations can be read, and by which model: nothing is loaded for the answer.
-    fn formula_id(&self) -> Option<&'static str> {
+    pub(crate) fn formula_id(&self) -> Option<&'static str> {
         let m = self.models.read().formula.clone()?;
         m.problem().is_none().then(|| m.id())
     }
@@ -244,26 +241,9 @@ impl Document {
         m?.get().ok()
     }
 
-    /// The box is part of the key: after OCR an object of the same id can be another formula.
-    fn latex_key(file: &BlobRef, o: &DocObject, model: &str) -> Hash {
-        cache_key(
-            "document.equation_latex",
-            LATEX_IMPL,
-            &json!({ "file": file.hash, "object": o.id, "rect": o.rect, "model": model }),
-        )
-    }
-
-    fn cached_latex(&self, file: &BlobRef, object: &DocObject) -> Option<String> {
-        let (_, index) = self.renders.as_ref()?;
-        let model = self.models.read().formula.as_ref()?.id();
-        index
-            .get(&Self::latex_key(file, object, model))
-            .and_then(|v| v.as_str().map(str::to_string))
-    }
-
     /// The equation's printed number, as a box, when it sits at the right end of the formula
     /// (it is not part of the formula the model reads).
-    fn number_box(pt: &PageText, o: &DocObject) -> Option<PageRect> {
+    pub(crate) fn number_box(pt: &PageText, o: &DocObject) -> Option<PageRect> {
         let label = o.label.as_deref()?;
         let chars: Vec<char> = pt.text.chars().collect();
         let want: Vec<char> = label.chars().collect();
@@ -289,72 +269,6 @@ impl Document {
                     && b.y0 >= o.rect.y0 - 2.0
                     && b.y1 <= o.rect.y1 + 2.0
             })
-    }
-
-    /// LaTeX of an equation: from the cache, else read by the formula model (the formula cut
-    /// from a 4× drawing without its number, split into lines, each line read and the lines
-    /// joined). `None` when the formula model is not installed, or could not read every line
-    /// (such a formula is asked for again the next time).
-    #[allow(clippy::many_single_char_names)] // rect, scale, object as in the region code
-    pub(crate) fn equation_latex(
-        &self,
-        file: &BlobRef,
-        path: &Path,
-        o: &DocObject,
-    ) -> Result<Option<String>, CommandError> {
-        if let Some(l) = self.cached_latex(file, o) {
-            return Ok(Some(l));
-        }
-        let Some(model) = self.formula_model() else {
-            return Ok(None);
-        };
-        let page = o.rect.page;
-        let (sizes, _) = self.sizes(file.hash, path)?;
-        let idx = Self::page_index_of(sizes.len(), page)?;
-        let size = sizes[idx as usize];
-        let mut r = o.rect;
-        let a = self.analysis(file, path)?;
-        if let Some(n) = Self::number_box(&a.pages[idx as usize], o) {
-            r.x1 = r.x1.min(n.x0 - 1.0);
-        }
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // positive, bounded
-        let width = ((size.width * 4.0) as u32).clamp(800, 8192);
-        let bmp = self
-            .backend()?
-            .render(path, idx, width)
-            .map_err(backend_err)?;
-        #[allow(clippy::cast_precision_loss)]
-        let s = bmp.width as f32 / size.width.max(1.0);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let px = |v: f32| (v * s).max(0.0).round() as u32;
-        let pad = 3.0;
-        let gray = formula::Gray::from_bitmap(
-            &bmp,
-            px(r.x0 - pad),
-            px(r.y0 - pad),
-            px(r.x1 + pad),
-            px(r.y1 + pad),
-        );
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let line_px = (11.0 * s) as u32;
-        // The printed number is cut off even when its box was not found in the text.
-        let gray = formula::drop_number(&gray, line_px);
-        let mut lines = Vec::new();
-        for (y0, y1) in formula::split_lines(&gray, line_px) {
-            let part = gray.rows(y0.saturating_sub(4), y1 + 4);
-            match model.latex(&part) {
-                Ok(l) => lines.push(l),
-                Err(e) => {
-                    tracing::warn!(error = %e, "formula model failed on a line");
-                    return Ok(None);
-                }
-            }
-        }
-        let latex = formula::join_lines(&lines);
-        if let Some((_, index)) = self.renders.as_ref() {
-            let _ = index.put(&Self::latex_key(file, o, model.id()), &json!(latex));
-        }
-        Ok(Some(latex))
     }
 
     /// The model specs (hosts download from these).
@@ -533,7 +447,11 @@ impl Document {
     /// The paper-wide analysis of a file (cached in memory). It reads every page, so it runs
     /// once per file however many commands ask for it at the same time, as background work
     /// (review 2026-11-15, R2): the page in view is drawn and its text shown first.
-    fn analysis(&self, file: &BlobRef, path: &Path) -> Result<Arc<Analysis>, CommandError> {
+    pub(crate) fn analysis(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+    ) -> Result<Arc<Analysis>, CommandError> {
         self.analysis_until(file, path, &|| false)
     }
 
@@ -865,10 +783,7 @@ impl Document {
             };
         }
         let eqs = self.cached_equations(file);
-        let n = eqs
-            .iter()
-            .filter(|o| self.cached_latex(file, o).is_some())
-            .count();
+        let n = eqs.iter().filter(|o| self.equation_done(file, o)).count();
         StageState {
             stage: Stage::Equations,
             status: if analysed && n == eqs.len() {
@@ -1055,9 +970,9 @@ impl Document {
                 if cx.is_cancelled() {
                     return Err(CommandError::Cancelled);
                 }
-                match self.equation_latex(&i.file, path, o) {
-                    Ok(Some(_)) => {}
-                    Ok(None) => unread += 1,
+                match self.read_equation(&i.file, path, o) {
+                    Ok(Some(k)) if k.latex.is_some() => {}
+                    Ok(_) => unread += 1,
                     Err(e) => {
                         unread += 1;
                         tracing::warn!(object = %o.id, error = %e, "formula model failed");
@@ -1119,7 +1034,11 @@ impl Document {
     }
 
     /// Objects of every page: what preparation stored, text alone for the rest (fast).
-    fn all_objects(&self, file: &BlobRef, path: &Path) -> Result<Vec<PageObjects>, CommandError> {
+    pub(crate) fn all_objects(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+    ) -> Result<Vec<PageObjects>, CommandError> {
         let (g, _) = self.geoms(file.hash, path)?;
         let found: Result<Vec<_>, _> = (1..=u32::try_from(g.len()).unwrap_or(0))
             .map(|p| self.found_objects(file, path, p, false))
@@ -1543,7 +1462,7 @@ impl Document {
         .await
     }
 
-    fn find_object(
+    pub(crate) fn find_object(
         &self,
         file: &BlobRef,
         path: &Path,
@@ -1564,7 +1483,6 @@ impl Document {
         let path = self.path(&i.file)?;
         let me = self.clone();
         blocking(move || {
-            let (g, _) = me.geoms(i.file.hash, &path)?;
             let object = match (&i.object, &i.number) {
                 (Some(r), _) => me.find_object(&i.file, &path, r)?,
                 (None, Some(n)) => {
@@ -1575,36 +1493,69 @@ impl Document {
                         .find(|o| o.kind == ObjectKind::Equation && o.number.as_deref() == Some(n))
                         .ok_or_else(|| no_object(format!("equation ({n})")))?
                 }
-                (None, None) => return Err(CommandError::InvalidInput { message: "give an object or a number".into() }),
+                (None, None) => {
+                    return Err(CommandError::InvalidInput {
+                        message: "give an object or a number".into(),
+                    });
+                }
             };
-            let page = object.rect.page;
-            let a = me.analysis(&i.file, &path)?;
-            let pt = &a.pages[(page - 1) as usize];
-            // The picture is the formula without its number.
-            let mut rect = object.rect;
-            if let Some(n) = Self::number_box(pt, &object) {
-                rect.x1 = rect.x1.min(n.x0 - 1.0);
-            }
-            let image = me.region_image(&path, &g, page, &rect, 900, None)?;
-            let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
-            let latex = me.equation_latex(&i.file, &path, &object)?;
-            let note = latex.is_none().then(|| {
-                if me.formula_id().is_some() {
+            let known = me.read_equation(&i.file, &path, &object)?;
+            me.equation_of(&i.file, &path, object, known)
+        })
+        .await
+    }
+
+    /// The answer about one equation: its picture, its text and what is known of its LaTeX.
+    pub(crate) fn equation_of(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        object: DocObject,
+        known: Option<crate::equations::Known>,
+    ) -> Result<Equation, CommandError> {
+        let (g, _) = self.geoms(file.hash, path)?;
+        let page = object.rect.page;
+        let a = self.analysis(file, path)?;
+        let pt = &a.pages[(page - 1) as usize];
+        // The picture is the formula without its number.
+        let mut rect = object.rect;
+        if let Some(n) = Self::number_box(pt, &object) {
+            rect.x1 = rect.x1.min(n.x0 - 1.0);
+        }
+        let image = self.region_image(path, &g, page, &rect, 900, None)?;
+        let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
+        let (latex, check, corrected, looked_by) = known.map_or_else(Default::default, |k| {
+            (k.latex, k.check, k.corrected, k.looked_by)
+        });
+        let note = latex.is_none().then(|| {
+                if self.formula_id().is_some() {
                     "This formula could not be read as LaTeX.".to_string()
                 } else {
                     "Equations are shown as LaTeX once the formula model is downloaded (Settings → Page models).".to_string()
                 }
             });
-            Ok(Equation {
-                object,
-                page,
-                latex,
-                note,
-                image,
-                text,
-            })
+        Ok(Equation {
+            object,
+            page,
+            latex,
+            note,
+            image,
+            text,
+            check,
+            corrected,
+            looked_by,
         })
-        .await
+    }
+
+    /// The window's drawing of a formula that is being checked, or its word that it can draw.
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // a command
+    pub(crate) async fn formula_drawn(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: FormulaDrawn,
+    ) -> Result<(), CommandError> {
+        self.board.answer(i);
+        Ok(())
     }
 
     pub(crate) async fn table(
@@ -1960,6 +1911,7 @@ fn apply_mention_overrides(page: u32, found: &mut [Mention], all: &[LinkOverride
 #[allow(clippy::unwrap_used)]
 mod tests {
     use ep_document_contract::MarkerStyle;
+    use ep_document_core::intel::formula;
     use ep_types::PageQuad;
 
     use super::*;
@@ -2086,11 +2038,14 @@ mod tests {
         fn id(&self) -> &'static str {
             "flaky"
         }
-        fn latex(&self, _: &formula::Gray) -> Result<String, String> {
+        fn latex(&self, _: &formula::Gray) -> Result<formula::Reading, String> {
             if self.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 Err("no".into())
             } else {
-                Ok("x=1".into())
+                Ok(formula::Reading {
+                    latex: "x=1".into(),
+                    whole: true,
+                })
             }
         }
     }
@@ -2120,9 +2075,12 @@ mod tests {
             "label": null, "number": null, "text": "", "caption_rect": null
         }))
         .unwrap();
-        let first = doc.equation_latex(&blob, &file, &object).unwrap();
-        let second = doc.equation_latex(&blob, &file, &object).unwrap();
-        let lines = second.as_deref().map(|l| l.matches("x=1").count());
+        let first = doc.read_equation(&blob, &file, &object).unwrap();
+        let second = doc.read_equation(&blob, &file, &object).unwrap();
+        let lines = second
+            .as_ref()
+            .and_then(|k| k.latex.as_deref())
+            .map(|l| l.matches("x=1").count());
         assert_eq!(
             lines,
             Some(4),
