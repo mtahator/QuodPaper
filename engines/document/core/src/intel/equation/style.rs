@@ -1,0 +1,378 @@
+//! Letter styles: what the font names of the PDF say, and what our LaTeX says. A font that is not
+//! known says nothing, and then nothing is proven.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::signs::{Bag, count, plain};
+use super::tree::Node;
+
+/// The style of a letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Style {
+    /// Upright.
+    Upright,
+    /// Italic.
+    Italic,
+    /// Bold and upright.
+    Bold,
+    /// Bold and italic.
+    BoldItalic,
+    /// Calligraphic (`\mathcal`).
+    Calligraphic,
+    /// Bold calligraphic.
+    BoldCalligraphic,
+    /// Script (`\mathscr`, the rsfs fonts).
+    Script,
+    /// Blackboard bold.
+    Double,
+    /// Fraktur.
+    Fraktur,
+    /// Bold fraktur.
+    BoldFraktur,
+    /// Without serifs.
+    Sans,
+    /// Bold, without serifs.
+    BoldSans,
+    /// Typewriter.
+    Mono,
+    /// A letter that exists in one style only (ℓ, ℏ).
+    Own,
+    /// Not known: nothing can be proven with it.
+    Unknown,
+}
+
+use Style::{
+    Bold, BoldCalligraphic, BoldFraktur, BoldItalic, BoldSans, Calligraphic, Double, Fraktur,
+    Italic, Mono, Own, Sans, Script, Unknown, Upright,
+};
+
+impl Style {
+    fn is_bold(self) -> bool {
+        matches!(
+            self,
+            Bold | BoldItalic | BoldCalligraphic | BoldFraktur | BoldSans
+        )
+    }
+}
+
+/// Fonts by the beginning of their name; the first that fits counts.
+static NAMES: LazyLock<Vec<(Regex, Style)>> = LazyLock::new(|| {
+    [
+        (r"^(rsfs|mathrsfs)", Script),
+        (r"^(cmbsy)", BoldCalligraphic),
+        (
+            r"^(cmsy|txsys?[0-9]*$|pxsys?[0-9]*$|lmmathsymbols|newtxsy)",
+            Calligraphic,
+        ),
+        (r"^(msbm|txsyb|pxsyb|bbold|bbm|dsrom|dsserif)", Double),
+        (r"^(eusb)", BoldCalligraphic),
+        (r"^(eusm)", Calligraphic),
+        (r"^(pazomathblackboard)", Double),
+        (r"^(pazomath-bolditalic)", BoldItalic),
+        (r"^(pazomath-italic)", Italic),
+        (r"^(eufb)", BoldFraktur),
+        (r"^(eufm)", Fraktur),
+        (r"^(cmssbx|cmssdc)", BoldSans),
+        (r"^(cmss|helvetica|arial|nimbussan)", Sans),
+        (r"^(cmtt|courier|nimbusmon)", Mono),
+        (
+            r"^(cmmib|lmmathitalic.*bold|txbmi|rtxbmi|newtxbmi|libertinemathbmi)",
+            BoldItalic,
+        ),
+        (
+            r"^(cmmi|cmti|lmmathitalic|rtxmi|txmi$|newtxmi|libertinemathmi|pxmi)",
+            Italic,
+        ),
+        (r"^(cmbxti)", BoldItalic),
+        (r"^(cmbx|cmb[0-9]|rtxb$|txb$)", Bold),
+        (r"^(cmr|rtxr|txr$|pxr$|sfrm)", Upright),
+        (r"^(standardsyml-slant|standardsymbolsl-slant)", Italic),
+        (r"^(standardsyml|standardsymbolsl|symbol)", Upright),
+    ]
+    .into_iter()
+    .filter_map(|(r, s)| Some((Regex::new(r).ok()?, s)))
+    .collect()
+});
+
+fn re(r: &str) -> Regex {
+    Regex::new(r).unwrap_or_else(|_| unreachable!())
+}
+
+/// Letters of these fonts are tall signs.
+static BIG: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^(cmex|lmmathextension|n?txex|pxex|esint|tex-mathx|mathx|yhmath|euex)"));
+/// Text fonts that name their style themselves.
+static ROMAN: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"^(nimbusrom|times|texgyretermes|linlibertine|stix|lmroman|texgyrepagella|palatino|urwpalladio|newtxr|xits)",
+    )
+});
+static HEAVY: LazyLock<Regex> = LazyLock::new(|| re(r"bold|medi([^u]|u[^m]|u?$)|black|heavy"));
+static SLANTED: LazyLock<Regex> = LazyLock::new(|| re(r"ital|obli|slant"));
+
+/// The name without the mark of a subset (`ABCDEF+`) and without spaces, in small letters.
+fn bare(name: &str) -> String {
+    let b = name.as_bytes();
+    let cut = if b.len() > 7 && b[6] == b'+' && b[..6].iter().all(u8::is_ascii_uppercase) {
+        7
+    } else {
+        0
+    };
+    name[cut..].replace(' ', "").to_lowercase()
+}
+
+/// The style a font stands for; nothing when its name does not tell.
+#[must_use]
+pub fn of_font(name: &str) -> Option<Style> {
+    let n = bare(name);
+    if let Some((_, s)) = NAMES.iter().find(|(r, _)| r.is_match(&n)) {
+        return Some(*s);
+    }
+    ROMAN
+        .is_match(&n)
+        .then(|| match (HEAVY.is_match(&n), SLANTED.is_match(&n)) {
+            (false, false) => Upright,
+            (false, true) => Italic,
+            (true, false) => Bold,
+            (true, true) => BoldItalic,
+        })
+}
+
+/// A math letter of Unicode carries its style itself.
+fn of_char(c: char) -> Option<Style> {
+    Some(match c {
+        '\u{1d400}'..='\u{1d433}' | '\u{1d6a8}'..='\u{1d6e1}' | '\u{1d7ca}'..='\u{1d7d7}' => Bold,
+        '\u{1d434}'..='\u{1d467}' | '\u{1d6a4}'..='\u{1d6a5}' | '\u{1d6e2}'..='\u{1d71b}' => Italic,
+        '\u{1d468}'..='\u{1d49b}' | '\u{1d71c}'..='\u{1d755}' => BoldItalic,
+        '\u{1d49c}'..='\u{1d4cf}' | 'ℬ' | 'ℰ' | 'ℱ' | 'ℋ' | 'ℐ' | 'ℒ' | 'ℳ' | 'ℛ' | '℘' => {
+            Calligraphic
+        }
+        '\u{1d4d0}'..='\u{1d503}' => BoldCalligraphic,
+        '\u{1d504}'..='\u{1d537}' | 'ℭ' | 'ℌ' | 'ℑ' | 'ℜ' | 'ℨ' => Fraktur,
+        '\u{1d56c}'..='\u{1d59f}' => BoldFraktur,
+        '\u{1d538}'..='\u{1d56b}'
+        | '\u{1d7d8}'..='\u{1d7e1}'
+        | 'ℂ'
+        | 'ℍ'
+        | 'ℕ'
+        | 'ℙ'
+        | 'ℚ'
+        | 'ℝ'
+        | 'ℤ' => Double,
+        '\u{1d5a0}'..='\u{1d66f}' | '\u{1d756}'..='\u{1d7c9}' | '\u{1d7e2}'..='\u{1d7f5}' => Sans,
+        '\u{1d670}'..='\u{1d6a3}' | '\u{1d7f6}'..='\u{1d7ff}' => Mono,
+        _ => return None,
+    })
+}
+
+/// Letters of one style only.
+const ONLY: &str = "ℓℏℵℶℷℸð℘ıȷ";
+
+/// The style as far as it can differ for this letter.
+fn kind(c: char, s: Option<Style>, ours: bool) -> Style {
+    let Some(s) = s else {
+        return Unknown;
+    };
+    if matches!(s, Calligraphic | BoldCalligraphic | Script | Double)
+        && !(c.is_ascii_uppercase() || (s == Double && matches!(c, '1' | 'k')))
+    {
+        // The other signs of these fonts.
+        return if c.is_alphabetic() { Italic } else { Upright };
+    }
+    if c == '∂' {
+        return if s.is_bold() { Bold } else { Italic };
+    }
+    if matches!(c, 'α'..='ω' | 'ϵ' | 'ϕ' | 'ϑ' | 'ϱ' | 'ϖ') {
+        // A small Greek letter: slanted, or bold and slanted.
+        return match s {
+            Bold if ours => Bold,
+            Bold | BoldItalic => BoldItalic,
+            _ => Italic,
+        };
+    }
+    s
+}
+
+fn put(out: &mut Styles, c: char, s: Option<Style>, script: Style, ours: bool) {
+    if ONLY.contains(c) {
+        let k = match s {
+            None => Unknown,
+            Some(s) if s.is_bold() => Bold,
+            Some(_) => Own,
+        };
+        out.entry(c).or_default().push(k);
+        return;
+    }
+    for d in plain(&c.to_string()).chars() {
+        if d == '∇' {
+            out.entry(d).or_default().push(match s {
+                None => Unknown,
+                Some(s) if s.is_bold() => Bold,
+                Some(_) => Upright,
+            });
+        } else if d.is_alphanumeric() || d == '∂' {
+            let s = if s == Some(Calligraphic) {
+                Some(script)
+            } else {
+                s
+            };
+            out.entry(d).or_default().push(kind(d, s, ours));
+        }
+    }
+}
+
+/// For every letter the styles it stands in, in the order of the text.
+pub type Styles = BTreeMap<char, Vec<Style>>;
+
+/// The styles the letters are printed in: characters with their fonts.
+#[must_use]
+pub fn printed<'a>(chars: impl IntoIterator<Item = (char, &'a str)>) -> Styles {
+    let mut out = Styles::new();
+    for (c, f) in chars {
+        if !BIG.is_match(&bare(f)) {
+            put(
+                &mut out,
+                c,
+                of_char(c).or_else(|| of_font(f)),
+                Calligraphic,
+                false,
+            );
+        }
+    }
+    out
+}
+
+/// The styles in our LaTeX. `MathML` names both script alphabets alike, so the LaTeX tells which
+/// one it is.
+#[must_use]
+pub fn ours(m: &Node, latex: &str) -> Styles {
+    static CAL: LazyLock<Regex> = LazyLock::new(|| re(r"\\(mathcal|cal)([^a-zA-Z]|$)"));
+    let script = match (latex.contains("\\mathscr"), CAL.is_match(latex)) {
+        (true, true) => Unknown,
+        (true, false) => Script,
+        (false, _) => Calligraphic,
+    };
+    let mut out = Styles::new();
+    m.each(&mut |n| {
+        let x = n.text.trim();
+        if !n.holds_signs() || x.is_empty() {
+            return;
+        }
+        let v = match n.attr("mathvariant") {
+            Some("normal") => Upright,
+            Some("italic") => Italic,
+            Some("bold") => Bold,
+            Some("bold-italic") => BoldItalic,
+            Some("script") => Calligraphic,
+            Some("bold-script") => BoldCalligraphic,
+            Some("double-struck") => Double,
+            Some("fraktur") => Fraktur,
+            Some("bold-fraktur") => BoldFraktur,
+            Some("sans-serif" | "sans-serif-italic") => Sans,
+            Some("bold-sans-serif") => BoldSans,
+            Some("monospace") => Mono,
+            _ if n.tag == "mi" && x.chars().count() == 1 => Italic,
+            _ => Upright,
+        };
+        for c in n.text.chars() {
+            put(&mut out, c, of_char(c).or(Some(v)), script, true);
+        }
+    });
+    out
+}
+
+/// Letters whose styles are not the same, or not known; and whether one is not known.
+#[must_use]
+pub fn off(print: &Styles, ours: &Styles) -> (Vec<char>, bool) {
+    let mut unknown = false;
+    let none = Vec::new();
+    let letters: BTreeSet<char> = print.keys().chain(ours.keys()).copied().collect();
+    let off = letters
+        .into_iter()
+        .filter(|c| {
+            let a = print.get(c).unwrap_or(&none);
+            let b = ours.get(c).unwrap_or(&none);
+            let no = a.contains(&Unknown) || b.contains(&Unknown);
+            unknown |= no;
+            no || a != b
+        })
+        .collect();
+    (off, unknown)
+}
+
+/// Letters of which the PDF holds the other shape (ε and ϵ, θ and ϑ …).
+#[must_use]
+pub fn shapes_off(chars: &str, shown: &str) -> bool {
+    let f = |s: &str| -> Bag {
+        count(
+            s.chars()
+                .map(|c| match c {
+                    '∗' => '*',
+                    '∊' => 'ϵ',
+                    c => c,
+                })
+                .filter(|c| "εϵθϑρϱπϖσςκϰ*⋆".contains(*c)),
+        )
+    };
+    f(chars) != f(shown)
+}
+
+/// The same LaTeX with one letter in its other shape, for letters whose shape the PDF does not
+/// tell for sure.
+#[must_use]
+pub fn twins(latex: &str, chars: &[(char, &str)]) -> Vec<String> {
+    let sure = chars
+        .iter()
+        .filter(|c| matches!(c.0, 'ε' | 'ϵ'))
+        .all(|c| bare(c.1).starts_with("cm"));
+    let mut pairs = vec![("\\phi", "\\varphi")];
+    if !sure {
+        pairs.push(("\\epsilon", "\\varepsilon"));
+    }
+    let mut out = Vec::new();
+    for (a, b) in pairs {
+        for (at, _) in latex.match_indices('\\') {
+            for (this, other) in [(a, b), (b, a)] {
+                if let Some(rest) = latex[at..].strip_prefix(this)
+                    && !rest.starts_with(|c: char| c.is_ascii_alphabetic())
+                {
+                    out.push(format!("{}{other}{rest}", &latex[..at]));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_tells_its_style_or_nothing() {
+        for (name, style) in [
+            ("CMMI10", Some(Italic)),
+            ("ABCDEF+CMR7", Some(Upright)),
+            ("CMSY10", Some(Calligraphic)),
+            ("RSFS10", Some(Script)),
+            ("MSBM10", Some(Double)),
+            ("CMMIB10", Some(BoldItalic)),
+            ("NimbusRomNo9L-Medi", Some(Bold)),
+            ("NimbusRomNo9L-MediItal", Some(BoldItalic)),
+            ("TimesNewRomanPS-ItalicMT", Some(Italic)),
+            ("STIXTwoMedium", Some(Upright)),
+            ("Foo", None),
+        ] {
+            assert_eq!(of_font(name), style, "{name}");
+        }
+    }
+
+    #[test]
+    fn both_shapes_of_a_letter_are_tried() {
+        let t = twins(r"\phi+\varphi_{\phiX}", &[]);
+        assert_eq!(t, [r"\varphi+\varphi_{\phiX}", r"\phi+\phi_{\phiX}"]);
+    }
+}
