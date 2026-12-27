@@ -358,7 +358,32 @@ def gaps(x, y, most=7):  # where two readings part, with a few signs around
     )
 
 
-def solve(crop, first, chars, sizes=None, effort="low", most=12, use_text=True, witness=True, wide=1300):
+def solve(
+    crop,
+    first,
+    chars,
+    sizes=None,
+    effort="low",
+    most=12,
+    use_text=True,
+    witness=True,
+    wide=1300,
+    choose=False,
+    more=(),
+):
+    if choose:  # is a first reading good as it is? decided without the model
+        from gate import gate
+
+        t0 = time.time()
+        for reading in (first, *more):
+            if not reading.strip():
+                continue
+            g, why, f = gate(crop, reading, chars, sizes, use_text)
+            if g == "ocr":
+                log = [dict(did="kept", why=why)]
+                return dict(
+                    tex=f["tex"], end="kept", rounds=0, use={}, sec=round(time.time() - t0, 2), log=log
+                )
     use = Counter()
     T = Text(chars if use_text else "")
     LV = pdf_levels(chars, sizes) if use_text and sizes and len(sizes) == len(chars) else None
@@ -704,6 +729,7 @@ if __name__ == "__main__":
                 r[start],
                 r["chars"],
                 r.get("sizes"),
+                more=r.get("more", ()),
                 **kw,
             )
         except Exception:
@@ -725,7 +751,7 @@ if __name__ == "__main__":
         U.update({k: v for k, v in r["h"]["use"].items()})
     if R and "want" in R[0]:
         b = [(r["name"], r["h"]["end"]) for r in R if not right(r["new"], r["want"])]
-        sure = [r for r in R if r["h"]["end"] in ("agreed", "counted")]
+        sure = [r for r in R if r["h"]["end"] in ("agreed", "counted", "kept")]
         print(
             "right",
             len(R) - len(b),

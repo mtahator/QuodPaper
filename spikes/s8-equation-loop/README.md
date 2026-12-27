@@ -6,6 +6,7 @@
 
 ## Method
 
+0. With `choose` on, a rule without a language model looks at the LaTeX-OCR reading first. When it can prove the reading, the model is not asked. See "Easy or hard" in `RESULTS.md`.
 1. Free clean-up of the first LaTeX (empty fractions, odd nesting).
 2. KaTeX draws our LaTeX.
 3. The model sees the printed formula and our drawing. It answers `SAME` or a few small edits: the old piece and the new piece. Everything else stays as it was.
@@ -16,13 +17,14 @@
 8. A formula is written anew only when the first LaTeX cannot be drawn or is mostly wrong.
 9. It stops by itself: the readings agree, it goes in a circle, or it is stuck. 12 rounds is only a safety limit.
 
-The stop reasons `agreed` and `counted` mean "sure". All others mean "compare with the page".
+The stop reasons `kept`, `agreed` and `counted` mean "sure". All others mean "compare with the page".
 
 ## Files
 
 | File | Does |
 |---|---|
 | `harness.py` | The loop, the prompts and the command line |
+| `gate.py`, `parts.py` | The rule that keeps a first reading; the parts of a picture and their partners |
 | `web.py`, `draw.py` | Draw LaTeX with KaTeX in Edge; turn it into plain text for comparing |
 | `levels.py` | Index levels from the sizes of the characters in the PDF |
 | `picture.py` | Trim a picture; tell how alike two are |
@@ -40,7 +42,11 @@ Set `EP_BENCH_URL`, `EP_BENCH_MODEL` and `EP_BENCH_KEY` in the environment: an O
 ```
 python harness.py cases.json out.json all
 python harness.py cases.json out.json all "{\"use_text\":false}"   # picture only, as for a scan
+python harness.py cases.json out.json all "{\"choose\":true}"      # ask the model only when the rule is not satisfied
+python gate.py cases.json                                          # the rule alone, nothing is sent
 python show.py out.json
 ```
 
 The 15 committed equations are the harder part. On 2026-12-27 version 3 had 11 of 15 right with the characters of the PDF and 8 of 15 from the picture only (version 2: 10 and 10). The model does not answer the same way each time.
+
+An equation may have a list `more`: other readings of the same picture, for example at other sizes. With `choose` on, the rule looks at each of them.

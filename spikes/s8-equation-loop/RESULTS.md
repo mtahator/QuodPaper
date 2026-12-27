@@ -65,3 +65,46 @@ Two numbers are two runs of the same code. LaTeX-OCR alone had 16 of the 51 righ
 - A last look at the parts after the loop mended 3 equations and spoiled 3.
 - The same code can differ by 5 equations of 51 from run to run. Smaller gaps say nothing.
 - On this set the characters of the PDF helped: 43 against 32 and 37.
+
+## Easy or hard: is the model needed at all?
+
+Question: can a program without a language model tell that the LaTeX-OCR reading is already right? A wrong reading must not pass. Sending an easy equation to the model is no harm.
+
+**The rule** (`gate.py`, about a quarter of a second). It keeps a reading only when all of this holds:
+
+- The PDF has a text layer for the formula, and it is good enough to compare with. A scan always goes to the model.
+- Letters, digits, points, accents and all other signs are the same as in the PDF. Only tall signs (brackets, sums, integrals) may differ, because fonts store them in pieces.
+- The index levels agree with the character sizes.
+- Every part of the print has a partner in the KaTeX drawing, at the same height and of a like shape.
+
+The signs alone are not enough: `x^2` and `x_2` hold the same signs. A first rule without the heights let 68 of 104 such faults pass.
+
+| Test | Result |
+|---|---|
+| 571 right answers with one small fault put in, from equations not used to set the rule | **0** let through |
+| 127 new equations, 110 of them from 19 papers never used before | 33 kept, all with the right signs in the right places |
+
+In at least two of the 33 a letter lost its style (a script K became a plain K). The rule does not see letter styles; neither does the score.
+
+**The picture size matters more than expected.** LaTeX-OCR reads many short, simple equations better from a smaller picture. The app gives it 288 dpi.
+
+| Right without any model | 288 dpi, as in the app | 0.55 of that size |
+|---|---|---|
+| 60 ordinary equations | 17 | **31** |
+| 51 hard equations | 16 | 18 |
+| 151 older equations | 40 | 31 |
+
+No single size is best. So the picture is read at up to four sizes (0.55, 1, 0.7, 0.4), and the first reading that satisfies the rule is kept.
+
+| With the characters of the PDF | Always the model | The rule first |
+|---|---|---|
+| 60 ordinary equations: right | 50 | **54** |
+| … kept without the model | – | 25 |
+| … tokens for one equation | 3,400 | **1,900** |
+| 51 hard equations, two runs: right | 43 and 43 | 45 and 45 |
+| … kept without the model | – | 8 |
+| … tokens for one equation | 7,000 and 6,200 | 6,100 and 5,200 |
+
+The last table puts the kept readings in place of the answers of runs that were already made. The check of the other signs was added after two wrong readings of the ordinary set had passed (`∀` read as `∨`, `[` as `⌊`), so that table is a little kind to the rule; the 127 new equations came after it.
+
+Cost: one reading takes a few seconds on a laptop processor. Trying all sizes in vain took about 15 seconds in the test, with four programs running at once. The fourth size and the third gave little; two sizes may be enough.
