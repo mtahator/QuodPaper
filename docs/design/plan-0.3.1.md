@@ -1,0 +1,169 @@
+# Plan of 0.3.1: tables, and equations one can trust
+
+Date: 2026-12-27. Branch: `feature/0.3.1`, started from `feature/equations`.
+Status: **being built.** Nothing goes into `main` and nothing is released before the founder says so.
+
+The founder's decisions behind this plan:
+
+1. Everyday reading does not need a perfect formula: LaTeX-OCR stays the reader, free and on this computer.
+2. *Enhance* is a button. It stands above the equations in **Contents** and on each equation.
+3. When LaTeX is copied and is not proven, the app says so and offers *Enhance*. Without a suitable model it
+   says how the LaTeX was read and that it may hold a mistake.
+4. **Connections use proven formulas only.** With a suitable model the app enhances by itself while it builds.
+   Without one, a formula that is not proven has no part in the connections at all.
+5. A wrong formula shown as right is worse than no formula.
+
+## 1. What 0.3.1 holds
+
+| Part | State | Where |
+|---|---|---|
+| A. Tables: more are found, a question always gets an answer, remarks and intervals are read | built, not released | commits `42734a7` to `d00b731` |
+| B. Equations: letter style, two picture sizes, *Sure* / *Compare with the page*, check with a chosen model | built, not released | commits `7a01350` to `efd8178`, ADR-019 |
+| C. Test on five whole papers in the real app | running | phase 0 |
+| D. Is the model suitable? | new | phase 1 |
+| E. Connections and summaries with proven formulas only | new | phases 2 and 5 |
+| F. *Enhance* in Contents, on an equation and in the AI outline | new | phase 3 |
+| G. The message after copying LaTeX | new | phase 4 |
+
+## 2. Words
+
+- **Proven**: the rule of ADR-019 says *Sure*. The word of a model is never a proof.
+- **Enhance**: a picture model corrects a reading that is not proven, in small edits; the rule judges the result.
+- **Suitable model**: the model chosen under *Where models run → Checking equations* that passed the check of
+  phase 1. It may be on a service or on this computer.
+
+| | Proven at once | Not proven, suitable model | Not proven, no suitable model |
+|---|---|---|---|
+| Reading and copying | *Sure* | *Compare*; *Enhance* is offered | *Compare*; says why there is no *Enhance* |
+| Summary, explanation, notes | used | enhanced ones used if proven, else as "not proven" | said to be not proven, with its page |
+| Connections | used | enhanced by itself, then used **if proven** | left out |
+
+## 3. Phases
+
+Each phase ends with its tests green, a commit and a push. The numbers marked *start value* are guesses: they are
+settled with the results of phase 0 and then written here.
+
+### Phase 0. A sound base
+
+- Finish the test on five whole papers (`spikes/s8-equation-loop/RESULTS.md`), with every equation the app finds.
+- Bring its commits and `main` into this branch.
+- **Done when** the report gives, for each paper: how many equations are proven, how many of these are wrong, how
+  many need *Enhance*, and the tokens and time. **A wrong one among the proven stops the plan** until the rule
+  is mended and the saved sets are run again.
+
+### Phase 1. Is the model suitable?
+
+- A short check with 4 made-up equations (*start value*) that ship with the app, as pictures with a first reading
+  that holds a known mistake. They hold nothing of the person's papers.
+- **Suitable**: at least 3 of 4 are right, none that was right is spoiled, and the median is under 30 seconds for
+  an equation (*start values*).
+- It runs once, when a model is chosen for equations, after a line that says it takes a few requests; again only
+  when the model, the service or the version of the check changes, or on *Check again*.
+- The result has three values besides *suitable*: **no model**, **makes mistakes**, **too slow**. A network fault,
+  a refused key or no credit is **not** a verdict: nothing is kept and the app says what happened.
+- *Settings → Where models run* shows the result in one line. A model that failed can still be used by hand, with
+  a warning; it is never used by itself.
+- **Done when** the test server plays a good, a wrong, a slow and a broken model and each gets its own result.
+
+### Phase 2. Connections use proven formulas only
+
+This comes before the buttons, because today a wrong formula can join two papers without anyone seeing it:
+`engines/connections/facade/src/gather.rs` takes every LaTeX and does not look at `check`.
+
+**Step 2a, without a model**
+
+- `gather.rs` keeps a formula only when `check` is *Sure*.
+- Lines of plain PDF text that look like an equation (`EquationFrom::Text`) are left out too: their levels and
+  fractions are lost, so they are not proven. Equations the paper **names** in a sentence stay, because these are
+  words and not a reading.
+- `PROFILE_VERSION` goes up, so old maps do not keep unproven formulas. The map is made again in the background.
+- The map says in one line what it did: *Equations: 14 proven ones are used, 23 are left out.*
+- Before and after are compared on the same papers: links gained, links lost, and each lost link looked at.
+
+**Step 2b, with a suitable model**
+
+- The map is built first without waiting. Enhancing runs behind it, and links by formula are added when it ends.
+- **Asked once, before the first picture is sent.** One card says how many equations, about how many tokens, where
+  the pictures go, and the limit. *Not now* builds the map without them. After a yes it goes on by itself, also for
+  papers added later, until the limit; it can be switched off at any time.
+- The limit is the person's: at most 5 equations for a paper and 100,000 tokens for a build (*start values*).
+  Measured cost: about 5,300 to 8,700 tokens for an equation that is sent.
+- The main equations go first: numbered ones, then those the text refers to most often.
+- A paper that is kept offline is never sent. An equation a model has looked at is not sent again.
+- What is still not proven after *Enhance* is left out.
+- This changes ADR-019, point 7 ("never in the background"). A new **ADR-020** records it: only for connections,
+  only with a suitable model, only after that one yes, only up to the limit.
+- **Done when** tests show: no model gives no unproven formula in any profile; a model that answers wrong adds
+  none; the limit holds; *offline* papers send nothing; a stop in the middle leaves a whole map.
+
+### Phase 3. The Enhance button
+
+- **Contents → Equations.** Above the list: *18 of 30 proven* and **Enhance 12**. Each picture has a small mark,
+  *Sure* or *Compare*, and one that is not proven has its own **Enhance**.
+- What was never read is read first, on this computer and free. Only then the app says how many are left and about
+  how many tokens they take, and asks as today, once for a paper.
+- It runs in the background with *8 of 12* and **Stop**. What is done stays done. Closing the paper does not lose it.
+- A small line in **AI outline** leads to the same button. There is one button and one piece of code, not two.
+- Without a suitable model the button gives way to one line with the reason, and **Connect a model**.
+- **What the model changed is shown.** When the result is not proven, the card shows *Before* and *After* beside the
+  picture and the person picks. The first reading is always kept: the model spoiled 6 right readings of 111 in the
+  test.
+- **Done when** an end-to-end run covers: enhance one, enhance all, stop, start again, no model, offline paper; in a
+  narrow side panel too.
+
+### Phase 4. Copying LaTeX
+
+Copying is never held up. The LaTeX is copied at once, and a small message follows; no dialog opens.
+
+| State | Message | Button |
+|---|---|---|
+| Proven | *LaTeX copied* | none |
+| Not proven, suitable model | *LaTeX copied, but it is not proven.* | **Enhance** |
+| Not proven, no model | *LaTeX copied. LaTeX-OCR read it on this computer and it may hold a mistake: compare it with the page.* | **Connect a model** |
+| Not proven, model not suitable | the same, and *The chosen model is not reliable* (or *fast*) *enough for this.* | **Choose another** |
+| A model has looked, still not proven | *LaTeX copied. {model} checked it, but it is not proven: compare it with the page.* | none |
+
+- After **Enhance** the clipboard is **not** changed behind the person's back, since it may hold something else by
+  then. A message says *The better LaTeX is ready* with **Copy**.
+- The first picture of a paper still needs the yes of ADR-019, in the same place.
+- The same messages come from the menu on the page and from the equation's card: one function for both.
+- **Done when** each row has a test, and one shows that the clipboard stays as it was.
+
+### Phase 5. Summaries, explanations and notes
+
+- `engines/understanding` gives the model a formula as LaTeX only with its state. An unproven one is marked *not
+  proven, may be misread*, and the text of the PDF goes beside it.
+- An answer that rests on an unproven equation shows *Equation (7), p. 4: compare with the page* as a link. The
+  check of units says nothing about an unproven formula, instead of giving a verdict on a misreading.
+- An equation that was enhanced is used by itself. A summary never sends pictures on its own.
+- **Done when** a planted wrong reading does not come back as a plain statement in the explanation, the notes or the
+  AI outline.
+
+### Phase 6. Ready for the founder
+
+- `cargo xtask check`, every end-to-end suite, and CI on Windows, macOS and Linux.
+- The whole way by hand in the real app on a copy of the data, with a real model, on papers no test has used.
+- Version 0.3.1, `CHANGELOG.md`, `docs/releases/v0.3.1-alpha.md`, the README and `docs/guides/set-up-ai.md`.
+- **Stop.** The founder decides about `main`, and separately about the release.
+
+## 4. Order
+
+`0 → 1 → 2a → 2b → 3 → 4 → 5 → 6`. Step 2a needs no model and can start before phase 1. Phases 3 and 4 share the
+state of phase 1 and the text of one message function, so they are not built side by side.
+
+## 5. What can go wrong
+
+| Risk | What is done |
+|---|---|
+| Few formulas are proven, so few links come from formulas | That is the choice made: none rather than wrong. The map says how many were left out |
+| Tokens are spent without notice | One question before, a limit, the main equations first, each equation once |
+| A model passes the short check and is still weak | Its result is judged by the rule anyway; nothing unproven enters the connections |
+| The map takes longer | It is shown first; formulas come after it |
+| Messages after copying become a nuisance | They leave by themselves and never ask for an answer |
+| KaTeX is in the app now, for the check only | Recorded in ADR-019; the founder confirms it before `main` |
+
+## 6. Not in 0.3.1
+
+- Editing PDFs, new embedding models and changes to chat search.
+- Enhancing a whole library with one press.
+- *Sure* for scanned pages: the rule needs the characters of the PDF.
