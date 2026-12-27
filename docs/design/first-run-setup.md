@@ -81,7 +81,8 @@ person who never saw an API (founder request, 2026-12-26). The guide is in the a
 
 - A refusal is said in plain words with what to do, the service's own words small below it.
 - Going back or leaving before the end removes the unfinished server, so nothing is left over.
-- The setup gives the service every kind of work. In Settings the person sees and chooses it:
+- The setup gives the service every kind of work, equations too, and says that pictures of equations are sent. In Settings
+  the person sees and chooses it:
   *Everything* is chosen beforehand only where no other model is set up; else nothing is, so no work moves unasked.
 - *Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
 
