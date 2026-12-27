@@ -12,6 +12,8 @@ The founder's decisions behind this plan:
 4. **Connections use proven formulas only.** With a suitable model the app enhances by itself while it builds.
    Without one, a formula that is not proven has no part in the connections at all.
 5. A wrong formula shown as right is worse than no formula.
+6. A connected service does **everything** by default. *Custom* shows each kind of work with a line that explains
+   it, and there is one token limit for a paper.
 
 ## 1. What 0.3.1 holds
 
@@ -21,6 +23,7 @@ The founder's decisions behind this plan:
 | B. Equations: letter style, two picture sizes, *Sure* / *Compare with the page*, check with a chosen model | built, not released | commits `7a01350` to `efd8178`, ADR-019 |
 | C. Test on five whole papers in the real app | running | phase 0 |
 | D. Is the model suitable? | new | phase 1 |
+| D2. A connected service: *Everything* or *Custom*, and a limit for a paper | new | phase 1b |
 | E. Connections and summaries with proven formulas only | new | phases 2 and 5 |
 | F. *Enhance* in Contents, on an equation and in the AI outline | new | phase 3 |
 | G. The message after copying LaTeX | new | phase 4 |
@@ -65,6 +68,41 @@ settled with the results of phase 0 and then written here.
   a warning; it is never used by itself.
 - **Done when** the test server plays a good, a wrong, a slow and a broken model and each gets its own result.
 
+### Phase 1b. Connecting a service: everything, or custom
+
+Today *Connect a service* has *Use it for: Everything / Only some work*, but *Everything* leaves equations out, the
+kinds of work are not explained, and nothing counts tokens.
+
+**Everything (the default)**
+
+- One press on *Connect* and the service does all work, equations too. Because this sends pictures, the same step
+  says so in one line: *Pictures of equations are sent too.* This changes ADR-019, point 7 ("no default"); ADR-020
+  records it.
+- Services that are connected already keep the choices the person made. Equations are **not** switched on for them.
+- A paper that is kept offline is never sent, and *Air-gapped* wins over everything, as today.
+
+**Custom**
+
+- One row for each kind of work: its name, a switch, one plain line that says what it does, its model, and how much
+  it uses (*little*, *medium*, *much*). The three words come from measured runs, not from a guess.
+- The kinds are those of `ROUTED` in `ui/reader/src/shell/where-models.ts`, so a new kind cannot be forgotten: a test
+  fails when one has no name, line or measure.
+- What is switched off runs on this computer. When nothing there can do it, the row says that this work is off.
+- The same rows are used in *Settings → Where models run*: one component, not two.
+
+**A limit for each paper**
+
+- *Low*, *Normal* and *No limit*; in Custom also a number. *Normal* is the default: 100,000 tokens, *Low* 30,000
+  (*start values*, settled with the use measured in phase 0).
+- The app counts what each paper used, by the numbers the service returns. A service that returns none is estimated,
+  and the number says *about*. The paper shows *42k of 100k tokens used*.
+- At the limit, work that **runs by itself** stops (connections, Enhance behind them), and says so. Work the person
+  **asked for** is never cut in the middle: before the next request the app asks *This paper reached its limit. Go on?*
+- Models on this computer are not counted. Work over several papers is shared among the papers it read.
+- **Done when** tests show: a new service does every kind; an older one keeps its routes; the count is right with
+  and without numbers from the service; at the limit own work stops and a question asks; and the page is right in a
+  narrow window and in both themes.
+
 ### Phase 2. Connections use proven formulas only
 
 This comes before the buttons, because today a wrong formula can join two papers without anyone seeing it:
@@ -84,10 +122,11 @@ This comes before the buttons, because today a wrong formula can join two papers
 
 - The map is built first without waiting. Enhancing runs behind it, and links by formula are added when it ends.
 - **Asked once, before the first picture is sent.** One card says how many equations, about how many tokens, where
-  the pictures go, and the limit. *Not now* builds the map without them. After a yes it goes on by itself, also for
+  the pictures go, and the limit of each paper. *Not now* builds the map without them. After a yes it goes on by itself, also for
   papers added later, until the limit; it can be switched off at any time.
-- The limit is the person's: at most 5 equations for a paper and 100,000 tokens for a build (*start values*).
-  Measured cost: about 5,300 to 8,700 tokens for an equation that is sent.
+- The limit is that of the paper (phase 1b); there is no second one. At most 5 equations of a paper are enhanced by
+  themselves (*start value*), so that this work does not use up the limit. Measured cost: about 5,300 to 8,700
+  tokens for an equation that is sent.
 - The main equations go first: numbered ones, then those the text refers to most often.
 - A paper that is kept offline is never sent. An equation a model has looked at is not sent again.
 - What is still not proven after *Enhance* is left out.
@@ -148,7 +187,7 @@ Copying is never held up. The LaTeX is copied at once, and a small message follo
 
 ## 4. Order
 
-`0 → 1 → 2a → 2b → 3 → 4 → 5 → 6`. Step 2a needs no model and can start before phase 1. Phases 3 and 4 share the
+`0 → 1 → 1b → 2a → 2b → 3 → 4 → 5 → 6`. Step 2a needs no model and can start before phase 1. Phases 3 and 4 share the
 state of phase 1 and the text of one message function, so they are not built side by side.
 
 ## 5. What can go wrong
@@ -156,7 +195,7 @@ state of phase 1 and the text of one message function, so they are not built sid
 | Risk | What is done |
 |---|---|
 | Few formulas are proven, so few links come from formulas | That is the choice made: none rather than wrong. The map says how many were left out |
-| Tokens are spent without notice | One question before, a limit, the main equations first, each equation once |
+| Tokens are spent without notice | One question before, one limit for a paper, the main equations first, each equation once |
 | A model passes the short check and is still weak | Its result is judged by the rule anyway; nothing unproven enters the connections |
 | The map takes longer | It is shown first; formulas come after it |
 | Messages after copying become a nuisance | They leave by themselves and never ask for an answer |
