@@ -203,6 +203,17 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                     </Show>
                   )}
                 </Show>
+                <Show when={done() && s().text}>
+                  <For each={s().about?.compare ?? []}>
+                    {(e) => (
+                      <p class="explain-status explain-compare">
+                        <button type="button" class="link-button" onClick={() => props.goTo(e.page, e.y)}>
+                          {t("explain.compare", { name: e.label ? t("explain.equation_name", { label: e.label }) : t("intel.equation"), page: e.page })}
+                        </button>
+                      </p>
+                    )}
+                  </For>
+                </Show>
                 <Show when={done() && leftOut() > 0}>
                   <p class="explain-status muted">{leftOut() === 1 ? t("explain.left_out.one") : t("explain.left_out.many", { n: leftOut() })}</p>
                 </Show>

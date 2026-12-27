@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { canAnswer, canSee, choicesOf, EQUATIONS, KINDS, kindWith, lightOf, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "../src/shell/where-models.ts";
+import { canAnswer, canSee, connectedFor, custom, doneHere, EQUATIONS, equationState, everything, KINDS, kindWith, lightOf, limitOf, mainModel, modeOf, ROUTED, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, tokens, USES, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
@@ -162,9 +163,69 @@ test("equations go to a server only when the person picked one", () => {
   assert.equal(routeOf(EQUATIONS, "local", { equations: "s1/big" }, servers), "local");
   assert.deepEqual(withRoute(EQUATIONS, "local", "api", { equations: "s1/big" }, servers), {}, "and can be taken back");
   assert.equal(servedNow(EQUATIONS, { runs: "api", routes: {}, servers }), null);
-  const offered = [["s1/big", "big"]];
-  const names = { here: "here", nowhere: "not used" };
-  assert.deepEqual(choicesOf(EQUATIONS, "api", offered, names)[0], ["local", "not used"]);
-  assert.deepEqual(choicesOf("chat", "api", offered, names), offered);
-  assert.deepEqual(choicesOf("chat", "hybrid", offered, names)[0], ["local", "here"]);
+});
+
+const text = readFileSync(new URL("../../kit/src/i18n.ts", import.meta.url), "utf8");
+
+test("every kind of work has a name, a line and a measure", () => {
+  assert.deepEqual(Object.keys(USES).sort(), [...ROUTED].sort());
+  for (const k of ROUTED) {
+    assert.ok(text.includes(`"runs.kind.${k}": "`), `${k} has no name`);
+    assert.ok(text.includes(`"runs.line.${k}": "`), `${k} has no line`);
+    assert.ok(text.includes(`"runs.uses.${USES[k]}": "`), `${k} has no measure`);
+  }
+});
+
+const where = (all) => Object.fromEntries(ROUTED.map((k) => [k, routeOf(k, all.runs, all.routes, all.servers)]));
+
+test("a service connected for everything does every kind, equations too", () => {
+  const all = { ...nothing, servers, ...connectedFor({ ...nothing, servers }, "s1/small", null) };
+  assert.equal(modeOf(all), "everything");
+  assert.deepEqual([...new Set(Object.values(where(all)))], ["s1/small"]);
+});
+
+test("a service connected before keeps its choices and gets no equations", () => {
+  const old = { ...nothing, servers, runs: "api", routes: Object.fromEntries(KINDS.map((k) => [k, "s1/big"])) };
+  assert.equal(modeOf(old), "custom");
+  assert.equal(where(old).equations, "local");
+  // Switching one kind off leaves the others where they are.
+  const next = { ...old, ...custom(old, { notes: "local" }) };
+  assert.deepEqual(where(next), { ...where(old), notes: "local" });
+});
+
+test("a service connected for some work leaves the rest", () => {
+  const all = { ...here, servers, ...connectedFor({ ...here, servers }, "s1/big", ["chat", "equations"]) };
+  assert.equal(modeOf(all), "custom");
+  for (const k of ROUTED) assert.equal(where(all)[k], ["chat", "equations"].includes(k) ? "s1/big" : "local", k);
+});
+
+test("the way of running is read from the choices", () => {
+  assert.equal(modeOf(null), "local");
+  assert.equal(modeOf({ ...nothing, servers }), "local");
+  assert.equal(modeOf({ ...nothing, runs: "api" }), "local", "no service: everything is here");
+  // Custom stays Custom also when every kind goes to one model.
+  const all = { ...nothing, servers, ...everything("s1/big") };
+  assert.equal(modeOf({ ...all, ...custom(all) }), "custom");
+  assert.equal(mainModel({ ...nothing, servers }), "s1/big");
+  assert.equal(mainModel({ ...all, routes: { ...all.routes, chat: "s1/small" } }), "s1/big");
+  assert.equal(doneHere("chat", here), true);
+  assert.equal(doneHere("chat", nothing), false);
+  assert.equal(doneHere(EQUATIONS, here), false);
+});
+
+test("what is known of the model for equations", () => {
+  const check = (fit) => ({ ok: true, equations: { version: 1, fit, right: 3, of: 4, ms: 2000 } });
+  const all = (checks) => ({ ...nothing, servers: [{ ...servers[0], checks }], ...everything("s1/big") });
+  assert.equal(equationState(nothing, null, null).is, "none");
+  assert.equal(equationState(all({}), null, null).is, "unknown");
+  for (const fit of ["suitable", "mistakes", "slow"]) assert.equal(equationState(all({ big: check(fit) }), null, null).is, fit);
+  assert.equal(equationState(all({}), "s1/big", null).is, "trying");
+  assert.equal(equationState(all({}), "s1/small", null).is, "unknown", "another model is tried");
+  assert.equal(equationState(all({}), null, { at: "s1/big", why: "HTTP 401" }).is, "fault");
+  assert.equal(equationState(all({ big: check("suitable") }), null, { at: "s1/small", why: "x" }).is, "suitable");
+});
+
+test("limits and tokens are short", () => {
+  assert.deepEqual([30_000, 100_000, 0, 55_000].map(limitOf), ["low", "normal", "none", "own"]);
+  assert.deepEqual([0, 999, 42_300, 100_000, 999_600, 1_250_000, 2_000_000].map(tokens), ["0", "999", "42k", "100k", "1M", "1.3M", "2M"]);
 });

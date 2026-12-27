@@ -8,7 +8,7 @@ import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
-import { canAnswer, canSee, type Kind } from "../shell/where-models";
+import { canAnswer, canSee, EQUATIONS, type EquationState, equationState, type Kind, servedNow } from "../shell/where-models";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -108,8 +108,41 @@ export async function removeModelFolder(path: string): Promise<void> {
 }
 
 /** The order in which models are tried (empty: automatic), and whether one is kept ready. */
-export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean; runs?: LlmRuns; routes?: Record<string, string> }): Promise<void> {
+export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean; runs?: LlmRuns; routes?: Record<string, string>; paper_limit?: number; enhance?: boolean }): Promise<void> {
+  const before = equationsBy();
   setModels(await bus("inference.choose", i));
+  // A model newly chosen for equations is tried once; what came of an earlier trial is kept with it.
+  const now = equationsBy();
+  if (now && now !== before && equationsNow().is === "unknown") void tryEquationModel();
+}
+
+/** `<server id>/<model>` of the model chosen for equations. */
+const equationsBy = (): string | null => {
+  const by = servedNow(EQUATIONS, models());
+  return by ? `${by.server.id}/${by.model}` : null;
+};
+const [trying, setTrying] = createSignal<string | null>(null);
+const [fault, setFault] = createSignal<{ at: string; why: string } | null>(null);
+/** Whether the model chosen for equations is good enough for them (ADR-020). */
+export const equationsNow = (): EquationState => equationState(models(), trying(), fault());
+
+/** Try the chosen model on the app's own made-up equations. A fault of the service is no verdict. */
+export async function tryEquationModel(): Promise<void> {
+  const at = equationsBy();
+  if (!at || trying()) return;
+  setFault(null);
+  setTrying(at);
+  let why: string | null = null;
+  try {
+    await bus("document.try_equation_model", null);
+  } catch (e) {
+    why = failureOf(e).message;
+  }
+  await refreshLanguageModels();
+  setTrying(null);
+  if (why !== null) setFault({ at, why });
+  // Another model was chosen meanwhile.
+  if (equationsBy() !== at && equationsNow().is === "unknown") void tryEquationModel();
 }
 
 /** Add a server that runs models; its key goes to the key store (plan C3). */

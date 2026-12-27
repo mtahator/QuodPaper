@@ -5,7 +5,7 @@
 
 import { Annotation, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap } from "@codemirror/view";
-import { type BlobRef, type Evidence } from "@quodpaper/bindings";
+import type { BlobRef, Evidence, UnprovenEquation } from "@quodpaper/bindings";
 import { showToast, t } from "@quodpaper/kit";
 
 import { bus, cancelCall, onBusEvent } from "../host";
@@ -19,8 +19,13 @@ interface Ghost {
   at: number;
   text: string;
   evidence: Evidence[];
+  /** Equations it may rest on that are not proven. */
+  compare: UnprovenEquation[];
   done: boolean;
 }
+
+/** "Equation (7), p. 4: compare with the page", for each. */
+const compareSays = (all: UnprovenEquation[]): string => all.map((e) => t("explain.compare", { name: e.label ? t("explain.equation_name", { label: e.label }) : t("intel.equation"), page: e.page })).join(" · ");
 
 const set = StateEffect.define<Ghost | null>();
 const keeping = Annotation.define<boolean>();
@@ -29,11 +34,12 @@ class GhostWidget extends WidgetType {
   constructor(
     readonly text: string,
     readonly done: boolean,
+    readonly compare: string,
   ) {
     super();
   }
   override eq(o: GhostWidget): boolean {
-    return o.text === this.text && o.done === this.done;
+    return o.text === this.text && o.done === this.done && o.compare === this.compare;
   }
   toDOM(): HTMLElement {
     const s = document.createElement("span");
@@ -44,6 +50,12 @@ class GhostWidget extends WidgetType {
     mark.textContent = "✦";
     mark.setAttribute("aria-label", t("notes.suggested"));
     s.append(mark, this.text || t("notes.continuing"));
+    if (this.compare) {
+      const c = document.createElement("span");
+      c.className = "cm-ghost-keys";
+      c.textContent = this.compare;
+      s.append(c);
+    }
     if (this.done && this.text) {
       const k = document.createElement("span");
       k.className = "cm-ghost-keys";
@@ -67,7 +79,7 @@ const ghost = StateField.define<Ghost | null>({
     return g;
   },
   provide: (f) =>
-    EditorView.decorations.from(f, (g): DecorationSet => (g ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text, g.done), side: 1 }).range(g.at)]) : Decoration.none)),
+    EditorView.decorations.from(f, (g): DecorationSet => (g ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text, g.done, compareSays(g.compare)), side: 1 }).range(g.at)]) : Decoration.none)),
 });
 
 const views = new Map<string, EditorView>();
@@ -97,7 +109,7 @@ export function startContinue(view: EditorView, file: BlobRef | undefined): bool
   const doc = view.state.doc;
   const id = crypto.randomUUID();
   views.set(id, view);
-  view.dispatch({ effects: set.of({ id, at, text: "", evidence: [], done: false }) });
+  view.dispatch({ effects: set.of({ id, at, text: "", evidence: [], compare: [], done: false }) });
   const here = (): Ghost | null => {
     const g = view.state.field(ghost, false);
     return g?.id === id ? g : null;
@@ -116,7 +128,7 @@ export function startContinue(view: EditorView, file: BlobRef | undefined): bool
         showToast(t("notes.nothing_suggested"));
         return;
       }
-      view.dispatch({ effects: set.of({ ...g, text, evidence: c.evidence, done: true }) });
+      view.dispatch({ effects: set.of({ ...g, text, evidence: c.evidence, compare: c.compare ?? [], done: true }) });
     })
     .catch((e: unknown) => {
       if (!here()) return;
@@ -138,7 +150,9 @@ function keep(all: boolean) {
     const n = all ? g.text.length : nextWord(g.text);
     const first = g.evidence[0];
     const rest = g.text.slice(n);
-    const insert = g.text.slice(0, n) + (all && g.done && first ? ` ${chip(first.page, Math.round(first.y))}` : "");
+    // What rests on an unproven equation says so in the notes too, with the way to the page.
+    const look = g.compare.map((e) => ` (${t("notes.compare", { name: e.label ? t("explain.equation_name", { label: e.label }) : t("intel.equation") })} ${chip(e.page, Math.round(e.y))})`).join("");
+    const insert = g.text.slice(0, n) + (all && g.done ? (first ? ` ${chip(first.page, Math.round(first.y))}` : "") + look : "");
     const left: Ghost | null = rest.trim() ? { ...g, at: g.at + insert.length, text: rest, done: true } : null;
     view.dispatch({
       changes: { from: g.at, insert },

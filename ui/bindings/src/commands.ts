@@ -13,6 +13,8 @@ export interface Commands {
   "connections.discover_more": { input: T.DiscoverMore; output: T.Discovery };
   /** One connection with its evidence */
   "connections.edge": { input: T.EdgeQuery; output: T.Edge };
+  /** How far correcting equations by itself is, or what the person is to be asked first */
+  "connections.enhancing": { input: null; output: T.Enhancing };
   /** Check a connection against its quotes and explain it in one sentence */
   "connections.explain": { input: T.ExplainEdge; output: T.Edge };
   /** Papers and the typed edges between them, strongest first */
@@ -79,6 +81,8 @@ export interface Commands {
   "document.furniture": { input: T.FileOnly; output: T.Furniture };
   /** Page count and the size of every page */
   "document.info": { input: T.FileRequest; output: T.DocInfo };
+  /** What is known of the equations of a paper: read or not, proven or not; reads nothing */
+  "document.known_equations": { input: T.FileOnly; output: T.KnownEquations };
   /** Corrections of citation markers and mentions made with the language model */
   "document.link_overrides": { input: T.FileOnly; output: T.LinkOverride[] };
   /** Link areas of a page and where they go */
@@ -101,6 +105,8 @@ export interface Commands {
   "document.paper_markers": { input: T.FileOnly; output: T.PageCitations[] };
   /** The text of every page at once, with furniture and section headings */
   "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
+  /** Use the first reading of an equation, or the one a model corrected, when neither is proven */
+  "document.pick_equation": { input: T.PickEquation; output: T.Equation };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
@@ -127,6 +133,8 @@ export interface Commands {
   "document.text": { input: T.PageRequest; output: T.PageText };
   /** Small images of pages (cached) */
   "document.thumbnails": { input: T.ThumbnailsRequest; output: T.Rendered[] };
+  /** Try the picture model chosen for equations on a few made-up ones: is it right, and quick enough */
+  "document.try_equation_model": { input: null; output: T.EquationTrial };
   /** Search a folder for language models, from now on */
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Add a server that runs models; its key goes to the key store */
@@ -147,6 +155,10 @@ export interface Commands {
   "inference.load": { input: T.LlmLoad | null; output: T.LlmStatus };
   /** Language models and the runtime that runs them */
   "inference.models": { input: null; output: T.LlmModels };
+  /** The person's answer when a paper reached its limit of tokens */
+  "inference.paper_go_on": { input: T.PaperGoOn; output: null };
+  /** Tokens that services used for papers, and the limit of one paper */
+  "inference.paper_use": { input: T.PaperUseRequest; output: T.PaperUse[] };
   /** Stop searching a folder for language models */
   "inference.remove_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Forget a server and delete its key */

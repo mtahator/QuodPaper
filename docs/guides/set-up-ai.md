@@ -61,6 +61,10 @@ steps: the service, its key, its model.
 Then choose a model from the list and press **Connect**. QuodPaper asks one test question. When it
 says *Connected*, open a paper and ask something in **Chat**.
 
+The service does **everything** unless you choose *Custom*: there each kind of work has a switch, a line that says what
+it does and how much it uses. What you switch off runs on this computer. You can change this later in **Settings → AI
+model → Where models run**, and set there how many tokens a paper may use.
+
 ## Or: download a model
 
 Press **Download a model** on the same page. QuodPaper looks at your computer and suggests a model
@@ -81,6 +85,9 @@ that suits it. The download goes on while you read.
 - The key is kept in the system's key store, never in a file. Do not share it: whoever has it can
   spend your credit.
 - A question sends the passages it needs to the service you chose.
+- Pictures of equations are sent too, when the service does everything or *Equations* is switched on.
+- Each paper has a limit, 100,000 tokens at first. At the limit, work in the background stops and the app asks you
+  before it goes on.
 - Understanding papers in the background sends their text too, and uses credit. Switch it off in
   **Settings → Chat** if you do not want that.
 - A paper you mark **Keep offline** is never sent.

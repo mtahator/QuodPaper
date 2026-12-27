@@ -349,6 +349,82 @@
   background: var(--bg-hover);
 }
 
+/* Contents → Equations: the button for all, and a mark for each. */
+.enhance-bar,
+.enhance-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.enhance-bar {
+  padding: var(--space-1) 0 var(--space-2) 22px;
+  font-size: var(--text-sm);
+}
+
+.enhance-ask p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.enhance-count {
+  font-weight: 600;
+}
+
+.enhance-run,
+.enhance-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.equation-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding-inline-start: 22px;
+}
+
+/* Two readings of one equation, one under the other. */
+.pick-reading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pick-reading p {
+  margin: 0;
+}
+
+.reading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.reading[data-used="true"] {
+  border-color: var(--accent);
+}
+
+.reading-drawn {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.reading-drawn .katex-display {
+  margin: var(--space-1) 0;
+}
+
 /* LaTeX of an equation in its popover: selectable source, quiet. */
 .equation-check {
   display: flex;

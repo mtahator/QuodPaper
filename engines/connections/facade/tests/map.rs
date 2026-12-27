@@ -261,7 +261,7 @@ fn vector(text: &str) -> Vec<f32> {
 }
 
 fn profile_of(n: u128, size: u32) -> Profile {
-    let mut p = profile::profile(&made_up(n, size), &[], &KnownNames::default(), 0);
+    let mut p = profile::profile(&made_up(n, size), &KnownNames::default(), 0);
     p.vectors = p
         .paragraphs
         .iter()

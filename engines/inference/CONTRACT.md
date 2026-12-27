@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.16.0     Stability: experimental      Tier: T1
+Version: 0.17.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -16,7 +16,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.search_models` | `null` → `Models` (searches the folders again) | read |
 | `inference.add_folder` | `{ path }` → `Models` (the folder is searched at once, and from now on) | create |
 | `inference.remove_folder` | `{ path }` → `Models` (nothing on disk is touched) | create |
-| `inference.choose` | `{ order?, keep_ready?, use_gpu? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
+| `inference.choose` | `{ order?, keep_ready?, use_gpu?, runs?, routes?, paper_limit?, enhance? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
 | `inference.vision_read` | `VisionRead { pictures: [{ image: BlobRef, question, data? }], consent, background, stream? }` → `VisionAnswer { texts: [string], model, total_ms }` | create |
 | `inference.at_once` | `{ task, sensitivity }` → `AtOnce { most, context, model }` (how many requests of this kind are worth sending at the same time, how many tokens the model that answers them reads, and which one that is now: what was made with another model can be told from what was made with this one) | read |
 | `inference.status` | `null` → `Status` (with `place`: where the running model is — `all` on the graphics card, `part` of it, or `none`: the processor; `need` the memory it wanted) | read |
@@ -84,12 +84,15 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
 | `inference.check_server_model` | `{ id, model }` → `Server` (one short question, when the model is set up: `checks[model]`) | read · network |
 | `inference.set_server_models` | `{ id, models }` → `Server` (the models offered beside the local ones) | create |
+| `inference.paper_use` | `{ papers }` → `[PaperUse { paper, tokens, about, limit }]`: what services used for these papers | read |
+| `inference.paper_go_on` | `{ id?, yes }` → `null`: the person's answer to `inference.paper_limit`; without an id the window says that it is there and can ask | create |
 
 - `Server { id, kind, name, address, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
 - **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
 - **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
 - Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures go to a server for one kind of work only, `equations` (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
+- **Equations by itself** — `Models.equations?: { model, server, here, fit?, enhance? }` is the model that corrects equations now. `choose { enhance }` says whether it may do so by itself, behind the connections (ADR-020); the answer is for this model only, and another one is asked about again. When its check is kept, `inference.models_changed` is sent.
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
   - `local` (default): every task runs on the local model; no server is asked.
   - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded (nor in `hybrid` when every kind of work has a server; `local_only` text starts it when it is needed).
@@ -97,10 +100,21 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
   - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`, `tool.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`, `connections`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`), `equations` (below).
   - *Add a server* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`), switching *Local only* to *Hybrid*. A model name need not be listed by the server (OpenRouter and others list hundreds).
   - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
-  - **`equations`: pictures on a server.** Correcting a formula shows the model the picture of that formula (Document `document.correct_equation`). This work has no default: it goes nowhere until the person routes it to a server's model, also in `api`, and it is no reason to keep the local model loaded. No command sends a picture: the host joins the Document engine to `Inference::see` in code. The model is asked to think little (`reasoning_effort: low`, left out where refused) and with its own temperature. `route.decided` carries `pictures: n`.
+  - **`equations`: pictures on a server.** Correcting a formula shows the model the picture of that formula (Document `document.correct_equation`). This work has no default: it goes nowhere until a route names a server's model, also in `api` (the app writes that route when a new service is connected for everything, ADR-020), and it is no reason to keep the local model loaded. No command sends a picture: the host joins the Document engine to `Inference::see` in code. The model is asked to think little (`reasoning_effort: low`, left out where refused) and with its own temperature. `route.decided` carries `pictures: n`.
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
 
+### A limit for each paper (ADR-020)
+- `LlmRequest.papers` names the papers a request reads. The client fills it in from the same answer that says how far the text may go (`Reach`), so a caller cannot give one without the other. Every answer of a server that is not on this computer is counted for them, also one that is asked again, in equal parts: `prompt_tokens + completion_tokens` as the service says. When it says nothing, they are estimated (4 letters a token, 1,000 tokens a picture) and `about` is true.
+- The limit is `Choices.paper_limit` (`inference.choose { paper_limit }`): 100,000 unless chosen, 0 for none. The counts are kept in `llm-usage.json` beside the choices.
+- **At the limit** a request with `background` fails with `paper_limit`; it asks nobody. For any other request the engine publishes `inference.paper_limit` before it sends anything and waits for `inference.paper_go_on`. Calls about the same papers share one question. A yes lets the papers use as much again; it does not wake work in the background. A no, no answer in 10 minutes, or no window (command line, MCP) fails with `paper_limit`.
+- A call that has begun is never stopped by the limit: the answer is remembered for its correlation id. So one call can go beyond the limit, by what it uses itself.
+- Not counted for any paper: requests that name none, such as a question to the whole library.
+
+### Is a model good enough for equations? (ADR-020)
+- `checks[model].equations { version, fit: suitable | mistakes | slow, right, of, ms }` is what Document `try_equation_model` found. `Inference::equation_model_fits` says whether work may go to it by itself. The result of an older version of the check is not shown and counts as none.
+
 ## Events (hub)
+- `inference.paper_used` `PaperUse` — a service used tokens for a paper. `inference.paper_limit` `{ id, papers, limit }` — these papers reached their limit and work waits for a yes.
 - `inference.token` `{ id, text }` — the next piece of a streamed answer (`stream.id` of the request). The final `LlmResponse` is the exact text.
 - `model.loading` `{ model }`, `model.loaded` `{ model, backend, ms }`, `model.unloaded` `{ model }`.
 - `model.fallback` `{ wanted, used, reason: not_enough_memory | start_failed | too_slow }` — another model than the first choice is used.
@@ -139,6 +153,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.17.0 (2026-12-27): `LlmRequest.papers`, `paper_use`, `paper_go_on`, `paper_limit` and their events: tokens of services are counted for each paper and have a limit. `ModelCheck.equations`: whether a model is good enough for equations. `Inference::see` takes `Whose` (how far, whose, by itself or not).
 - 0.16.0 (2026-12-27): the kind of work `equations`: pictures of formulas for a server's model the person chose; it has no default. Guarantee 6 names this exception.
 - 0.15.0 (2026-12-25): `LlmRequest.quick`: a short answer wanted at once. A server model that thinks first is asked not to (`reasoning_effort: none`); a server that refuses the setting is asked without it. Measured with `gpt-5.6-luna`: a table explanation begins after 1–1.6 s in place of 3–7 s.
 - 0.14.0 (2026-12-25): event `inference.status_changed` with the new `Status`.

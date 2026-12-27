@@ -5,11 +5,12 @@
 import { Button, Icon, type MessageKey, RunDot, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
 
-import { addServer, checkServerModel, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
+import { addServer, checkServerModel, chooseModels, languageModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
 import { SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { setGuideOpen } from "./settings-page";
-import { KINDS, ROUTED } from "./where-models";
+import { PaperLimit, SendsPictures, WorkRows } from "./Work";
+import { EQUATIONS, LIMITS, ROUTED } from "./where-models";
 
 const STAGES = ["service", "key", "model"] as const;
 type Stage = (typeof STAGES)[number] | "done";
@@ -27,11 +28,10 @@ const [unfinished, setUnfinished] = createSignal<string | null>(null);
 export { unfinished };
 
 export function ConnectService(p: {
-  /** Ask which work the model does; without it, all of it. */
+  /** Offer *Custom* beside *Everything*; without it the model does all the work. */
   askWork?: boolean;
-  /** *Everything* is chosen beforehand; without it the person says which work goes there. */
-  allWork?: boolean;
-  apply: (server: string, model: string, kinds: string[]) => Promise<unknown>;
+  /** `kinds`: what the model does, or null for everything. */
+  apply: (server: string, model: string, kinds: string[] | null) => Promise<unknown>;
   connected?: Connected | null;
   onConnected?: (c: Connected) => void;
   /** Leave it: shown as *Cancel*, and as *Done* at the end. */
@@ -45,8 +45,8 @@ export function ConnectService(p: {
   const [list, setList] = createSignal<string[]>([]);
   const [search, setSearch] = createSignal("");
   const [model, setModel] = createSignal("");
-  const [all, setAll] = createSignal<boolean | null>(!p.askWork || p.allWork ? true : null);
-  const [kinds, setKinds] = createSignal<string[]>([]);
+  const [all, setAll] = createSignal(true);
+  const [kinds, setKinds] = createSignal<string[]>([...ROUTED]);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<Connected | null>(p.connected ?? null);
@@ -136,7 +136,7 @@ export function ConnectService(p: {
       const c = await checkServerModel(id, m);
       if (left) return;
       if (!c.ok) throw new Error(c.error || t("server.light.failed"));
-      await p.apply(id, m, all() ? [...KINDS] : kinds());
+      await p.apply(id, m, all() ? null : kinds());
       pending = null;
       setUnfinished(null);
       const now = { name: nameOf(service(), address().trim()), keyForNow };
@@ -280,25 +280,24 @@ export function ConnectService(p: {
               <fieldset class="connect-work">
                 <legend>{t("connect.work")}</legend>
                 <label>
-                  <input type="radio" name="connect-work" checked={all() === true} onChange={() => setAll(true)} /> {t("connect.work_all")}
+                  <input type="radio" name="connect-work" value="all" checked={all()} onChange={() => setAll(true)} /> {t("connect.work_all")}
                 </label>
                 <label>
-                  <input type="radio" name="connect-work" checked={all() === false} onChange={() => setAll(false)} /> {t("connect.work_some")}
+                  <input type="radio" name="connect-work" value="custom" checked={!all()} onChange={() => setAll(false)} /> {t("connect.work_some")}
                 </label>
-                <Show when={all() === false}>
-                  <p class="muted">{t("connect.work_note")}</p>
-                  <div class="server-model-kinds" role="group" aria-label={t("server.model_work")}>
-                    <For each={ROUTED}>
-                      {(k) => (
-                        <label class="chip-check">
-                          <input type="checkbox" checked={kinds().includes(k)} onChange={(e) => setKinds(e.currentTarget.checked ? [...kinds(), k] : kinds().filter((x) => x !== k))} />
-                          {t(`runs.kind.${k}` as MessageKey)}
-                        </label>
-                      )}
-                    </For>
-                  </div>
+                <Show when={!all()}>
+                  <WorkRows
+                    to={(k) => (kinds().includes(k) ? model() : null)}
+                    models={[]}
+                    off={() => t("runs.stays")}
+                    onSwitch={(k, on) => setKinds(on ? [...kinds(), k] : kinds().filter((x) => x !== k))}
+                  />
+                  <PaperLimit limit={languageModels()?.paper_limit ?? LIMITS.normal} own onChange={(n) => void attempt(() => chooseModels({ paper_limit: n }))} />
                 </Show>
               </fieldset>
+            </Show>
+            <Show when={all() || kinds().includes(EQUATIONS)}>
+              <SendsPictures />
             </Show>
             <Trouble error={error()} />
             <div class="connect-actions">

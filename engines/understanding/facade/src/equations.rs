@@ -3,11 +3,11 @@
 //! is kept only when it stands in the paper.
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{Equation, PageText};
+use ep_document_contract::{DocObject, Equation, EquationCheck, PageText};
 use ep_inference_client::Ask;
 use ep_types::BlobRef;
 use ep_understanding_contract::{
-    Basis, ExplainRegion, Symbol, UnitsCheck, UnitsResult, errors, events,
+    Basis, ExplainRegion, Symbol, UnitsCheck, UnitsResult, UnprovenEquation, errors, events,
 };
 use ep_understanding_core::symbols::{self, Definition};
 use ep_understanding_core::{formula, units};
@@ -24,6 +24,18 @@ const ASKED: usize = 12;
 const SHOWN: usize = 3000;
 /// Most pages of a list of symbols.
 const LISTS: usize = 3;
+
+/// How a reading that is not proven is named to the model.
+pub(crate) const UNPROVEN: &str = "not proven, may be misread";
+
+/// Where an equation is that the reader has to compare with the page.
+pub(crate) fn unproven(o: &DocObject) -> UnprovenEquation {
+    UnprovenEquation {
+        label: o.label.clone(),
+        page: o.rect.page,
+        y: o.rect.y0,
+    }
+}
 
 /// Pages read together, one text.
 pub(crate) struct Pages {
@@ -155,6 +167,7 @@ impl Understanding {
         };
         let input = json!({ "file": req.file, "object": { "page": target.rect.page, "id": o.id.as_str() } });
         let eq: Equation = self.link().call(cx, "document.equation", input).await?;
+        let proven = eq.check == EquationCheck::Sure && eq.latex.is_some();
         let pages = self.symbol_pages(cx, &req.file, target.rect.page).await;
         let defs = symbols::definitions(&pages.text);
         let near = pages.near(&target.rect);
@@ -170,8 +183,17 @@ impl Understanding {
                     .symbols
                     .push(row(s.latex.clone(), s.shown.clone(), d, &pages));
             }
-            known.units = Some(check(latex, &all, &known.symbols));
-            known.add(Basis::Formula, "The equation (LaTeX)", latex);
+            if proven {
+                known.units = Some(check(latex, &all, &known.symbols));
+                known.add(Basis::Formula, "The equation (LaTeX)", latex);
+            } else {
+                // No word about units: it would be a verdict on what may be a misreading.
+                let part = format!("The equation (LaTeX, {UNPROVEN}): {latex}");
+                known.data.push(part.clone());
+                known.misread = Some(part);
+                let printed = "The same equation as the text of the PDF has it";
+                known.add(Basis::Formula, printed, &squash(&eq.text));
+            }
             known.latex = Some(latex.clone());
         } else {
             known.symbols = symbols::in_text(&eq.text, &defs, near)
@@ -190,7 +212,21 @@ impl Understanding {
                 &squash(&eq.text),
             );
         }
-        self.publish_symbols(cx, id, &known.symbols);
+        if !proven {
+            known.compare.push(unproven(o));
+        }
+        if known.misread.is_some() {
+            // A symbol the paper does not explain may be one that was misread.
+            let told: Vec<Symbol> = known
+                .symbols
+                .iter()
+                .filter(|s| s.meaning.is_some())
+                .cloned()
+                .collect();
+            self.publish_symbols(cx, id, &told);
+        } else {
+            self.publish_symbols(cx, id, &known.symbols);
+        }
         let said: Vec<String> = known
             .symbols
             .iter()
@@ -287,7 +323,7 @@ impl Understanding {
             r.quote = Some(sentence);
             (r.page, r.y) = (Some(page), Some(y));
         }
-        if found {
+        if found && known.misread.is_none() {
             known.units = Some(check(&latex, &all, &known.symbols));
             self.publish_symbols(cx, id, &known.symbols);
         }

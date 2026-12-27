@@ -273,8 +273,11 @@ pub struct SensitivityRequest {
 }
 
 /// Output of `knowledge.sensitivity`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SensitivityAnswer {
     /// Their text must stay on this computer.
     pub local_only: bool,
+    /// The papers asked about, by id, also those given by a file; none for the whole library.
+    #[serde(default)]
+    pub papers: Vec<String>,
 }

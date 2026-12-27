@@ -55,6 +55,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "left_out": {
+            "default": 0,
+            "description": "Display formulas left out, because they are not proven.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "made_ms": {
             "description": "When it was made (Unix ms).",
             "format": "int64",
@@ -72,6 +79,13 @@
           },
           "paragraphs": {
             "description": "Paragraphs kept.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "proven": {
+            "default": 0,
+            "description": "Display formulas proven to be the printed ones: only these are used.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"

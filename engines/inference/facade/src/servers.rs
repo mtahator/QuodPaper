@@ -9,8 +9,8 @@ use std::sync::Arc;
 use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
-    AddServer, CheckServerModel, LlmRequest, Message, ModelCheck, Runs, Sensitivity, Server,
-    ServerModels, ServerRef, SetServerModels, errors,
+    AddServer, CheckServerModel, EQUATIONS_CHECK, LlmRequest, Message, ModelCheck, Runs,
+    Sensitivity, Server, ServerModels, ServerRef, SetServerModels, errors,
 };
 use ep_inference_core::{InferenceBackend, prepare};
 use ep_inference_remote::http::{Client, Sent};
@@ -54,6 +54,15 @@ pub fn kind_of(task: &str) -> &str {
         "outline" | "quick_read" | "matrix" | "methods" | "table" => "reading",
         k => k,
     }
+}
+
+/// The servers as Settings shows them: a check for equations of an older version counts as none.
+pub(crate) fn shown(servers: &[Server]) -> Vec<Server> {
+    let mut all = servers.to_vec();
+    for c in all.iter_mut().flat_map(|s| s.checks.values_mut()) {
+        c.equations = c.equations.take().filter(|e| e.version == EQUATIONS_CHECK);
+    }
+    all
 }
 
 fn key_name(id: &str) -> String {
@@ -151,6 +160,7 @@ impl Inference {
             error: found.err(),
             ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
             context,
+            equations: s.checks.get(&i.model).and_then(|c| c.equations.clone()),
         };
         self.change(|c| {
             if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id)

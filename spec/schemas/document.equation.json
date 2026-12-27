@@ -396,11 +396,24 @@
         "$ref": "#/$defs/DocObject",
         "description": "The equation object."
       },
+      "other": {
+        "default": null,
+        "description": "The model changed the reading and neither is proven: the reading that is not in `latex`\n(the first one when `corrected`). `document.pick_equation` changes them over.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "page": {
         "description": "1-based page.",
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
+      },
+      "picked": {
+        "default": false,
+        "description": "The person picked one of the two.",
+        "type": "boolean"
       },
       "text": {
         "description": "Text of the equation from the PDF (often partial for math).",

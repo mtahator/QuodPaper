@@ -4,7 +4,7 @@
 
 import type { BlobRef, DocObject, Equation, EquationCheck, Reference, RegionHit } from "@quodpaper/bindings";
 import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal } from "solid-js";
+import { For, type JSX, Show, createResource, createSignal, onCleanup } from "solid-js";
 
 import { aiMissing, canExplain, explain } from "../assistant/explain";
 import { bus, renderUrl } from "../host";
@@ -21,7 +21,10 @@ import { hoverLeave, hoverStay, modelReady, type Peek, peek, setPeek, setTableOp
 import { openSettings } from "../shell/settings-page";
 import { TableView } from "./TableView";
 import { CheckWithModel } from "./CheckWithModel";
+import { PickReading } from "./PickReading";
 import { TermPeek } from "./TermPeek";
+import { copyLatex } from "./copy-latex";
+import { cardClosed } from "./enhance";
 import { copyText, copying } from "../text/copy";
 
 const W = 420;
@@ -238,8 +241,6 @@ function SymbolPeek(props: { p: Extract<Peek, { kind: "symbol" }>; paper: string
   );
 }
 
-const copiedLatex = (e: { check?: EquationCheck } | null | undefined): string => t(e?.check === "sure" ? "intel.copied_latex" : "intel.copied_latex_compare");
-
 /** Whether the LaTeX is proven to be what is printed, or is to be compared with the picture. */
 function EquationMark(props: { check?: EquationCheck | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
   const sure = (): boolean => props.check === "sure";
@@ -278,6 +279,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
     () => (object()?.kind === "equation" ? object() : null),
     (o) => bus("document.equation", { file: props.p.file, object: { page: o.rect.page, id: o.id } }).catch(() => null),
   );
+  onCleanup(() => cardClosed(props.p.file));
   const title = (): string => {
     const o = object();
     return o ? nameOf(o) : kind().label();
@@ -337,7 +339,10 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                   size="sm"
                   label={eq()?.latex ? t("intel.copy_latex") : (eq()?.note ?? t("intel.copy_latex"))}
                   disabled={!eq()?.latex}
-                  onClick={() => copyText(eq()?.latex ?? "", copiedLatex(eq()))}
+                  onClick={() => {
+                    const [o, e] = [object(), eq()];
+                    if (o && e) copyLatex({ paper: props.paper, file: props.p.file, object: o, at: props.p.at }, e);
+                  }}
                 />
               </Show>
               <IconButton icon="copy" size="sm" label={t("intel.copy_text")} disabled={!h().text} onClick={() => copyText(h().text, t("intel.copied_text"))} />
@@ -385,9 +390,16 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                       {(l) => (
                         <>
                           <EquationMark check={eq()?.check} corrected={eq()?.corrected} by={eq()?.looked_by} />
-                          <pre class="latex" aria-label={t("intel.latex")}>
-                            {l()}
-                          </pre>
+                          <Show
+                            when={eq()?.other && eq()?.check !== "sure" ? eq() : null}
+                            fallback={
+                              <pre class="latex" aria-label={t("intel.latex")}>
+                                {l()}
+                              </pre>
+                            }
+                          >
+                            {(e) => <PickReading file={props.p.file} equation={e()} onDone={(e: Equation) => setEq(e)} />}
+                          </Show>
                         </>
                       )}
                     </Show>

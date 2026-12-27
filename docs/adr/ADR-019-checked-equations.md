@@ -22,7 +22,8 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
    - no window (command line, MCP), or a window that does not answer in time;
    - a reading that was cut off.
 6. **Readings and verdicts are kept apart.** LaTeX cached by older versions is never shown as checked. A verdict is kept only when the window answered every question.
-7. **A picture model may correct the rest** (step 3), under these limits:
+7. **A picture model may correct the rest** (step 3), under these limits (ADR-020 changes two of them: a newly connected
+   service does this work too, and connections may start it by themselves after one yes):
    - only an equation that is not *Sure*, only when the person asks for it, never in the background;
    - only with a model the person chose for this kind of work. There is no default, because this is the one place where the app sends a picture to a server;
    - the first time in each paper the app says what is sent and where. A paper that is kept offline is refused;

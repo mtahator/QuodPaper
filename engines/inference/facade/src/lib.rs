@@ -11,11 +11,12 @@ mod network;
 mod see;
 mod select;
 mod servers;
+mod usage;
 mod vision;
 
 pub use catalog::MEASURED_FILE;
 pub use network::{RequestPurpose, report_request};
-pub use see::Seen;
+pub use see::{Seen, Whose};
 pub use servers::{ServerBackends, kind_of};
 pub use vision::Pictures;
 
@@ -31,8 +32,8 @@ pub use ep_inference_contract as contract;
 use ep_inference_contract::{
     AddServer, AtOnce, AtOnceRequest, Backend, CheckServerModel, Choose, EmbedRequest, Fallback,
     Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind,
-    ModelState, Models, Place, RunState, Runtime, Sensitivity, ServerRef, SetServerModels, Status,
-    Usage, VisionRead, commands as cmd, errors, events,
+    ModelState, Models, PaperGoOn, PaperUseRequest, Place, RunState, Runtime, Sensitivity,
+    ServerRef, SetServerModels, Status, Usage, VisionRead, commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -55,6 +56,8 @@ pub struct Inference {
     base_dirs: Vec<PathBuf>,
     choices: RwLock<Choices>,
     choices_file: Option<PathBuf>,
+    /// What services used for each paper.
+    usage: usage::Ledger,
     catalog: RwLock<Option<Arc<Catalog>>>,
     headers: Mutex<catalog::Cache>,
     problems: Mutex<HashMap<String, String>>,
@@ -210,6 +213,11 @@ impl Inference {
         Arc::new(Self {
             base_dirs: model_dirs,
             choices: RwLock::new(Choices::read(choices_file.as_deref())),
+            usage: usage::Ledger::new(
+                choices_file
+                    .as_ref()
+                    .map(|f| f.with_file_name("llm-usage.json")),
+            ),
             choices_file,
             catalog: RwLock::new(None),
             headers: Mutex::default(),
@@ -260,6 +268,7 @@ impl Inference {
             base_dirs: vec![],
             choices: RwLock::default(),
             choices_file: None,
+            usage: usage::Ledger::default(),
             catalog: RwLock::new(None),
             headers: Mutex::default(),
             problems: Mutex::default(),
@@ -494,9 +503,11 @@ impl Inference {
                 build: build.and_then(|b| b.parent().map(|p| p.display().to_string())),
             },
             vision: self.vision_model(c),
-            servers: choices.servers.clone(),
+            servers: servers::shown(&choices.servers),
             runs: choices.runs,
             routes: choices.routes.clone(),
+            paper_limit: self.paper_limit(),
+            equations: self.equations_now(),
         }
     }
 
@@ -538,7 +549,15 @@ impl Inference {
             if let Some(r) = i.routes {
                 choices.routes = r;
             }
+            if let Some(most) = i.paper_limit {
+                choices.paper_limit = Some(most);
+            }
         })?;
+        if let Some(yes) = i.enhance
+            && let Some(to) = self.route(servers::EQUATIONS)
+        {
+            self.change(|c| c.enhance = Some((to, yes)))?;
+        }
         // The card turned on or off: a running model starts again where it now belongs.
         let moved = i.use_gpu.is_some_and(|g| {
             self.sidecar.read().as_ref().is_some_and(|s| {
@@ -1060,6 +1079,7 @@ impl Inference {
         loop {
             let to = self.goes_to(&req);
             let r = if self.apart(to.as_deref()) {
+                self.within_limit(cx, &req.papers, req.background).await?;
                 // A server elsewhere: nobody has to wait for anybody.
                 let place = if req.background {
                     let Some(p) = self.lane.enter(cx).await? else {
@@ -1196,6 +1216,9 @@ impl Inference {
                 .complete(&prepared, &on_token, &cancelled)
                 .await
                 .map_err(from_backend)?;
+            if !backend.is_local() {
+                self.count_use(cx, &req.papers, &prepared, &c);
+            }
             // How it ended: a cut or empty answer is told apart from a wrong one in the log.
             tracing::info!(
                 task = %req.task, %model, cut = c.cut, empty = c.text.trim().is_empty(),
@@ -1453,6 +1476,31 @@ impl Inference {
                 async move {
                     me.keep_ready(&cx).await;
                     Ok(me.status.lock().clone())
+                }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            spec(
+                cmd::PAPER_USE,
+                "Tokens that services used for papers, and the limit of one paper",
+            ),
+            move |_cx, i: PaperUseRequest| {
+                let me = me.clone();
+                async move { Ok(me.paper_use(&i.papers)) }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            make(
+                cmd::PAPER_GO_ON,
+                "The person's answer when a paper reached its limit of tokens",
+            ),
+            move |_cx, i: PaperGoOn| {
+                let me = me.clone();
+                async move {
+                    me.paper_go_on(&i);
+                    Ok(())
                 }
             },
         )?;

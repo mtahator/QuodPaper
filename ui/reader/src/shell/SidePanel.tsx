@@ -10,6 +10,7 @@ import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
 import { ConnectedPanel } from "../connections/ConnectedPanel";
 import { bus, onBusEvent, renderUrl } from "../host";
 import { AiOutlineView } from "../intel/AiOutline";
+import { EnhanceLine, EquationList } from "../intel/EquationList";
 import { ObjectPicture } from "../intel/ObjectPicture";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { ReferencesPanel } from "../references/ReferencesPanel";
@@ -95,6 +96,7 @@ function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null
         />
       </div>
       <Show when={ai()} fallback={<Outline paper={props.paper} onGoTo={props.onGoTo} />}>
+        <EnhanceLine paper={props.paper} onShow={() => setAi(false)} />
         <AiOutlineView paper={props.paper} onError={(e) => showToast(e instanceof BusError ? e.message : String(e))} />
       </Show>
     </>
@@ -133,7 +135,7 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
     );
   };
   // The paper's own bookmarks, else the outline found from its headings (P1.M4.OBJ.4), then
-  // jump lists of figures, tables and equations. Refreshed when preparation finishes.
+  // jump lists of figures and tables, and the equations. Refreshed when preparation finishes.
   const [contents, { refetch }] = createResource(() => props.paper.file, (file) => bus("document.contents", { file }).catch(() => null));
   const off = onBusEvent("document.prepared", (e) => {
     if ((e.data as { file?: { hash?: string } }).file?.hash === props.paper.file.hash) void refetch();
@@ -155,14 +157,11 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
               <For each={q.list}>
                 {(o) => (
                   <li>
-                    <button type="button" class="outline-title jump-item" classList={{ equation: o.kind === "equation" }} onClick={() => props.onGoTo(o.rect.page, Math.max(0, o.rect.y0 - 40))}>
-                      <ObjectPicture file={props.paper.file} rect={o.rect} label={o.label} equation={o.kind === "equation"} />
+                    <button type="button" class="outline-title jump-item" onClick={() => props.onGoTo(o.rect.page, Math.max(0, o.rect.y0 - 40))}>
+                      <ObjectPicture file={props.paper.file} rect={o.rect} label={o.label} />
                       <span class="jump-label">
                         <strong>{o.label}</strong>
-                        {/* Equations are shown as their picture, never as math-font text. */}
-                        <Show when={o.kind !== "equation"}>
-                          <span class="muted small">{(o.text ?? "").replace(o.label ?? "", "").replace(/^[\s:.]+/, "").slice(0, 90)}</span>
-                        </Show>
+                        <span class="muted small">{(o.text ?? "").replace(o.label ?? "", "").replace(/^[\s:.]+/, "").slice(0, 90)}</span>
                       </span>
                     </button>
                   </li>
@@ -189,7 +188,7 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
           <div class="jumps">
             <Jump title={t("intel.figures")} list={c().figures} />
             <Jump title={t("intel.tables")} list={c().tables} />
-            <Jump title={t("intel.equations")} list={c().equations} />
+            <EquationList paper={props.paper} list={c().equations} onGoTo={props.onGoTo} />
           </div>
         )}
       </Show>

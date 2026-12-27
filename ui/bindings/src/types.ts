@@ -88,6 +88,8 @@ export interface AiOutline {
 export interface AirGap {
   /** At least one of them is kept offline. */
   air_gapped: boolean;
+  /** The papers asked about, by id, also those given by a file. */
+  papers?: string[];
 }
 
 /** Input of `workspace.air_gap`. */
@@ -740,6 +742,8 @@ export type ContextUnit = "words" | "sentence" | "none";
 
 /** Output of `understanding.continue_notes`: a suggestion; nothing is written. */
 export interface Continuation {
+  /** Equations it may rest on whose reading is not proven. */
+  compare?: UnprovenEquation[];
   /** Passages of the paper it was given; the first is the one a location chip points at. */
   evidence: Evidence[];
   /** Model that wrote it. */
@@ -764,6 +768,11 @@ export type ContinueNotes = {
 
 /** Input of `document.correct_equation`. */
 export interface CorrectEquation {
+  /**
+   * The app does this by itself, behind the connections: only a model that passed the check and
+   * that the person allowed it for, and only up to the limit of the paper.
+   */
+  by_itself?: boolean;
   /** The person agreed that the picture and the LaTeX go to the model chosen for equations. */
   consent?: boolean;
   /** The file. */
@@ -1203,6 +1212,42 @@ export interface Embedder {
   model: string;
 }
 
+/** Where correcting equations by itself stands. */
+export type EnhanceState = "none" | "off" | "ask" | "working" | "rests";
+
+/**
+ * Output of `connections.enhancing`: a model corrects equations that are not proven, so that the
+ * connections can use them (ADR-020).
+ */
+export type Enhancing = {
+  /** Papers with open equations that are at their limit. */
+  at_limit: number;
+  /** Equations looked at in this round. */
+  done: number;
+  /** Equations it would send, or sends: those not proven, at most three of a paper. */
+  equations: number;
+  /** It runs on this computer: nothing is sent, and nothing is counted. */
+  here: boolean;
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  limit: number;
+  /** The model. */
+  model: string;
+  /** Papers they are from. */
+  papers: number;
+  /** Those that are proven now. */
+  proven: number;
+  /** The service it runs on. */
+  service: string;
+  /** Where it stands. */
+  state: EnhanceState;
+  /** Why it stopped before the end. */
+  stopped?: string | null;
+  /** It is tried on a few made-up equations first. */
+  to_be_tried: boolean;
+  /** About how many tokens that takes. */
+  tokens: number;
+};
+
 /** One formatted entry. */
 export interface Entry {
   /** The same with `<i>` and `<b>`, everything else escaped. */
@@ -1245,14 +1290,24 @@ export type Equation = {
   note?: string | null;
   /** The equation object. */
   object: DocObject;
+  /**
+   * The model changed the reading and neither is proven: the reading that is not in `latex`
+   * (the first one when `corrected`). `document.pick_equation` changes them over.
+   */
+  other?: string | null;
   /** 1-based page. */
   page: number;
+  /** The person picked one of the two. */
+  picked?: boolean;
   /** Text of the equation from the PDF (often partial for math). */
   text: string;
 };
 
 /** How far the LaTeX of an equation can be trusted. */
 export type EquationCheck = "sure" | "compare";
+
+/** Whether a picture model is fit for correcting equations. */
+export type EquationFit = "suitable" | "mistakes" | "slow";
 
 /** Input of `document.equation`: an equation object, or a printed number. */
 export type EquationRequest = {
@@ -1263,6 +1318,20 @@ export type EquationRequest = {
   /** The object, as returned by `document.objects`. */
   object?: unknown & (ObjectRef | null);
 };
+
+/** Output of `document.try_equation_model`: what the model did with a few made-up equations. */
+export interface EquationTrial {
+  /** The verdict. */
+  fit: EquationFit;
+  /** The model. */
+  model: string;
+  /** Time for one equation (the median). */
+  ms: number;
+  /** Equations it was asked about. */
+  of: number;
+  /** Equations that were right at the end. */
+  right: number;
+}
 
 /** A passage of the paper the check used. */
 export interface Evidence {
@@ -1881,6 +1950,32 @@ export interface KeptOutlineRequest {
 /** What kind of work an item is. */
 export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "report" | "web";
 
+/** What is known of one equation. Nothing is read or drawn to tell it. */
+export type KnownEquation = {
+  /** Whether the LaTeX was proven to be the printed formula. */
+  check?: EquationCheck;
+  /** Its LaTeX, if the reading came to its end. */
+  latex?: string | null;
+  /** The picture model that looked at it: it is not asked again. */
+  looked_by?: string | null;
+  /** How often the text of the paper refers to it. */
+  mentions?: number;
+  /** The object, as `document.objects` names it. */
+  object: string;
+  /** 1-based page. */
+  page: number;
+  /** It was read and checked. If not, the rest says nothing yet. */
+  read: boolean;
+  /** A model changed the reading, neither is proven, and the person has not picked one. */
+  to_pick?: boolean;
+};
+
+/** Output of `document.known_equations`: the equations `document.contents` lists, in its order. */
+export interface KnownEquations {
+  /** One for each. */
+  equations: KnownEquation[];
+}
+
 /** Input of `publishing.export_library`. */
 export type LibraryExport = {
   /** The folder to write into (made when missing). */
@@ -1909,12 +2004,16 @@ export interface LibraryMap {
   edges: Edge[];
   /** The fields (clouds). */
   fields: MapField[];
+  /** Display formulas left out, because they are not proven. */
+  left_out?: number;
   /** Shared methods and equations. */
   marks: MapMark[];
   /** Papers asked for that are in the library and not profiled yet. */
   not_profiled: PaperId[];
   /** The papers, profiled ones only. */
   papers: MapPaper[];
+  /** Display formulas of the papers that are proven, and used. */
+  proven?: number;
 }
 
 /** Caps on the size of a result. Counts always include every occurrence. */
@@ -2122,16 +2221,54 @@ export interface LlmCheckServerModel {
 
 /** Input of `inference.choose`. */
 export type LlmChoose = {
+  /**
+   * Whether the service chosen for equations may correct them by itself, behind the connections
+   * (ADR-020). Said of that service only: another one is asked about again.
+   */
+  enhance?: boolean | null;
   /** Load a model when the app starts and keep it. */
   keep_ready?: boolean | null;
   /** Model ids, first choice first; empty: automatic again; missing: as it is. */
   order?: string[] | null;
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  paper_limit?: number | null;
   /** For each kind of work, `local` or `<server id>/<model>` (replaces all routes). */
   routes?: Record<string, string> | null;
   /** Where models run. */
   runs?: LlmRuns | null;
   /** Use the graphics card (off: the processor only). */
   use_gpu?: boolean | null;
+};
+
+/** What a model did with the made-up equations of the check. */
+export interface LlmEquationsCheck {
+  /** The verdict. */
+  fit: LlmEquationsFit;
+  /** Time for one equation (the median). */
+  ms: number;
+  /** Equations it was asked about. */
+  of: number;
+  /** Equations that were right at the end. */
+  right: number;
+  /** Version of the check ([`EQUATIONS_CHECK`]). */
+  version: number;
+}
+
+/** Whether a model is fit for correcting equations. */
+export type LlmEquationsFit = "suitable" | "mistakes" | "slow";
+
+/** The model that corrects equations now. */
+export type LlmEquationsModel = {
+  /** Whether it may work by itself, behind the connections; none when the person was not asked. */
+  enhance?: boolean | null;
+  /** Whether it is fit for this work; none when this version of the check was not made. */
+  fit?: LlmEquationsFit | null;
+  /** It runs on this computer. */
+  here: boolean;
+  /** The model. */
+  model: string;
+  /** The name of its server. */
+  server: string;
 };
 
 /** Why another model than the first choice is used. */
@@ -2227,6 +2364,8 @@ export type LlmModel = {
 export type LlmModelCheck = {
   /** How many tokens it reads, when its server says so. */
   context?: number | null;
+  /** Whether it is fit for correcting equations; none when that was not checked. */
+  equations?: LlmEquationsCheck | null;
   /** Why it did not answer. */
   error?: string | null;
   /** Settings it does not take (`temperature`, …): they are not sent to it. */
@@ -2245,6 +2384,8 @@ export type LlmModelState = "ready" | "loaded";
 
 /** Models and runtime. */
 export type LlmModels = {
+  /** The model that corrects equations, when one was chosen and may be used. */
+  equations?: LlmEquationsModel | null;
   /** The folders searched. */
   folders: LlmFolder[];
   /** A model is loaded when the app starts and stays loaded. */
@@ -2257,6 +2398,8 @@ export type LlmModels = {
   order: string[];
   /** The user chose that order (otherwise it is automatic). */
   own_order: boolean;
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  paper_limit?: number;
   /** For each kind of work, `local` or `<server id>/<model>`. */
   routes?: Record<string, string>;
   /** Where models run. */
@@ -2294,6 +2437,8 @@ export type LlmRequest = {
   limits?: LlmLimits;
   /** The conversation: instructions and question. */
   messages: LlmMessage[];
+  /** The papers (ids) whose text it holds: what a service uses for it is counted for them. */
+  papers?: string[];
   /** Start of the answer; the model continues it, and the answer includes it. */
   prefill?: string | null;
   /** A short answer that is wanted at once: a model that thinks first is asked not to. */
@@ -3132,6 +3277,8 @@ export interface NotesVersion {
 export type ObjectExplanation = {
   /** What the explanation was made from. */
   based_on: Basis[];
+  /** Equations it rests on whose reading is not proven: the reader compares them with the page. */
+  compare?: UnprovenEquation[];
   /** Places of the paper that were used. */
   evidence: Evidence[];
   /** What it is. */
@@ -3475,6 +3622,17 @@ export interface PaperFile {
   paper: PaperId;
 }
 
+/**
+ * Input of `inference.paper_go_on`: the answer to an event `inference.paper_limit`. Without an id
+ * the window only says that it is there and can ask.
+ */
+export type PaperGoOn = {
+  /** The id in the event. */
+  id?: string | null;
+  /** Go on: the papers may use as much again before the next question. */
+  yes?: boolean;
+};
+
 /** A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading. */
 export interface PaperHeading {
   /** 1 for top level. */
@@ -3560,6 +3718,8 @@ export type PaperProfileInfo = {
   embedder?: string | null;
   /** Equations that signed. */
   equations: number;
+  /** Display formulas left out, because they are not proven. */
+  left_out?: number;
   /** When it was made (Unix ms). */
   made_ms: number;
   /** Method mentions. */
@@ -3568,6 +3728,8 @@ export type PaperProfileInfo = {
   paper: PaperId;
   /** Paragraphs kept. */
   paragraphs: number;
+  /** Display formulas proven to be the printed ones: only these are used. */
+  proven?: number;
   /** Paragraphs the embedding model refused even cut short: they have no vector (design §20.5). */
   unembedded?: number;
   /** Paragraph vectors (0 without an embedding model). */
@@ -3650,6 +3812,24 @@ export interface PaperTextRequest {
    * come back empty.
    */
   text_only?: boolean;
+}
+
+/** What services used for one paper. */
+export interface PaperUse {
+  /** A service did not say how many it used, so a part of them is estimated. */
+  about?: boolean;
+  /** Most tokens a service may use for it; 0: no limit. */
+  limit: number;
+  /** The paper (id). */
+  paper: string;
+  /** Tokens read and written. Models on this computer are not counted. */
+  tokens: number;
+}
+
+/** Input of `inference.paper_use`. */
+export interface PaperUseRequest {
+  /** Papers (ids). */
+  papers: string[];
 }
 
 /** Input of `document.annotations_of_papers`. */
@@ -3775,6 +3955,16 @@ export interface Permission {
   destination: Destination;
   /** Permission level. */
   operation: Operation;
+}
+
+/** Input of `document.pick_equation`. */
+export interface PickEquation {
+  /** The file. */
+  file: BlobRef;
+  /** The first reading; else the one the model corrected. */
+  first: boolean;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
 }
 
 /** A place where it may be. */
@@ -4387,6 +4577,8 @@ export type SectionRole = "introduction" | "background" | "method" | "data" | "r
 export interface SensitivityAnswer {
   /** Their text must stay on this computer. */
   local_only: boolean;
+  /** The papers asked about, by id, also those given by a file; none for the whole library. */
+  papers?: string[];
 }
 
 /** Input of `knowledge.sensitivity`. */
@@ -4924,6 +5116,16 @@ export interface UnitsCheck {
 
 /** Whether the units of a formula agree. */
 export type UnitsResult = "consistent" | "inconsistent" | "unknown";
+
+/** An equation whose reading is not proven to be the printed one (ADR-019). */
+export type UnprovenEquation = {
+  /** Its printed label: "(7)". */
+  label?: string | null;
+  /** 1-based page. */
+  page: number;
+  /** Its top on the page, in points. */
+  y: number;
+};
 
 /** One place a term stands. */
 export interface Use {

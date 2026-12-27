@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.13.0";
+pub const VERSION: &str = "0.14.0";
 
 /// Command names.
 pub mod commands {
@@ -363,6 +363,18 @@ pub struct FigureSeen {
     pub at_ms: u64,
 }
 
+/// An equation whose reading is not proven to be the printed one (ADR-019).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UnprovenEquation {
+    /// Its printed label: "(7)".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// 1-based page.
+    pub page: u32,
+    /// Its top on the page, in points.
+    pub y: f32,
+}
+
 /// Output of `understanding.explain_region`, `explain_equation` and `explain_figure`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ObjectExplanation {
@@ -391,6 +403,9 @@ pub struct ObjectExplanation {
     /// Equations: the LaTeX, when the formula model read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latex: Option<String>,
+    /// Equations it rests on whose reading is not proven: the reader compares them with the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compare: Vec<UnprovenEquation>,
     /// Figures: what was seen in the picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<FigureSeen>,
@@ -749,6 +764,9 @@ pub struct Continuation {
     pub text: String,
     /// Passages of the paper it was given; the first is the one a location chip points at.
     pub evidence: Vec<Evidence>,
+    /// Equations it may rest on whose reading is not proven.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compare: Vec<UnprovenEquation>,
     /// Model that wrote it.
     pub model: String,
     /// Time taken.

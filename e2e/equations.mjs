@@ -94,8 +94,8 @@ await suite("equations", async (t) => {
     }
     const before = await card(target);
     await s.shot("equations-compare.png");
-    check("another_says_compare_and_offers_the_model", before?.sure === false && before.image && before.check === "Check with stand-in", { card: before });
-    await s.click(button("Check with stand-in"));
+    check("another_says_compare_and_offers_the_model", before?.sure === false && before.image && before.check === "Enhance with stand-in", { card: before });
+    await s.click(button("Enhance with stand-in"));
     const consent = await s.until(`document.querySelector(".equation-check p")?.textContent ?? null`, 3000);
     await s.shot("equations-consent.png");
     check("it_asks_before_a_picture_is_shown_to_a_model", !!consent && consent.includes("picture of this equation") && shown().length === 0, { consent });

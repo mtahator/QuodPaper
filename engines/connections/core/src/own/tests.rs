@@ -42,7 +42,7 @@ fn profiled() -> Profile {
         references: vec![],
         meanings: vec![],
     };
-    profile::profile(&t, &[], &KnownNames::default(), 0)
+    profile::profile(&t, &KnownNames::default(), 0)
 }
 
 fn said(name: &str, quote: &str) -> Said {

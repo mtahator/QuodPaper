@@ -87,6 +87,9 @@ No wrong one is among the proven, so the rule stays as it is. Two results change
   a warning; it is never used by itself.
 - **Done when** the test server plays a good, a wrong, a slow and a broken model and each gets its own result.
 
+**Done on 2026-12-27.** The start values stay. A good model takes 8 requests (two for each equation), a wrong one ends
+as *makes mistakes* with 1 of 4, and a refused key keeps the last result (`e2e/service.mjs`).
+
 ### Phase 1b. Connecting a service: everything, or custom
 
 Today *Connect a service* has *Use it for: Everything / Only some work*, but *Everything* leaves equations out, the
@@ -118,6 +121,22 @@ kinds of work are not explained, and nothing counts tokens.
 - At the limit, work that **runs by itself** stops (connections, Enhance behind them), and says so. Work the person
   **asked for** is never cut in the middle: before the next request the app asks *This paper reached its limit. Go on?*
 - Models on this computer are not counted. Work over several papers is shared among the papers it read.
+
+What one paper takes, measured with a stand-in on three papers of the test set (letters sent, divided by 4; answers
+come on top):
+
+| Work | Requests | Tokens | Word |
+|---|---|---|---|
+| Understanding a paper | 12 to 27 | 12,300 to 29,200 | much |
+| Reading: AI outline, Quick read, one matrix column, methods | 12 | 18,100 to 21,000 | much |
+| Checking one equation (phase 0, real model) | 3 or more | 11,200 | much |
+| One chat question | 1 | 1,700, and more in a long chat | medium |
+| Citation links, folders for three papers | 0 to 1 | up to 540 | little |
+| Explaining a sentence, continuing a note | 1 | 180 to 350 | little |
+
+So the limits stay: *Normal* holds all reading of a paper (30,000 to 50,000), 3 equations and a chat; *Low* holds the
+understanding of a paper alone.
+
 - **Done when** tests show: a new service does every kind; an older one keeps its routes; the count is right with
   and without numbers from the service; at the limit own work stops and a question asks; and the page is right in a
   narrow window and in both themes.
@@ -196,6 +215,14 @@ Copying is never held up. The LaTeX is copied at once, and a small message follo
 - An equation that was enhanced is used by itself. A summary never sends pictures on its own.
 - **Done when** a planted wrong reading does not come back as a plain statement in the explanation, the notes or the
   AI outline.
+
+What the code showed: the AI outline, summaries and the chat read the **text** of a paper and never its LaTeX, so no
+misreading can reach them and nothing had to change there. Only the explanation of an equation and *Continue* in the
+notes use LaTeX. For these, three rules by code stand beside the words to the model:
+- a sentence with a number that stands only in the unproven LaTeX is left out;
+- a symbol the paper does not explain is not listed, since it may be one that was misread;
+- a suggestion for the notes names the unproven equations it may rest on, and keeps the link to the page when it is
+  taken over.
 
 ### Phase 6. Ready for the founder
 

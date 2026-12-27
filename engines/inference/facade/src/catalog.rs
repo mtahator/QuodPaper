@@ -84,6 +84,24 @@ pub struct FolderFound {
     pub partial: bool,
 }
 
+/// What a settings file holds; the defaults when there is none or it cannot be read.
+pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(file: Option<&Path>) -> T {
+    file.and_then(|f| fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Write a settings file whole or not at all.
+pub(crate) fn write_json(file: Option<&Path>, what: &impl Serialize) -> std::io::Result<()> {
+    let Some(file) = file else { return Ok(()) };
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let part = file.with_extension("part");
+    fs::write(&part, serde_json::to_vec_pretty(what)?)?;
+    fs::rename(&part, file)
+}
+
 /// Every model found.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
@@ -357,25 +375,22 @@ pub struct Choices {
     /// Servers added by the person (their keys are in the key store, never here).
     #[serde(default)]
     pub servers: Vec<ep_inference_contract::Server>,
+    /// Most tokens a service may use for one paper; 0: no limit; none: the usual one.
+    #[serde(default)]
+    pub paper_limit: Option<u64>,
+    /// Whether a model may correct equations by itself, and which one was asked about.
+    #[serde(default)]
+    pub enhance: Option<(String, bool)>,
 }
 
 impl Choices {
     /// Read them; a missing or broken file means none.
     pub fn read(file: Option<&Path>) -> Self {
-        file.and_then(|f| fs::read(f).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        read_json(file)
     }
 
-    /// Keep them.
     pub fn write(&self, file: Option<&Path>) -> std::io::Result<()> {
-        let Some(file) = file else { return Ok(()) };
-        if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let part = file.with_extension("part");
-        fs::write(&part, serde_json::to_vec_pretty(self)?)?;
-        fs::rename(&part, file)
+        write_json(file, self)
     }
 }
 

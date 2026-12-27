@@ -1,0 +1,140 @@
+{
+  "command": "connections.enhancing",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "output": {
+    "$defs": {
+      "EnhanceState": {
+        "description": "Where correcting equations by itself stands.",
+        "oneOf": [
+          {
+            "const": "none",
+            "description": "No model was chosen for equations, or it is not suitable.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "The person said no.",
+            "type": "string"
+          },
+          {
+            "const": "ask",
+            "description": "The person has not been asked, and there is something to do.",
+            "type": "string"
+          },
+          {
+            "const": "working",
+            "description": "It works.",
+            "type": "string"
+          },
+          {
+            "const": "rests",
+            "description": "Nothing is left to do.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `connections.enhancing`: a model corrects equations that are not proven, so that the\nconnections can use them (ADR-020).",
+    "properties": {
+      "at_limit": {
+        "description": "Papers with open equations that are at their limit.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "done": {
+        "description": "Equations looked at in this round.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "equations": {
+        "description": "Equations it would send, or sends: those not proven, at most three of a paper.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "here": {
+        "description": "It runs on this computer: nothing is sent, and nothing is counted.",
+        "type": "boolean"
+      },
+      "limit": {
+        "description": "Most tokens a service may use for one paper; 0: no limit.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "model": {
+        "description": "The model.",
+        "type": "string"
+      },
+      "papers": {
+        "description": "Papers they are from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "proven": {
+        "description": "Those that are proven now.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "service": {
+        "description": "The service it runs on.",
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/$defs/EnhanceState",
+        "description": "Where it stands."
+      },
+      "stopped": {
+        "default": null,
+        "description": "Why it stopped before the end.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "to_be_tried": {
+        "description": "It is tried on a few made-up equations first.",
+        "type": "boolean"
+      },
+      "tokens": {
+        "description": "About how many tokens that takes.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "state",
+      "equations",
+      "papers",
+      "tokens",
+      "model",
+      "service",
+      "here",
+      "to_be_tried",
+      "limit",
+      "at_limit",
+      "done",
+      "proven"
+    ],
+    "title": "Enhancing",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "How far correcting equations by itself is, or what the person is to be asked first"
+}

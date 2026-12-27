@@ -25,7 +25,7 @@ const FAILURES: usize = 3;
 const NONE_MEMO: &str = "discovery-none";
 const NONE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// How long a library that was just opened is left to the person.
-const SETTLE: Duration = Duration::from_secs(10);
+pub(crate) const SETTLE: Duration = Duration::from_secs(10);
 /// How often a walk that is under way looks whether the person still waits for another one.
 const LOOK: Duration = Duration::from_millis(500);
 /// How often the battery, and whether anyone is busy, are looked at before a walk begins.
@@ -171,7 +171,8 @@ impl Connections {
                 continue;
             }
             let own = apart(cx);
-            if self.model.of_papers(&own, &[paper], &[], None).await == Sensitivity::Any {
+            let reach = self.model.of_papers(&own, &[paper], &[], None).await;
+            if reach.sensitivity == Sensitivity::Any {
                 return Some(paper);
             }
         }

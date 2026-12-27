@@ -22,6 +22,34 @@ export function madeOf(schema, given = {}, root = schema) {
   return "the study";
 }
 
+/** The made-up equations of `engines/document/facade/src/trial.rs`: what is printed, by a piece that only it has. */
+const PRINTED = [
+  ["\\partial u", "\\frac{\\partial u}{\\partial t}+u\\frac{\\partial u}{\\partial x}=\\nu\\frac{\\partial^{2}u}{\\partial x^{2}}"],
+  ["\\tilde{\\beta}", "\\hat{\\beta}_{i}=\\sum_{j=1}^{n}w_{ij}y_{j}-\\lambda\\tilde{\\beta}_{i}"],
+  ["g_{k}", "E_{k}\\leq\\int_{0}^{1}\\left|f(s)-g_{k}(s)\\right|^{2}ds+\\frac{C}{k^{2}}"],
+  ["\\tau", "q(x)=\\frac{1}{\\sqrt{3\\pi}\\tau}\\exp\\left(-\\frac{(x+\\mu)^{3}}{2\\tau^{2}}\\right)"],
+];
+
+/**
+ * A picture model that reads the made-up equations right. The picture tells it apart; our LaTeX,
+ * asked about beside it, says which one it is. `of(ours)` is what it says about other equations.
+ */
+export function readsRight(of = (ours) => ours) {
+  const known = new Map();
+  return async ({ system, body }) => {
+    const parts = body.messages.filter((m) => m.role === "user").flatMap((m) => m.content);
+    const picture = parts.find((p) => p.type === "image_url")?.image_url.url;
+    if (!picture) return "Hello";
+    const ours = /Our LaTeX:\n([^]*)/.exec(parts.filter((p) => p.type === "text").map((p) => p.text).find((x) => x.startsWith("Our LaTeX:\n")) ?? "")?.[1].trim();
+    if (ours) known.set(picture, PRINTED.find(([piece]) => ours.includes(piece))?.[1] ?? of(ours));
+    for (let i = 0; i < 100 && !known.has(picture); i++) await sleep(50);
+    const right = known.get(picture) ?? "x";
+    if (system.startsWith("You copy")) return `\`\`\`latex\n${right}\n\`\`\``;
+    if (!ours) return "B";
+    return ours === right ? "SAME" : `<<<<\n${ours}\n====\n${right}\n>>>>`;
+  };
+}
+
 /** Start one. `answer(question)` gives the text of an answer; `question` is `{ system, user, schema, body }`. */
 export async function standInModel({ answer = () => "This is what the paper says [1].", thinks = 0, waits = 0 } = {}) {
   const asked = [];
@@ -38,6 +66,10 @@ export async function standInModel({ answer = () => "This is what the paper says
       const question = { system: said("system"), user: said("user"), schema: body.response_format?.json_schema?.schema ?? null, body, at: Date.now() };
       asked.push(question);
       if (model.waits) await sleep(model.waits);
+      if (model.fails) {
+        res.writeHead(model.fails.status, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: model.fails.message } }));
+      }
       res.writeHead(200, { "content-type": "text/event-stream" });
       const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       const room = (body.max_tokens ?? body.max_completion_tokens ?? Infinity) - model.thinks;
@@ -54,6 +86,8 @@ export async function standInModel({ answer = () => "This is what the paper says
     answer,
     thinks,
     waits,
+    /** `{ status, message }`: every question is refused so. */
+    fails: null,
     address: `http://127.0.0.1:${server.address().port}`,
     /** Make every task of the app (a session) run on it. */
     async use(s) {

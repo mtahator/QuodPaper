@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.18.0      Stability: experimental      Tier: T1
+Version: 0.19.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -69,7 +69,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | Command | Input → Output | Permission |
 |---|---|---|
 | `workspace.set_air_gap` | `{ paper? , collection?, on }` → `null` | create |
-| `workspace.air_gap` | `{ papers, files, library? }` → `{ air_gapped }` (a paper, given by id or by its file, or a folder holding it or holding that folder, is kept offline; `library`: anything in the library is) | read |
+| `workspace.air_gap` | `{ papers, files, library? }` → `{ air_gapped, papers }` (`papers`: the ids asked about, also those given by a file; a paper, given by id or by its file, or a folder holding it or holding that folder, is kept offline; `library`: anything in the library is) | read |
 
 `Paper.air_gapped` and `Collection.air_gapped` say it (migration 9).
 
@@ -127,6 +127,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.19.0 (2026-12-27): `AirGap.papers`: the papers asked about, by id, so that the tokens of a service can be counted for them.
 - 0.18.0 (2026-12-25): `Paper.year`, `venue` and `looked_up_ms` (migration 11), and `set_paper_metadata` with `year`, `venue` and `looked_up`: a citation needs them, and what a person typed is never overwritten by a source. In `set_paper_metadata` an empty `title` takes the title away and an empty `source` means "not known" (both were kept as empty text before).
 - 0.17.0 (2026-12-25): event `workspace.folders_changed`, so that a list of the library is renewed only by what changed; `save_matrix` / `get_matrices`, the cells of the matrix kept with their paper.
 - 0.16.0 (2026-12-23): `save_meanings` / `get_meanings` — what a person said a paper's abbreviations stand for, kept with it in `meanings/`.

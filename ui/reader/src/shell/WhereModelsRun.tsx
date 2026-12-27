@@ -1,18 +1,19 @@
-// Settings → AI model, folded away (plan 2026-12-12 C3): where models run — Local only, API
-// only or Hybrid — the air-gap switch, the servers the person adds (keys in Windows Credential
-// Manager) with the models each is to use and the work each model does, and, in API only and
-// Hybrid, which model does each kind of work.
+// Settings → AI model, folded away: where models run (this computer, everything on one service, or
+// each kind of work by itself), the limit for a paper, the air-gap switch, and the servers the
+// person adds (keys in the system's key store) with the models each is to use.
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
 import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
+import { EnhancingSwitch } from "../connections/Enhancing";
 import { network, setNetwork } from "../references/state";
 import { Choice } from "./Settings";
-import { choicesOf, type ModelRow, lightOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, withRoute } from "./where-models";
+import { custom, doneHere, EQUATIONS, everything, LIMITS, lightOf, mainModel, type Mode, type ModelRow, modeOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, type Work } from "./where-models";
+import { EquationModel, PaperLimit, SendsPictures, underWork, WorkRows } from "./Work";
 
-const RUNS: LlmRuns[] = ["local", "api", "hybrid"];
+const MODES: Mode[] = ["local", "everything", "custom"];
 const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
 
 export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
@@ -20,27 +21,66 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
   const servers = (): LlmServer[] => p.all?.servers ?? [];
   const routes = (): Record<string, string> => (p.all?.routes ?? {}) as Record<string, string>;
   const offered = (): [string, string][] => serverModels(servers());
+  const mode = (): Mode => modeOf(p.all);
+  const choose = (i: Parameters<typeof chooseModels>[0]): void => void p.run(() => chooseModels(i));
+  const pick = (m: Mode): void => {
+    if (m === "local") choose({ runs: "local" });
+    else if (m === "everything") choose(everything(mainModel(p.all)));
+    // From *This computer*, what was chosen before comes back.
+    else if (p.all) choose(custom(runs() === "local" ? { ...p.all, runs: "hybrid" } : p.all));
+  };
+  const to = (kind: Work): string | null => {
+    const r = routeOf(kind, runs(), routes(), servers());
+    return r === "local" ? null : r;
+  };
   return (
     <div class="runs-card">
       <h4>{t("runs.title")}</h4>
       <div class="runs-choice" role="radiogroup" aria-label={t("runs.title")}>
-        <For each={RUNS}>
-          {(r) => (
-            <label class="runs-option" classList={{ chosen: runs() === r }}>
-              <input type="radio" name="runs" value={r} checked={runs() === r} disabled={p.busy} onChange={() => void p.run(() => chooseModels({ runs: r }))} />
+        <For each={MODES}>
+          {(m) => (
+            <label class="runs-option" classList={{ chosen: mode() === m }}>
+              <input type="radio" name="runs" value={m} checked={mode() === m} disabled={p.busy || (m !== "local" && offered().length === 0)} onChange={() => pick(m)} />
               <span>
-                <strong>{t(`runs.${r}` as MessageKey)}</strong>
-                <span class="muted">{t(`runs.${r}_note` as MessageKey)}</span>
+                <strong>{t(`runs.mode.${m}`)}</strong>
+                <span class="muted">{t(`runs.mode.${m}_note`)}</span>
               </span>
             </label>
           )}
         </For>
       </div>
-      <Show when={runs() !== "local"}>
-        <p class="muted">{t("runs.kept_here")}</p>
-        <Show when={offered().length === 0}>
-          <p class="error">{t("runs.no_server")}</p>
+      <Show when={offered().length === 0}>
+        <p class="muted">{t("runs.no_server")}</p>
+      </Show>
+      <Show when={mode() === "everything"}>
+        <Show when={offered().length > 1}>
+          <Choice label={t("runs.model")} value={mainModel(p.all)} options={offered()} onChange={(m) => choose(everything(m))} />
         </Show>
+        <SendsPictures />
+        <EquationModel />
+        <EnhancingSwitch />
+      </Show>
+      <Show when={mode() === "custom"}>
+        <WorkRows
+          to={to}
+          models={offered()}
+          disabled={p.busy}
+          off={(kind) => t(doneHere(kind, p.all) ? "runs.here" : "runs.off")}
+          onSwitch={(kind, on) => choose(custom(p.all, { [kind]: on ? mainModel(p.all) : "local" }))}
+          onModel={(kind, m) => choose(custom(p.all, { [kind]: m }))}
+          under={(kind) => (
+            <>
+              {underWork(kind)}
+              <Show when={kind === EQUATIONS}>
+                <EnhancingSwitch />
+              </Show>
+            </>
+          )}
+        />
+      </Show>
+      <Show when={mode() !== "local"}>
+        <PaperLimit limit={p.all?.paper_limit ?? LIMITS.normal} own={mode() === "custom"} onChange={(n) => choose({ paper_limit: n })} />
+        <p class="muted">{t("runs.kept_here")}</p>
       </Show>
       <label class="settings-row">
         <span>
@@ -49,21 +89,6 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
         </span>
         <input type="checkbox" checked={network().air_gapped} onChange={(e) => void p.run(() => setNetwork({ air_gapped: e.currentTarget.checked }))} />
       </label>
-      <Show when={runs() !== "local" && offered().length > 0}>
-        <h4>{t("runs.routes")}</h4>
-        <div class="runs-routes">
-          <For each={ROUTED}>
-            {(kind) => (
-              <Choice
-                label={t(`runs.kind.${kind}` as MessageKey)}
-                value={routeOf(kind, runs(), routes(), servers())}
-                options={choicesOf(kind, runs(), offered(), { here: t("runs.here"), nowhere: t("runs.nowhere") })}
-                onChange={(to) => void p.run(() => chooseModels({ routes: withRoute(kind, to, runs(), routes(), servers()) }))}
-              />
-            )}
-          </For>
-        </div>
-      </Show>
       <AddServer runs={runs()} routes={routes()} run={p.run} busy={p.busy} />
     </div>
   );

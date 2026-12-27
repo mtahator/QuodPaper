@@ -220,7 +220,7 @@ await suite("library", async (t) => {
     });
 
     // Where models run (plan C3): Settings → AI model. A server is added (its key kept out of
-    // every answer), Hybrid is chosen and kept by the engine, then back to Local only; a paper is
+    // every answer), Custom is chosen and kept by the engine, then back to This computer; a paper is
     // kept offline from its menu and the status line says so when it is read.
     await key(",", "Comma", 188, 2);
     await s.until(`document.querySelector(".ep-dialog .settings")`, 5000);
@@ -252,9 +252,11 @@ await suite("library", async (t) => {
     await s.until(`document.querySelectorAll(".server-model-row").length === 2 ? true : null`, 3000);
     await model(1, "anthropic/claude-opus-5.5");
     await work(1, "Explanations");
+    // It waits while the folders of models are searched.
+    await s.until(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).disabled ? null : true`, 20000).catch(() => null);
     await s.js(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).click()`);
     const added = await s.until(`document.querySelector(".server-row")?.textContent ?? null`, 5000).catch(() => null);
-    const routed = await s.until(`document.querySelector(".runs-routes") ? true : null`, 10000).catch(() => null);
+    const routed = await s.until(`document.querySelector(".runs-card .task-rows") ? true : null`, 10000).catch(() => null);
     gpu.closeAllConnections();
     gpu.close();
     const first = await call("inference.models", null);
@@ -264,8 +266,8 @@ await suite("library", async (t) => {
       models: first.servers?.[0]?.models,
       routes: first.routes,
     });
-    await s.js(`document.querySelector('.runs-option input[value="hybrid"]').click()`);
-    const hybrid = await s.until(`document.querySelector('.runs-option.chosen input[value="hybrid"]') ? true : null`, 5000).catch(() => null);
+    await s.js(`document.querySelector('.runs-option input[value="custom"]').click()`);
+    const hybrid = await s.until(`document.querySelector('.runs-option.chosen input[value="custom"]') ? true : null`, 5000).catch(() => null);
     const models = await call("inference.models", null);
     await s.js(`document.querySelector('.runs-option input[value="local"]').click()`);
     const local = await s.until(`document.querySelector('.runs-option.chosen input[value="local"]') ? true : null`, 5000).catch(() => null);

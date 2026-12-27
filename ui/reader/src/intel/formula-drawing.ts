@@ -1,5 +1,6 @@
 // Draws a formula for the document engine, which compares the drawing with the page (ADR-019).
-// KaTeX is loaded with the first formula; what the app shows on screen is not drawn here.
+// KaTeX is loaded with the first formula. On screen only the two readings of an equation are drawn
+// with it, so that the person sees what was compared.
 
 import { bus, onBusEvent } from "../host";
 import { asked, toBase64 } from "./formula-ask";
@@ -43,6 +44,9 @@ async function load(): Promise<Katex> {
 }
 
 const ready = (): Promise<Katex> => (katex ??= load().catch((e: unknown) => ((katex = undefined), Promise.reject(e))));
+
+/** A formula as KaTeX prints it, for the screen; fails when it cannot be drawn. */
+export const formulaHtml = async (latex: string): Promise<string> => (await ready()).renderToString(latex, { ...OPTIONS, output: "html" });
 
 /** The font rule with the font itself in it: a picture may not load anything. */
 function withFont(name: string): Promise<string> {

@@ -9,7 +9,25 @@ use ep_bus::Cx;
 use ep_inference_contract::Sensitivity;
 use parking_lot::Mutex;
 
-type ByCall = Arc<Mutex<HashMap<u128, Sensitivity>>>;
+type ByCall = Arc<Mutex<HashMap<u128, Reach>>>;
+
+/// How far the text of a call may go, and whose it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reach {
+    /// How far it may go.
+    pub sensitivity: Sensitivity,
+    /// The papers it is from (ids): what a service uses is counted for them.
+    pub papers: Vec<String>,
+}
+
+impl From<Sensitivity> for Reach {
+    fn from(sensitivity: Sensitivity) -> Self {
+        Self {
+            sensitivity,
+            papers: Vec::new(),
+        }
+    }
+}
 
 /// Marks by call.
 #[derive(Clone, Default, Debug)]
@@ -29,7 +47,7 @@ impl Drop for Marked {
 }
 
 impl Marks {
-    pub(crate) fn set(&self, cx: &Cx, s: Sensitivity) -> Marked {
+    pub(crate) fn set(&self, cx: &Cx, s: Reach) -> Marked {
         let id = cx.correlation.as_u128();
         self.0.lock().insert(id, s);
         Marked {
@@ -38,11 +56,11 @@ impl Marks {
         }
     }
 
-    pub(crate) fn of(&self, cx: &Cx) -> Sensitivity {
+    pub(crate) fn of(&self, cx: &Cx) -> Reach {
         self.0
             .lock()
             .get(&cx.correlation.as_u128())
-            .copied()
-            .unwrap_or(Sensitivity::LocalOnly)
+            .cloned()
+            .unwrap_or(Sensitivity::LocalOnly.into())
     }
 }

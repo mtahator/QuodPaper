@@ -10,7 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.16.0";
+pub const VERSION: &str = "0.17.0";
+
+/// Version of the check whether a model is fit for equations: a result of another version is not
+/// used any more.
+pub const EQUATIONS_CHECK: u32 = 1;
 
 /// Command names.
 pub mod commands {
@@ -52,6 +56,10 @@ pub mod commands {
     pub const CHECK_SERVER_MODEL: &str = "inference.check_server_model";
     /// Choose the models of a server that are offered.
     pub const SET_SERVER_MODELS: &str = "inference.set_server_models";
+    /// How many tokens services used for papers, and the limit of each.
+    pub const PAPER_USE: &str = "inference.paper_use";
+    /// The person's answer when a paper reached its limit.
+    pub const PAPER_GO_ON: &str = "inference.paper_go_on";
 }
 
 /// Event names.
@@ -77,6 +85,10 @@ pub mod events {
     pub const VISION: &str = "inference.vision";
     /// Where a request went and why: `{ task, backend, model, reason }`.
     pub const ROUTE_DECIDED: &str = "route.decided";
+    /// A service used tokens for a paper: the new `PaperUse`.
+    pub const PAPER_USED: &str = "inference.paper_used";
+    /// Papers reached their limit and the person's work waits for a yes: `{ id, papers, limit }`.
+    pub const PAPER_LIMIT: &str = "inference.paper_limit";
 }
 
 /// Error kinds (`CommandError::Failed { kind }`).
@@ -109,6 +121,8 @@ pub mod errors {
     pub const TOO_MANY_TEXTS: &str = "too_many_texts";
     /// Local-only data and no local backend.
     pub const REMOTE_NOT_ALLOWED: &str = "remote_not_allowed";
+    /// The papers used the tokens a service may use for them.
+    pub const PAPER_LIMIT: &str = "paper_limit";
     /// No such server.
     pub const NO_SERVER: &str = "no_server";
     /// The server did not answer, or answered with an error.
@@ -216,6 +230,9 @@ pub struct LlmRequest {
     /// Where the data may go.
     #[serde(default)]
     pub sensitivity: Sensitivity,
+    /// The papers (ids) whose text it holds: what a service uses for it is counted for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub papers: Vec<String>,
     /// Generation limits.
     #[serde(default)]
     pub limits: Limits,
@@ -241,6 +258,7 @@ impl LlmRequest {
             schema: None,
             prefill: None,
             sensitivity: Sensitivity::LocalOnly,
+            papers: Vec::new(),
             limits: Limits::default(),
             background: false,
             quick: false,
@@ -408,6 +426,13 @@ pub struct Choose {
     /// For each kind of work, `local` or `<server id>/<model>` (replaces all routes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<BTreeMap<String, String>>,
+    /// Most tokens a service may use for one paper; 0: no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_limit: Option<u64>,
+    /// Whether the service chosen for equations may correct them by itself, behind the connections
+    /// (ADR-020). Said of that service only: another one is asked about again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance: Option<bool>,
 }
 
 /// Where models run (plan 2026-12-12 C3).
@@ -484,6 +509,38 @@ pub struct ModelCheck {
     /// How many tokens it reads, when its server says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<u32>,
+    /// Whether it is fit for correcting equations; none when that was not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equations: Option<EquationsCheck>,
+}
+
+/// What a model did with the made-up equations of the check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmEquationsCheck")]
+pub struct EquationsCheck {
+    /// Version of the check ([`EQUATIONS_CHECK`]).
+    pub version: u32,
+    /// The verdict.
+    pub fit: EquationsFit,
+    /// Equations that were right at the end.
+    pub right: u32,
+    /// Equations it was asked about.
+    pub of: u32,
+    /// Time for one equation (the median).
+    pub ms: u32,
+}
+
+/// Whether a model is fit for correcting equations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmEquationsFit")]
+pub enum EquationsFit {
+    /// Right often enough, and quick enough.
+    Suitable,
+    /// It leaves mistakes, or makes new ones.
+    Mistakes,
+    /// It takes too long.
+    Slow,
 }
 
 /// Input of `inference.at_once`.
@@ -642,6 +699,66 @@ pub struct Models {
     /// For each kind of work, `local` or `<server id>/<model>`.
     #[serde(default)]
     pub routes: BTreeMap<String, String>,
+    /// Most tokens a service may use for one paper; 0: no limit.
+    #[serde(default)]
+    pub paper_limit: u64,
+    /// The model that corrects equations, when one was chosen and may be used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equations: Option<EquationsModel>,
+}
+
+/// The model that corrects equations now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmEquationsModel")]
+pub struct EquationsModel {
+    /// The model.
+    pub model: String,
+    /// The name of its server.
+    pub server: String,
+    /// It runs on this computer.
+    pub here: bool,
+    /// Whether it is fit for this work; none when this version of the check was not made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<EquationsFit>,
+    /// Whether it may work by itself, behind the connections; none when the person was not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance: Option<bool>,
+}
+
+/// Most tokens a service may use for one paper, until the person says otherwise.
+pub const PAPER_LIMIT: u64 = 100_000;
+
+/// Input of `inference.paper_use`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperUseRequest {
+    /// Papers (ids).
+    pub papers: Vec<String>,
+}
+
+/// What services used for one paper.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperUse {
+    /// The paper (id).
+    pub paper: String,
+    /// Tokens read and written. Models on this computer are not counted.
+    pub tokens: u64,
+    /// A service did not say how many it used, so a part of them is estimated.
+    #[serde(default)]
+    pub about: bool,
+    /// Most tokens a service may use for it; 0: no limit.
+    pub limit: u64,
+}
+
+/// Input of `inference.paper_go_on`: the answer to an event `inference.paper_limit`. Without an id
+/// the window only says that it is there and can ask.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperGoOn {
+    /// The id in the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Go on: the papers may use as much again before the next question.
+    #[serde(default)]
+    pub yes: bool,
 }
 
 /// The model that looks at pictures.

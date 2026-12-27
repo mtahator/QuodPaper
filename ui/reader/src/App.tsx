@@ -59,7 +59,7 @@ import { SheetView } from "./intel/SheetView";
 import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
-import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
+import { canExplain, explainCard, languageModels, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
 import { guideOpen, openSettings, setGuideOpen, setSetupAt, setupAt } from "./shell/settings-page";
 import { modelChoices } from "./shell/model-choice";
@@ -67,6 +67,9 @@ import { Setup, setupDone } from "./shell/Setup";
 import { UpdateNotice } from "./updates/UpdateNotice";
 import { noticed, startUpdates, whatIsNew } from "./updates/state";
 import { SetupGuide } from "./shell/SetupGuide";
+import { PaperLimitAsk } from "./shell/PaperLimitAsk";
+import { startEnhancing } from "./connections/Enhancing";
+import { askPaperUse, paperUse, startPaperUse, usedLine } from "./shell/paper-use";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -547,6 +550,12 @@ export function App(): JSX.Element {
   const downloading = (): Download | undefined => downloads().find((d) => d.state === "running");
 
   // Ctrl+P is the Reader's print (the paper), never the browser's print of the interface.
+  // What services used for the paper on screen, and its limit, which Settings can change.
+  createEffect(() => {
+    const id = current().paper?.id;
+    void languageModels()?.paper_limit;
+    if (id) void askPaperUse(id);
+  });
   onMount(() => {
     const stopBrowserPrint = (e: KeyboardEvent): void => {
       if (!(primary(e) && !e.shiftKey && e.key.toLowerCase() === "p")) return;
@@ -597,6 +606,8 @@ export function App(): JSX.Element {
     startUnderstanding();
     onCleanup(startUpdates(() => !setupAt()));
     void refreshLanguageModels();
+    void startPaperUse().catch(() => undefined);
+    void startEnhancing().catch(() => undefined);
     void refreshModels();
     // Before the waiting files are taken: from then on they come as events.
     const opened = await onOpenFiles((paths) => void importAndOpen(paths));
@@ -1068,6 +1079,13 @@ export function App(): JSX.Element {
                 </StatusItem>
               )}
             </Show>
+            <Show when={reading() && current().paper && paperUse(current().paper?.id ?? "")?.tokens ? paperUse(current().paper?.id ?? "") : undefined}>
+              {(u) => (
+                <StatusItem icon="cloud" label={t("limit.used_tip")} onClick={() => openSettings("llm")}>
+                  {usedLine(u())}
+                </StatusItem>
+              )}
+            </Show>
             <Show when={netBusy()}>
               <StatusItem icon="cloud" label={t("refs.asking")} onClick={() => openSettings("sources")}>
                 {t("refs.asking")}
@@ -1185,6 +1203,7 @@ export function App(): JSX.Element {
       <Show when={guideOpen()}>
         <SetupGuide />
       </Show>
+      <PaperLimitAsk />
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>

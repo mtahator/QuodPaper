@@ -56,6 +56,67 @@
   },
   "output": {
     "$defs": {
+      "LlmEquationsCheck": {
+        "description": "What a model did with the made-up equations of the check.",
+        "properties": {
+          "fit": {
+            "$ref": "#/$defs/LlmEquationsFit",
+            "description": "The verdict."
+          },
+          "ms": {
+            "description": "Time for one equation (the median).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "of": {
+            "description": "Equations it was asked about.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "right": {
+            "description": "Equations that were right at the end.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version of the check ([`EQUATIONS_CHECK`]).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fit",
+          "right",
+          "of",
+          "ms"
+        ],
+        "type": "object"
+      },
+      "LlmEquationsFit": {
+        "description": "Whether a model is fit for correcting equations.",
+        "oneOf": [
+          {
+            "const": "suitable",
+            "description": "Right often enough, and quick enough.",
+            "type": "string"
+          },
+          {
+            "const": "mistakes",
+            "description": "It leaves mistakes, or makes new ones.",
+            "type": "string"
+          },
+          {
+            "const": "slow",
+            "description": "It takes too long.",
+            "type": "string"
+          }
+        ]
+      },
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
@@ -67,6 +128,17 @@
               "integer",
               "null"
             ]
+          },
+          "equations": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LlmEquationsCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is fit for correcting equations; none when that was not checked."
           },
           "error": {
             "description": "Why it did not answer.",

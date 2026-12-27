@@ -1,0 +1,71 @@
+{
+  "command": "inference.paper_use",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.paper_use`.",
+    "properties": {
+      "papers": {
+        "description": "Papers (ids).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "papers"
+    ],
+    "title": "PaperUseRequest",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "PaperUse": {
+        "description": "What services used for one paper.",
+        "properties": {
+          "about": {
+            "default": false,
+            "description": "A service did not say how many it used, so a part of them is estimated.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Most tokens a service may use for it; 0: no limit.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paper": {
+            "description": "The paper (id).",
+            "type": "string"
+          },
+          "tokens": {
+            "description": "Tokens read and written. Models on this computer are not counted.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paper",
+          "tokens",
+          "limit"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "items": {
+      "$ref": "#/$defs/PaperUse"
+    },
+    "title": "Array_of_PaperUse",
+    "type": "array"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Tokens that services used for papers, and the limit of one paper"
+}

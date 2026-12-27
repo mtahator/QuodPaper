@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ep_bus::CommandError;
 use ep_bus::cache::cache_key;
-use ep_document_contract::{DocObject, EquationCheck};
+use ep_document_contract::{DocObject, EquationCheck, intel_events};
 use ep_document_core::intel::equation::{Print, judge, print::printed, tidy};
 use ep_document_core::intel::formula::{self, FormulaModel, Gray, Reading};
 use ep_document_core::intel::resize::{Filter, resize};
@@ -29,7 +29,7 @@ const RULE_IMPL: &str = "rule-1";
 const SIZES: [f64; 2] = [0.55, 1.0];
 
 /// What is known of an equation.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Known {
     /// The LaTeX; none when no reading came to its end.
     pub(crate) latex: Option<String>,
@@ -39,6 +39,19 @@ pub(crate) struct Known {
     pub(crate) corrected: bool,
     /// The picture model that looked at it: it is not asked again.
     pub(crate) looked_by: Option<String>,
+    /// When nothing is proven and the model changed the reading: the one that is not used.
+    #[serde(default)]
+    pub(crate) other: Option<String>,
+    /// The person picked one of the two.
+    #[serde(default)]
+    pub(crate) picked: bool,
+}
+
+impl Known {
+    /// The person is still to say which of two readings is the printed one.
+    pub(crate) fn to_pick(&self) -> bool {
+        self.other.is_some() && !self.picked
+    }
 }
 
 /// The picture of a formula without its number, and how high a line of text is in it.
@@ -239,9 +252,17 @@ impl Document {
         out
     }
 
-    pub(crate) fn keep_equation(&self, key: &Hash, known: &Known) {
+    pub(crate) fn keep_equation(&self, file: &BlobRef, o: &DocObject, key: &Hash, known: &Known) {
         if let Some((_, index)) = self.renders.as_ref() {
             let _ = index.put(key, &json!(known));
+        }
+        if let Some(bus) = self.bus.lock().upgrade() {
+            bus.events().publish(
+                intel_events::EQUATION_CHECKED,
+                json!({ "file": file.hash, "object": o.id, "page": o.rect.page,
+                        "check": known.check, "looked_by": known.looked_by }),
+                ep_bus::Clock::now_ms(&ep_bus::SystemClock),
+            );
         }
     }
 
@@ -295,10 +316,9 @@ impl Document {
                 let known = Known {
                     latex: Some(verdict.latex),
                     check: EquationCheck::Sure,
-                    corrected: false,
-                    looked_by: None,
+                    ..Known::default()
                 };
-                self.keep_equation(key, &known);
+                self.keep_equation(file, o, key, &known);
                 return Ok(Some(known));
             }
             // How far it is from the characters of the PDF; one that cannot be drawn comes last.
@@ -314,12 +334,11 @@ impl Document {
         let known = Known {
             latex: best.map(|b| b.1).filter(|l| !l.trim().is_empty()),
             check: EquationCheck::Compare,
-            corrected: false,
-            looked_by: None,
+            ..Known::default()
         };
         // Not kept when the window did not answer: the check is still to be done.
         if board.answered() {
-            self.keep_equation(key, &known);
+            self.keep_equation(file, o, key, &known);
         }
         Ok(Some(known))
     }
@@ -329,8 +348,8 @@ impl Document {
 mod tests {
     use std::path::PathBuf;
 
-    use ep_bus::{Bus, Recv};
-    use ep_document_contract::{FormulaDrawn, intel_events};
+    use ep_bus::{Bus, Cx, Recv};
+    use ep_document_contract::{FormulaDrawn, ObjectRef};
     use ep_types::MediaType;
     use parking_lot::Mutex;
 
@@ -464,6 +483,27 @@ mod tests {
         assert_eq!(d.lines(), 2 * once, "and nothing the third time");
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_equation_that_was_checked_is_told() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Err(()));
+        d.open_window();
+        let mut told = d.bus.events().subscribe(intel_events::EQUATION_CHECKED);
+        d.read();
+        let Recv::Event(e) = told.recv().await else {
+            panic!("nothing was told")
+        };
+        assert_eq!(e.data["object"], json!(d.object.id));
+        assert_eq!(e.data["check"], json!("compare"));
+        d.read();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), told.recv())
+                .await
+                .is_err(),
+            "told once"
+        );
+    }
+
     #[test]
     fn a_silent_window_leaves_the_check_open() {
         let Some(d) = desk(true) else { return };
@@ -489,14 +529,15 @@ mod tests {
         fn who<'a>(
             &'a self,
             _: &'a ep_bus::Cx,
-            _: &'a Hash,
+            _: Option<&'a Hash>,
         ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
             Box::pin(async { Ok("eyes".into()) })
         }
         fn ask<'a>(
             &'a self,
             _: &'a ep_bus::Cx,
-            _: &'a Hash,
+            _: Option<&'a Hash>,
+            _: bool,
             _: &'a str,
             q: Vec<crate::Shown>,
         ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
@@ -510,6 +551,9 @@ mod tests {
                 said.map(str::to_string)
                     .map_err(|()| CommandError::failed("server_failed", "no answer"))
             })
+        }
+        fn tried(&self, _: &ep_document_contract::EquationTrial) -> Result<(), CommandError> {
+            Ok(())
         }
     }
 
@@ -526,6 +570,7 @@ mod tests {
                 file: self.blob.clone(),
                 object,
                 consent,
+                by_itself: false,
             };
             self.doc
                 .clone()
@@ -574,6 +619,53 @@ mod tests {
         assert_eq!((again.latex, again.looked_by), (e.latex, e.looked_by));
         assert_eq!(asked.load(SeqCst), once, "kept: it costs once");
         assert_eq!(d.read().looked_by.as_deref(), Some("eyes"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_first_reading_is_kept_and_the_person_picks() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Ok("```latex\ny=2\n```"));
+        d.open_window();
+        let first = d.read().latex.unwrap();
+        let e = d.correct(true).await.unwrap();
+        if !e.corrected {
+            // The stand-in's words were not taken: there is nothing to pick.
+            assert_eq!((e.latex.as_deref(), e.other), (Some(&*first), None));
+            let mut k = d.read();
+            (k.latex, k.other, k.corrected) = (Some("y=2".into()), Some(first.clone()), true);
+            let id = d.doc.formula_id().unwrap_or("none").to_owned();
+            let key = known_key(&d.blob, &d.object, &id);
+            d.doc.keep_equation(&d.blob, &d.object, &key, &k);
+        }
+        assert!(d.read().to_pick());
+        let i = |first| ep_document_contract::PickEquation {
+            file: d.blob.clone(),
+            object: ObjectRef {
+                page: d.object.rect.page,
+                id: d.object.id.clone(),
+            },
+            first,
+        };
+        let e = d
+            .doc
+            .clone()
+            .pick_equation(Cx::test(), i(true))
+            .await
+            .unwrap();
+        assert_eq!(e.latex.as_deref(), Some(&*first));
+        assert_eq!(
+            (e.other.as_deref(), e.corrected, e.picked),
+            (Some("y=2"), false, true)
+        );
+        assert_eq!(e.check, EquationCheck::Compare, "a choice is no proof");
+        let e = d
+            .doc
+            .clone()
+            .pick_equation(Cx::test(), i(false))
+            .await
+            .unwrap();
+        assert_eq!((e.latex.as_deref(), e.corrected), (Some("y=2"), true));
+        assert!(!d.read().to_pick());
     }
 
     #[tokio::test(flavor = "multi_thread")]

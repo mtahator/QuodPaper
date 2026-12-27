@@ -1041,31 +1041,6 @@ fn is_front_matter(s: &str) -> bool {
         || l.contains("institute")
 }
 
-/// Does a line of text read as an equation: an `=` and an operator sign.
-#[must_use]
-pub fn looks_like_equation(line: &str) -> bool {
-    let has_eq = line.contains('=');
-    let ops = ['∂', '∇', 'Δ', '∆', '²', '∫', '∑'];
-    has_eq && line.chars().any(|c| ops.contains(&c)) && line.len() < 200
-}
-
-/// The equation of a line without what follows it: "−∆u = g in Ω, (1)" → "−∆u = g".
-#[must_use]
-pub fn equation_part(line: &str) -> String {
-    // The PDF's minus and increment signs are the maths ones.
-    let mut s = line.trim().replace('−', "-").replace('∆', "Δ");
-    for cut in [
-        " in ", " on ", " for ", " where ", " with ", " at ", ",", ";", " (",
-    ] {
-        if let Some(eq) = s.find('=')
-            && let Some(p) = s[eq..].find(cut)
-        {
-            s.truncate(eq + p);
-        }
-    }
-    s.trim_end_matches(['.', ' ']).to_owned()
-}
-
 fn signed(page: u32, from: EquationFrom, latex: &str, quote: &str) -> Option<ProfileEquation> {
     let s = signature::sign(latex).ok()?;
     // A form without any operator (`f = c`) says nothing.
@@ -1085,10 +1060,11 @@ fn signed(page: u32, from: EquationFrom, latex: &str, quote: &str) -> Option<Pro
     })
 }
 
-/// The equations of a paper: formulas with LaTeX, lines that read as one, and named ones
-/// (design §16.2). One per normal form and source, the first kept.
+/// The equations of a paper: its proven formulas, and those it names in a sentence (design §16.2).
+/// One per normal form and source, the first kept. A line of the text that looks like an equation
+/// is not one of them: its levels and fractions are lost, so nobody knows what is printed.
 #[must_use]
-pub fn equations(text: &PaperText, lines: &[(u32, String)]) -> Vec<ProfileEquation> {
+pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
     let mut out: Vec<ProfileEquation> = Vec::new();
     let mut seen = BTreeSet::new();
     let mut keep = |e: ProfileEquation, out: &mut Vec<ProfileEquation>| {
@@ -1103,13 +1079,6 @@ pub fn equations(text: &PaperText, lines: &[(u32, String)]) -> Vec<ProfileEquati
     };
     for f in &text.formulas {
         if let Some(e) = signed(f.page, EquationFrom::Formula, &f.latex, &f.latex) {
-            keep(e, &mut out);
-        }
-    }
-    for (page, line) in lines {
-        if looks_like_equation(line)
-            && let Some(e) = signed(*page, EquationFrom::Text, &equation_part(line), line.trim())
-        {
             keep(e, &mut out);
         }
     }
@@ -1294,12 +1263,7 @@ pub fn bibliography_like(text: &str) -> bool {
 /// The profile of a paper, without vectors (the facade adds them). Paragraphs that read as a
 /// bibliography are not the paper's text ([`bibliography_like`]).
 #[must_use]
-pub fn profile(
-    text: &PaperText,
-    lines: &[(u32, String)],
-    known: &KnownNames,
-    made_ms: i64,
-) -> Profile {
+pub fn profile(text: &PaperText, known: &KnownNames, made_ms: i64) -> Profile {
     let own_text = PaperText {
         paragraphs: text
             .paragraphs
@@ -1326,34 +1290,38 @@ pub fn profile(
         paragraphs: text.paragraphs.clone(),
         vectors: Vec::new(),
         embedder: None,
-        equations: equations(text, lines),
+        equations: equations(text),
         mentions: mentions(text, known),
         terms: terms(text),
         sources: sources(text),
         markers: text.markers.clone(),
         references: text.references.clone(),
-        lines: lines
-            .iter()
-            .filter(|(_, l)| looks_like_equation(l))
-            .cloned()
-            .collect(),
         formulas: text.formulas.clone(),
+        left_out: 0,
         meanings: text.meanings.clone(),
         made_ms,
     }
 }
 
+/// The profile version since which every formula kept is proven.
+const PROVEN_ONLY: u32 = 6;
+
 /// Read the kept profile again with every name now known: its mentions, equations and keys (so
 /// that profiles kept from before give the keys of today). The methods a model read as the
 /// paper's own stay so.
 pub fn relearn(p: &mut Profile, known: &KnownNames) {
+    // Formulas of an older profile were kept without a look at their check.
+    if p.version < PROVEN_ONLY {
+        p.left_out += p.formulas.len();
+        p.formulas.clear();
+    }
     let text = p.text();
     let own: Vec<Mention> = p.mentions.iter().filter(|m| m.own).cloned().collect();
     p.mentions = mentions(&text, known);
     for m in own {
         crate::own::take(&mut p.mentions, m);
     }
-    p.equations = equations(&text, &p.lines);
+    p.equations = equations(&text);
     p.sources = sources(&text);
     // The paper's DOI is not in the kept text: the kept key is put in today's spelling.
     for k in &mut p.own_keys {

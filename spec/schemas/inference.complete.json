@@ -120,6 +120,13 @@
         },
         "type": "array"
       },
+      "papers": {
+        "description": "The papers (ids) whose text it holds: what a service uses for it is counted for them.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "prefill": {
         "description": "Start of the answer; the model continues it, and the answer includes it.",
         "type": [

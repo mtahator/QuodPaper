@@ -4,13 +4,17 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{CorrectEquation, DocObject, Equation, EquationCheck, intel_errors};
+use ep_document_contract::{
+    CorrectEquation, DocObject, Equation, EquationCheck, EquationTrial, PickEquation, intel_errors,
+};
 use ep_document_core::intel::equation::correct::{Part, Seer, correct};
 use ep_document_core::intel::equation::{Drawer, judge, shape::strict};
 use ep_document_core::intel::formula::Gray;
-use ep_types::{BlobRef, Hash};
+use ep_types::Hash;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 
@@ -30,24 +34,34 @@ pub enum Shown {
 /// Port: the model the person chose for equations, wherever it runs. The host knows it, and knows
 /// which papers may leave this computer.
 pub trait PictureModel: Send + Sync {
-    /// The name of the model that may look at this file.
+    /// The name of the model that may look at this file; without a file, at something made up.
     ///
     /// # Errors
     /// None was chosen, or the paper must stay here.
-    fn who<'a>(&'a self, cx: &'a Cx, file: &'a Hash)
-    -> BoxFuture<'a, Result<String, CommandError>>;
+    fn who<'a>(
+        &'a self,
+        cx: &'a Cx,
+        file: Option<&'a Hash>,
+    ) -> BoxFuture<'a, Result<String, CommandError>>;
 
-    /// Ask it.
+    /// Ask it. `by_itself`: nobody waits for this, so it stops where work of its own stops.
     ///
     /// # Errors
-    /// As [`PictureModel::who`], or it gave no answer.
+    /// As [`PictureModel::who`], or it gave no answer, or it may not work by itself.
     fn ask<'a>(
         &'a self,
         cx: &'a Cx,
-        file: &'a Hash,
+        file: Option<&'a Hash>,
+        by_itself: bool,
         system: &'a str,
         question: Vec<Shown>,
     ) -> BoxFuture<'a, Result<String, CommandError>>;
+
+    /// Keep what a trial of the model found (`document.try_equation_model`).
+    ///
+    /// # Errors
+    /// Another model was chosen meanwhile, or it could not be kept.
+    fn tried(&self, trial: &EquationTrial) -> Result<(), CommandError>;
 }
 
 fn grey_png(g: &Gray) -> Result<Vec<u8>, String> {
@@ -61,7 +75,7 @@ fn grey_png(g: &Gray) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn silent() -> CommandError {
+pub(crate) fn silent() -> CommandError {
     CommandError::failed(
         intel_errors::NOT_DRAWN,
         "the window did not draw the formula, so nothing could be compared",
@@ -69,14 +83,21 @@ fn silent() -> CommandError {
 }
 
 /// The picture model as the correction asks it, from threads of its own.
-struct Asked<'a> {
-    model: &'a dyn PictureModel,
-    cx: &'a Cx,
-    file: Hash,
-    board: &'a Drawing<'a>,
-    rt: tokio::runtime::Handle,
+pub(crate) struct Asked<'a> {
+    pub(crate) model: &'a dyn PictureModel,
+    pub(crate) cx: &'a Cx,
+    /// The paper it is from; none for something made up.
+    pub(crate) file: Option<Hash>,
+    pub(crate) board: &'a Drawing<'a>,
+    pub(crate) rt: tokio::runtime::Handle,
+    /// Nobody asked for it.
+    pub(crate) by_itself: bool,
+    /// No answer counts after this moment.
+    pub(crate) until: Option<Instant>,
+    /// Questions that had an answer.
+    pub(crate) answers: AtomicUsize,
     /// The first thing that went wrong.
-    wrong: Mutex<Option<CommandError>>,
+    pub(crate) wrong: Mutex<Option<CommandError>>,
 }
 
 impl Seer for Asked<'_> {
@@ -91,13 +112,30 @@ impl Seer for Asked<'_> {
                 Part::Picture(g) => grey_png(g).map(Shown::Png),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.rt
-            .block_on(self.model.ask(self.cx, &self.file, system, question))
-            .map_err(|e| {
-                let said = e.to_string();
-                self.wrong.lock().get_or_insert(e);
-                said
-            })
+        let asked = self.model.ask(
+            self.cx,
+            self.file.as_ref(),
+            self.by_itself,
+            system,
+            question,
+        );
+        let said = match self.until {
+            None => self.rt.block_on(asked),
+            Some(until) => {
+                let left = until.saturating_duration_since(Instant::now());
+                self.rt
+                    .block_on(async { tokio::time::timeout(left, asked).await })
+                    .map_err(|_| "it took too long".to_owned())?
+            }
+        };
+        said.inspect(|_| {
+            self.answers.fetch_add(1, Ordering::SeqCst);
+        })
+        .map_err(|e| {
+            let said = e.to_string();
+            self.wrong.lock().get_or_insert(e);
+            said
+        })
     }
 }
 
@@ -128,7 +166,7 @@ impl Document {
         if !self.board.is_there() {
             return Err(silent());
         }
-        let who = model.who(&cx, &i.file.hash).await?;
+        let who = model.who(&cx, Some(&i.file.hash)).await?;
         let path = self.path(&i.file)?;
         let me = self.clone();
         let rt = tokio::runtime::Handle::current();
@@ -140,7 +178,7 @@ impl Document {
                 .is_none_or(|k| k.check != EquationCheck::Sure && k.looked_by.is_none());
             let known = if open {
                 let first = known.and_then(|k| k.latex).unwrap_or_default();
-                Some(me.look(&cx, &i.file, &path, &o, first, (&*model, who), rt)?)
+                Some(me.look(&cx, &i, &path, &o, first, (&*model, who), rt)?)
             } else {
                 known
             };
@@ -154,13 +192,14 @@ impl Document {
     fn look(
         &self,
         cx: &Cx,
-        file: &BlobRef,
+        i: &CorrectEquation,
         path: &Path,
         o: &DocObject,
         first: String,
         (model, who): (&dyn PictureModel, String),
         rt: tokio::runtime::Handle,
     ) -> Result<Known, CommandError> {
+        let file = &i.file;
         self.one_at_a_time(file, o, |key| {
             // Someone else may have asked for the same one meanwhile.
             let before = self.known_equation(file, o);
@@ -173,9 +212,12 @@ impl Document {
             let asked = Asked {
                 model,
                 cx,
-                file: file.hash,
+                file: Some(file.hash),
                 board: &board,
                 rt,
+                by_itself: i.by_itself,
+                until: None,
+                answers: AtomicUsize::new(0),
                 wrong: Mutex::new(None),
             };
             let done = correct(&print, &first, &board, &asked);
@@ -204,6 +246,9 @@ impl Document {
                     (Some(a), Some(b)) => strict(a) != strict(b),
                     _ => first != verdict.latex,
                 };
+            // Of two readings that are both not proven the person picks: a model can spoil one.
+            let other =
+                (corrected && !verdict.sure() && !first.trim().is_empty()).then(|| first.clone());
             let latex = if keep { first } else { verdict.latex.clone() };
             let known = Known {
                 latex: Some(latex).filter(|l| !l.trim().is_empty()),
@@ -214,9 +259,43 @@ impl Document {
                 },
                 corrected,
                 looked_by: Some(who),
+                other,
+                picked: false,
             };
-            self.keep_equation(key, &known);
+            self.keep_equation(file, o, key, &known);
             Ok(known)
         })
+    }
+
+    /// `document.pick_equation`: which of the two readings of an equation is used.
+    pub(crate) async fn pick_equation(
+        self: Arc<Self>,
+        _cx: Cx,
+        i: PickEquation,
+    ) -> Result<Equation, CommandError> {
+        let path = self.path(&i.file)?;
+        blocking(move || {
+            let o = self.find_object(&i.file, &path, &i.object)?;
+            let known = self.one_at_a_time(&i.file, &o, |key| {
+                let mut k = self
+                    .known_equation(&i.file, &o)
+                    .filter(|k| k.other.is_some())
+                    .ok_or_else(|| {
+                        CommandError::failed(
+                            intel_errors::NO_OBJECT,
+                            "there is only one reading of this equation",
+                        )
+                    })?;
+                if k.corrected == i.first {
+                    std::mem::swap(&mut k.latex, &mut k.other);
+                    k.corrected = !i.first;
+                }
+                k.picked = true;
+                self.keep_equation(&i.file, &o, key, &k);
+                Ok::<_, CommandError>(k)
+            })?;
+            self.equation_of(&i.file, &path, o, Some(known))
+        })
+        .await
     }
 }

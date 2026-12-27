@@ -8,11 +8,12 @@ use ep_connections_contract::profile::{
     PROFILE_VERSION, PaperText, Profile, ProfileInfo, TextFormula, TextMarker, TextParagraph,
     TextReference,
 };
-use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
-use ep_document_contract::{Contents, Equation, PageCitations};
+use ep_connections_core::profile::{self, same_embedder};
+use ep_document_contract::{EquationCheck, KnownEquations, PageCitations};
 use ep_inference_contract::{Embedded, Embedder};
 use ep_knowledge_contract::{Meaning, Passage, PassageVectors, ReferenceEntry};
 use ep_text::meanings::long_key;
+use ep_types::BlobRef;
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
@@ -79,19 +80,22 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
-/// The lines that read as equations, with their page. Running heads and feet are left out.
-fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
-    let mut lines = Vec::new();
-    for p in read.pages {
-        let body = p.body();
-        lines.extend(
-            body.text
-                .lines()
-                .filter(|l| looks_like_equation(l))
-                .map(|l| (body.page, l.to_owned())),
-        );
-    }
-    lines
+/// The proven formulas, and how many equations are left out.
+fn proven(known: KnownEquations) -> (Vec<TextFormula>, usize) {
+    let all = known.equations.len();
+    let formulas: Vec<TextFormula> = known
+        .equations
+        .into_iter()
+        .filter(|e| e.check == EquationCheck::Sure)
+        .filter_map(|e| {
+            Some(TextFormula {
+                page: e.page,
+                latex: e.latex.filter(|l| !l.trim().is_empty())?,
+            })
+        })
+        .collect();
+    let left_out = all - formulas.len();
+    (formulas, left_out)
 }
 
 /// A vector at unit length: kept in few bits, it may be a little off.
@@ -232,7 +236,7 @@ impl Connections {
         &self,
         cx: &Cx,
         paper: PaperId,
-    ) -> Result<(PaperText, Vec<(u32, String)>), CommandError> {
+    ) -> Result<(PaperText, usize), CommandError> {
         let item: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": paper }))
             .await?;
@@ -284,7 +288,6 @@ impl Connections {
         let meanings = self.meanings(cx, paper).await.unwrap_or_default();
         let file = json!(item.file);
         let mut markers = Vec::new();
-        let mut lines = Vec::new();
         // Every page at once. Without them only the sources a method cites are lost.
         match self
             .call::<Vec<PageCitations>>(cx, "document.paper_markers", json!({ "file": file }))
@@ -300,46 +303,7 @@ impl Connections {
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             Err(_) => {}
         }
-        // Every page at once. Without it only the equation lines are lost.
-        match self
-            .call::<ep_document_contract::PaperText>(
-                cx,
-                "document.paper_text",
-                json!({ "file": file, "text_only": true, "background": true }),
-            )
-            .await
-        {
-            Ok(read) => lines = equation_lines(read),
-            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-            Err(_) => {}
-        }
-        let mut formulas = Vec::new();
-        if let Ok(c) = self
-            .call::<Contents>(cx, "document.contents", json!({ "file": file }))
-            .await
-        {
-            for o in c.equations.iter().take(EQUATIONS) {
-                let page = o.rect.page;
-                let Ok(e) = self
-                    .call::<Equation>(
-                        cx,
-                        "document.equation",
-                        json!({ "file": file, "object": { "page": page, "id": o.id } }),
-                    )
-                    .await
-                else {
-                    continue;
-                };
-                match e.latex.filter(|l| !l.trim().is_empty()) {
-                    Some(latex) => formulas.push(TextFormula {
-                        page: e.page,
-                        latex,
-                    }),
-                    None if e.text.contains('=') => lines.push((e.page, e.text)),
-                    None => {}
-                }
-            }
-        }
+        let (formulas, left_out) = self.proven_formulas(cx, &item.file).await?;
         // A title and DOI the library lacks, from the first page (design §20.6).
         let page_one = self.page_one(cx, &item).await;
         let title = item
@@ -361,8 +325,80 @@ impl Connections {
                 references,
                 meanings,
             },
-            lines,
+            left_out,
         ))
+    }
+
+    /// What is known of a paper's equations now; nothing is read.
+    pub(crate) async fn known_equations(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+    ) -> Result<KnownEquations, CommandError> {
+        self.call(cx, "document.known_equations", json!({ "file": file }))
+            .await
+    }
+
+    /// The display formulas of a paper that are proven to be the printed ones, and how many are
+    /// not. Those never read are read first, on this computer. A formula that is not proven is
+    /// never used: a wrong one would join papers that have nothing in common.
+    async fn proven_formulas(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+    ) -> Result<(Vec<TextFormula>, usize), CommandError> {
+        let mut known = match self.known_equations(cx, file).await {
+            Ok(k) => k,
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => return Ok((Vec::new(), 0)),
+        };
+        let mut read = false;
+        for e in known.equations.iter().take(EQUATIONS).filter(|e| !e.read) {
+            let asked: Result<serde_json::Value, _> = self
+                .call(
+                    cx,
+                    "document.equation",
+                    json!({ "file": file, "object": { "page": e.page, "id": e.object } }),
+                )
+                .await;
+            if matches!(asked, Err(CommandError::Cancelled)) {
+                return Err(CommandError::Cancelled);
+            }
+            read = true;
+        }
+        if read {
+            known = self.known_equations(cx, file).await.unwrap_or(known);
+        }
+        Ok(proven(known))
+    }
+
+    /// Take over what became proven since a paper was profiled (its equations were read later, or
+    /// a model corrected them); whether that changed the profile.
+    pub(crate) async fn take_proven(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        file: &BlobRef,
+    ) -> Result<bool, CommandError> {
+        let turn = self.turn_of(paper);
+        let _one = turn.lock().await;
+        let t = self.tables(cx).await?;
+        let Some(mut p) = t.profile_data(paper).map_err(store_failed)? else {
+            return Ok(false);
+        };
+        // One made by older rules is made anew.
+        if p.version != PROFILE_VERSION {
+            return Ok(false);
+        }
+        let (formulas, left_out) = proven(self.known_equations(cx, file).await?);
+        // Fewer than before: what is known was cleared, not refuted.
+        if formulas.len() < p.formulas.len() || (&formulas, left_out) == (&p.formulas, p.left_out) {
+            return Ok(false);
+        }
+        (p.formulas, p.left_out) = (formulas, left_out);
+        profile::relearn(&mut p, &self.registry(cx).await?.known());
+        self.changing(t.as_ref(), || t.put_profile_data(&p))?;
+        Ok(true)
     }
 
     /// What the abbreviations of a paper stand for in it: those with one meaning. None when
@@ -435,7 +471,7 @@ impl Connections {
         } else {
             self.turns.here.acquire().await.ok()
         };
-        let (text, lines) = {
+        let (text, left_out) = {
             let _turn = self.turns.reading.acquire().await;
             self.paper_text(cx, paper).await?
         };
@@ -443,7 +479,8 @@ impl Connections {
             return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
-        let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
+        let mut p: Profile = profile::profile(&text, &known, cx.clock.now_ms());
+        p.left_out = left_out;
         let texts: Vec<String> = p.paragraphs.iter().map(|x| cut(&x.text)).collect();
         let vectors = async {
             if embedder.is_none() {
@@ -470,24 +507,7 @@ impl Connections {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{cut, equation_lines};
-
-    #[test]
-    fn equation_lines_come_from_the_body_of_every_page_not_its_running_head() {
-        let page = |n: u32| {
-            serde_json::json!({ "page": n, "text": "E = ∇u\n∇²u = 0", "boxes": [], "words": [],
-                "lines": [], "unknown": 0,
-                "source": "pdf", "furniture": [{ "start": 0, "end": 6 }] })
-        };
-        let read = serde_json::from_value(serde_json::json!({
-            "text_version": "v", "pages": [page(1), page(2)], "headings": []
-        }))
-        .unwrap();
-        assert_eq!(
-            equation_lines(read),
-            [(1, "∇²u = 0".to_owned()), (2, "∇²u = 0".to_owned())]
-        );
-    }
+    use super::cut;
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {

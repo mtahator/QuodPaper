@@ -1,7 +1,7 @@
 // Where models run (plan 2026-12-12 C3): the kinds of work, where each goes by default, and the
 // choices the routing table offers. Pure, so it is tested without the app.
 
-import type { LlmModels, LlmRuns, LlmServer } from "@quodpaper/bindings";
+import type { LlmEquationsCheck, LlmModels, LlmRuns, LlmServer } from "@quodpaper/bindings";
 import type { RunState } from "@quodpaper/kit";
 
 /** The kinds of work the routing table shows, in its order. */
@@ -9,12 +9,26 @@ export const KINDS = ["chat", "reading", "explain", "digest", "links", "notes", 
 export type Kind = (typeof KINDS)[number];
 
 /**
- * Checking equations shows a server the picture of a formula, so it has no default: nothing goes
- * until the person picks a model for it, and "all work" leaves it out (as the engine does).
+ * Checking equations shows a server the picture of a formula, so the engine has no default for it:
+ * it goes where a route says. Connecting a service for everything writes that route (ADR-020).
  */
 export const EQUATIONS = "equations";
-/** Every kind a person can route by hand. */
+/** Every kind of work a service can do. */
 export const ROUTED = [...KINDS, EQUATIONS] as const;
+export type Work = (typeof ROUTED)[number];
+
+/** How much each kind of work sends for one paper (measured, docs/design/plan-0.3.1.md, phase 1b). */
+export const USES: Record<Work, "little" | "medium" | "much"> = {
+  chat: "medium",
+  reading: "much",
+  explain: "little",
+  digest: "much",
+  links: "little",
+  notes: "little",
+  sorting: "little",
+  translate: "little",
+  equations: "much",
+};
 
 /** Kinds that go to a server in Hybrid unless the person chose otherwise (as the engine does). */
 const SERVED_IN_HYBRID: readonly string[] = ["chat", "reading"];
@@ -62,12 +76,6 @@ export function canAnswer(kind: Kind, all: LlmModels | null): boolean {
 /** Whether pictures can be looked at: always on this computer, wherever the other work goes. */
 export const canSee = (all: LlmModels | null): boolean => !!all && all.runtime.backend !== "none" && !!all.vision;
 
-/** The choices for a kind of work: with "API only" nothing else stays here, and equations may go nowhere. */
-export function choicesOf(kind: string, runs: LlmRuns, offered: readonly [string, string][], names: { here: string; nowhere: string }): [string, string][] {
-  if (kind === EQUATIONS) return [["local", names.nowhere], ...offered];
-  return runs === "api" ? [...offered] : [["local", names.here], ...offered];
-}
-
 /** The routes with one kind set; a choice equal to the default is not kept. */
 export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): Record<string, string> {
   const next = { ...routes };
@@ -111,4 +119,76 @@ export function routesFromRows(server: string, rows: readonly ModelRow[], routes
 /** Tick a kind in one row: a kind of work has one model, so it leaves the other rows. */
 export function tickKind(rows: readonly ModelRow[], at: number, kind: string, on: boolean): ModelRow[] {
   return rows.map((r, i) => ({ ...r, kinds: i === at ? (on ? [...r.kinds.filter((k) => k !== kind), kind] : r.kinds.filter((k) => k !== kind)) : on ? r.kinds.filter((k) => k !== kind) : r.kinds }));
+}
+
+type Routes = Record<string, string>;
+type Choice = { runs: LlmRuns; routes: Routes };
+
+/** How the page says where work is done: on this computer, all by one service, or each kind by itself. */
+export type Mode = "local" | "everything" | "custom";
+
+/** Read from what is chosen, so nothing more is kept: *Everything* is one model for every kind, equations too. */
+export function modeOf(all: LlmModels | null): Mode {
+  if (!all || (all.runs ?? "local") === "local" || serverModels(all.servers ?? []).length === 0) return "local";
+  const to = new Set(ROUTED.map((k) => routeOf(k, all.runs ?? "local", (all.routes ?? {}) as Routes, all.servers ?? [])));
+  return all.runs === "api" && to.size === 1 && !to.has("local") ? "everything" : "custom";
+}
+
+/** One model does every kind of work. */
+export const everything = (to: string): Choice => ({ runs: "api", routes: Object.fromEntries(ROUTED.map((k) => [k, to])) });
+
+/** Each kind by itself: `changed` as given, the others where they go now. */
+export function custom(all: LlmModels | null, changed: Routes = {}): Choice {
+  const now = (k: string): string => routeOf(k, all?.runs ?? "local", (all?.routes ?? {}) as Routes, all?.servers ?? []);
+  return { runs: "hybrid", routes: { ...Object.fromEntries(ROUTED.map((k) => [k, now(k)])), ...changed } };
+}
+
+/** What a newly connected model is chosen for: every kind (null), or these and the rest as it was. */
+export const connectedFor = (all: LlmModels | null, to: string, kinds: readonly string[] | null): Choice =>
+  kinds === null ? everything(to) : custom(all, Object.fromEntries(kinds.map((k) => [k, to])));
+
+/** The model that does most of the work now, or the first that may be used: where a kind goes when it is switched on. */
+export function mainModel(all: LlmModels | null): string {
+  const servers = all?.servers ?? [];
+  const n = new Map<string, number>();
+  for (const k of ROUTED) {
+    const to = routeOf(k, all?.runs ?? "local", (all?.routes ?? {}) as Routes, servers);
+    if (to !== "local") n.set(to, (n.get(to) ?? 0) + 1);
+  }
+  const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return most ?? routeOf("chat", "api", {}, servers);
+}
+
+/** Whether a model on this computer does this kind of work; no local one looks at equations for others. */
+export const doneHere = (kind: string, all: LlmModels | null): boolean =>
+  kind !== EQUATIONS && !!all && all.runtime.backend !== "none" && all.models.some((m) => m.kind === "chat");
+
+/** What is known about the model chosen for equations. */
+export type EquationState =
+  | { is: "none" }
+  | { is: "trying" | "unknown"; model: string }
+  | { is: "fault"; model: string; why: string }
+  | { is: "suitable" | "mistakes" | "slow"; model: string; check: LlmEquationsCheck };
+
+/** `trying` and `fault` are of the model they name (`<server id>/<model>`); an old one says nothing about a new choice. */
+export function equationState(all: LlmModels | null, trying: string | null, fault: { at: string; why: string } | null): EquationState {
+  const by = servedNow(EQUATIONS, all);
+  if (!by) return { is: "none" };
+  const { model, server } = by;
+  const at = `${server.id}/${model}`;
+  if (trying === at) return { is: "trying", model };
+  if (fault?.at === at) return { is: "fault", model, why: fault.why };
+  const check = server.checks?.[model]?.equations;
+  return check ? { is: check.fit, model, check } : { is: "unknown", model };
+}
+
+/** The limits a person picks from; anything else is a number of their own. */
+export const LIMITS = { low: 30_000, normal: 100_000, none: 0 } as const;
+export type Limit = keyof typeof LIMITS | "own";
+export const limitOf = (n: number): Limit => (Object.keys(LIMITS) as (keyof typeof LIMITS)[]).find((k) => LIMITS[k] === n) ?? "own";
+
+/** 42000 as *42k*, 1250000 as *1.3M*; a few tokens as they are. */
+export function tokens(n: number): string {
+  if (n < 1000) return String(n);
+  return n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
 }

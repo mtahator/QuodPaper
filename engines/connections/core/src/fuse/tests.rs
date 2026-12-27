@@ -40,7 +40,7 @@ fn prof(n: u128, paras: &[(ParagraphRole, &str)], refs: &[&str], reg: &Registry)
             .collect(),
         meanings: vec![],
     };
-    profile::profile(&t, &[], &reg.known(), 0)
+    profile::profile(&t, &reg.known(), 0)
 }
 
 fn page(title: &str, id: u64) -> PackPage {

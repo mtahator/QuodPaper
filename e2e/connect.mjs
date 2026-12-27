@@ -127,7 +127,7 @@ await suite("connect", async (t) => {
     const after = await state();
     const id = after.servers?.[0]?.id;
     const routes = Object.values(after.routes ?? {});
-    check("the_setup_gives_all_work_to_the_service", done === true && after.runs === "api" && after.servers?.length === 1 && routes.length === 8 && routes.every((r) => r === `${id}/writer-large`) && !JSON.stringify(after).includes(KEY), { runs: after.runs, servers: after.servers?.length, routes });
+    check("the_setup_gives_all_work_to_the_service", done === true && after.runs === "api" && after.servers?.length === 1 && routes.length === 9 && routes.every((r) => r === `${id}/writer-large`) && !JSON.stringify(after).includes(KEY), { runs: after.runs, servers: after.servers?.length, routes });
     await click(".setup-skip");
     await s.until(`document.querySelector(".setup") ? null : true`, 5000);
 

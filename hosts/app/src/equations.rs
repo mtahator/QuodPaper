@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use ep_bus::{Bus, CommandError, Cx, Link};
+use ep_document::contract::{EquationFit, EquationTrial};
 use ep_document::{PictureModel, Shown};
-use ep_inference::contract::{Sensitivity, errors};
-use ep_inference::{Inference, Seen};
-use ep_inference_client::Model;
+use ep_inference::contract::{EQUATIONS_CHECK, EquationsCheck, EquationsFit, Sensitivity, errors};
+use ep_inference::{Inference, Seen, Whose};
+use ep_inference_client::{Model, Reach};
 use ep_types::Hash;
 use futures::future::BoxFuture;
 
@@ -27,10 +28,12 @@ impl EquationModel {
         }
     }
 
-    /// Whether this file may leave the computer. No answer means it may not.
-    async fn sensitivity(&self, cx: &Cx, file: &Hash) -> Sensitivity {
+    /// Whether this file may leave the computer; without a file, whether anything may. No answer
+    /// means it may not.
+    async fn reach(&self, cx: &Cx, file: Option<&Hash>) -> Reach {
         let none: [&str; 0] = [];
-        self.asks.of_papers(cx, &none, &[file.to_hex()], None).await
+        let files: Vec<String> = file.iter().map(|f| f.to_hex()).collect();
+        self.asks.of_papers(cx, &none, &files, None).await
     }
 }
 
@@ -38,16 +41,16 @@ impl PictureModel for EquationModel {
     fn who<'a>(
         &'a self,
         cx: &'a Cx,
-        file: &'a Hash,
+        file: Option<&'a Hash>,
     ) -> BoxFuture<'a, Result<String, CommandError>> {
         Box::pin(async move {
             let (model, here) = self.inference.equation_model().ok_or_else(|| {
                 CommandError::failed(errors::NO_VISION_MODEL, "no model was chosen for equations")
             })?;
-            if !here && self.sensitivity(cx, file).await == Sensitivity::LocalOnly {
+            if !here && self.reach(cx, file).await.sensitivity == Sensitivity::LocalOnly {
                 return Err(CommandError::failed(
                     errors::REMOTE_NOT_ALLOWED,
-                    "this paper is kept offline: its pictures stay on this computer",
+                    "this is kept offline: pictures stay on this computer",
                 ));
             }
             Ok(model)
@@ -57,13 +60,21 @@ impl PictureModel for EquationModel {
     fn ask<'a>(
         &'a self,
         cx: &'a Cx,
-        file: &'a Hash,
+        file: Option<&'a Hash>,
+        by_itself: bool,
         system: &'a str,
         question: Vec<Shown>,
     ) -> BoxFuture<'a, Result<String, CommandError>> {
         Box::pin(async move {
+            // The person may take the yes back, or choose another model, while it works.
+            if by_itself && !self.inference.may_enhance() {
+                return Err(CommandError::failed(
+                    errors::CONSENT_NEEDED,
+                    "the model may not correct equations by itself",
+                ));
+            }
             // Asked each time: the person may keep the paper offline while the work goes on.
-            let sensitivity = self.sensitivity(cx, file).await;
+            let reach = self.reach(cx, file).await;
             let question = question
                 .into_iter()
                 .map(|q| match q {
@@ -71,8 +82,28 @@ impl PictureModel for EquationModel {
                     Shown::Png(p) => Seen::Png(p),
                 })
                 .collect();
-            self.inference.see(cx, system, question, sensitivity).await
+            let whose = Whose {
+                sensitivity: reach.sensitivity,
+                papers: reach.papers,
+                background: by_itself,
+            };
+            self.inference.see(cx, system, question, whose).await
         })
+    }
+
+    fn tried(&self, t: &EquationTrial) -> Result<(), CommandError> {
+        let check = EquationsCheck {
+            version: EQUATIONS_CHECK,
+            fit: match t.fit {
+                EquationFit::Suitable => EquationsFit::Suitable,
+                EquationFit::Mistakes => EquationsFit::Mistakes,
+                EquationFit::Slow => EquationsFit::Slow,
+            },
+            right: t.right,
+            of: t.of,
+            ms: t.ms,
+        };
+        self.inference.keep_equations_check(&t.model, check)
     }
 }
 
@@ -116,16 +147,20 @@ mod tests {
             call("inference.set_server_models", models).await;
             let to = format!("{}/big", id.as_str().unwrap());
             let model = EquationModel::new(inference, &bus);
-            let file = Hash::of(b"a paper");
-            let none = model.who(&Cx::test(), &file).await.unwrap_err();
+            let paper = Hash::of(b"a paper");
+            let file = Some(&paper);
+            let none = model.who(&Cx::test(), file).await.unwrap_err();
             assert_eq!(kind(&none), errors::NO_VISION_MODEL);
             let choice = json!({ "runs": "hybrid", "routes": { "equations": to } });
             call("inference.choose", choice).await;
-            let who = model.who(&Cx::test(), &file).await;
+            let who = model.who(&Cx::test(), file).await;
             if refused {
                 assert_eq!(kind(&who.unwrap_err()), errors::REMOTE_NOT_ALLOWED);
                 let q = vec![Shown::Png(vec![1])];
-                let e = model.ask(&Cx::test(), &file, "", q).await.unwrap_err();
+                let e = model
+                    .ask(&Cx::test(), file, false, "", q)
+                    .await
+                    .unwrap_err();
                 assert_eq!(kind(&e), errors::REMOTE_NOT_ALLOWED);
             } else {
                 assert_eq!(who.unwrap(), "big");

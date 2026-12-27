@@ -7,19 +7,20 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{Equation, Hit, ObjectKind, PageObjects, TextSource};
+use ep_document_contract::{Equation, EquationCheck, Hit, ObjectKind, PageObjects, TextSource};
 use ep_types::BlobRef;
 use ep_understanding_contract::{
     Continuation, ContinueNotes, DrawnFormula, Evidence, MathDrawn, MathMarkup, MathWord,
-    MathWords, MathWordsRequest, PaperSymbol, errors,
+    MathWords, MathWordsRequest, PaperSymbol, UnprovenEquation, errors,
 };
 use ep_understanding_core::mathml;
 use ep_understanding_core::symbols::{self, Definition};
 use regex::Regex;
 use serde_json::json;
 
-use super::{Understanding, head, ms, numbered, prompts, tail};
+use super::{Understanding, head, ms, numbered, prompts, squash, tail};
 use crate::draft::Draft;
+use crate::equations::{UNPROVEN, unproven};
 
 /// Notes read before and after the cursor (characters).
 const BEFORE: usize = 1500;
@@ -75,7 +76,6 @@ fn paper_symbol(d: &Definition) -> Option<String> {
 
 /// Words of a paragraph worth searching the paper for, the last written first.
 fn search_words(paragraph: &str) -> Vec<String> {
-    static FORMULA: LazyLock<Regex> = LazyLock::new(|| crate_re(r"\$\$?([^$]+)\$\$?"));
     let mut out: Vec<String> = Vec::new();
     let push = |w: String, out: &mut Vec<String>| {
         if !out.iter().any(|o| o.eq_ignore_ascii_case(&w)) {
@@ -106,6 +106,42 @@ fn search_words(paragraph: &str) -> Vec<String> {
     out
 }
 
+/// An equation the model is given.
+struct Given {
+    line: String,
+    symbols: Vec<String>,
+    /// Its place, when its reading is not proven.
+    compare: Option<UnprovenEquation>,
+}
+
+fn symbols_of(latex: &str) -> Vec<String> {
+    symbols::from_latex(latex)
+        .into_iter()
+        .map(|s| s.shown)
+        .collect()
+}
+
+/// The equations that are not proven and that `text` may rest on: it names them, or a formula of
+/// it shares a symbol with them. Rather one too many than one missing.
+fn to_compare(text: &str, given: Vec<Given>) -> Vec<UnprovenEquation> {
+    let used: Vec<String> = FORMULA
+        .captures_iter(text)
+        .flat_map(|f| symbols_of(&f[1]))
+        .collect();
+    let rests = |g: &Given, label: Option<&str>| {
+        label.is_some_and(|l| text.contains(l)) || g.symbols.iter().any(|s| used.contains(s))
+    };
+    given
+        .into_iter()
+        .filter(|g| {
+            let label = g.compare.as_ref().and_then(|c| c.label.as_deref());
+            rests(g, label)
+        })
+        .filter_map(|g| g.compare)
+        .collect()
+}
+
+static FORMULA: LazyLock<Regex> = LazyLock::new(|| crate_re(r"\$\$?([^$]+)\$\$?"));
 static CHIP: LazyLock<Regex> = LazyLock::new(|| crate_re(r"\[p\. \d+\]\(loc:(\d+)/\d+[^)]*\)"));
 
 fn crate_re(p: &str) -> Regex {
@@ -294,7 +330,7 @@ impl Understanding {
     }
 
     /// Equations on `pages`, as LaTeX when it is known, else as printed.
-    async fn equations_on(&self, cx: &Cx, file: &BlobRef, pages: &[u32]) -> Vec<String> {
+    async fn equations_on(&self, cx: &Cx, file: &BlobRef, pages: &[u32]) -> Vec<Given> {
         let mut out = Vec::new();
         for &page in pages.iter().take(2) {
             let Ok(objects) = self
@@ -324,15 +360,28 @@ impl Understanding {
                 else {
                     continue;
                 };
-                let body = eq
-                    .latex
-                    .filter(|l| !l.trim().is_empty())
-                    .unwrap_or_else(|| eq.text.clone());
-                if body.trim().is_empty() {
+                let latex = eq.latex.filter(|l| !l.trim().is_empty());
+                let body = latex.as_deref().unwrap_or(&eq.text).trim();
+                if body.is_empty() {
                     continue;
                 }
-                let label = o.label.clone().unwrap_or_else(|| "Equation".to_owned());
-                out.push(format!("{label}, p. {page}: {}", body.trim()));
+                let label = o.label.as_deref().unwrap_or("Equation");
+                let proven = latex.is_some() && eq.check == EquationCheck::Sure;
+                let line = match (&latex, proven) {
+                    (_, true) => format!("{label}, p. {page}: {body}"),
+                    (Some(_), false) => format!(
+                        "{label}, p. {page} ({UNPROVEN}): {body}\nThe same as the text of the PDF has it: {}",
+                        squash(&eq.text)
+                    ),
+                    (None, _) => {
+                        format!("{label}, p. {page} (as far as its text could be read): {body}")
+                    }
+                };
+                out.push(Given {
+                    symbols: symbols_of(body),
+                    line,
+                    compare: (!proven).then(|| unproven(o)),
+                });
             }
         }
         out
@@ -424,7 +473,15 @@ impl Understanding {
             let _ = write!(data, "\n\nPassages from the PDF:\n{}", numbered(&passages));
         }
         if !equations.is_empty() {
-            let _ = write!(data, "\n\nEquations of the PDF:\n{}", equations.join("\n"));
+            let _ = write!(
+                data,
+                "\n\nEquations of the PDF:\n{}",
+                equations
+                    .iter()
+                    .map(|e| e.line.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
         }
         if !defined.is_empty() {
             let _ = write!(data, "\n\nSymbols of the PDF:\n{}", defined.join("\n"));
@@ -448,6 +505,7 @@ impl Understanding {
         let text = tidy(&said.content, before);
         Ok(Continuation {
             evidence: rested_on(&text, passages),
+            compare: to_compare(&text, equations),
             text,
             model: said.model,
             total_ms: ms(started),
@@ -458,6 +516,33 @@ impl Understanding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_names_the_unproven_equations_it_may_rest_on() {
+        let given = |latex: &str, label: Option<&str>, proven: bool| Given {
+            line: String::new(),
+            symbols: symbols_of(latex),
+            compare: (!proven).then(|| UnprovenEquation {
+                label: label.map(Into::into),
+                page: 4,
+                y: 10.0,
+            }),
+        };
+        let all = || {
+            vec![
+                given("Q = m c", Some("(7)"), false),
+                given("\\lambda = \\mu", Some("(8)"), false),
+                given("Q = h A", Some("(9)"), true),
+            ]
+        };
+        let of = |text: &str| -> Vec<String> {
+            let found = to_compare(text, all());
+            found.into_iter().filter_map(|c| c.label).collect()
+        };
+        assert_eq!(of("The heat flow is $Q = m c$."), ["(7)"]);
+        assert_eq!(of("By Equation (8) it grows."), ["(8)"]);
+        assert_eq!(of("The heat flow grows."), Vec::<String>::new());
+    }
 
     fn def(printed: &str, meaning: &str) -> Definition {
         Definition {

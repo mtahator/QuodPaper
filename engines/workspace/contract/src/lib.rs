@@ -25,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.18.0";
+pub const VERSION: &str = "0.19.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -324,10 +324,13 @@ pub struct AirGapQuery {
 }
 
 /// Output of `workspace.air_gap`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AirGap {
     /// At least one of them is kept offline.
     pub air_gapped: bool,
+    /// The papers asked about, by id, also those given by a file.
+    #[serde(default)]
+    pub papers: Vec<String>,
 }
 
 /// Output of `workspace.add_file`.

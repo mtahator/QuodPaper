@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.0";
+pub const VERSION: &str = "0.12.0";
 
 /// Command names.
 pub mod commands {
@@ -57,6 +57,8 @@ pub mod commands {
     pub const DISCOVER_MORE: &str = "connections.discover_more";
     /// What the links of a kept walk are about (design §18.8).
     pub const DISCOVER_LINKS: &str = "connections.discover_links";
+    /// How far correcting equations by itself is, or what the person is to be asked first.
+    pub const ENHANCING: &str = "connections.enhancing";
 }
 
 /// Events.
@@ -65,6 +67,8 @@ pub mod events {
     pub const CHANGED: &str = "connections.changed";
     /// Progress of `profile_library`: `{ done, total, paper }`.
     pub const PROFILING: &str = "connections.profiling";
+    /// Correcting equations by itself moved, or a question is open: [`crate::work::Enhancing`].
+    pub const ENHANCING: &str = "connections.enhancing";
     /// How far a walk of references and citations is: `{ paper, level, read, works }`.
     pub const DISCOVERING: &str = "connections.discovering";
 }

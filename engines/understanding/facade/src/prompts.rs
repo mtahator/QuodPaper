@@ -19,6 +19,13 @@ struct Draft {
 }
 
 #[derive(Deserialize)]
+struct Equation {
+    draft: String,
+    /// Added when the reading of the equation is not proven.
+    unproven: String,
+}
+
+#[derive(Deserialize)]
 struct Check {
     check: String,
 }
@@ -69,7 +76,7 @@ pub(crate) struct Prompts {
     paragraph: Draft,
     table: Draft,
     figure: Draft,
-    equation: Draft,
+    equation: Equation,
     object: Check,
     symbols: Ask,
     picture: Ask,
@@ -86,6 +93,11 @@ impl Prompts {
             ExplainedKind::Figure => &self.figure.draft,
             ExplainedKind::Equation => &self.equation.draft,
         }
+    }
+
+    /// Added to the draft instructions for an equation whose reading is not proven.
+    pub(crate) fn unproven(&self) -> &str {
+        &self.equation.unproven
     }
 
     /// Check instructions for an object.

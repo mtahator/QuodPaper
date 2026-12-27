@@ -17,7 +17,7 @@ import { LocalWarning } from "./LocalWarning";
 import { ServerList, WhereModelsRun } from "./WhereModelsRun";
 import { type Now, answersNow } from "./connect";
 import { setGuideOpen, setSetupAt } from "./settings-page";
-import { routesFromRows, serverModels } from "./where-models";
+import { connectedFor, modeOf } from "./where-models";
 
 const size = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
@@ -82,10 +82,7 @@ export function LanguageModels(p: { onLeave: () => void }): JSX.Element {
   const servers = (): LlmServer[] => all()?.servers ?? [];
   const connected = (): LlmServer[] => servers().filter((s) => s.id !== unfinished());
   const runs = (): LlmRuns => all()?.runs ?? "local";
-  const routes = (): Record<string, string> => (all()?.routes ?? {}) as Record<string, string>;
-  /** As the form below: work goes to the new model, which needs a switch that lets it leave this computer. */
-  const useService = (id: string, model: string, kinds: string[]): Promise<void> =>
-    chooseModels({ runs: runs() === "local" ? "hybrid" : runs(), routes: routesFromRows(id, [{ model, kinds }], routes()) });
+  const useService = (id: string, model: string, kinds: string[] | null): Promise<void> => chooseModels(connectedFor(all(), `${id}/${model}`, kinds));
   const localLine = (): string => {
     const n = chat().length;
     return n === 0 ? t("ai.local_none") : n === 1 ? t("llm.found_one") : t("llm.found", { n });
@@ -113,7 +110,6 @@ export function LanguageModels(p: { onLeave: () => void }): JSX.Element {
           <h3>{t("ai.connect")}</h3>
           <ConnectService
             askWork
-            allWork={chat().length === 0 && serverModels(servers()).length === 0}
             apply={useService}
             onClose={none() ? undefined : () => setConnecting(false)}
           />
@@ -259,7 +255,7 @@ export function LanguageModels(p: { onLeave: () => void }): JSX.Element {
       <details class="ai-more" data-more="runs">
         <summary>
           <strong>{t("ai.where")}</strong>
-          <span class="muted">{t(`runs.${runs()}` as MessageKey)}</span>
+          <span class="muted">{t(`runs.mode.${modeOf(all())}`)}</span>
         </summary>
         <div class="ai-more-body">
           <WhereModelsRun all={all()} run={run} busy={searching()} />

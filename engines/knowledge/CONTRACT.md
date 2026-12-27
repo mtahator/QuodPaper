@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.25.0      Stability: experimental      Tier: T1
+Version: 0.26.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -44,7 +44,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.fetch_fulltext` | `{ work }` → `{ paper }` (a user action: open access only; the copies known are tried in turn; the file is added to the library with the details of the work) | create · network |
 | `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, purpose: source \| model \| download, source, name?, url, status, ms, cached }]` (newest first) | read |
 | `knowledge.network_setting` | `null` → `NetworkSetting { allowed, air_gapped }` | read |
-| `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
+| `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only, papers }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
 | `knowledge.set_network` | `NetworkSetting` → `NetworkSetting` (kept in the app's config folder as `knowledge.json`) | create |
 | `knowledge.history` | `{ paper?, limit? }` → `[Provenance]` (questions, answers, explanations and annotation changes about the paper, newest first) | read |
 | `knowledge.forget` | `{ ids }` → `null` (provenance entries removed; `memory.forget`) | destructive |
@@ -189,6 +189,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds the 
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.26.0 (2026-12-27): `sensitivity` also says which papers were asked about, by id: requests to models carry them (Inference, *A limit for each paper*).
 - 0.25.0 (2026-12-25): `look_up_paper`: authors, year and journal of a paper by its DOI or arXiv id, once, never for a paper kept offline. In a chat, passages come before summaries and have the room the model has; before "The paper does not say." the passages are read alone; each part of a question gets an answer or "Not in the paper: …" (`partly`); no search is made twice.
 - 0.24.0 (2026-12-25): the cells of the matrix are kept (`matrix_kept`, `MatrixCellRequest.again`) and looked at twice before *Not stated*. `passage_vectors`: another engine takes the vectors that are there, so a text is embedded once. `find` sends the papers first and looks through several side by side; an abbreviation in `why` and in a chat answer is written out as the paper does. `Retry-After` is followed and `sources_wait` says so; event `knowledge.network_changed` (`NetworkSetting`) when asking sources is allowed or stopped.
 - 0.23.0 (2026-12-24): `find_work` (a paper by its DOI); `Work.links.copies`, and `fetch_fulltext` tries each, follows a page to the PDF it names and keeps the details of the work with the paper; `unknown_work`.

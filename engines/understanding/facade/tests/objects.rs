@@ -185,7 +185,7 @@ fn file() -> BlobRef {
 }
 
 /// The paper; the equation is read as `latex`.
-fn paper(latex: Option<&str>) -> (Arc<Bus>, Kept) {
+fn paper(latex: Option<&str>, check: &'static str) -> (Arc<Bus>, Kept) {
     let bus = Arc::new(Bus::default());
     on(&bus, "document.text", |i| match i["page"].as_u64() {
         Some(1) => Ok(text(1, PAGE_1)),
@@ -216,7 +216,7 @@ fn paper(latex: Option<&str>) -> (Arc<Bus>, Kept) {
     let latex = latex.map(String::from);
     on(&bus, "document.equation", move |_| {
         Ok(
-            json!({ "object": objects(1)["objects"][3], "page": 1, "latex": latex, "image": i2, "text": "Q = m c dT" }),
+            json!({ "object": objects(1)["objects"][3], "page": 1, "latex": latex, "image": i2, "text": "Q = m c dT", "check": check }),
         )
     });
     let kept: Kept = Arc::default();
@@ -238,7 +238,11 @@ fn paper(latex: Option<&str>) -> (Arc<Bus>, Kept) {
 }
 
 fn world(latex: Option<&str>, replay: Replay) -> World {
-    let (bus, kept) = paper(latex);
+    checked_world(latex, "sure", replay)
+}
+
+fn checked_world(latex: Option<&str>, check: &'static str, replay: Replay) -> World {
+    let (bus, kept) = paper(latex, check);
     Inference::with_backend(Arc::new(replay.clone()))
         .register(&bus)
         .unwrap();
@@ -619,7 +623,7 @@ async fn the_cells_are_what_open_as_table_shows() {
     assert!(!small.sent("explain.table").contains("row by row"));
 
     // A model that reads 32 000 tokens.
-    let (bus, kept) = paper(None);
+    let (bus, kept) = paper(None, "compare");
     on(&bus, "inference.at_once", |_| {
         Ok(json!({ "most": 4, "context": 32_000 }))
     });
@@ -711,6 +715,10 @@ async fn an_equation_has_its_symbols_and_its_units() {
         (ExplainedKind::Equation, ExplainStatus::Checked)
     );
     assert!(r.text.starts_with("This equation gives the heat flow"));
+    assert!(
+        r.compare.is_empty(),
+        "a proven one needs no look at the page"
+    );
     let of = |s: &str| r.symbols.iter().find(|x| x.shown == s).expect(s);
     assert_eq!(of("Q").meaning.as_deref(), Some("the heat flow (W)"));
     assert_eq!(of("m").unit.as_deref(), Some("kg/s"));
@@ -727,6 +735,48 @@ async fn an_equation_has_its_symbols_and_its_units() {
         r.based_on
     );
     verbatim(&r);
+}
+
+/// The first reading is wrong (a power of 7 that is not printed), and nothing proves it.
+#[tokio::test]
+async fn a_wrong_reading_does_not_come_back_as_a_plain_statement() {
+    let w = checked_world(
+        Some(r"Q = m c^{7} dT"),
+        "compare",
+        Replay::new()
+            .on(
+                "explain.equation",
+                " gives the heat flow from the mass flow. The specific heat is raised to the power 7.",
+            )
+            .on("explain.equation.check", "OK")
+            .on("explain.symbols", "{}"),
+    );
+    let r = w.explain("p1-equation-1").await;
+    assert_eq!(
+        r.text,
+        "This equation gives the heat flow from the mass flow."
+    );
+    assert_eq!(
+        r.left_out, 1,
+        "a number only the misreading has stands nowhere"
+    );
+    assert_eq!(r.units, None, "no verdict on what may be a misreading");
+    let to = &r.compare[0];
+    assert_eq!((r.compare.len(), to.page), (1, 1));
+    assert!(
+        r.symbols.iter().all(|s| s.meaning.is_some()),
+        "{:?}",
+        r.symbols
+    );
+    let sent = w.sent("explain.equation");
+    assert!(
+        sent.contains("(LaTeX, not proven, may be misread): Q = m c^{7} dT"),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("as the text of the PDF has it: Q = m c dT"),
+        "{sent}"
+    );
 }
 
 #[tokio::test]
@@ -995,7 +1045,7 @@ async fn a_table_question_never_ends_without_words() {
 
 /// A paper with a model that looks: it says `texts` one by one, then fails when there are too few.
 fn eyes(texts: &'static [&'static str]) -> World {
-    let (bus, kept) = paper(None);
+    let (bus, kept) = paper(None, "compare");
     on(&bus, "inference.models", |_| {
         Ok(
             json!({ "models": [], "order": [], "runtimes": [], "dirs": [], "keep_ready": false,

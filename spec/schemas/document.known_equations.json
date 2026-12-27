@@ -1,0 +1,155 @@
+{
+  "command": "document.known_equations",
+  "input": {
+    "$defs": {
+      "BlobRef": {
+        "description": "A file in the content-addressed store: messages carry these, never large bytes (§9.4).",
+        "properties": {
+          "hash": {
+            "$ref": "#/$defs/Hash",
+            "description": "Content hash."
+          },
+          "media_type": {
+            "$ref": "#/$defs/MediaType",
+            "description": "What the bytes are."
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hash",
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "Hash": {
+        "description": "BLAKE3 content hash (hex)",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "A media type such as `application/pdf`.",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input naming a file.",
+    "properties": {
+      "file": {
+        "$ref": "#/$defs/BlobRef",
+        "description": "The file."
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "title": "FileOnly",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "EquationCheck": {
+        "description": "How far the LaTeX of an equation can be trusted.",
+        "oneOf": [
+          {
+            "const": "sure",
+            "description": "Its signs, their places and styles are those of the PDF, and its drawing matches the page.",
+            "type": "string"
+          },
+          {
+            "const": "compare",
+            "description": "Not proven: compare it with the picture. Always so for scans.",
+            "type": "string"
+          }
+        ]
+      },
+      "KnownEquation": {
+        "description": "What is known of one equation. Nothing is read or drawn to tell it.",
+        "properties": {
+          "check": {
+            "$ref": "#/$defs/EquationCheck",
+            "default": "compare",
+            "description": "Whether the LaTeX was proven to be the printed formula."
+          },
+          "latex": {
+            "default": null,
+            "description": "Its LaTeX, if the reading came to its end.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "looked_by": {
+            "default": null,
+            "description": "The picture model that looked at it: it is not asked again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mentions": {
+            "default": 0,
+            "description": "How often the text of the paper refers to it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "object": {
+            "description": "The object, as `document.objects` names it.",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "read": {
+            "description": "It was read and checked. If not, the rest says nothing yet.",
+            "type": "boolean"
+          },
+          "to_pick": {
+            "default": false,
+            "description": "A model changed the reading, neither is proven, and the person has not picked one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "object",
+          "page",
+          "read"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `document.known_equations`: the equations `document.contents` lists, in its order.",
+    "properties": {
+      "equations": {
+        "description": "One for each.",
+        "items": {
+          "$ref": "#/$defs/KnownEquation"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "equations"
+    ],
+    "title": "KnownEquations",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "What is known of the equations of a paper: read or not, proven or not; reads nothing"
+}

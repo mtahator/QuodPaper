@@ -669,6 +669,13 @@
         },
         "type": "array"
       },
+      "left_out": {
+        "default": 0,
+        "description": "Display formulas left out, because they are not proven.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "marks": {
         "description": "Shared methods and equations.",
         "items": {
@@ -689,6 +696,13 @@
           "$ref": "#/$defs/MapPaper"
         },
         "type": "array"
+      },
+      "proven": {
+        "default": 0,
+        "description": "Display formulas of the papers that are proven, and used.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
       }
     },
     "required": [

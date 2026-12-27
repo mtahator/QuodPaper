@@ -13,12 +13,12 @@ use ep_bus::cache::cache_key;
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{
     AddLinksChecked, CitationMarker, ClearLinkOverride, Contents, DocObject, Equation,
-    EquationRequest, FileOnly, FormulaDrawn, Furniture, FurnitureLine, Link, LinkOverride,
-    LinkReview, LinkTo, Mention, MentionKind, Missing, ModelInfo, ObjectKind, ObjectRef,
-    ObjectsRequest, Ocred, OverrideKind, PageCitations, PageColors, PageObjects, PageText,
-    Preparation, PrepareRequest, Reference, ReferenceFix, RegionHit, RegionRequest,
-    SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus, Table, TableRequest,
-    TextSource, errors, intel_errors, intel_events,
+    EquationRequest, FileOnly, FormulaDrawn, Furniture, FurnitureLine, KnownEquation,
+    KnownEquations, Link, LinkOverride, LinkReview, LinkTo, Mention, MentionKind, Missing,
+    ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, OverrideKind, PageCitations,
+    PageColors, PageObjects, PageText, Preparation, PrepareRequest, Reference, ReferenceFix,
+    RegionHit, RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus,
+    Table, TableRequest, TextSource, errors, intel_errors, intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
@@ -1096,6 +1096,52 @@ impl Document {
         .await
     }
 
+    /// `document.known_equations`.
+    pub(crate) async fn known_equations(
+        self: Arc<Self>,
+        cx: Cx,
+        i: FileOnly,
+    ) -> Result<KnownEquations, CommandError> {
+        let listed = self.clone().contents(cx, i.clone()).await?.equations;
+        let path = self.path(&i.file)?;
+        blocking(move || {
+            let mut named: HashMap<String, u32> = HashMap::new();
+            if !listed.is_empty() {
+                let a = self.analysis(&i.file, &path)?;
+                let all = a.pages.iter().flat_map(|p| mentions::mentions(p));
+                for m in all.filter(|m| m.kind == MentionKind::Equation) {
+                    for n in m.numbers {
+                        *named.entry(n).or_default() += 1;
+                    }
+                }
+            }
+            let one = |o: DocObject| {
+                let known = self.known_equation(&i.file, &o);
+                let read = known.is_some();
+                let k = known.unwrap_or_default();
+                KnownEquation {
+                    mentions: o
+                        .number
+                        .as_ref()
+                        .and_then(|n| named.get(n))
+                        .copied()
+                        .unwrap_or_default(),
+                    page: o.rect.page,
+                    object: o.id,
+                    read,
+                    to_pick: k.to_pick(),
+                    latex: k.latex,
+                    check: k.check,
+                    looked_by: k.looked_by,
+                }
+            };
+            Ok(KnownEquations {
+                equations: listed.into_iter().map(one).collect(),
+            })
+        })
+        .await
+    }
+
     pub(crate) async fn references(
         self: Arc<Self>,
         _cx: Cx,
@@ -1524,9 +1570,8 @@ impl Document {
         }
         let image = self.region_image(path, &g, page, &rect, 900, None)?;
         let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
-        let (latex, check, corrected, looked_by) = known.map_or_else(Default::default, |k| {
-            (k.latex, k.check, k.corrected, k.looked_by)
-        });
+        let known = known.unwrap_or_default();
+        let latex = known.latex;
         let note = latex.is_none().then(|| {
                 if self.formula_id().is_some() {
                     "This formula could not be read as LaTeX.".to_string()
@@ -1541,9 +1586,11 @@ impl Document {
             note,
             image,
             text,
-            check,
-            corrected,
-            looked_by,
+            check: known.check,
+            corrected: known.corrected,
+            looked_by: known.looked_by,
+            other: known.other,
+            picked: known.picked,
         })
     }
 

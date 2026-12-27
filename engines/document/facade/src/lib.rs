@@ -36,12 +36,14 @@ mod models;
 mod paper;
 mod renders;
 mod seer;
+mod trial;
 pub use annotations::DATABASE as ANNOTATION_DATABASE;
 use kept::Kept;
 pub use models::{ModelSpec, bundled_models_dir, find_onnxruntime, group_of};
 pub use renders::Tidied;
 pub use seer::{PictureModel, Shown};
 
+pub use ep_document_contract as contract;
 pub use ep_document_core::pdf::PdfBackend as Backend;
 
 /// Port: the open library's stored files and folder (the host implements it with Workspace).
@@ -559,9 +561,26 @@ impl Document {
             equation
         );
         reg!(
+            commands::KNOWN_EQUATIONS,
+            "What is known of the equations of a paper: read or not, proven or not; reads nothing",
+            known_equations
+        );
+        reg!(
             commands::CORRECT_EQUATION,
             "Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent",
             correct_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::PICK_EQUATION,
+            "Use the first reading of an equation, or the one a model corrected, when neither is proven",
+            pick_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::TRY_EQUATION_MODEL,
+            "Try the picture model chosen for equations on a few made-up ones: is it right, and quick enough",
+            try_equation_model,
             Permission::create()
         );
         reg!(

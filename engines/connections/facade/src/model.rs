@@ -343,7 +343,7 @@ impl Connections {
             CardOf::Page { .. } => vec![],
         };
         let sensitivity = if papers.is_empty() {
-            Sensitivity::Any
+            Sensitivity::Any.into()
         } else {
             self.model.of_papers(cx, &papers, &[], None).await
         };

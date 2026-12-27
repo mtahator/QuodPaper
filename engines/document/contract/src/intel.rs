@@ -467,6 +467,48 @@ pub struct CorrectEquation {
     /// The person agreed that the picture and the LaTeX go to the model chosen for equations.
     #[serde(default)]
     pub consent: bool,
+    /// The app does this by itself, behind the connections: only a model that passed the check and
+    /// that the person allowed it for, and only up to the limit of the paper.
+    #[serde(default)]
+    pub by_itself: bool,
+}
+
+/// Input of `document.pick_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The first reading; else the one the model corrected.
+    pub first: bool,
+}
+
+/// Output of `document.try_equation_model`: what the model did with a few made-up equations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EquationTrial {
+    /// The model.
+    pub model: String,
+    /// The verdict.
+    pub fit: EquationFit,
+    /// Equations that were right at the end.
+    pub right: u32,
+    /// Equations it was asked about.
+    pub of: u32,
+    /// Time for one equation (the median).
+    pub ms: u32,
+}
+
+/// Whether a picture model is fit for correcting equations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationFit {
+    /// Right often enough, and quick enough.
+    Suitable,
+    /// It leaves mistakes, or makes new ones.
+    Mistakes,
+    /// It takes too long.
+    Slow,
 }
 
 /// Output of `document.equation` and `document.correct_equation`.
@@ -495,6 +537,46 @@ pub struct Equation {
     /// The picture model that compared the LaTeX with the page, if one did.
     #[serde(default)]
     pub looked_by: Option<String>,
+    /// The model changed the reading and neither is proven: the reading that is not in `latex`
+    /// (the first one when `corrected`). `document.pick_equation` changes them over.
+    #[serde(default)]
+    pub other: Option<String>,
+    /// The person picked one of the two.
+    #[serde(default)]
+    pub picked: bool,
+}
+
+/// Output of `document.known_equations`: the equations `document.contents` lists, in its order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KnownEquations {
+    /// One for each.
+    pub equations: Vec<KnownEquation>,
+}
+
+/// What is known of one equation. Nothing is read or drawn to tell it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KnownEquation {
+    /// The object, as `document.objects` names it.
+    pub object: String,
+    /// 1-based page.
+    pub page: u32,
+    /// It was read and checked. If not, the rest says nothing yet.
+    pub read: bool,
+    /// Its LaTeX, if the reading came to its end.
+    #[serde(default)]
+    pub latex: Option<String>,
+    /// Whether the LaTeX was proven to be the printed formula.
+    #[serde(default)]
+    pub check: EquationCheck,
+    /// The picture model that looked at it: it is not asked again.
+    #[serde(default)]
+    pub looked_by: Option<String>,
+    /// A model changed the reading, neither is proven, and the person has not picked one.
+    #[serde(default)]
+    pub to_pick: bool,
+    /// How often the text of the paper refers to it.
+    #[serde(default)]
+    pub mentions: u32,
 }
 
 /// How far the LaTeX of an equation can be trusted.
@@ -707,6 +789,9 @@ pub mod intel_events {
     pub const PREPARING: &str = "document.preparing";
     /// Every stage finished: `Preparation`.
     pub const PREPARED: &str = "document.prepared";
+    /// An equation was read and checked, or a picture model looked at it:
+    /// `{ file: Hash, object, page, check: EquationCheck, looked_by? }`.
+    pub const EQUATION_CHECKED: &str = "document.equation_checked";
     /// The window is asked to draw a formula, to compare it with the page:
     /// `{ id, latex, picture: bool }`. It answers with `document.formula_drawn`.
     pub const DRAW_FORMULA: &str = "document.draw_formula";

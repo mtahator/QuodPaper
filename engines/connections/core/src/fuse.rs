@@ -1,7 +1,6 @@
 //! Channels, fusion and edge types (design §10, §16.7, E8). Pure: profiles and the registry in,
 //! typed edges with evidence out.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ep_connections_contract::profile::{
@@ -20,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 7;
+pub const FUSE_VERSION: u32 = 8;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -59,12 +58,12 @@ struct Signatures {
 }
 
 impl Signatures {
-    fn of(&mut self, text: Cow<'_, str>) -> Option<usize> {
-        if let Some(known) = self.by_text.get(text.as_ref()) {
+    fn of(&mut self, text: &str) -> Option<usize> {
+        if let Some(known) = self.by_text.get(text) {
             return *known;
         }
-        let made = signature::sign(&text).ok().map(|s| self.add(s));
-        self.by_text.insert(text.into_owned(), made);
+        let made = signature::sign(text).ok().map(|s| self.add(s));
+        self.by_text.insert(text.to_owned(), made);
         made
     }
 
@@ -195,14 +194,6 @@ pub(crate) fn central(p: &Profile, e: &ProfileEquation) -> f64 {
         .collect();
     let many = if families.len() >= 4 { 0.6 } else { 1.0 };
     (role * times * many).min(1.0)
-}
-
-/// What the profile equation is signed from.
-fn text_to_sign(e: &ProfileEquation) -> Cow<'_, str> {
-    match e.from {
-        EquationFrom::Text => Cow::Owned(crate::profile::equation_part(&e.latex)),
-        _ => Cow::Borrowed(&e.latex),
-    }
 }
 
 /// A paper's method nodes, each with its strongest mention ([`weight`]; design §20.2).
@@ -454,7 +445,7 @@ impl<'a> Library<'a> {
                         .filter_map(|e| {
                             Some(Signed {
                                 equation: e,
-                                signature: signatures.of(text_to_sign(e))?,
+                                signature: signatures.of(&e.latex)?,
                                 central: central(p, e),
                             })
                         })
@@ -587,12 +578,7 @@ fn equation_as_written(e: &ProfileEquation) -> String {
     {
         return crate::profile::shown_name(name);
     }
-    let text = if e.from == EquationFrom::Text {
-        crate::profile::equation_part(&e.quote)
-    } else {
-        e.latex.clone()
-    };
-    let text = ep_text::squash(&text);
+    let text = ep_text::squash(&e.latex);
     if text.chars().count() > 90 {
         format!("{}…", ep_text::head(&text, 89))
     } else {

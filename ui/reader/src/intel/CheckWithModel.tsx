@@ -1,76 +1,76 @@
-// "Check with a model" on the card of an equation that is not proven (ADR-019). Only when the person
+// *Enhance* on the card of an equation that is not proven (ADR-019). Only when the person
 // chose a model for equations; it says where the picture goes, once per paper, before it is sent.
+// The work is that of `enhance.ts`: closing the card does not end it.
 
 import type { BlobRef, DocObject, Equation } from "@quodpaper/bindings";
-import { Button, t } from "@quodpaper/kit";
-import { type JSX, Show, createSignal, onCleanup } from "solid-js";
+import { Button, Icon, t } from "@quodpaper/kit";
+import { type JSX, Match, Show, Switch, createSignal, onCleanup } from "solid-js";
 
-import { languageModels } from "../assistant/explain";
-import { bus, cancelCall } from "../host";
-import { failureOf } from "../shell/engine-call";
-import { EQUATIONS, servedNow } from "../shell/where-models";
-
-/** Papers whose equations may be shown to a server's model: `<paper> <server id>`. */
-const agreed = new Set<string>();
+import { equationsNow } from "../assistant/explain";
+import { bus } from "../host";
+import { answerEnhance, endOf, enhance, looker, onEnhanced, runOf, stopEnhance } from "./enhance";
 
 export function CheckWithModel(props: { file: BlobRef; paper: string; object: DocObject; onDone: (e: Equation) => void }): JSX.Element {
-  const [asking, setAsking] = createSignal(false);
-  const [call, setCall] = createSignal<string | null>(null);
-  const [error, setError] = createSignal("");
-  const by = (): ReturnType<typeof servedNow> => servedNow(EQUATIONS, languageModels() ?? null);
-  const key = (): string => `${props.paper} ${by()?.server.id ?? ""}`;
-  const stop = (): void => {
-    const id = call();
-    if (id) void cancelCall(id);
-    setCall(null);
+  const [failed, setFailed] = createSignal(false);
+  /** The model did not pass its check: it may be used by hand, with a word about it. */
+  const unfit = (): "mistakes" | "slow" | null => {
+    const is = equationsNow().is;
+    return is === "mistakes" || is === "slow" ? is : null;
   };
-  onCleanup(stop);
+  /** The run is about this equation; another one is waited for. */
+  const mine = () => {
+    const r = runOf(props.file);
+    return r?.from === "card" && r.only === props.object.id ? r : null;
+  };
 
   const check = async (): Promise<void> => {
-    agreed.add(key());
-    const id = crypto.randomUUID();
-    setAsking(false);
-    setError("");
-    setCall(id);
-    try {
-      const e = await bus("document.correct_equation", { file: props.file, object: { page: props.object.rect.page, id: props.object.id }, consent: true }, { id });
-      if (call() === id) props.onDone(e);
-    } catch (e) {
-      const f = failureOf(e);
-      if (call() === id && f.kind !== "cancelled") setError(f.kind === "remote_not_allowed" ? t("intel.latex_offline") : t("intel.latex_failed", { reason: f.message }));
-    } finally {
-      if (call() === id) setCall(null);
-    }
+    setFailed(false);
+    const { id, rect } = props.object;
+    setFailed((await enhance(props.paper, props.file, [{ object: id, page: rect.page }], "card")) === "failed");
   };
+  // Also when the run was started elsewhere: from the message after copying, or Contents.
+  const reload = (): void => void bus("document.equation", { file: props.file, object: { page: props.object.rect.page, id: props.object.id } }).then(props.onDone, () => undefined);
+  onCleanup(onEnhanced(props.file, props.object.id, reload));
 
   return (
-    <Show when={by()} keyed>
+    <Show when={looker()} keyed>
       {(to) => (
         <div class="equation-check">
-          <Show
-            when={!call()}
+          <Switch
             fallback={
-              <>
-                <p class="muted small" role="status">{t("intel.latex_asking", { model: to.model })}</p>
-                <Button variant="quiet" onClick={stop}>{t("common.cancel")}</Button>
-              </>
+              <Button variant="quiet" icon="sparkles" disabled={!!runOf(props.file)} onClick={() => void check()}>
+                {t("intel.latex_ask", { model: to.model })}
+              </Button>
             }
           >
-            <Show
-              when={asking()}
-              fallback={
-                <Button variant="quiet" icon="eye" onClick={() => (agreed.has(key()) ? void check() : setAsking(true))}>
-                  {t("intel.latex_ask", { model: to.model })}
-                </Button>
-              }
-            >
+            <Match when={mine()?.step === "asking"}>
               <p class="small">{to.server.on_this_computer ? t("intel.latex_consent_here", { model: to.model }) : t("intel.latex_consent", { server: to.server.name })}</p>
-              <Button variant="quiet" onClick={() => setAsking(false)}>{t("intel.not_now")}</Button>
-              <Button variant="primary" onClick={() => void check()}>{t(to.server.on_this_computer ? "intel.latex_check" : "intel.latex_send")}</Button>
-            </Show>
+              <Button variant="quiet" onClick={() => answerEnhance(props.file, false)}>
+                {t("intel.not_now")}
+              </Button>
+              <Button variant="primary" onClick={() => answerEnhance(props.file, true)}>
+                {t(to.server.on_this_computer ? "intel.latex_check" : "intel.latex_send")}
+              </Button>
+            </Match>
+            <Match when={mine()}>
+              <p class="muted small" role="status">
+                {t("intel.latex_asking", { model: to.model })}
+              </p>
+              <Button variant="quiet" onClick={() => stopEnhance(props.file)}>
+                {t("common.cancel")}
+              </Button>
+            </Match>
+          </Switch>
+          <Show when={!mine() && unfit()}>
+            {(why) => (
+              <p class="muted small equation-unfit">
+                <Icon name="circle-alert" size={14} />
+                <span>{t(`intel.latex_not_fit.${why()}`, { model: to.model })}</span>
+              </p>
+            )}
           </Show>
-          <Show when={error()}>
-            <p class="error small">{error()}</p>
+          <Show when={failed() && endOf(props.file)}>
+            <p class="error small">{endOf(props.file)}</p>
           </Show>
         </div>
       )}

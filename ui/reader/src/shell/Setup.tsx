@@ -14,7 +14,7 @@ import { models, refreshModels } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { ConnectService, type Connected } from "./ConnectService";
 import { LocalWarning } from "./LocalWarning";
-import { routesFromRows } from "./where-models";
+import { everything } from "./where-models";
 import { shown, writeChosen } from "./untouched";
 
 const DONE = kept("ep.setup-done", false, (v) => typeof v === "boolean");
@@ -125,7 +125,7 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
   });
 
   /** Every kind of work goes to the service that was connected. */
-  const useService = (id: string, model: string, kinds: string[]): Promise<void> => chooseModels({ runs: "api", routes: routesFromRows(id, [{ model, kinds }], {}) });
+  const useService = (id: string, model: string): Promise<void> => chooseModels(everything(`${id}/${model}`));
 
   const canNext = (): boolean => {
     if (step() !== "ai") return true;
