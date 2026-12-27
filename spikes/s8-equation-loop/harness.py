@@ -298,6 +298,22 @@ def tidy(l):  # plainer LaTeX that is drawn the same; free of charge
     return o
 
 
+def halves(l):
+    """LaTeX without paired brackets. In print a bracket may stand alone, but LaTeX wants \\right for every \\left."""
+    n = re.sub(r"\\(left|right)\s*\.", "", l)
+    return re.sub(r"\\(left|right|middle)(?![a-zA-Z])\s*", "", n)
+
+
+def drawn(l):
+    """The LaTeX and its drawing; with single brackets if that is what it takes."""
+    d = draw(l)
+    if d[2] or not re.search(r"\\(left|right)(?![a-zA-Z])", l):
+        return l, d
+    n = halves(l)
+    e = draw(n)
+    return (n, e) if e[2] else (l, d)
+
+
 def tok(s):
     return re.findall(r"\\[a-zA-Z]+|\\.|[^\s]", s)
 
@@ -543,13 +559,14 @@ def solve(crop, first, chars, sizes=None, effort="low", most=12, use_text=True, 
                 q = near(new, a)
                 if q:
                     new, _ = put(new, [(q, dict((x[0].strip(), x[1]) for x in ed)[a])])
-            pn, en, mn = draw(new)
+            new, (pn, en, mn) = drawn(new)
             if not mn and len(ed) > 1:
                 new = cur
                 kept = []
                 for x in ed:
                     y, _ = put(new, [x])
-                    if y != new and draw(y)[2]:
+                    y, dy = drawn(y)
+                    if y != new and dy[2]:
                         new = y
                         kept.append(x)
                 if kept:

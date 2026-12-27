@@ -24,12 +24,20 @@ def _run():
             w.close()
             ev.set()
             return
-        try:
-            p, e = w.katex(l)
-            m = w.g.evaluate("l=>mm(l)", l) if p is not None else ""
-            box.append((p, e, m))
-        except Exception as x:
-            box.append((None, str(x)[:200], ""))
+        if l.startswith("\0"):  # only the signs, no picture: enough for scoring, and nothing can be late
+            box.append(w.g.evaluate("l=>mm(l)", l[1:]))
+            ev.set()
+            continue
+        for _ in range(4):  # a slow computer is no fault of the LaTeX: try again
+            m = w.g.evaluate("l=>mm(l)", l)
+            try:
+                p, e = w.katex(l)
+            except Exception as x:
+                p, e = None, str(x)[:200]
+            if p is not None or not m:
+                break
+            w.g.wait_for_timeout(300)
+        box.append((p, e, m if p is not None else ""))
         ev.set()
 
 
@@ -52,6 +60,22 @@ def draw(l):
     r = b[0] if b else (None, "timeout", "")
     CACHE[l] = r
     return r
+
+
+def signs_only(l):
+    """The MathML of a formula, without drawing it."""
+    global _t
+    if not l.strip():
+        return ""
+    if _t is None:
+        _t = threading.Thread(target=_run, daemon=True)
+        _t.start()
+    b = []
+    ev = threading.Event()
+    Q.put(("\0" + l, b, ev))
+    ev.wait(60)
+    assert b, "the renderer does not answer"
+    return b[0]
 
 
 def close():

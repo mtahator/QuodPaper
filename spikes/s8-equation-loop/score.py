@@ -2,11 +2,11 @@
 import json
 import sys
 
-from draw import close, draw, loose
+from draw import close, loose, signs_only
 
 
 def right(a, b):
-    x, y = loose(draw(a)[2]) if a.strip() else "", loose(draw(b)[2])
+    x, y = loose(signs_only(a)), loose(signs_only(b))
     return bool(x) and x == y
 
 

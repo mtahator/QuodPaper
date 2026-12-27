@@ -12,8 +12,9 @@
 4. A second reader copies the print without seeing our LaTeX. Only the places where the two readings differ go back to the model.
 5. When the PDF has a text layer, its characters and their sizes are extra evidence.
 6. An edit is held back when it moves away from the evidence. It is accepted when the model repeats it. An edit that swaps a letter the PDF holds for one it does not hold is never accepted.
-7. A formula is written anew only when the first LaTeX cannot be drawn or is mostly wrong.
-8. It stops by itself: the readings agree, it goes in a circle, or it is stuck. 12 rounds is only a safety limit.
+7. A bracket may stand alone, as in print: when an edit takes one half of `\left … \right`, the loop goes on with plain brackets.
+8. A formula is written anew only when the first LaTeX cannot be drawn or is mostly wrong.
+9. It stops by itself: the readings agree, it goes in a circle, or it is stuck. 12 rounds is only a safety limit.
 
 The stop reasons `agreed` and `counted` mean "sure". All others mean "compare with the page".
 
@@ -42,4 +43,4 @@ python harness.py cases.json out.json all "{\"use_text\":false}"   # picture onl
 python show.py out.json
 ```
 
-The 15 committed equations are the harder part: 10 of 15 were right in each mode on 2026-12-27.
+The 15 committed equations are the harder part. On 2026-12-27 version 3 had 11 of 15 right with the characters of the PDF and 8 of 15 from the picture only (version 2: 10 and 10). The model does not answer the same way each time.
