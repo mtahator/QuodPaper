@@ -18,6 +18,7 @@ from draw import accs, close, draw, nz, pacc
 from harness import Text, az, off, tidy, undot
 from levels import far_levels, our_levels, pdf_levels
 from parts import look, pair
+from style import off_shapes, off_styles, our_styles, pdf_styles, twins
 
 
 def feats(crop, got, chars, sizes):
@@ -104,8 +105,13 @@ def others(s):
     return Counter(c for c in nz(s) if not c.isalnum() and c not in SKIP and U.category(c)[0] not in "MCZ")
 
 
+def likeness(P, p):  # how alike the print and a drawing are, part by part
+    M, _ = pair(P, look(p))
+    return sum(x[1] for x in M if x)
+
+
 def gate(
-    crop, got, chars, sizes, text=True
+    crop, got, chars, sizes, text=True, fonts=None
 ):  # both must hold: the signs are the PDF's own, and every part stands where the print has it
     if not text or not chars:
         return "harness", "no text in the PDF", {}
@@ -129,12 +135,27 @@ def gate(
         return "harness", "other signs differ", f
     if any(a[c] != b[c] for c in OTHER[:-1]):
         return "harness", "small signs differ", f
+    if not fonts or len(fonts) != len(chars):
+        return "harness", "no fonts", f
+    f["style"] = off_styles(pdf_styles(chars, fonts), our_styles(m, f["tex"]))
+    if f["style"]:
+        no = any("?" in a + b for a, b in f["style"].values())
+        return "harness", "a font tells no style" if no else "letter styles differ", f
+    if off_shapes(chars, shown(m)):
+        return "harness", "letter shapes differ", f
     if f["none"] or f["left"] or f["pieces"]:
         return "harness", "parts without a partner", f
     if f.get("shift", 9 if f["atoms"] > 3 else 0) >= 0.3:
         return "harness", "a part stands elsewhere", f
     if f["low"] < 0.4:
         return "harness", "a part looks different", f
+    T = twins(f["tex"], chars, fonts)
+    if T:
+        P = look(crop)
+        best = likeness(P, draw(f["tex"])[0])
+        f["twin"] = round(best - max(likeness(P, draw(t)[0]) for t in T), 2)
+        if f["twin"] < 0.05:
+            return "harness", "a letter may have its other shape", f
     return "ocr", "text and picture", f
 
 
@@ -149,6 +170,7 @@ if __name__ == "__main__":
             r["got"],
             r["chars"],
             r.get("sizes"),
+            fonts=r.get("fonts"),
         )
         ok = right(f.get("tex") or r["got"], r["want"])
         n[(g, ok)] += 1

@@ -26,10 +26,12 @@ The stop reasons `kept`, `agreed` and `counted` mean "sure". All others mean "co
 | `harness.py` | The loop, the prompts and the command line |
 | `gate.py`, `parts.py` | The rule that keeps a first reading; the parts of a picture and their partners |
 | `web.py`, `draw.py` | Draw LaTeX with KaTeX in Edge; turn it into plain text for comparing |
+| `style.py` | Letter styles (bold, script, blackboard …) from the font names in the PDF, and from our LaTeX |
+| `faults.py` | Puts one small fault of letter style into a right answer and looks whether the rule lets it pass |
 | `levels.py` | Index levels from the sizes of the characters in the PDF |
 | `picture.py` | Trim a picture; tell how alike two are |
 | `score.py`, `show.py` | Exact score; the wrong answers with their last steps |
-| `cases.json`, `cases/` | 15 made-up equations: picture, right LaTeX, what LaTeX-OCR read, characters and sizes |
+| `cases.json`, `cases/` | 15 made-up equations: picture, right LaTeX, what LaTeX-OCR read, characters with their sizes and fonts |
 
 The equations cut from published papers are not in the repository.
 
@@ -44,6 +46,7 @@ python harness.py cases.json out.json all
 python harness.py cases.json out.json all "{\"use_text\":false}"   # picture only, as for a scan
 python harness.py cases.json out.json all "{\"choose\":true}"      # ask the model only when the rule is not satisfied
 python gate.py cases.json                                          # the rule alone, nothing is sent
+python faults.py cases.json                                        # faults of letter style against the rule
 python show.py out.json
 ```
 

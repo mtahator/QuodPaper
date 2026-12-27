@@ -363,6 +363,7 @@ def solve(
     first,
     chars,
     sizes=None,
+    fonts=None,
     effort="low",
     most=12,
     use_text=True,
@@ -378,7 +379,7 @@ def solve(
         for reading in (first, *more):
             if not reading.strip():
                 continue
-            g, why, f = gate(crop, reading, chars, sizes, use_text)
+            g, why, f = gate(crop, reading, chars, sizes, use_text, fonts)
             if g == "ocr":
                 log = [dict(did="kept", why=why)]
                 return dict(
@@ -729,6 +730,7 @@ if __name__ == "__main__":
                 r[start],
                 r["chars"],
                 r.get("sizes"),
+                r.get("fonts"),
                 more=r.get("more", ()),
                 **kw,
             )

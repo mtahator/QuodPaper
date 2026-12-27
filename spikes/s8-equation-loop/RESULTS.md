@@ -84,7 +84,7 @@ The signs alone are not enough: `x^2` and `x_2` hold the same signs. A first rul
 | 571 right answers with one small fault put in, from equations not used to set the rule | **0** let through |
 | 127 new equations, 110 of them from 19 papers never used before | 33 kept, all with the right signs in the right places |
 
-In at least two of the 33 a letter lost its style (a script K became a plain K). The rule does not see letter styles; neither does the score.
+In at least two of the 33 a letter lost its style (a script K became a plain K). The rule did not see letter styles then; see the next section. The score still does not.
 
 **The picture size matters more than expected.** LaTeX-OCR reads many short, simple equations better from a smaller picture. The app gives it 288 dpi.
 
@@ -108,3 +108,23 @@ No single size is best. So the picture is read at up to four sizes (0.55, 1, 0.7
 The last table puts the kept readings in place of the answers of runs that were already made. The check of the other signs was added after two wrong readings of the ordinary set had passed (`∀` read as `∨`, `[` as `⌊`), so that table is a little kind to the rule; the 127 new equations came after it.
 
 Cost: one reading takes a few seconds on a laptop processor. Trying all sizes in vain took about 15 seconds in the test, with four programs running at once. The fourth size and the third gave little; two sizes may be enough.
+
+## Letter style: script, bold, blackboard
+
+The PDF names the font of every character. `style.py` turns the name into a style (upright, italic, bold, bold italic, script, blackboard, fraktur, sans, typewriter) and compares it, letter by letter and in order, with the LaTeX. The rule now also refuses a reading when:
+
+- a letter has another style than in print, or its style moved to another place;
+- the name of a font tells nothing (many PDFs from Word and some others): then nothing is proved;
+- a letter has another shape: θ and ϑ, ρ and ϱ, ε and ϵ. For φ and ϕ the PDF is no help, because fonts name them both ways. There the print is compared with two drawings, one with each shape.
+
+Set on the older equations, then frozen. The first unseen set showed one real hole: a big Σ lies in the PDF as a letter "X", and so a real X in the same formula was not checked. Tall signs are now left out by their font, and the rule was frozen again.
+
+| Test after the last change, on equations not used to set it | Result |
+|---|---|
+| 325 style faults in 53 made-up equations, six font packages | **0** real ones let through. Two passed that draw the same as the print (`\bm 1` for `\mathbf 1`) |
+| 157 style faults in 29 readings of published equations | **0** let through |
+| The 33 readings of published equations that the older rule kept | 29 kept, all right with their letter styles. The 4 refused ones were really wrong |
+
+What it costs: of 29 right readings that the older rule kept on the older sets, 23 are still kept. Most of the others had really lost a style, which the score does not count.
+
+Not covered: bold brackets and operators, and an italic capital Greek letter counts as another style than the upright one.
