@@ -21,7 +21,7 @@ The founder's decisions behind this plan:
 |---|---|---|
 | A. Tables: more are found, a question always gets an answer, remarks and intervals are read | built, not released | commits `42734a7` to `d00b731` |
 | B. Equations: letter style, two picture sizes, *Sure* / *Compare with the page*, check with a chosen model | built, not released | commits `7a01350` to `efd8178`, ADR-019 |
-| C. Test on five whole papers in the real app | running | phase 0 |
+| C. Test on whole papers in the real app | done | phase 0 |
 | D. Is the model suitable? | new | phase 1 |
 | D2. A connected service: *Everything* or *Custom*, and a limit for a paper | new | phase 1b |
 | E. Connections and summaries with proven formulas only | new | phases 2 and 5 |
@@ -53,6 +53,25 @@ settled with the results of phase 0 and then written here.
 - **Done when** the report gives, for each paper: how many equations are proven, how many of these are wrong, how
   many need *Enhance*, and the tokens and time. **A wrong one among the proven stops the plan** until the rule
   is mended and the saved sets are run again.
+
+**Done on 2026-12-27.** Seven papers: five, and two more because the app found no equation in two of them.
+
+| | Measured |
+|---|---|
+| Equations found, and tested | 184, 103 |
+| Boxes that hold one whole equation | 60 of 103 |
+| Proven without a model | 3, all right |
+| Sent to the model | 100 |
+| Proven after the model | 1 more, right |
+| Whole equations read right | 19 before, 27 after |
+| Tokens for one equation that is sent | 11,200 on average; 3,500 to 12,800 by paper |
+| Time of the model for one equation | median 18 s, slowest 105 s |
+
+No wrong one is among the proven, so the rule stays as it is. Two results change the plan:
+
+- **Proven is rare in real papers**: 4 of 103. Connections will use few formulas, and *Enhance* adds few to them: one
+  newly proven equation for 100 that were sent.
+- **The cost is higher** than the 5,300 to 8,700 tokens measured on made-up equations.
 
 ### Phase 1. Is the model suitable?
 
@@ -124,9 +143,9 @@ This comes before the buttons, because today a wrong formula can join two papers
 - **Asked once, before the first picture is sent.** One card says how many equations, about how many tokens, where
   the pictures go, and the limit of each paper. *Not now* builds the map without them. After a yes it goes on by itself, also for
   papers added later, until the limit; it can be switched off at any time.
-- The limit is that of the paper (phase 1b); there is no second one. At most 5 equations of a paper are enhanced by
-  themselves (*start value*), so that this work does not use up the limit. Measured cost: about 5,300 to 8,700
-  tokens for an equation that is sent.
+- The limit is that of the paper (phase 1b); there is no second one. At most 3 equations of a paper are enhanced by
+  themselves, so that this work does not use up the limit. Measured cost: about 11,000 tokens for an equation that
+  is sent. (The start value was 5; that would take more than half of the *Normal* limit.)
 - The main equations go first: numbered ones, then those the text refers to most often.
 - A paper that is kept offline is never sent. An equation a model has looked at is not sent again.
 - What is still not proven after *Enhance* is left out.
