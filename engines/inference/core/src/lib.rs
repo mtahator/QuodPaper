@@ -131,6 +131,10 @@ pub trait InferenceBackend: Send + Sync {
     fn name(&self) -> String;
     /// Whether it runs on this machine (local-only data may use it).
     fn is_local(&self) -> bool;
+    /// Whether its answers cost nothing (this computer, or another one of the person's own).
+    fn is_free(&self) -> bool {
+        self.is_local()
+    }
     /// Model that will answer.
     fn model(&self) -> Option<String>;
     /// The least room (tokens) an answer is given here, whatever was asked: 0 leaves it as asked.

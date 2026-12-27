@@ -375,6 +375,9 @@ pub struct Choices {
     /// Servers added by the person (their keys are in the key store, never here).
     #[serde(default)]
     pub servers: Vec<ep_inference_contract::Server>,
+    /// For each server at home, the networks the person trusted (never shown).
+    #[serde(default)]
+    pub networks: std::collections::BTreeMap<String, Vec<String>>,
     /// Most tokens a service may use for one paper; 0: no limit; none: the usual one.
     #[serde(default)]
     pub paper_limit: Option<u64>,
@@ -386,7 +389,14 @@ pub struct Choices {
 impl Choices {
     /// Read them; a missing or broken file means none.
     pub fn read(file: Option<&Path>) -> Self {
-        read_json(file)
+        let mut c: Self = read_json(file);
+        // Judged anew: an older version may have taken a name such as `127.example.com` for this
+        // computer.
+        for s in &mut c.servers {
+            s.on_this_computer = ep_inference_remote::on_this_computer(&s.address);
+            s.at_home = ep_inference_remote::at_home(&s.address);
+        }
+        c
     }
 
     pub fn write(&self, file: Option<&Path>) -> std::io::Result<()> {

@@ -73,6 +73,8 @@ export function SetupGuide(): JSX.Element {
   );
 }
 
+const titleOf = (h: HelpEntry): string => h.name || t(h.id === "home" ? "connect.home" : "connect.other");
+
 /** Every service with its page and its steps; one is open at a time. */
 function ServiceHelp(): JSX.Element {
   const [open, setOpen] = createSignal<HelpEntry | null>(null);
@@ -83,14 +85,14 @@ function ServiceHelp(): JSX.Element {
         <For each={HELP}>
           {(h) => (
             <button type="button" class="guide-service" data-service={h.id} aria-expanded={open() === h} onClick={() => setOpen(open() === h ? null : h)}>
-              {h.name || t("connect.other")}
+              {titleOf(h)}
             </button>
           )}
         </For>
       </div>
       <Show when={open()} keyed>
         {(h) => (
-          <div class="connect-how" role="region" aria-label={h.name || t("connect.other")}>
+          <div class="connect-how" role="region" aria-label={titleOf(h)}>
             <ol>
               <For each={Array.from({ length: h.steps }, (_, i) => i + 1)}>{(n) => <li>{t(`connect.steps.${h.id}.${n}` as MessageKey)}</li>}</For>
             </ol>

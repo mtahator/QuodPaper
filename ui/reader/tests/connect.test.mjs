@@ -21,6 +21,12 @@ test("a_refusal_is_said_in_plain_words", () => {
     "not a list of models: expected value": "missing",
     "the server did not answer in time": "reach",
     "client error (Connect)": "reach",
+    "this is another network than the one trusted for this server, so nothing was sent": "network",
+    "a server at home is asked only in a network the person trusts": "home",
+    "this address belongs to an overlay network such as Tailscale": "overlay",
+    "the name nas.lan does not lead to a computer on the home network (dns)": "name",
+    "a server on the internet is reached with https://": "address",
+    "connection refused: no program answers at 192.168.1.20:8080": "reach",
     "HTTP 400: unsupported parameter": "other",
     "": "other",
   };
@@ -71,9 +77,9 @@ test("every_step_of_every_service_has_its_text", () => {
   for (const h of HELP) {
     for (let n = 1; n <= h.steps; n++) assert.ok(texts.has(`connect.steps.${h.id}.${n}`), `${h.id} ${n}`);
     assert.ok(!texts.has(`connect.steps.${h.id}.${h.steps + 1}`), `${h.id}: a step that is not shown`);
-    assert.ok(h.id === "compatible" || h.page.startsWith("https://"), h.id);
+    assert.ok(!h.page || h.page.startsWith("https://"), h.id);
   }
-  for (const r of ["key", "credit", "busy", "address", "missing", "reach", "other"]) assert.ok(texts.has(`connect.why.${r}`), r);
+  for (const r of ["key", "credit", "busy", "address", "missing", "reach", "network", "home", "overlay", "name", "other"]) assert.ok(texts.has(`connect.why.${r}`), r);
 });
 
 test("no_way_into_settings_forgets_the_page", () => {

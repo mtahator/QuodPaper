@@ -30,10 +30,11 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_adapter_llamacpp::{Config, LlamaCppSidecar, devices};
 pub use ep_inference_contract as contract;
 use ep_inference_contract::{
-    AddServer, AtOnce, AtOnceRequest, Backend, CheckServerModel, Choose, EmbedRequest, Fallback,
-    Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest, Memory, ModelInfo, ModelKind,
-    ModelState, Models, PaperGoOn, PaperUseRequest, Place, RunState, Runtime, Sensitivity,
-    ServerRef, SetServerModels, Status, Usage, VisionRead, commands as cmd, errors, events,
+    AddServer, AtOnce, AtOnceRequest, Backend, ChangeServer, CheckServerModel, Choose,
+    EmbedRequest, Fallback, Folder, FolderPath, LlmRequest, LlmResponse, LoadRequest,
+    LookForServers, Memory, ModelInfo, ModelKind, ModelState, Models, PaperGoOn, PaperUseRequest,
+    Place, RunState, Runtime, Sensitivity, ServerRef, SetServerModels, Status, Usage, VisionRead,
+    commands as cmd, errors, events,
 };
 pub use ep_inference_core::Replay;
 pub use ep_inference_core::{
@@ -103,6 +104,16 @@ pub struct Inference {
     client: std::sync::OnceLock<Arc<ep_inference_remote::http::Client>>,
     /// Builds server backends (tests).
     server_backends: RwLock<Option<ServerBackends>>,
+    /// Told apart from every other start of the app, for networks the system does not name.
+    this_run: String,
+}
+
+/// What no other start of the app has.
+fn this_run() -> String {
+    let began = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{}-{began}", std::process::id())
 }
 
 fn from_backend(e: BackendError) -> CommandError {
@@ -115,7 +126,7 @@ fn from_backend(e: BackendError) -> CommandError {
             format!("no llama.cpp build found ({m})"),
         ),
         BackendError::StartFailed(m) => CommandError::failed(errors::START_FAILED, m),
-        BackendError::Failed(m) => CommandError::failed(errors::RUNTIME_FAILED, m),
+        BackendError::Failed(m) => servers::refused(errors::RUNTIME_FAILED, m),
         BackendError::Busy(m) => CommandError::failed(errors::SERVER_BUSY, m),
         BackendError::Cancelled => CommandError::Cancelled,
     }
@@ -258,6 +269,7 @@ impl Inference {
             keys: RwLock::new(None),
             client: std::sync::OnceLock::new(),
             server_backends: RwLock::new(None),
+            this_run: this_run(),
         })
     }
 
@@ -308,6 +320,7 @@ impl Inference {
             keys: RwLock::new(None),
             client: std::sync::OnceLock::new(),
             server_backends: RwLock::new(None),
+            this_run: this_run(),
         })
     }
 
@@ -1216,7 +1229,7 @@ impl Inference {
                 .complete(&prepared, &on_token, &cancelled)
                 .await
                 .map_err(from_backend)?;
-            if !backend.is_local() {
+            if !backend.is_free() {
                 self.count_use(cx, &req.papers, &prepared, &c);
             }
             // How it ended: a cut or empty answer is told apart from a wrong one in the log.
@@ -1299,6 +1312,19 @@ impl Inference {
             stability: Stability::Experimental,
             permission: Permission::read(),
         };
+        // Only the key, or a request for a list, leaves this computer.
+        let asks = |name, summary| Spec {
+            name,
+            summary,
+            stability: Stability::Experimental,
+            permission: Permission {
+                operation: ep_policy::Operation::ExternalApi,
+                data: std::collections::BTreeSet::new(),
+                destination: ep_policy::Destination::External,
+            },
+        };
+        bus.keep_out_of_log(cmd::ADD_SERVER, "key");
+        bus.keep_out_of_log(cmd::CHANGE_SERVER, "key");
         let me = self.clone();
         bus.register(
             spec(
@@ -1520,7 +1546,33 @@ impl Inference {
             ),
             move |cx, i: AddServer| {
                 let me = me.clone();
-                async move { me.add_server(&cx, &i) }
+                async move { me.add_server(&cx, &i).await }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            make(
+                cmd::CHANGE_SERVER,
+                "Change the address or key of a server, or trust the network it is in",
+            ),
+            move |cx, i: ChangeServer| {
+                let me = me.clone();
+                async move {
+                    let s = me.change_server(&i).await?;
+                    me.publish(events::MODELS_CHANGED, json!({}), &cx);
+                    Ok(s)
+                }
+            },
+        )?;
+        let me = self.clone();
+        bus.register(
+            asks(
+                cmd::LOOK_FOR_SERVERS,
+                "Look which programs that run models answer at one computer at home",
+            ),
+            move |_cx, i: LookForServers| {
+                let me = me.clone();
+                async move { me.look_for_servers(&i).await }
             },
         )?;
         let me = self.clone();
@@ -1533,17 +1585,7 @@ impl Inference {
         )?;
         let me = self.clone();
         bus.register(
-            Spec {
-                name: cmd::SERVER_MODELS,
-                summary: "Ask a server which models it has",
-                stability: Stability::Experimental,
-                // Only the key and the request for a list leave this computer.
-                permission: Permission {
-                    operation: ep_policy::Operation::ExternalApi,
-                    data: std::collections::BTreeSet::new(),
-                    destination: ep_policy::Destination::External,
-                },
-            },
+            asks(cmd::SERVER_MODELS, "Ask a server which models it has"),
             move |_cx, i: ServerRef| {
                 let me = me.clone();
                 async move { me.server_models(&i).await }
@@ -1551,17 +1593,10 @@ impl Inference {
         )?;
         let me = self.clone();
         bus.register(
-            Spec {
-                name: cmd::CHECK_SERVER_MODEL,
-                summary: "Check once that a model of a server answers, and which settings it takes",
-                stability: Stability::Experimental,
-                // Only the key and a fixed question leave this computer.
-                permission: Permission {
-                    operation: ep_policy::Operation::ExternalApi,
-                    data: std::collections::BTreeSet::new(),
-                    destination: ep_policy::Destination::External,
-                },
-            },
+            asks(
+                cmd::CHECK_SERVER_MODEL,
+                "Check once that a model of a server answers, and which settings it takes",
+            ),
             move |_cx, i: CheckServerModel| {
                 let me = me.clone();
                 async move { me.check_server_model(&i).await }

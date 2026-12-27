@@ -52,6 +52,25 @@ steps: the service, its key, its model.
 2. Start its server on the *Developer* page.
 3. In QuodPaper choose *Another service* and write the address `http://localhost:1234/v1`. No key is needed.
 
+**Home server** (free, on another computer at home)
+
+1. On the other computer, let the program listen to your network, and set a key where it can have one:
+
+   | Program | Let other computers in | Key |
+   |---|---|---|
+   | Ollama | set `OLLAMA_HOST` to `0.0.0.0:11434` and start it again | has none |
+   | LM Studio | *Developer* → *Server Settings* → *Serve on Local Network* | *Require Authentication*, then *Manage Tokens* |
+   | llama.cpp | start `llama-server` with `--host 0.0.0.0` | `--api-key` |
+   | vLLM | start it with `--host 0.0.0.0` | `--api-key` |
+
+2. Find the address of that computer in its network settings. It looks like `192.168.1.20`.
+3. In QuodPaper choose *Home server* and write the address. The port is found by itself; write it only when it is not a
+   usual one.
+4. The way there is not encrypted: say yes only in a network you trust. In another network QuodPaper sends nothing until
+   you say yes there too.
+
+Do this only in your own network, and never make the server reachable from the internet.
+
 **Another service** (vLLM, a university server)
 
 1. Look for *API* on its website, or ask who runs the server.
@@ -78,7 +97,7 @@ that suits it. The download goes on while you read.
 | The account has no credit left | Add credit on the service's billing page |
 | The service is busy or your limit is reached | Wait a minute and try again |
 | The service does not know this address or model | Check both names |
-| The service could not be reached | Check the internet connection and the address; Ollama has to be running |
+| The service could not be reached | Check the connection and the address; a program on your own computer has to be running |
 
 ## Your key and your papers
 

@@ -165,8 +165,8 @@ impl Inference {
                 "this paper may only go to a model on this computer",
             )
         })?;
-        let elsewhere = !backend.is_local();
-        if elsewhere {
+        let paid = !backend.is_free();
+        if paid {
             self.within_limit(cx, &req.papers, req.background).await?;
         }
         let model = backend.model().unwrap_or_default();
@@ -183,7 +183,7 @@ impl Inference {
             .complete(&prepared, &|_| {}, &cancelled)
             .await
             .map_err(from_backend)?;
-        if elsewhere {
+        if paid {
             self.count_use(cx, &req.papers, &prepared, &c);
         }
         tracing::info!(

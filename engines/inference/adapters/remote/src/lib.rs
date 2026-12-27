@@ -5,6 +5,8 @@
 //! equations, to the server the person chose for them.
 
 pub mod http;
+pub mod look;
+pub mod place;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,10 +20,15 @@ use ep_inference_core::{
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::http::Client;
+use crate::http::{Ask, Client, Trust};
+use crate::place::{Place, parts, place};
 
 /// A server that stops sending for this long has stopped answering.
 const STALL: Duration = Duration::from_secs(120);
+/// The same for a model nearby, which may read a long question or load before its first word.
+const STALL_NEAR: Duration = Duration::from_mins(5);
+/// How often a waiting request looks whether it was stopped.
+const LOOK: Duration = Duration::from_millis(100);
 /// Waits before a busy server is asked again.
 const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
 /// The least room for an answer. A model that thinks first spends its thinking from the same number.
@@ -50,6 +57,25 @@ pub struct Target {
     pub address: String,
     /// Its key.
     pub key: Option<String>,
+    /// The networks in which a server at home may be asked ([`http::NetworkMark`]).
+    pub trusted: Vec<String>,
+}
+
+impl Target {
+    fn ask<'a>(
+        &'a self,
+        method: &'a str,
+        url: &'a str,
+        headers: &'a [(&'a str, String)],
+    ) -> Ask<'a> {
+        Ask {
+            method,
+            url,
+            headers,
+            body: None,
+            trust: Trust::Known(&self.trusted),
+        }
+    }
 }
 
 /// The address as kept: `http(s)://host[:port][/path]` without a trailing `/`.
@@ -57,44 +83,32 @@ pub struct Target {
 /// # Errors
 /// Not an HTTP address.
 pub fn check_address(address: &str) -> Result<String, String> {
-    let a = address.trim().trim_end_matches('/');
-    let rest = a
-        .strip_prefix("https://")
-        .or_else(|| a.strip_prefix("http://"))
-        .ok_or_else(|| "the address starts with https:// or http://".to_string())?;
-    let host = rest.split('/').next().unwrap_or_default();
-    if host.is_empty() || host.contains(char::is_whitespace) || a.contains('?') {
-        return Err("this is not a server address".into());
-    }
-    Ok(a.to_string())
+    Ok(parts(address)?.address())
 }
 
 /// The server runs on this computer.
 #[must_use]
 pub fn on_this_computer(address: &str) -> bool {
-    let rest = address
-        .trim()
-        .strip_prefix("https://")
-        .or_else(|| address.trim().strip_prefix("http://"))
-        .unwrap_or_default();
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = if let Some(v6) = authority.strip_prefix('[') {
-        v6.split(']').next().unwrap_or_default()
-    } else {
-        authority.split(':').next().unwrap_or_default()
-    };
-    let host = host.to_ascii_lowercase();
-    host == "localhost" || host == "::1" || host.starts_with("127.")
+    place(address) == Place::Here
 }
 
-/// Plain HTTP is only for a server on this computer: a key or a paper never crosses a network
-/// unencrypted.
+/// The server runs on another computer at home.
+#[must_use]
+pub fn at_home(address: &str) -> bool {
+    matches!(place(address), Place::Home | Place::Overlay)
+}
+
+/// Why plain HTTP is refused.
+pub(crate) const NOT_SECURE: &str = "a server on the internet is reached with https://";
+
+/// Plain HTTP is only for this computer and the home network: a key or a paper never crosses the
+/// internet unencrypted.
 ///
 /// # Errors
-/// Plain HTTP to another computer.
+/// Plain HTTP to the internet.
 pub fn check_secure(address: &str) -> Result<(), String> {
-    if address.starts_with("http://") && !on_this_computer(address) {
-        return Err("a server on another computer is reached with https://".into());
+    if place(address) == Place::Internet && !address.trim().starts_with("https://") {
+        return Err(NOT_SECURE.into());
     }
     Ok(())
 }
@@ -105,6 +119,11 @@ fn openai_base(address: &str) -> String {
     } else {
         format!("{address}/v1")
     }
+}
+
+/// The address without the `/v1` of its OpenAI-style part.
+fn root(address: &str) -> &str {
+    address.strip_suffix("/v1").unwrap_or(address)
 }
 
 fn anthropic_base(address: &str) -> String {
@@ -181,7 +200,7 @@ async fn models_said(client: &Client, t: &Target) -> Result<Vec<(String, Value)>
             "id",
         ),
     };
-    let res = client.send("GET", &url, &headers(t), None).await?;
+    let res = client.send(t.ask("GET", &url, &headers(t))).await?;
     let status = res.status;
     let text = res.text().await;
     if status != 200 {
@@ -238,6 +257,10 @@ impl InferenceBackend for Remote {
 
     fn is_local(&self) -> bool {
         on_this_computer(&self.target.address)
+    }
+
+    fn is_free(&self) -> bool {
+        place(&self.target.address) != Place::Internet
     }
 
     fn model(&self) -> Option<String> {
@@ -617,9 +640,63 @@ impl Remote {
         }
     }
 
-    /// How many tokens the model reads, when its server says so in its list of models (`vLLM`, LM
-    /// Studio, `OpenRouter` and others do, each by its own name).
+    /// How many tokens the model reads, when its server says so. A program nearby is asked for what
+    /// it loaded the model with, which is often less than the model could read.
     pub async fn context(&self) -> Option<u32> {
+        if self.is_free()
+            && let Some(n) = self.loaded_context().await
+        {
+            return Some(n);
+        }
+        self.listed_context().await
+    }
+
+    /// As llama-server (`/props`), LM Studio (`/api/v1/models`, before `/api/v0/models`) and Ollama
+    /// (`/api/ps`) say it.
+    async fn loaded_context(&self) -> Option<u32> {
+        let root = root(&self.target.address);
+        let of_model = |list: &Value, name: &str, field: &str| {
+            let models = list.as_array()?;
+            let m = models.iter().find(|m| m[name] == self.model.as_str())?;
+            m[field].as_u64()
+        };
+        let n = if self.target.kind == ServerKind::Ollama {
+            let v = self.said_at(&format!("{root}/api/ps")).await?;
+            of_model(&v["models"], "name", "context_length")
+        } else if let Some(v) = self.said_at(&format!("{root}/props")).await
+            && let Some(n) = v["default_generation_settings"]["n_ctx"].as_u64()
+        {
+            Some(n)
+        } else {
+            if let Some(v) = self.said_at(&format!("{root}/api/v1/models")).await {
+                let loaded = v["models"].as_array().into_iter().flatten().find_map(|m| {
+                    let one = m["loaded_instances"].as_array()?.iter().find(|i| {
+                        m["key"] == self.model.as_str() || i["id"] == self.model.as_str()
+                    })?;
+                    one["config"]["context_length"].as_u64()
+                });
+                if let Some(n) = loaded {
+                    return u32::try_from(n).ok().filter(|n| *n > 0);
+                }
+            }
+            let v = self.said_at(&format!("{root}/api/v0/models")).await?;
+            of_model(&v["data"], "id", "loaded_context_length")
+        };
+        n.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
+    }
+
+    async fn said_at(&self, url: &str) -> Option<Value> {
+        let headers = headers(&self.target);
+        let ask = self.target.ask("GET", url, &headers);
+        let res = self.client.send(ask).await.ok()?;
+        if res.status != 200 {
+            return None;
+        }
+        serde_json::from_str(&res.text().await).ok()
+    }
+
+    /// As `vLLM`, `OpenRouter` and others say it in their list of models, each by its own name.
+    async fn listed_context(&self) -> Option<u32> {
         let models = models_said(&self.client, &self.target).await.ok()?;
         let (_, said) = models.into_iter().find(|(name, _)| *name == self.model)?;
         [
@@ -648,11 +725,20 @@ impl Remote {
             if cancelled() {
                 return Err(BackendError::Cancelled);
             }
-            let res = self
-                .client
-                .send("POST", url, &headers(&self.target), Some(bytes.clone()))
-                .await
-                .map_err(BackendError::Failed)?;
+            let headers = headers(&self.target);
+            let ask = Ask {
+                body: Some(bytes.clone()),
+                ..self.target.ask("POST", url, &headers)
+            };
+            let mut asked = std::pin::pin!(self.client.send(ask));
+            // A model may be loaded first, which takes minutes: the person can stop it.
+            let res = loop {
+                match tokio::time::timeout(LOOK, asked.as_mut()).await {
+                    Ok(r) => break r.map_err(BackendError::Failed)?,
+                    Err(_) if cancelled() => return Err(BackendError::Cancelled),
+                    Err(_) => {}
+                }
+            };
             let status = res.status;
             if status == 200 {
                 return Ok(res);
@@ -751,14 +837,15 @@ impl Remote {
                 openai_event(data.trim(), out, on_token)
             }
         };
+        let stall = if self.is_free() { STALL_NEAR } else { STALL };
         let mut ended = false;
         'read: loop {
             if cancelled() {
                 return Err(BackendError::Cancelled.into());
             }
-            let next = tokio::time::timeout(Duration::from_millis(100), res.next()).await;
+            let next = tokio::time::timeout(LOOK, res.next()).await;
             let piece = match next {
-                Err(_) if heard.elapsed() > STALL => {
+                Err(_) if heard.elapsed() > stall => {
                     return Err(BackendError::Failed("the server stopped answering".into()).into());
                 }
                 Err(_) => continue,
@@ -814,7 +901,11 @@ mod tests {
         assert!(on_this_computer("http://127.0.0.1:8080/v1"));
         assert!(on_this_computer("http://[::1]:1234"));
         assert!(!on_this_computer("https://localhost.example.org"));
+        assert!(!on_this_computer("http://127.example.com"));
         assert!(!on_this_computer("https://api.anthropic.com"));
+        assert!(check_secure("http://127.example.com").is_err());
+        assert!(check_secure("http://192.168.1.20:11434").is_ok());
+        assert!(at_home("http://192.168.1.20:11434") && !at_home("http://localhost"));
         assert!(check_secure("http://gpu.university.example").is_err());
         assert!(check_secure("http://localhost:1234").is_ok());
         assert_eq!(

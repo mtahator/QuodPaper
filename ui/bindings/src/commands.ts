@@ -141,6 +141,8 @@ export interface Commands {
   "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
   /** How many questions of a kind are worth asking at the same time */
   "inference.at_once": { input: T.LlmAtOnceRequest; output: T.LlmAtOnce };
+  /** Change the address or key of a server, or trust the network it is in */
+  "inference.change_server": { input: T.LlmChangeServer; output: T.LlmServer };
   /** Check once that a model of a server answers, and which settings it takes */
   "inference.check_server_model": { input: T.LlmCheckServerModel; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */
@@ -153,6 +155,8 @@ export interface Commands {
   "inference.embedder": { input: null; output: T.Embedder | null };
   /** Start the language model runtime with a model */
   "inference.load": { input: T.LlmLoad | null; output: T.LlmStatus };
+  /** Look which programs that run models answer at one computer at home */
+  "inference.look_for_servers": { input: T.LlmLookForServers; output: T.LlmLookedAt };
   /** Language models and the runtime that runs them */
   "inference.models": { input: null; output: T.LlmModels };
   /** The person's answer when a paper reached its limit of tokens */

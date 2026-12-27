@@ -44,6 +44,16 @@
       "name": {
         "description": "Name shown.",
         "type": "string"
+      },
+      "overlay": {
+        "default": false,
+        "description": "The person also said yes to an address of an overlay network (100.64.0.0/10).",
+        "type": "boolean"
+      },
+      "trusted": {
+        "default": false,
+        "description": "The person trusts the network this computer is in now; a server at home needs it.",
+        "type": "boolean"
       }
     },
     "required": [
@@ -199,6 +209,11 @@
       "address": {
         "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
         "type": "string"
+      },
+      "at_home": {
+        "default": false,
+        "description": "It runs on another computer of the home network: not this computer, and not a service.",
+        "type": "boolean"
       },
       "checks": {
         "additionalProperties": {

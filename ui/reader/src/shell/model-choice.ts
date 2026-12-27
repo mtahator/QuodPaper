@@ -6,11 +6,12 @@ import { showToast, t } from "@quodpaper/kit";
 
 import { checking, chooseModels, languageModels } from "../assistant/explain";
 import { network } from "../references/state";
+import { modelName } from "./home-server";
 import { type Kind, kindWith, lightOf, servedNow } from "./where-models";
 
 export interface ModelChoice {
   name: string;
-  /** Where it runs: `laptop` here, `cloud` on a server. */
+  /** Where it runs: `laptop` here, `house` on another computer at home, `cloud` on a service. */
   icon: IconName;
   /** It does this work now. */
   chosen: boolean;
@@ -54,8 +55,8 @@ export function modelChoices(kind: Kind): ModelChoice[] {
       const light = lightOf(s, model, checking());
       const cut = network().air_gapped && !s.on_this_computer;
       return {
-        name: model,
-        icon: s.on_this_computer ? "laptop" : "cloud",
+        name: modelName(model),
+        icon: s.on_this_computer ? "laptop" : s.at_home ? "house" : "cloud",
         chosen: served?.server.id === s.id && served.model === model,
         disabled: cut || light === "failed",
         tip: cut ? t("chat.model_cut_off") : light === "failed" ? t("chat.run.unreached") : t("chat.model_on_server", { server: s.name }),

@@ -170,6 +170,8 @@
     "workspace.zotero_library",
     "workspace.zotero_status",
     "inference.add_server",
+    "inference.change_server",
+    "inference.look_for_servers",
     "inference.remove_server",
     "inference.server_models",
     "inference.set_server_models",

@@ -34,12 +34,12 @@ class GhostWidget extends WidgetType {
   constructor(
     readonly text: string,
     readonly done: boolean,
-    readonly compare: string,
+    readonly look: string,
   ) {
     super();
   }
   override eq(o: GhostWidget): boolean {
-    return o.text === this.text && o.done === this.done && o.compare === this.compare;
+    return o.text === this.text && o.done === this.done && o.look === this.look;
   }
   toDOM(): HTMLElement {
     const s = document.createElement("span");
@@ -50,10 +50,10 @@ class GhostWidget extends WidgetType {
     mark.textContent = "✦";
     mark.setAttribute("aria-label", t("notes.suggested"));
     s.append(mark, this.text || t("notes.continuing"));
-    if (this.compare) {
+    if (this.look) {
       const c = document.createElement("span");
       c.className = "cm-ghost-keys";
-      c.textContent = this.compare;
+      c.textContent = this.look;
       s.append(c);
     }
     if (this.done && this.text) {

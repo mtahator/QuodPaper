@@ -219,6 +219,10 @@ await suite("objects", async (t) => {
     try {
       await run("server", { modelsDir: models }, async (s, h) => {
         await model.use(s);
+        // The page asks at its start which model answers.
+        await s.js(`location.reload()`);
+        await sleep(1500);
+        await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 50 ? true : null`, 30000);
         await h.objects();
         const c = await s.call("document.contents", { file: h.file });
         const o = c.tables.find((x) => x.label === "Table 2") ?? c.tables[0];

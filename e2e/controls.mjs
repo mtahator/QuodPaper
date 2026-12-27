@@ -116,7 +116,8 @@ await suite("controls", async (t) => {
       await s.key(",", { ctrl: true });
       await s.until(`document.querySelector('.settings-tab[data-page="llm"]') ? true : null`, 5000);
       await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
-      await s.until(`document.querySelector('[aria-label="Remove Stand-in"], [aria-label*="Stand-in"][aria-label^="Remove"]') ? true : null`, 10_000);
+      // The button rests while the page looks for models on this computer.
+      await s.until(`document.querySelector('[aria-label*="Stand-in"][aria-label^="Remove"]:not(:disabled)') ? true : null`, 10_000);
       await s.js(`document.querySelector('[aria-label*="Stand-in"][aria-label^="Remove"]').click()`);
       const away = await s.until(`document.querySelector('[aria-label*="Stand-in"][aria-label^="Remove"]') ? null : true`, 5000);
       const left = await s.call("inference.server_models", { id: server });

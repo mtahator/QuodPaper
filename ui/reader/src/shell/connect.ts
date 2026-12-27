@@ -6,7 +6,7 @@ import type { LlmModels, LlmServerKind } from "@quodpaper/bindings";
 
 import { servedNow } from "./where-models.ts";
 
-export type Service = LlmServerKind | "compatible";
+export type Service = LlmServerKind | "home" | "compatible";
 
 export interface ServiceFacts {
   /** The product's own name; empty for *another service*. */
@@ -20,9 +20,10 @@ export const SERVICES: Record<Service, ServiceFacts> = {
   openai: { name: "OpenAI", address: "https://api.openai.com/v1", model: "gpt-5" },
   anthropic: { name: "Anthropic", address: "https://api.anthropic.com", model: "claude-sonnet-5-5" },
   ollama: { name: "Ollama", address: "http://localhost:11434", model: "qwen3:8b" },
+  home: { name: "", address: "", model: "" },
   compatible: { name: "", address: "https://", model: "model name" },
 };
-export const SERVICE_IDS = ["openai", "anthropic", "ollama", "compatible"] as const satisfies readonly Service[];
+export const SERVICE_IDS = ["openai", "anthropic", "ollama", "home", "compatible"] as const satisfies readonly Service[];
 
 /** What Help shows, all alike: the person chooses. More than the services with a tile, for those behind
  *  *Another service* have their own page and steps too. `steps`: how many `connect.steps.<id>.<n>` texts there are. */
@@ -32,26 +33,31 @@ export const HELP = [
   { id: "openrouter", name: "OpenRouter", page: "https://openrouter.ai/settings/keys", get: "key", steps: 4 },
   { id: "ollama", name: "Ollama", page: "https://ollama.com/download", get: "program", steps: 3 },
   { id: "lmstudio", name: "LM Studio", page: "https://lmstudio.ai/download", get: "program", steps: 3 },
+  { id: "home", name: "", page: null, get: null, steps: 4 },
   { id: "compatible", name: "", page: null, get: null, steps: 3 },
 ] as const;
 export type HelpEntry = (typeof HELP)[number];
 
 /** The engine's kind of a service. */
-export const kindOf = (s: Service): LlmServerKind => (s === "compatible" ? "openai" : s);
+export const kindOf = (s: Service): LlmServerKind => (s === "compatible" || s === "home" ? "openai" : s);
 
 /** The name a server gets: the product's, else the host of its address. */
 export const nameOf = (s: Service, address: string): string => SERVICES[s].name || address.replace(/^https?:\/\//, "").split("/")[0] || "Server";
 
 /** What a refusal is about; each has a text `connect.why.<reason>`. */
-export type Reason = "key" | "credit" | "busy" | "address" | "missing" | "reach" | "other";
+export type Reason = "key" | "credit" | "busy" | "address" | "missing" | "reach" | "network" | "home" | "overlay" | "name" | "other";
 
 /** What the engine's or the service's own words mean. */
 export function whyNot(error: string): Reason {
   const e = error.toLowerCase();
+  if (/another network than/.test(e)) return "network";
+  if (/asked only in a network/.test(e)) return "home";
+  if (/overlay network/.test(e)) return "overlay";
+  if (/not on the home network|does not lead to a computer|the name .* was not found/.test(e)) return "name";
   if (/http 402|quota|billing|credit|insufficient.?(funds|balance)/.test(e)) return "credit";
   if (/http 40[13]|api.?key|unauthori[sz]ed|authentication/.test(e)) return "key";
   if (/http (429|503|529)|overloaded|rate.?limit/.test(e)) return "busy";
-  if (/not a server address|reached with https/.test(e)) return "address";
+  if (/not a server address|reached with https|starts with https|a port is a number/.test(e)) return "address";
   if (/http 40[45]|not a list of models|does not exist|not found/.test(e)) return "missing";
   if (/in time|connect|dns|refused|resolve|certificate|tls/.test(e)) return "reach";
   return "other";

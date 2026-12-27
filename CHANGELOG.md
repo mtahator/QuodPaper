@@ -30,6 +30,18 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Each paper has a limit of tokens, 100,000 at first. Work in the background stops there, and before you go on
   yourself, the app asks.
 
+- **Home server**: use Ollama, LM Studio, llama.cpp or vLLM on another computer at home. Write its address, such as
+  `192.168.1.20`; the port is found by itself, or you write it. A key is optional. The way there is not encrypted, so
+  the app asks whether you trust the network, and sends nothing from another one. Papers kept offline stay on this
+  computer.
+- The address, port and key of a connected server can be changed without connecting it again.
+
+### Security
+- Keys of services were written in plain text to the app's own event log on your computer. They no longer are. Logs of
+  earlier versions still hold them: to be safe, make a new key at your service and delete the old one.
+- A server whose name begins with `127.`, such as `http://127.example.com`, was taken for this computer: it could be
+  used without encryption, and for papers kept offline. Addresses are now judged as addresses.
+
 ### Fixed
 - Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said
   that the cells are not numbers, or left those rows out.

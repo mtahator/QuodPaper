@@ -4,18 +4,21 @@
 //! `server:<id>`. The router sends a request to a server only when the switch says so and its text
 //! may leave this computer: a `local_only` request stays on the local model.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
-    AddServer, CheckServerModel, EQUATIONS_CHECK, LlmRequest, Message, ModelCheck, Runs,
-    Sensitivity, Server, ServerModels, ServerRef, SetServerModels, errors,
+    AddServer, ChangeServer, CheckServerModel, EQUATIONS_CHECK, LlmRequest, LookForServers,
+    LookedAt, Message, ModelCheck, PortSeen, PortState, Runs, Sensitivity, Server, ServerKind,
+    ServerModels, ServerRef, SetServerModels, errors,
 };
 use ep_inference_core::{InferenceBackend, prepare};
-use ep_inference_remote::http::{Client, Sent};
+use ep_inference_remote::http::{Client, OTHER_NETWORK, Sent};
 use ep_inference_remote::{
-    Remote, Target, check_address, check_secure, list_models, on_this_computer,
+    Remote, Target, at_home, check_address, check_secure, list_models, look, on_this_computer,
+    place::{self, Place},
 };
 
 use super::Inference;
@@ -65,6 +68,31 @@ pub(crate) fn shown(servers: &[Server]) -> Vec<Server> {
     all
 }
 
+/// A network known only until the app closes begins with this.
+const UNTIL_CLOSED: &str = "run:";
+/// Most networks kept for one server: a laptop between home and office needs two.
+const NETWORKS: usize = 8;
+
+/// A failure of a server, or that it was not asked because this is another network.
+pub(crate) fn refused(kind: &str, why: String) -> CommandError {
+    let kind = if why == OTHER_NETWORK {
+        errors::OTHER_NETWORK
+    } else {
+        kind
+    };
+    CommandError::failed(kind, why)
+}
+
+fn bad_address(why: String) -> CommandError {
+    CommandError::failed(errors::BAD_ADDRESS, why)
+}
+
+/// Scheme, host and port: where a key goes.
+fn goes(address: &str) -> Option<(bool, String, u16)> {
+    let p = place::parts(address).ok()?;
+    Some((p.secure, p.host.clone(), p.port_used()))
+}
+
 fn key_name(id: &str) -> String {
     format!("server:{id}")
 }
@@ -90,6 +118,13 @@ impl Inference {
             kind: s.kind,
             address: s.address.clone(),
             key: self.key(&s.id),
+            trusted: self
+                .choices
+                .read()
+                .networks
+                .get(&s.id)
+                .cloned()
+                .unwrap_or_default(),
         }
     }
 
@@ -97,11 +132,20 @@ impl Inference {
         self.client
             .get_or_init(|| {
                 let bus = self.bus.read().clone();
-                Arc::new(Client::reporting(Arc::new(move |s: &Sent| {
+                let machine = self.machine.read().clone();
+                let run = self.this_run.clone();
+                let client = Client::reporting(Arc::new(move |s: &Sent| {
                     if let Some(b) = bus.upgrade() {
                         report_request(&b, RequestPurpose::Model, &s.url, s.status, s.ms);
                     }
-                })))
+                }));
+                // Where the system does not say who is next on the way (a tunnel, IPv6 on some
+                // systems), the yes holds for this address of ours and until the app closes.
+                let mark = move |server: IpAddr, own: IpAddr| {
+                    let hop = machine.as_ref().and_then(|m| m.next_hop(server));
+                    hop.unwrap_or_else(|| format!("{UNTIL_CLOSED}{run}:{own}"))
+                };
+                Arc::new(client.telling_networks(Arc::new(mark)))
             })
             .clone()
     }
@@ -243,35 +287,28 @@ impl Inference {
         ))
     }
 
-    pub(crate) fn add_server(&self, cx: &Cx, i: &AddServer) -> Result<Server, CommandError> {
-        let address =
-            check_address(&i.address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
-        check_secure(&address).map_err(|e| CommandError::failed(errors::BAD_ADDRESS, e))?;
+    pub(crate) async fn add_server(&self, cx: &Cx, i: &AddServer) -> Result<Server, CommandError> {
+        let address = check_address(&i.address).map_err(bad_address)?;
+        check_secure(&address).map_err(bad_address)?;
         let name = i.name.trim();
         if name.is_empty() {
             return Err(CommandError::InvalidInput {
                 message: "give the server a name".into(),
             });
         }
+        let network = self.network(&address, i.trusted, i.overlay).await?;
         let id = cx.ids.next().simple().to_string()[..12].to_string();
         let key = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
         let mut key_until_closed = false;
         if let Some(k) = key {
-            let keys = self.keys.read().clone().ok_or_else(|| {
-                CommandError::failed(
-                    errors::IO,
-                    "there is no key store here; the key is not kept",
-                )
-            })?;
-            keys.set(&key_name(&id), k)
-                .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
-            key_until_closed = !keys.lasts(&key_name(&id));
+            key_until_closed = self.keep_key(&id, k)?;
         }
         let server = Server {
             id,
             kind: i.kind,
             name: name.to_string(),
             on_this_computer: on_this_computer(&address),
+            at_home: at_home(&address),
             address,
             models: vec![],
             checks: std::collections::BTreeMap::new(),
@@ -279,8 +316,155 @@ impl Inference {
             key_until_closed,
         };
         let s = server.clone();
-        self.change(|c| c.servers.push(s))?;
+        self.change(|c| {
+            if let Some(n) = network {
+                c.networks.insert(s.id.clone(), vec![n]);
+            }
+            c.servers.push(s);
+        })?;
         Ok(server)
+    }
+
+    /// Keep the key of a server; says whether it is lost when the app closes.
+    fn keep_key(&self, id: &str, key: &str) -> Result<bool, CommandError> {
+        let keys = self.keys.read().clone().ok_or_else(|| {
+            CommandError::failed(
+                errors::IO,
+                "there is no key store here; the key is not kept",
+            )
+        })?;
+        keys.set(&key_name(id), key)
+            .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
+        Ok(!keys.lasts(&key_name(id)))
+    }
+
+    /// The network in which a server at home is reached now, after the person's yes to it; `None`
+    /// for this computer and for what is reached with https. Nothing is sent, only connected.
+    async fn network(
+        &self,
+        address: &str,
+        trusted: bool,
+        overlay: bool,
+    ) -> Result<Option<String>, CommandError> {
+        let parts = place::parts(address).map_err(bad_address)?;
+        if parts.secure || !at_home(address) {
+            return Ok(None);
+        }
+        self.may_ask(&parts, trusted, overlay).await?;
+        self.client()
+            .network_of(address)
+            .await
+            .map_err(|e| refused(errors::SERVER_FAILED, e))
+    }
+
+    /// The yes a computer at home needs before the first connection to it.
+    async fn may_ask(
+        &self,
+        parts: &place::Parts,
+        trusted: bool,
+        overlay: bool,
+    ) -> Result<(), CommandError> {
+        if !trusted {
+            return Err(CommandError::failed(
+                errors::OTHER_NETWORK,
+                "a server at home is asked only in a network the person trusts",
+            ));
+        }
+        let is_overlay = Client::is_overlay(parts)
+            .await
+            .map_err(|e| CommandError::failed(errors::SERVER_FAILED, e))?;
+        if is_overlay && !overlay {
+            return Err(CommandError::failed(
+                errors::OVERLAY_NETWORK,
+                "this address belongs to an overlay network such as Tailscale, or to the network of a provider",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Which programs that run models answer at the ports of one computer at home.
+    pub(crate) async fn look_for_servers(
+        &self,
+        i: &LookForServers,
+    ) -> Result<LookedAt, CommandError> {
+        let home = place::home_address(&i.address).map_err(bad_address)?;
+        if i.ports.len() > look::MOST_PORTS || i.ports.contains(&0) {
+            return Err(CommandError::InvalidInput {
+                message: format!("at most {} ports, from 1 to 65535", look::MOST_PORTS),
+            });
+        }
+        if home.place() != Place::Here && !home.secure {
+            self.may_ask(&home, i.trusted, i.overlay).await?;
+        }
+        let ports = match (&i.ports[..], home.port) {
+            ([], Some(p)) => vec![p],
+            ([], None) if home.secure => vec![443],
+            ([], None) => look::USUAL.to_vec(),
+            (written, _) => written.to_vec(),
+        };
+        let seen = look::look(&self.client(), &home, &ports).await;
+        Ok(LookedAt {
+            ports: seen
+                .into_iter()
+                .map(|(at, found)| port_seen(&at, found))
+                .collect(),
+        })
+    }
+
+    pub(crate) async fn change_server(&self, i: &ChangeServer) -> Result<Server, CommandError> {
+        let s = self.server(&i.id)?;
+        let address = match &i.address {
+            Some(a) => check_address(a).map_err(bad_address)?,
+            None => s.address.clone(),
+        };
+        check_secure(&address).map_err(bad_address)?;
+        let new_key = i.key.as_deref().map(str::trim);
+        let moves = goes(&address) != goes(&s.address);
+        if moves && s.has_key && new_key.is_none() && !i.key_goes_too {
+            return Err(CommandError::failed(
+                errors::KEY_MOVES,
+                "the key of this server would go to another place",
+            ));
+        }
+        // Another port of the same computer is in the same network: the yes given holds.
+        let same_host = goes(&address).map(|g| g.1) == goes(&s.address).map(|g| g.1);
+        let network = if i.trusted || !same_host {
+            self.network(&address, i.trusted, i.overlay).await?
+        } else {
+            None
+        };
+        let mut key_until_closed = s.key_until_closed;
+        match new_key {
+            Some("") => {
+                if let Some(keys) = self.keys.read().clone() {
+                    keys.delete(&key_name(&s.id))
+                        .map_err(|e| CommandError::failed(errors::IO, e.to_string()))?;
+                }
+                key_until_closed = false;
+            }
+            Some(k) => key_until_closed = self.keep_key(&s.id, k)?,
+            None => {}
+        }
+        self.change(|c| {
+            if !same_host {
+                c.networks.remove(&s.id);
+            }
+            if let Some(n) = network {
+                let known = c.networks.entry(s.id.clone()).or_default();
+                known.retain(|k| *k != n && !k.starts_with(UNTIL_CLOSED));
+                known.push(n);
+                let too_many = known.len().saturating_sub(NETWORKS);
+                known.drain(..too_many);
+            }
+            if let Some(kept) = c.servers.iter_mut().find(|k| k.id == s.id) {
+                kept.on_this_computer = on_this_computer(&address);
+                kept.at_home = at_home(&address);
+                kept.address = address;
+                kept.has_key = new_key.map_or(kept.has_key, |k| !k.is_empty());
+                kept.key_until_closed = key_until_closed;
+            }
+        })?;
+        self.server(&i.id)
     }
 
     pub(crate) fn remove_server(&self, i: &ServerRef) -> Result<(), CommandError> {
@@ -291,6 +475,7 @@ impl Inference {
             c.servers.retain(|s| s.id != i.id);
             found = c.servers.len() != before;
             c.routes.retain(|_, r| !r.starts_with(&prefix));
+            c.networks.remove(&i.id);
         })?;
         if !found {
             return Err(CommandError::failed(errors::NO_SERVER, i.id.clone()));
@@ -316,7 +501,7 @@ impl Inference {
         let s = self.server(&i.id)?;
         let models = list_models(&self.client(), &self.target(&s))
             .await
-            .map_err(|e| CommandError::failed(errors::SERVER_FAILED, e))?;
+            .map_err(|e| refused(errors::SERVER_FAILED, e))?;
         Ok(ServerModels { models })
     }
 
@@ -342,6 +527,39 @@ impl Inference {
             });
         })?;
         self.server(&i.id)
+    }
+}
+
+/// What was found at a port, as the window is told.
+fn port_seen(at: &place::Parts, found: look::Found) -> PortSeen {
+    use look::{Found, Program};
+    let (state, program, models, error) = match found {
+        Found::Open { program, models } => (PortState::Open, Some(program), models, None),
+        Found::Key { program, models } => (PortState::Key, Some(program), models, None),
+        Found::Stranger => (PortState::Other, None, vec![], None),
+        Found::Nothing(why) => (PortState::Nothing, None, vec![], Some(why)),
+    };
+    let name = match program {
+        Some(Program::Ollama) => Some("Ollama"),
+        Some(Program::LmStudio) => Some("LM Studio"),
+        Some(Program::LlamaCpp) => Some("llama.cpp"),
+        Some(Program::Vllm) => Some("vLLM"),
+        Some(Program::Other) | None => None,
+    };
+    // An address with a path was written for the OpenAI way.
+    let ollama = program == Some(Program::Ollama) && at.path.is_empty();
+    PortSeen {
+        port: at.port_used(),
+        address: at.address(),
+        kind: if ollama {
+            ServerKind::Ollama
+        } else {
+            ServerKind::Openai
+        },
+        program: name.map(str::to_string),
+        state,
+        models,
+        error,
     }
 }
 

@@ -2185,6 +2185,10 @@ export type LlmAddServer = {
   kind: LlmServerKind;
   /** Name shown. */
   name: string;
+  /** The person also said yes to an address of an overlay network (100.64.0.0/10). */
+  overlay?: boolean;
+  /** The person trusts the network this computer is in now; a server at home needs it. */
+  trusted?: boolean;
 };
 
 /** Output of `inference.at_once`. */
@@ -2210,6 +2214,22 @@ export interface LlmAtOnceRequest {
 
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "metal" | "cpu" | "none";
+
+/** Input of `inference.change_server`: what is left out stays as it is. */
+export type LlmChangeServer = {
+  /** New address. */
+  address?: string | null;
+  /** Id. */
+  id: string;
+  /** New key; empty: no key any more. */
+  key?: string | null;
+  /** The person said yes to sending the kept key to the new address. */
+  key_goes_too?: boolean;
+  /** The person also said yes to an address of an overlay network. */
+  overlay?: boolean;
+  /** The person trusts the network this computer is in now. */
+  trusted?: boolean;
+};
 
 /** Input of `inference.check_server_model`. */
 export interface LlmCheckServerModel {
@@ -2309,6 +2329,24 @@ export type LlmLoad = {
   /** Model id; the recommended one when missing. */
   model?: string | null;
 };
+
+/** Input of `inference.look_for_servers`. */
+export interface LlmLookForServers {
+  /** One computer: `192.168.1.20`, `gpu-box.local`, or a whole address. */
+  address: string;
+  /** The person also said yes to an address of an overlay network. */
+  overlay?: boolean;
+  /** The ports to try, in this order; empty: the port in the address, else the usual ones. */
+  ports?: number[];
+  /** The person trusts the network this computer is in now. Nothing is asked without it. */
+  trusted?: boolean;
+}
+
+/** What answered at the ports of one computer. */
+export interface LlmLookedAt {
+  /** One entry for each port, in the order they were tried. */
+  ports: LlmPortSeen[];
+}
 
 /** Memory of the graphics card. */
 export interface LlmMemory {
@@ -2427,6 +2465,27 @@ export type LlmPicture = {
 /** Where the running model is. */
 export type LlmPlace = "all" | "part" | "none";
 
+/** What answered at a port. */
+export type LlmPortSeen = {
+  /** The address a server there would have. */
+  address: string;
+  /** Why nothing answered. */
+  error?: string | null;
+  /** What it speaks. */
+  kind: LlmServerKind;
+  /** Its models, when it names them without a key. */
+  models?: string[];
+  /** The port. */
+  port: number;
+  /** Program (`Ollama`, `LM Studio`, `llama.cpp`, `vLLM`); none when it did not say. */
+  program?: string | null;
+  /** What was found. */
+  state: LlmPortState;
+};
+
+/** The state of a port. */
+export type LlmPortState = "open" | "key" | "other" | "nothing";
+
 /** A request to a language model. */
 export type LlmRequest = {
   /** Nobody is waiting: what a person asked goes first. */
@@ -2489,6 +2548,8 @@ export type LlmSensitivity = "local_only" | "any";
 export interface LlmServer {
   /** Address (`https://api.example.org`, `http://localhost:11434`). */
   address: string;
+  /** It runs on another computer of the home network: not this computer, and not a service. */
+  at_home?: boolean;
   /** What the last check of each model found; none for a model not checked yet. */
   checks?: Record<string, LlmModelCheck>;
   /** A key is kept for it in the key store (the key itself is never shown). */

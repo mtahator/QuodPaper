@@ -1,6 +1,7 @@
 //! Whether the machine runs on a low battery, from `/sys/class/power_supply` (Linux). Graphics
 //! memory is not read here: on Linux the Inference engine reads it from llama.cpp's own report.
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 
 use ep_os::Machine;
@@ -44,6 +45,12 @@ fn read_batteries(root: &Path) -> Vec<(String, String)> {
 pub struct LinuxMachine;
 
 impl Machine for LinuxMachine {
+    fn next_hop(&self, ip: IpAddr) -> Option<String> {
+        let IpAddr::V4(ip) = ip else { return None };
+        let route = std::fs::read_to_string("/proc/net/route").ok()?;
+        let arp = std::fs::read_to_string("/proc/net/arp").ok()?;
+        next_hop(&route, &arp, ip)
+    }
     fn graphics_used(&self) -> Option<u64> {
         None
     }
@@ -53,6 +60,35 @@ impl Machine for LinuxMachine {
     fn memory(&self) -> Option<u64> {
         mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?)
     }
+}
+
+/// The hardware address of the next computer on the way to `ip`, from `/proc/net/route` and
+/// `/proc/net/arp`. Their addresses are hexadecimal in the byte order of this computer.
+fn next_hop(route: &str, arp: &str, ip: Ipv4Addr) -> Option<String> {
+    let number = |hex: &str| u32::from_str_radix(hex, 16).ok();
+    let to = u32::from_ne_bytes(ip.octets());
+    let (_, device, gateway) = route
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let (target, gateway, mask) =
+                (number(f.get(1)?)?, number(f.get(2)?)?, number(f.get(7)?)?);
+            (to & mask == target).then_some((mask.count_ones(), f[0], gateway))
+        })
+        .max_by_key(|(ones, _, _)| *ones)?;
+    let hop = if gateway == 0 {
+        ip
+    } else {
+        Ipv4Addr::from(gateway.to_ne_bytes())
+    }
+    .to_string();
+    arp.lines().skip(1).find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let known = f.first() == Some(&hop.as_str()) && f.get(5) == Some(&device);
+        let hardware = *f.get(3)?;
+        (known && hardware != "00:00:00:00:00:00").then(|| hardware.to_ascii_lowercase())
+    })
 }
 
 /// `MemTotal` of `/proc/meminfo`, in bytes.
@@ -71,6 +107,35 @@ mod tests {
         let text = "MemTotal:       16314508 kB\nMemFree:         1234 kB\n";
         assert_eq!(mem_total(text), Some(16_314_508 * 1024));
         assert_eq!(mem_total("nothing"), None);
+    }
+
+    #[test]
+    fn the_next_computer_on_the_way_is_found() {
+        // The files are written in the byte order of the computer.
+        let hex = |a: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(a));
+        let row = |to, by, mask| {
+            format!(
+                "eth0\t{}\t{}\t0003\t0\t0\t100\t{}\t0\t0\t0\n",
+                hex(to),
+                hex(by),
+                hex(mask)
+            )
+        };
+        let route = format!(
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n{}{}",
+            row([0; 4], [192, 168, 1, 1], [0; 4]),
+            row([192, 168, 1, 0], [0; 4], [255, 255, 255, 0]),
+        );
+        let arp = "IP address       HW type     Flags       HW address            Mask     Device
+192.168.1.20     0x1         0x2         AA:bb:cc:00:00:20     *        eth0
+192.168.1.1      0x1         0x2         aa:bb:cc:00:00:01     *        eth0
+192.168.1.30     0x1         0x0         00:00:00:00:00:00     *        eth0
+";
+        let hop = |ip: [u8; 4]| next_hop(&route, arp, ip.into());
+        assert_eq!(hop([192, 168, 1, 20]).as_deref(), Some("aa:bb:cc:00:00:20"));
+        assert_eq!(hop([10, 0, 0, 5]).as_deref(), Some("aa:bb:cc:00:00:01"));
+        assert_eq!(hop([192, 168, 1, 30]), None);
+        assert_eq!(hop([192, 168, 1, 40]), None);
     }
 
     #[test]

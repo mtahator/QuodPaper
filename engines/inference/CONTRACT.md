@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.17.0     Stability: experimental      Tier: T1
+Version: 0.18.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -73,13 +73,15 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 `Status { state: stopped | starting | ready | failed, model?, backend?, error?, wanted?, fallback?, ready_ms? }`
 
-Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `empty_answer` (the model wrote nothing, also when asked again), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`.
+Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `empty_answer` (the model wrote nothing, also when asked again), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`; for servers at home `other_network`, `overlay_network`, `key_moves`.
 
 ## Servers and where models run (plan C3)
 
 | Command | Input → Output | Permission |
 |---|---|---|
-| `inference.add_server` | `AddServer { kind: openai \| anthropic \| ollama, name, address, key? }` → `Server` | create |
+| `inference.add_server` | `AddServer { kind: openai \| anthropic \| ollama, name, address, key?, trusted, overlay }` → `Server` | create |
+| `inference.look_for_servers` | `LookForServers { address, ports, trusted, overlay }` → `{ ports: [PortSeen { port, address, kind, program?, state: open \| key \| other \| nothing, models, error? }] }` (one computer at home; the usual ports when none is given, at most 10; no key is sent) | read · network |
+| `inference.change_server` | `ChangeServer { id, address?, key?, key_goes_too, trusted, overlay }` → `Server` (another address, port or key; `key: ""` takes it away; models and routes stay) | create |
 | `inference.remove_server` | `{ id }` → `null` (its key is deleted from the key store) | create |
 | `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
 | `inference.check_server_model` | `{ id, model }` → `Server` (one short question, when the model is set up: `checks[model]`) | read · network |
@@ -87,10 +89,15 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.paper_use` | `{ papers }` → `[PaperUse { paper, tokens, about, limit }]`: what services used for these papers | read |
 | `inference.paper_go_on` | `{ id?, yes }` → `null`: the person's answer to `inference.paper_limit`; without an id the window says that it is there and can ask | create |
 
-- `Server { id, kind, name, address, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `127.0.0.1`, `localhost` or `::1` runs on this computer. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
+- `Server { id, kind, name, address, on_this_computer, at_home, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `localhost` or a loopback address (127.0.0.0/8, `::1`) runs on this computer; an address is judged as an IP address, never by how its text begins. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
 - **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
 - **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
-- Plain `http://` is refused for a server on another computer (a key or a paper never crosses a network unencrypted). Pictures go to a server for one kind of work only, `equations` (guarantee 6).
+- **Servers at home** (0.18.0, ADR-021). Plain `http://` is for this computer and the home network; for the internet it is refused, after a redirect too. Home is 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10, and a name (`.local`, `.lan`, `.home.arpa`, one word) while it leads there: the address that was checked is the one connected to. 100.64.0.0/10 needs `overlay`, a yes of its own.
+  - `trusted` is the person's yes to the network the computer is in; without it nothing is asked (`other_network`). The engine keeps a mark of that network (the hardware address of the next hop) and compares it on every connection before anything is sent. In another network the request fails with `other_network`. Where the system names no next hop, the yes holds until the app closes.
+  - The key goes only to the scheme, host and port it was given for. `change_server` to another place fails with `key_moves` unless `key_goes_too` or a new key is given.
+  - A server at home is **not this computer**: `local_only` text never goes there, and its requests are in the network log. It answers one question at a time, has five minutes to load a model, and its tokens are not counted.
+  - The bus keeps the field `key` of `add_server` and `change_server` out of its log.
+- Pictures go to a server for one kind of work only, `equations` (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Equations by itself** — `Models.equations?: { model, server, here, fit?, enhance? }` is the model that corrects equations now. `choose { enhance }` says whether it may do so by itself, behind the connections (ADR-020); the answer is for this model only, and another one is asked about again. When its check is kept, `inference.models_changed` is sent.
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
@@ -104,7 +111,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
 
 ### A limit for each paper (ADR-020)
-- `LlmRequest.papers` names the papers a request reads. The client fills it in from the same answer that says how far the text may go (`Reach`), so a caller cannot give one without the other. Every answer of a server that is not on this computer is counted for them, also one that is asked again, in equal parts: `prompt_tokens + completion_tokens` as the service says. When it says nothing, they are estimated (4 letters a token, 1,000 tokens a picture) and `about` is true.
+- `LlmRequest.papers` names the papers a request reads. The client fills it in from the same answer that says how far the text may go (`Reach`), so a caller cannot give one without the other. Every answer of a server that is neither on this computer nor at home is counted for them, also one that is asked again, in equal parts: `prompt_tokens + completion_tokens` as the service says. When it says nothing, they are estimated (4 letters a token, 1,000 tokens a picture) and `about` is true.
 - The limit is `Choices.paper_limit` (`inference.choose { paper_limit }`): 100,000 unless chosen, 0 for none. The counts are kept in `llm-usage.json` beside the choices.
 - **At the limit** a request with `background` fails with `paper_limit`; it asks nobody. For any other request the engine publishes `inference.paper_limit` before it sends anything and waits for `inference.paper_go_on`. Calls about the same papers share one question. A yes lets the papers use as much again; it does not wake work in the background. A no, no answer in 10 minutes, or no window (command line, MCP) fails with `paper_limit`.
 - A call that has begun is never stopped by the limit: the answer is remembered for its correlation id. So one call can go beyond the limit, by what it uses itself.
@@ -153,6 +160,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.18.0 (2026-12-27): servers on the home network: `look_for_servers`, `change_server`, `AddServer.trusted`/`overlay`, `Server.at_home`, error kinds `other_network`, `overlay_network`, `key_moves`. A name such as `127.example.com` no longer passes for this computer. Keys are no longer written to the event log.
 - 0.17.0 (2026-12-27): `LlmRequest.papers`, `paper_use`, `paper_go_on`, `paper_limit` and their events: tokens of services are counted for each paper and have a limit. `ModelCheck.equations`: whether a model is good enough for equations. `Inference::see` takes `Whose` (how far, whose, by itself or not).
 - 0.16.0 (2026-12-27): the kind of work `equations`: pictures of formulas for a server's model the person chose; it has no default. Guarantee 6 names this exception.
 - 0.15.0 (2026-12-25): `LlmRequest.quick`: a short answer wanted at once. A server model that thinks first is asked not to (`reasoning_effort: none`); a server that refuses the setting is asked without it. Measured with `gpt-5.6-luna`: a table explanation begins after 1–1.6 s in place of 3–7 s.

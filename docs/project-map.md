@@ -606,13 +606,17 @@ practice: dialog
 check: `node --test ui/reader/tests/pins.test.mjs ui/reader/tests/session.test.mjs` · `node e2e/intel.mjs …` (steps `pin_stays_while_scrolling`, `unpin`, `split_one_paper`) · `e2e/layout.mjs` part `pin_pane`
 
 ## #servers Where models run, servers and the air-gap (C3)
-tags: api, server, openai, openrouter, anthropic, ollama, vllm, lm studio, model per task, kinds of work, key, credential manager, hybrid, api only, local only, routes, air-gap, air-gapped, offline, keep offline, sensitivity
+tags: api, server, openai, openrouter, anthropic, ollama, vllm, lm studio, home server, lan, port, model per task, kinds of work, key, credential manager, hybrid, api only, local only, routes, air-gap, air-gapped, offline, keep offline, sensitivity
 connects: #library #folders #cite
 practice: command engine dialog
-- Adapter `engines/inference/adapters/remote` (`ep-inference-remote`): OpenAI-style chat completions and Anthropic's Messages API, streamed; model lists (`/v1/models`, Ollama `/api/tags`); plain HTTP only to this computer. Facade `engines/inference/facade/src/servers.rs`: `add_server`, `remove_server`, `server_models`, `set_server_models`, the router (`served`): `choose { runs, routes }`; keys in the key store as `server:<id>` (host: Windows Credential Manager; `EP_KEYSTORE=memory` in tests).
+- Adapter `engines/inference/adapters/remote` (`ep-inference-remote`): OpenAI-style chat completions and Anthropic's Messages API, streamed; model lists (`/v1/models`, Ollama `/api/tags`); plain HTTP only to this computer and, after a yes, to the home network (`place.rs` says where an address is, `look.rs` finds the program at a port, `http.rs` compares the network before it sends). Facade `engines/inference/facade/src/servers.rs`: `add_server`, `remove_server`, `server_models`, `set_server_models`, the router (`served`): `choose { runs, routes }`; keys in the key store as `server:<id>` (host: Windows Credential Manager; `EP_KEYSTORE=memory` in tests).
 - Air-gap: Workspace `set_air_gap`/`air_gap` (papers and folders, migration 9); Knowledge `NetworkSetting.air_gapped` and `knowledge.sensitivity`; each Knowledge and Understanding command that sends paper text marks its call (`sensitivity.rs`), unmarked calls stay `local_only`.
 - Reader: Settings → AI model → *Where models run* → `ui/reader/src/shell/WhereModelsRun.tsx` (switch, air-gap, servers, routing table; `where-models.ts`); *Keep offline* in paper and folder menus; status line *Answered by …*, *Offline: this paper*, *Air-gapped*.
 - Kinds of work (route keys) come from task names in `kind_of` (`servers.rs`): chat, reading (AI outline, Quick read, matrix, methods, tables), explain, digest, links, notes, sorting, translate. *Add a server* takes model names and the kinds each does (`ModelRow`, `routesFromRows`, `tickKind` in `where-models.ts`); adding offers them and routes them, *Local only* becomes *Hybrid*.
+- A server at home (ADR-021, `docs/design/home-server.md`): `look_for_servers`, `change_server` and the yes for a network in `servers.rs`; `Machine::next_hop` in `foundation/os`; the window's fields `ui/reader/src/shell/HomeServer.tsx`, their words `home-server.ts`.
+- best: an address is judged as an address: a name that begins with 127. is not this computer — `test:a_place_is_judged_by_the_ip_address`
+- best: a key is in no log of the bus — `test:a_secret_is_never_recorded`
+- best: ports are read as written, and the port of an address moves into its field — `test:ports_are_read_as_written` · `test:the_port_of_the_address_moves_into_its_field`
 - Not yet: the *Get a model* catalog and downloads (needs a checked catalog of files and hashes), Ollama *Pull*, *Search Hugging Face*.
 - best: local-only text never reaches a server, whatever the switch says — `test:the_switch_and_routes_decide_where_work_runs`
 - best: a chat about a paper or folder kept offline, or with the app air-gapped, is answered here and nothing goes to the web — `test:papers_and_folders_kept_offline_are_answered_here`
@@ -621,7 +625,7 @@ practice: command engine dialog
 - best: routes follow the switch; a route equal to the default is not kept — `test:each kind of work goes where the switch and its route say`
 - best: every task name has a kind Settings shows — `test:kinds_of_work`
 - best: models named when a server is added do the work ticked for them, one model per kind — `test:models named when a server is added get the kinds of work ticked for them` · `test:a kind of work ticked in one row leaves the others`
-check: `cargo test -p ep-inference-remote -p ep-inference --test servers -p ep-knowledge --test airgap -p ep-workspace --test airgap` · `node e2e/library.mjs <reader.exe> <scratch> <out>` (steps `server_models_and_their_work`, `where_models_run`, `keep_offline`)
+check: `cargo test -p ep-inference-remote -p ep-inference --test servers -p ep-knowledge --test airgap -p ep-workspace --test airgap` · `node e2e/library.mjs <reader.exe> <scratch> <out>` (steps `server_models_and_their_work`, `where_models_run`, `keep_offline`) · `node e2e/home.mjs <reader.exe> <scratch> <out>`
 
 ## #zotero Import from Zotero, read only (C2)
 tags: zotero, import, better bibtex, citekey, citation key, collections, sync, local api

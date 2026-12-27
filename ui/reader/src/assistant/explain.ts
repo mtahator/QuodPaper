@@ -3,7 +3,7 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmChangeServer, type LlmLookForServers, type LlmModels, type LlmPortSeen, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
@@ -146,8 +146,20 @@ export async function tryEquationModel(): Promise<void> {
 }
 
 /** Add a server that runs models; its key goes to the key store (plan C3). */
-export async function addServer(i: { kind: LlmServerKind; name: string; address: string; key?: string }): Promise<LlmServer> {
+export async function addServer(i: { kind: LlmServerKind; name: string; address: string; key?: string; trusted?: boolean; overlay?: boolean }): Promise<LlmServer> {
   const s = await bus("inference.add_server", i);
+  await refreshLanguageModels();
+  return s;
+}
+
+/** What answers at the ports of one computer at home; asked without a key. */
+export async function lookForServers(i: LlmLookForServers): Promise<LlmPortSeen[]> {
+  return (await bus("inference.look_for_servers", i)).ports;
+}
+
+/** Another address, port or key for a server, or a yes to the network it is in now. Its models stay. */
+export async function changeServer(i: LlmChangeServer): Promise<LlmServer> {
+  const s = await bus("inference.change_server", i);
   await refreshLanguageModels();
   return s;
 }

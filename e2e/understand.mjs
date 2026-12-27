@@ -75,7 +75,7 @@ await suite("understand", async (t) => {
     alone = await s.js(FRAMES);
     for (const type of ["rawKeyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: ",", code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
     await s.until(`document.querySelector(".ep-dialog .settings")`, 4000);
-    check("settings_say_when_no_model_is_there", await s.until(`/No model that writes answers/.test(document.querySelector(".llm")?.innerText ?? "") ? true : null`, 15000));
+    check("settings_say_when_no_model_is_there", await s.until(`/No model that writes answers/.test(document.querySelector(".llm")?.textContent ?? "") ? true : null`, 15000));
     await click(q(".ep-dialog-actions button"));
   });
 

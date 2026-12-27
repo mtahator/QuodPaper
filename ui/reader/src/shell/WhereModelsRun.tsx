@@ -4,11 +4,13 @@
 
 import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
 import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, showToast, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal } from "solid-js";
+import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { EnhancingSwitch } from "../connections/Enhancing";
 import { network, setNetwork } from "../references/state";
+import { modelName } from "./home-server";
+import { ChangeServer } from "./HomeServer";
 import { Choice } from "./Settings";
 import { custom, doneHere, EQUATIONS, everything, LIMITS, lightOf, mainModel, type Mode, type ModelRow, modeOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, type Work } from "./where-models";
 import { EquationModel, PaperLimit, SendsPictures, underWork, WorkRows } from "./Work";
@@ -100,7 +102,13 @@ export function ServerList(p: { servers: LlmServer[]; run: (f: () => Promise<unk
     <div class="servers">
       <h3>{t("server.title")}</h3>
       <ul class="model-list">
-        <For each={p.servers}>{(s) => <ServerRow server={s} run={p.run} busy={p.busy} />}</For>
+        {/* By id: the list is read again after every change, and what is typed in a row stays. */}
+        <For each={p.servers.map((s) => s.id)}>
+          {(id) => {
+            const server = createMemo<LlmServer>((old) => p.servers.find((s) => s.id === id) ?? old, p.servers.find((s) => s.id === id)!);
+            return <ServerRow server={server()} run={p.run} busy={p.busy} />;
+          }}
+        </For>
       </ul>
     </div>
   );
@@ -112,6 +120,9 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
   const [name, setName] = createSignal("");
   const [address, setAddress] = createSignal("");
   const [key, setKey] = createSignal("");
+  const [trusted, setTrusted] = createSignal(false);
+  /** Plain http to another computer needs the yes of *Home server*; which place it is, the engine says. */
+  const plain = (): boolean => /^http:\/\/(?!localhost[:/]|localhost$)/i.test(address().trim());
   const empty = (): ModelRow => ({ model: "", kinds: [] });
   const [rows, setRows] = createSignal<ModelRow[]>([empty()]);
   const setModel = (at: number, model: string): void => {
@@ -119,7 +130,7 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
   };
   const add = (): void =>
     void p.run(async () => {
-      const server = await addServer({ kind: kind(), name: name().trim() || address().trim(), address: address(), key: key() || undefined });
+      const server = await addServer({ kind: kind(), name: name().trim() || address().trim(), address: address(), key: key() || undefined, trusted: plain() && trusted() });
       const models = rowModels(rows());
       if (models.length > 0) {
         await offerServerModels(server.id, models);
@@ -131,6 +142,7 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
       setName("");
       setAddress("");
       setKey("");
+      setTrusted(false);
       setRows([empty()]);
     });
   return (
@@ -146,6 +158,12 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
           <span>{t("server.address")}</span>
           <input class="ep-input" placeholder={kind() === "ollama" ? "http://localhost:11434" : "https://"} value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
         </label>
+        <Show when={plain()}>
+          <label class="home-trust">
+            <input type="checkbox" checked={trusted()} onChange={(e) => setTrusted(e.currentTarget.checked)} />
+            <span>{t("home.trust")}</span>
+          </label>
+        </Show>
         <Show when={kind() !== "ollama"}>
           <label class="settings-row">
             <span>{t("server.key")}</span>
@@ -201,7 +219,7 @@ function ServerModel(p: { server: LlmServer; model: string }): JSX.Element {
   return (
     <li>
       <RunDot state={light()} />
-      <span class="server-model-name">{p.model}</span>
+      <span class="server-model-name" title={p.model}>{modelName(p.model)}</span>
       <span class="muted" role="status">
         {t(`server.light.${light()}` as MessageKey)}
       </span>
@@ -239,10 +257,10 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
     else next.delete(m);
     setTicked(next);
   };
-  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
+  const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : s().at_home ? t(s().address.startsWith("https:") ? "server.at_home_safe" : "server.at_home") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
   return (
     <li class="model-row server-row">
-      <Icon name={s().on_this_computer ? "laptop" : "cloud"} size={16} />
+      <Icon name={s().on_this_computer ? "laptop" : s().at_home ? "house" : "cloud"} size={16} />
       <div class="model-text">
         <strong>{s().name}</strong>
         <span class="muted">{facts()}</span>
@@ -262,7 +280,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
                 <For each={list()}>
                   {(m) => (
                     <label>
-                      <input type="checkbox" checked={ticked().has(m)} onChange={(e) => tick(m, e.currentTarget.checked)} /> {m}
+                      <input type="checkbox" checked={ticked().has(m)} onChange={(e) => tick(m, e.currentTarget.checked)} /> <span title={m}>{modelName(m)}</span>
                     </label>
                   )}
                 </For>
@@ -278,6 +296,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
             </Show>
           )}
         </Show>
+        <ChangeServer server={s()} />
       </div>
       <div class="row">
         <Button variant="quiet" aria-label={`${t("server.test")}: ${s().name}`} disabled={p.busy} onClick={test}>

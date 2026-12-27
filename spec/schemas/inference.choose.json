@@ -524,6 +524,11 @@
             "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
             "type": "string"
           },
+          "at_home": {
+            "default": false,
+            "description": "It runs on another computer of the home network: not this computer, and not a service.",
+            "type": "boolean"
+          },
           "checks": {
             "additionalProperties": {
               "$ref": "#/$defs/LlmModelCheck"

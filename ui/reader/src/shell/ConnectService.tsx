@@ -3,11 +3,14 @@
 // are those of explain.ts, and what the model is then used for is `apply`.
 
 import { Button, Icon, type MessageKey, RunDot, t } from "@quodpaper/kit";
+import type { LlmPortSeen, LlmServerKind } from "@quodpaper/bindings";
 import { For, type JSX, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
 
-import { addServer, checkServerModel, chooseModels, languageModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
+import { addServer, checkServerModel, chooseModels, languageModels, lookForServers, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
 import { SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
+import { HomeHelp, HomePlace, type HomeFields, emptyHome } from "./HomeServer";
+import { USUAL_PORTS, answering, homeName, join, modelName, readPorts, whyNone } from "./home-server";
 import { setGuideOpen } from "./settings-page";
 import { PaperLimit, SendsPictures, WorkRows } from "./Work";
 import { EQUATIONS, LIMITS, ROUTED } from "./where-models";
@@ -51,7 +54,11 @@ export function ConnectService(p: {
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<Connected | null>(p.connected ?? null);
   const facts = () => SERVICES[service()];
-  const title = (s: Service): string => SERVICES[s].name || t("connect.other");
+  const title = (s: Service): string => SERVICES[s].name || t(s === "home" ? "connect.home" : "connect.other");
+  const [home, setHomeAll] = createSignal<HomeFields>(emptyHome());
+  const setHome = (h: Partial<HomeFields>): void => void setHomeAll({ ...home(), ...h });
+  /** The name of the server that is being connected. */
+  const [named, setNamed] = createSignal("");
 
   /** The server that has no model yet: taken away again when the person goes back or leaves. */
   let pending: string | null = null;
@@ -70,7 +77,7 @@ export function ConnectService(p: {
 
   let box!: HTMLDivElement;
   // The button that was pressed goes away with its step: the keys go on at the next one's field.
-  createEffect(on(stage, () => (box.querySelector<HTMLElement>(".connect-form > .setup-field input, .connect-key input, .connect-models input:checked, .connect-form [data-field=search], .connect-service, [type=submit], .connect-actions button")?.focus(), box.scrollIntoView({ block: "nearest" })), { defer: true }));
+  createEffect(on(stage, () => (box.querySelector<HTMLElement>(".connect-form > .setup-field input, .home-place input, .connect-key input, .connect-models input:checked, .connect-form [data-field=search], .connect-service, [type=submit], .connect-actions button")?.focus(), box.scrollIntoView({ block: "nearest" })), { defer: true }));
 
   const attempt = async (f: () => Promise<void>): Promise<void> => {
     if (busy()) return;
@@ -90,6 +97,7 @@ export function ConnectService(p: {
     setAddress(SERVICES[s].address);
     setKey("");
     setShowKey(false);
+    setHomeAll(emptyHome());
     setError(null);
     setStage("key");
   };
@@ -101,30 +109,78 @@ export function ConnectService(p: {
     setStage("key");
   };
 
-  const canFind = (): boolean => address().trim().length > 8 && (service() === "ollama" || service() === "compatible" || key().trim().length > 0);
+  const canFind = (): boolean =>
+    service() === "home" ? address().trim().length > 0 && home().trusted && (!home().overlay || home().overlayYes) && !home().differ : address().trim().length > 8 && (service() === "ollama" || service() === "compatible" || key().trim().length > 0);
   /** The key is tried by asking which models it opens. */
   const find = (): Promise<void> =>
-    attempt(async () => {
-      await drop();
-      const s = await addServer({ kind: kindOf(service()), name: nameOf(service(), address().trim()), address: address().trim(), key: key().trim() || undefined });
-      pending = s.id;
-      setUnfinished(s.id);
-      keyForNow = s.key_until_closed ?? false;
-      if (left) return drop();
-      let found: string[] = [];
-      try {
-        found = await modelsOfServer(s.id);
-      } catch (e) {
-        if (!canStillType(whyNot(String((e as Error).message ?? e)))) {
-          await drop();
-          throw e;
-        }
+    attempt(() => (service() === "home" ? findHome() : open({ kind: kindOf(service()), name: nameOf(service(), address().trim()), address: address().trim() })));
+
+  const field = (name: string): void => void queueMicrotask(() => box.querySelector<HTMLElement>(`[data-field=${name}]`)?.focus());
+
+  /** The port of the address goes to its own field; the person is asked when the two differ. */
+  const settle = (): boolean => {
+    const j = join(address(), home().ports);
+    setAddress(j.address);
+    setHome({ ports: j.ports, differ: j.differ });
+    return !j.differ;
+  };
+
+  /** A program is looked for at the ports of that one computer, without the key. */
+  const findHome = async (): Promise<void> => {
+    if (!settle()) return;
+    const read = readPorts(home().ports);
+    setHome({ several: [], none: null, wrong: "wrong" in read ? read.wrong : null, needsKey: "" });
+    if ("wrong" in read) return field("port");
+    await drop();
+    let seen: LlmPortSeen[];
+    try {
+      seen = await lookForServers({ address: address().trim(), ports: read.ports, trusted: home().trusted, overlay: home().overlayYes });
+    } catch (e) {
+      if (whyNot(String((e as Error).message ?? e)) === "overlay") return setHome({ overlay: true });
+      throw e;
+    }
+    if (left) return;
+    const found = answering(seen);
+    if (found.length === 0) {
+      setHome({ none: { why: whyNone(seen), ports: (read.ports.length > 0 ? read.ports : [...USUAL_PORTS]).join(", ") } });
+      return field("port");
+    }
+    if (found.length > 1) return setHome({ several: found });
+    await openHome(found[0]!);
+  };
+
+  const openHome = async (p: LlmPortSeen): Promise<void> => {
+    const name = homeName(p.program, p.address);
+    setHome({ several: [], ports: String(p.port), open: p.state === "open" });
+    if (p.state === "key" && !key().trim()) {
+      setHome({ needsKey: name });
+      return field("key");
+    }
+    await open({ kind: p.kind, name, address: p.address });
+  };
+
+  const open = async (i: { kind: LlmServerKind; name: string; address: string }): Promise<void> => {
+    await drop();
+    setNamed(i.name);
+    const s = await addServer({ ...i, key: key().trim() || undefined, trusted: service() === "home" && home().trusted, overlay: home().overlayYes });
+    pending = s.id;
+    setUnfinished(s.id);
+    keyForNow = s.key_until_closed ?? false;
+    if (left) return drop();
+    let found: string[] = [];
+    try {
+      found = await modelsOfServer(s.id);
+    } catch (e) {
+      if (!canStillType(whyNot(String((e as Error).message ?? e)))) {
+        await drop();
+        throw e;
       }
-      setList(found);
-      setSearch("");
-      setModel(modelToStart(service(), found));
-      setStage("model");
-    });
+    }
+    setList(found);
+    setSearch("");
+    setModel(modelToStart(service(), found));
+    setStage("model");
+  };
 
   /** Next only when the model answered; else the person picks another one or goes back to the key. */
   const connect = (): Promise<void> =>
@@ -135,11 +191,20 @@ export function ConnectService(p: {
       await offerServerModels(id, [m]);
       const c = await checkServerModel(id, m);
       if (left) return;
-      if (!c.ok) throw new Error(c.error || t("server.light.failed"));
+      if (!c.ok) {
+        const why = c.error || t("server.light.failed");
+        // Some servers list their models to everyone and ask for the key only now.
+        if (whyNot(why) === "key") {
+          await drop();
+          setStage("key");
+          field("key");
+        }
+        throw new Error(why);
+      }
       await p.apply(id, m, all() ? null : kinds());
       pending = null;
       setUnfinished(null);
-      const now = { name: nameOf(service(), address().trim()), keyForNow };
+      const now = { name: named(), keyForNow };
       setKey("");
       setDone(now);
       setStage("done");
@@ -209,9 +274,12 @@ export function ConnectService(p: {
                 <input class="ep-input" data-field="address" value={address()} spellcheck={false} onInput={(e) => setAddress(e.currentTarget.value)} />
               </Field>
             </Show>
+            <Show when={service() === "home"}>
+              <HomePlace address={address()} onAddress={setAddress} home={home()} set={setHome} settle={settle} onPick={(x) => void attempt(() => openHome(x))} />
+            </Show>
             <Show when={service() !== "ollama"}>
               <div class="connect-key">
-                <Field label={service() === "compatible" ? t("connect.key_optional") : t("connect.key")} note={t("connect.key_note")}>
+                <Field label={service() === "home" ? t("home.key") : service() === "compatible" ? t("connect.key_optional") : t("connect.key")} note={service() === "home" ? (home().needsKey ? t("home.needs_key", { name: home().needsKey }) : t("home.key_note")) : t("connect.key_note")}>
                   <input class="ep-input" data-field="key" type={showKey() ? "text" : "password"} autocomplete="off" spellcheck={false} value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
                 </Field>
                 <Button variant="quiet" icon={showKey() ? "eye-off" : "eye"} aria-pressed={showKey()} onClick={() => setShowKey(!showKey())}>
@@ -219,7 +287,10 @@ export function ConnectService(p: {
                 </Button>
               </div>
             </Show>
-            <Show when={service() !== "compatible"}>
+            <Show when={service() === "home"}>
+              <HomeHelp onKey={(k) => (setKey(k), setShowKey(true))} />
+            </Show>
+            <Show when={service() !== "compatible" && service() !== "home"}>
               <details class="connect-more">
                 <summary>{t("connect.change_address")}</summary>
                 <Field label={t("connect.address")}>
@@ -252,7 +323,13 @@ export function ConnectService(p: {
                 </Field>
               }
             >
-              <p class="connect-lead">{t("connect.pick", { name: nameOf(service(), address().trim()) })}</p>
+              <p class="connect-lead">{t("connect.pick", { name: named() })}</p>
+              <Show when={service() === "home" && home().open}>
+                <p class="connect-note" role="status">
+                  <Icon name="circle-alert" size={16} />
+                  <span>{t("home.open")}</span>
+                </p>
+              </Show>
               <Show when={list().length > 8}>
                 <input class="ep-input" data-field="search" aria-label={t("connect.search")} placeholder={t("connect.search")} value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
               </Show>
@@ -261,7 +338,7 @@ export function ConnectService(p: {
                   {(m) => (
                     <label class="connect-model">
                       <input type="radio" name="connect-model" value={m} checked={model() === m} onChange={() => setModel(m)} />
-                      <span>{m}</span>
+                      <span title={m}>{modelName(m)}</span>
                       <Show when={m === modelToStart(service(), list())}>
                         <span class="connect-tag">{t("connect.start_with")}</span>
                       </Show>
@@ -338,7 +415,7 @@ export function ConnectService(p: {
   );
 }
 
-function Field(p: { label: string; note?: string; children: JSX.Element }): JSX.Element {
+export function Field(p: { label: string; note?: string; children: JSX.Element }): JSX.Element {
   return (
     <label class="setup-field">
       <span>{p.label}</span>

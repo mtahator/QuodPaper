@@ -1,20 +1,20 @@
 # A model server at home, and whole equations (0.3.1, phases 1c and 1d)
 
-Date: 2026-12-27. Part of `docs/design/plan-0.3.1.md`. Status: **to be built**; 0.3.1 is not ready without it.
+Date: 2026-12-27. Part of `docs/design/plan-0.3.1.md`. Status: **1c is built, 1d is next**; 0.3.1 is not ready without them. The decision is ADR-021.
 The founder asked for both on 2026-12-27.
 
 ## Phase 1c. A server on another computer at home
 
 A person with a model server on another computer of their home connects it with the same three steps as an API.
-Today the app refuses it: plain `http` is allowed for this computer only.
+Before 0.3.1 the app refused it: plain `http` was allowed for this computer only.
 
 **Where a server is**
 
 - Three places: *this computer*, *home network*, *internet*. Home is 10/8, 172.16/12, 192.168/16, 169.254/16,
   fc00::/7, fe80::/10, and names (`.local`, `.lan`, `.home.arpa`, one word) only while they resolve to such an
   address. The address that was checked is the one connected to.
-- Addresses are judged as IP addresses, never as text. Today `http://127.example.com` passes for this computer,
-  because its name begins with `127.`; that is a fault and is mended here.
+- Addresses are judged as IP addresses, never as text. Before, `http://127.example.com` passed for this
+  computer, because its name begins with `127.`; that fault is mended here.
 - Plain `http` stays refused for the internet, also after a redirect.
 - 100.64.0.0/10 (Tailscale, some internet providers) counts as home only after a yes of its own.
 
@@ -32,8 +32,8 @@ Today the app refuses it: plain `http` is allowed for this computer only.
 - One line and a yes before the first connection: the way is not encrypted, so only on a network you trust. A key
   does not change that (RFC 6750, section 5.3). In another network the app asks again before it sends anything.
 - A server that answers without a key: *Everyone on this network can use this server.*
-- `https` with a home certificate: its fingerprint is shown once and that one certificate is kept for that server.
-  This part may move to a later version if it grows large.
+- `https` with a home certificate is **left for a later version**: its fingerprint would be shown once and that one
+  certificate kept for that server. There is no *ignore errors*.
 
 **How it is used**
 

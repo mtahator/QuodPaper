@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.17.0";
+pub const VERSION: &str = "0.18.0";
 
 /// Version of the check whether a model is fit for equations: a result of another version is not
 /// used any more.
@@ -48,6 +48,10 @@ pub mod commands {
     pub const UNLOAD: &str = "inference.unload";
     /// Add a server that runs models (its key goes to the key store).
     pub const ADD_SERVER: &str = "inference.add_server";
+    /// Look which programs that run models answer at one computer at home.
+    pub const LOOK_FOR_SERVERS: &str = "inference.look_for_servers";
+    /// Change the address or the key of a server, or trust the network it is in now.
+    pub const CHANGE_SERVER: &str = "inference.change_server";
     /// Forget a server and delete its key.
     pub const REMOVE_SERVER: &str = "inference.remove_server";
     /// Ask a server which models it has.
@@ -129,6 +133,12 @@ pub mod errors {
     pub const SERVER_FAILED: &str = "server_failed";
     /// The address is not one the app speaks to.
     pub const BAD_ADDRESS: &str = "bad_address";
+    /// A server at home is asked only in a network the person said yes to, and this is another one.
+    pub const OTHER_NETWORK: &str = "other_network";
+    /// The address is in an overlay network (Tailscale) or a provider's: a yes of its own is needed.
+    pub const OVERLAY_NETWORK: &str = "overlay_network";
+    /// The server's key would go to another place than the one it was given for.
+    pub const KEY_MOVES: &str = "key_moves";
 }
 
 /// Who says a message.
@@ -465,6 +475,7 @@ pub enum ServerKind {
 /// A server that runs models.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "LlmServer")]
+#[allow(clippy::struct_excessive_bools)] // each says one thing the window shows
 pub struct Server {
     /// Id.
     pub id: String,
@@ -489,6 +500,9 @@ pub struct Server {
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,
+    /// It runs on another computer of the home network: not this computer, and not a service.
+    #[serde(default)]
+    pub at_home: bool,
 }
 
 /// What the check of a server's model found, when it was set up.
@@ -592,6 +606,98 @@ pub struct AddServer {
     /// Key, kept in the key store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The person trusts the network this computer is in now; a server at home needs it.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network (100.64.0.0/10).
+    #[serde(default)]
+    pub overlay: bool,
+}
+
+/// Input of `inference.look_for_servers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmLookForServers")]
+pub struct LookForServers {
+    /// One computer: `192.168.1.20`, `gpu-box.local`, or a whole address.
+    pub address: String,
+    /// The ports to try, in this order; empty: the port in the address, else the usual ones.
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    /// The person trusts the network this computer is in now. Nothing is asked without it.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network.
+    #[serde(default)]
+    pub overlay: bool,
+}
+
+/// What answered at the ports of one computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmLookedAt")]
+pub struct LookedAt {
+    /// One entry for each port, in the order they were tried.
+    pub ports: Vec<PortSeen>,
+}
+
+/// What answered at a port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmPortSeen")]
+pub struct PortSeen {
+    /// The port.
+    pub port: u16,
+    /// The address a server there would have.
+    pub address: String,
+    /// What it speaks.
+    pub kind: ServerKind,
+    /// Program (`Ollama`, `LM Studio`, `llama.cpp`, `vLLM`); none when it did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// What was found.
+    pub state: PortState,
+    /// Its models, when it names them without a key.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// Why nothing answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The state of a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmPortState")]
+pub enum PortState {
+    /// A program that runs models, for everyone in this network.
+    Open,
+    /// A program that asks for a key.
+    Key,
+    /// Something else.
+    Other,
+    /// Nothing answers.
+    Nothing,
+}
+
+/// Input of `inference.change_server`: what is left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmChangeServer")]
+pub struct ChangeServer {
+    /// Id.
+    pub id: String,
+    /// New address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// New key; empty: no key any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The person said yes to sending the kept key to the new address.
+    #[serde(default)]
+    pub key_goes_too: bool,
+    /// The person trusts the network this computer is in now.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network.
+    #[serde(default)]
+    pub overlay: bool,
 }
 
 /// One server.

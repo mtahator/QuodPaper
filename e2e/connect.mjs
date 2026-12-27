@@ -72,7 +72,7 @@ await suite("connect", async (t) => {
     await has(".connect-service");
     await s.shot("connect-1-service.png");
     const services = await s.js(`[...document.querySelectorAll(".connect-service")].map((e) => e.dataset.service)`);
-    check("the_services_are_one_press_each", services.join() === "openai,anthropic,ollama,compatible", { services });
+    check("the_services_are_one_press_each", services.join() === "openai,anthropic,ollama,home,compatible", { services });
     await click('.connect-service[data-service="openai"]');
     await has(".connect-key");
     await sleep(100);
@@ -97,7 +97,7 @@ await suite("connect", async (t) => {
     await s.press("Escape", "Escape", 27);
     await sleep(150);
     const closed = await s.js(`({ guide: !!document.querySelector(".guide"), key: document.querySelector('.connect [data-field="key"]')?.value ?? null })`);
-    check("help_shows_every_service_alike", onTop === true && help.open === 0 && !help.ringed && help.all.length === 6 && pages.slice(0, 5).every((x) => /^https:/.test(x)) && pages[5] === "" && !closed.guide && closed.key === "sk-half", { help, pages, onTop, closed });
+    check("help_shows_every_service_alike", onTop === true && help.open === 0 && !help.ringed && help.all.length === 7 && pages.slice(0, 5).every((x) => /^https:/.test(x)) && pages.slice(5).every((x) => x === "") && !closed.guide && closed.key === "sk-half", { help, pages, onTop, closed });
     await click(".connect-actions button", "Back");
     await has(".connect-service");
     await click('.connect-service[data-service="compatible"]');
