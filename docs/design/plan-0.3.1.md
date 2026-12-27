@@ -90,6 +90,19 @@ No wrong one is among the proven, so the rule stays as it is. Two results change
 **Done on 2026-12-27.** The start values stay. A good model takes 8 requests (two for each equation), a wrong one ends
 as *makes mistakes* with 1 of 4, and a refused key keeps the last result (`e2e/service.mjs`).
 
+**With a real model (2026-12-27).** The picture model of phase 0 was tried 15 times. Each time it had 3 of 4 right in
+a median of 5 to 12 seconds, and each time it spoiled the one that was right already: it moved a letter under a root
+that does not cover it. The picture is clear, so the mistake is the model's. The verdict is *makes mistakes*: this
+model works by hand and is **not used by itself** in connections. The check was not changed after this result. One
+right equation says little about how often a model spoils one (6 of 111 in the earlier tests), so whether a longer
+check should allow a rare mistake is a question for the owner. Every result is still judged by the rule.
+
+The same model was then used by hand in the app on two papers no equation test had used (12 equations found, 9 with a
+first reading that could be sent). 62,900 tokens, 6 to 19 seconds each. Right before: 8. It mended one of two lines
+and rewrote one right equation into an equal form that is not the printed one, so 8 are right after it too. **None was
+proven, before or after**: nothing wrong was called *Sure*, but the 8 right ones were not either. Why the rule says no
+to right readings is to be looked at together with the boxes of equations; it is not made weaker without a test.
+
 ### Phase 1b. Connecting a service: everything, or custom
 
 Today *Connect a service* has *Use it for: Everything / Only some work*, but *Everything* leaves equations out, the
@@ -141,6 +154,9 @@ understanding of a paper alone.
   and without numbers from the service; at the limit own work stops and a question asks; and the page is right in a
   narrow window and in both themes.
 
+**Done on 2026-12-27.** One component shows the rows in the setup and in Settings, and a test fails when a kind of work
+has no name, line or measure. Checked with a stand-in service in the real app (`e2e/service.mjs`, `e2e/connect.mjs`).
+
 ### Phase 2. Connections use proven formulas only
 
 This comes before the buttons, because today a wrong formula can join two papers without anyone seeing it:
@@ -173,6 +189,10 @@ This comes before the buttons, because today a wrong formula can join two papers
 - **Done when** tests show: no model gives no unproven formula in any profile; a model that answers wrong adds
   none; the limit holds; *offline* papers send nothing; a stop in the middle leaves a whole map.
 
+**Done on 2026-12-27**, with a stand-in model (`e2e/enhance.mjs`). A paper with 25 equations has 8 proven and 17 left
+out; the card names 3 equations and about 33,600 tokens, and nothing is sent before the yes. The real model of phase 1
+did not pass its check, so this work was **not** seen running by itself with a real model.
+
 ### Phase 3. The Enhance button
 
 - **Contents → Equations.** Above the list: *18 of 30 proven* and **Enhance 12**. Each picture has a small mark,
@@ -187,6 +207,9 @@ This comes before the buttons, because today a wrong formula can join two papers
   test.
 - **Done when** an end-to-end run covers: enhance one, enhance all, stop, start again, no model, offline paper; in a
   narrow side panel too.
+
+**Done on 2026-12-27** with a stand-in model (`e2e/enhance-paper.mjs`). The offline paper is covered by a test of the
+engine and not end to end, because the stand-in runs on this computer.
 
 ### Phase 4. Copying LaTeX
 
@@ -206,6 +229,8 @@ Copying is never held up. The LaTeX is copied at once, and a small message follo
 - The same messages come from the menu on the page and from the equation's card: one function for both.
 - **Done when** each row has a test, and one shows that the clipboard stays as it was.
 
+**Done on 2026-12-27** (`e2e/enhance-paper.mjs` and the tests of the window).
+
 ### Phase 5. Summaries, explanations and notes
 
 - `engines/understanding` gives the model a formula as LaTeX only with its state. An unproven one is marked *not
@@ -223,6 +248,9 @@ notes use LaTeX. For these, three rules by code stand beside the words to the mo
 - a symbol the paper does not explain is not listed, since it may be one that was misread;
 - a suggestion for the notes names the unproven equations it may rest on, and keeps the link to the page when it is
   taken over.
+
+**Done on 2026-12-27.** Three tests plant a wrong reading: in an explanation, in the name of an equation and in a
+suggestion for the notes.
 
 ### Phase 6. Ready for the founder
 

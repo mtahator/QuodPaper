@@ -68,7 +68,10 @@ await suite("enhance", async (t) => {
     // ---- no, then yes ----------------------------------------------------------------------------
     await click(".enhance-card button", "Not now");
     const no = await settles((e) => e.state === "off", 15000);
-    check("not_now_sends_nothing", no.state === "off" && shown().length === 0 && !(await s.js(`!!document.querySelector(".enhance-card")`)), { no });
+    const gone = await s.until(`document.querySelector(".enhance-card") ? null : true`, 5000).catch(() => false);
+    // The window may try a newly chosen model on the made-up equations; those are not the paper's.
+    const ofPaper = (await s.call("document.known_equations", { file: paper.file })).equations.filter((k) => k.looked_by).length;
+    check("not_now_sends_nothing", no.state === "off" && ofPaper === 0 && gone === true, { no, gone, ofPaper });
     await s.call("inference.choose", { enhance: true });
     const done = await settles((e) => e.state === "rests" && e.done > 0, 180000);
     await sleep(500);

@@ -1266,6 +1266,36 @@ async fn only_proven_equations_are_used_and_a_later_proof_is_taken_over() {
     assert_eq!(world.lock().read.len(), 2, "nothing was read again");
 }
 
+/// What was called on the bus while this long passed.
+async fn called_in(bus: &Bus, ms: u64) -> Vec<String> {
+    let mut sub = bus.events().subscribe("command.finished");
+    let mut all = Vec::new();
+    let end = tokio::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while let Ok(e) = tokio::time::timeout_at(end, sub.recv()).await {
+        if let ep_bus::Recv::Event(e) = e {
+            all.push(e.data["command"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+    all
+}
+
+#[tokio::test]
+async fn a_burst_of_events_does_not_keep_the_work_ahead_busy_for_ever() {
+    let d = tempfile::tempdir().unwrap();
+    let (bus, connections) = engines(Arc::default(), d.path());
+    reg(&bus, "knowledge.digest_status", |_| {
+        Ok(serde_json::to_value(ep_knowledge_contract::DigestStatus::default()).unwrap())
+    });
+    tokio::spawn(connections.prepare_ahead());
+    let _ = called_in(&bus, 200).await;
+    // More than a listener keeps, at once: each of them is told that it missed some.
+    for i in 0..5000 {
+        bus.events().publish("x.tick", json!(i), 0);
+    }
+    let calls = called_in(&bus, 1000).await;
+    assert!(calls.len() < 50, "{} calls", calls.len());
+}
+
 fn equations_model(fit: Option<&str>, enhance: Option<bool>) -> Value {
     json!({ "model": "seer", "server": "A service", "here": false, "fit": fit, "enhance": enhance })
 }

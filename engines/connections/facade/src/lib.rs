@@ -4,6 +4,7 @@
 
 mod ahead;
 mod discover;
+mod ear;
 mod enhance;
 mod gate;
 mod gather;

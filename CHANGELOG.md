@@ -9,10 +9,26 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   agree with the PDF; everything else says *Compare with the page*, and the picture is always beside it. An equation
   on a scanned page is never *Sure*.
 - Equations are read at two picture sizes, and more of them are read right.
-- An equation that is not *Sure* can be checked by a model on a service you connected. Choose the model under
-  *Where models run*, *Checking equations*; nothing is chosen for you. The card then offers *Check with …*. Before the
-  first picture of a paper is sent, the app says where it goes. A paper that is kept offline is never sent. The result
-  is kept, so an equation is paid for once.
+- *Contents → Equations* says how many are proven. **Enhance** sends the pictures of the others to a model on a service
+  you connected, all at once or one by one, and you can stop it at any time. Before the first picture of a paper is
+  sent, the app says where it goes and about how many tokens it takes. A paper that is kept offline is never sent.
+  The result is kept, so an equation is paid for once.
+- When a model changes the LaTeX and it is still not proven, you see *Before* and *After* and choose.
+- The model is tried first on four made-up equations. One that makes mistakes or is too slow is not offered.
+- *Copy LaTeX* copies at once and then says whether the LaTeX is proven, with a button for what you can do about it.
+- The explanation of an equation, and *Continue* in the notes, no longer state a formula that is not proven as a fact.
+  They link to the equation on the page.
+
+### Connections
+- Papers are joined by proven formulas only. The map says how many equations it used and how many it left out, so you
+  may see fewer links than before. With a fit model, and after one yes, up to three equations of a paper are enhanced
+  while the map is built.
+
+### AI
+- *Connect a service* now does everything with one press, equations too, or *Custom*: each kind of work has a switch, a
+  line that says what it does and how much it uses. Services you connected earlier keep your choices.
+- Each paper has a limit of tokens, 100,000 at first. Work in the background stops there, and before you go on
+  yourself, the app asks.
 
 ### Fixed
 - Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said

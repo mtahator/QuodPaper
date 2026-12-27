@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::ahead::SETTLE;
+use crate::ear::Ear;
 use crate::{Connections, store_failed};
 
 /// Papers or links begun at the same time, at most.
@@ -164,7 +165,7 @@ impl Connections {
             .link()
             .bus()
             .ok()
-            .map(|b| b.events().subscribe(ep_workspace_contract::events::OPENED))
+            .map(|b| Ear::on(b.events(), ep_workspace_contract::events::OPENED))
         else {
             return;
         };
@@ -216,7 +217,7 @@ impl Connections {
     /// this beside everything else, on its runtime.
     pub async fn prepare_ahead(self: Arc<Self>) {
         let Some((mut sub, mut checked)) = self.model.link().bus().ok().map(|b| {
-            let hear = |kind| b.events().subscribe(kind);
+            let hear = |kind| Ear::on(b.events(), kind);
             (hear("knowledge.digest"), hear(EQUATION_CHECKED))
         }) else {
             return;
@@ -251,15 +252,22 @@ impl Connections {
                     }
                 }
                 e = checked.recv() => {
-                    if let Recv::Event(e) = e
-                        && e.data["check"] == json!("sure")
-                        && let Ok(file) = serde_json::from_value::<Hash>(e.data["file"].clone())
-                    {
-                        if proven.is_empty() {
-                            look = (Instant::now() + PROVEN_EVERY).max(links.next).into();
+                    let files: Vec<Hash> = match e {
+                        Recv::Closed => return,
+                        Recv::Event(e) if e.data["check"] == json!("sure") => {
+                            serde_json::from_value(e.data["file"].clone()).into_iter().collect()
                         }
-                        proven.insert(file);
+                        Recv::Event(_) => Vec::new(),
+                        // It may have been any of them.
+                        Recv::Missed(_) => {
+                            let all = self.library_papers(&cx).await.unwrap_or_default();
+                            all.into_iter().map(|p| p.file.hash).collect()
+                        }
+                    };
+                    if proven.is_empty() {
+                        look = (Instant::now() + PROVEN_EVERY).max(links.next).into();
                     }
+                    proven.extend(files);
                 }
                 () = tokio::time::sleep_until(look), if !proven.is_empty() => {
                     let files = std::mem::take(&mut proven);

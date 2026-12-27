@@ -98,6 +98,10 @@ await suite("enhance-paper", async (t) => {
     await s.call("inference.choose", { runs: "hybrid", enhance: false, routes: { equations: `${server.id}/stand-in` } });
     await s.call("document.try_equation_model", null);
     model.asked.length = 0;
+    // It was set up behind the window's back; Settings reads it again.
+    await s.key(",", { ctrl: true });
+    await when(`document.querySelector(".settings-tab") ? true : null`, 10000);
+    await s.press("Escape", "Escape", 27);
     const offered = await bar(`Enhance ${open.length}`, 20000);
     const marks = await s.js(`[...document.querySelectorAll(".equation-item")].map((e) => e.dataset.mark)`);
     check("the_button_names_the_number_and_every_picture_has_a_mark", !!offered && offered.includes(`${all.length - open.length} of ${all.length} proven`) && marks.length === all.length && marks.filter((m) => m === "compare").length === open.length, { offered, marks });
@@ -109,7 +113,9 @@ await suite("enhance-paper", async (t) => {
     await copy();
     const offer = await toast("not proven", 8000);
     check("with_a_model_the_message_offers_enhance", offer?.text.startsWith("LaTeX copied, but it is not proven.") && offer.button === "Enhance", { offer });
-    await s.js(`navigator.clipboard.writeText("something else")`).catch(() => undefined);
+    // From here on nothing may be written to the clipboard: it may hold something else by now.
+    await s.js(`(() => { window.__writes = 0; for (const how of ["write", "writeText"]) { const real = navigator.clipboard[how].bind(navigator.clipboard); navigator.clipboard[how] = (x) => (window.__writes++, real(x)); } })()`);
+    if (offer?.button !== "Enhance") throw new Error("the message does not offer Enhance");
     await s.click(`document.querySelector(".ep-toast button")`);
     const consent = await when(`document.querySelector(".equation-check p")?.textContent ?? null`, 10000);
     await sleep(1500);
@@ -118,10 +124,10 @@ await suite("enhance-paper", async (t) => {
     const ended = await when(`(() => { const e = document.querySelector(".ep-toast"); return /changed the LaTeX|found nothing/.test(e?.textContent ?? "") ? { text: e.textContent.trim(), button: e.querySelector("button")?.textContent.trim() ?? null } : null; })()`, 120000);
     await sleep(500);
     await s.shot("enhance-paper-3-looked.png");
-    const clip = await s.js(`navigator.clipboard.readText()`).catch(() => null);
+    const writes = await s.js(`window.__writes`);
     const after = await s.call("document.equation", { file, object: { page: open[0].page, id: open[0].object } });
     report.changed = { before, after: after.latex, other: after.other ?? null, ended };
-    check("the_clipboard_stays_as_it_was", clip === null || clip === "something else", { clip });
+    check("the_clipboard_stays_as_it_was", writes === 0, { writes });
     check("nothing_unproven_is_called_better", !!ended && after.check !== "sure" && !/better/.test(ended.text), { ended });
     check("a_changed_reading_keeps_the_first_one", after.corrected === true && after.other === before, { other: after.other });
     const two = await when(`(() => { const e = [...document.querySelectorAll(".pick-reading .reading")]; return e.length === 2 && e.every((x) => x.querySelector(".katex, pre.latex")) ? e.map((x) => x.textContent) : null; })()`, 10000);

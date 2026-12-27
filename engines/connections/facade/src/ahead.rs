@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ep_bus::{CommandError, Cx, Recv, Subscription};
+use ep_bus::{CommandError, Cx, Recv};
 use ep_connections_contract::work::{DiscoverLinksQuery, DiscoverRequest};
 use ep_connections_contract::{PaperId, errors, events};
 use ep_inference_contract::Sensitivity;
@@ -14,6 +14,7 @@ use ep_knowledge_contract::{DigestStatus, events as knowledge};
 use parking_lot::Mutex;
 use serde_json::json;
 
+use crate::ear::Ear;
 use crate::{Connections, prepare::apart};
 
 /// The walk Discover opens with.
@@ -89,7 +90,7 @@ impl Connections {
         let Ok(bus) = self.model.link().bus() else {
             return;
         };
-        let hear = |kind: &str| bus.events().subscribe(kind);
+        let hear = |kind: &str| Ear::on(bus.events(), kind);
         let mut opened = hear(ep_workspace_contract::events::OPENED);
         let mut linked = hear(events::CHANGED);
         let mut reading = hear(knowledge::DIGESTING);
@@ -210,7 +211,7 @@ impl Connections {
 }
 
 /// Wait until a round of reading is over; `false` when the bus is gone.
-async fn ended(reading: &mut Subscription) -> bool {
+async fn ended(reading: &mut Ear) -> bool {
     loop {
         match reading.recv().await {
             Recv::Closed => return false,

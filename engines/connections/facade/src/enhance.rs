@@ -17,6 +17,7 @@ use ep_inference_contract::{
 use ep_types::{BlobRef, Hash};
 use serde_json::{Value, json};
 
+use crate::ear::Ear;
 use crate::prepare::apart;
 use crate::{Connections, store_failed};
 
@@ -160,7 +161,7 @@ impl Connections {
         let Ok(bus) = self.model.link().bus() else {
             return;
         };
-        let hear = |kind: &str| bus.events().subscribe(kind);
+        let hear = |kind: &str| Ear::on(bus.events(), kind);
         let mut opened = hear(ep_workspace_contract::events::OPENED);
         let mut linked = hear(events::CHANGED);
         let mut chosen = hear(models::MODELS_CHANGED);
@@ -171,8 +172,9 @@ impl Connections {
             tokio::time::sleep(SETTLE).await;
             self.enhance(&cx, &mut tried).await;
             let (there, anew) = tokio::select! {
-                e = opened.recv() => (e, true),
-                e = chosen.recv() => (e, true),
+                // Only what was heard opens them again: each one costs tokens.
+                e = opened.recv() => { let anew = matches!(e, Recv::Event(_)); (e, anew) }
+                e = chosen.recv() => { let anew = matches!(e, Recv::Event(_)); (e, anew) }
                 e = linked.recv() => (e, false),
             };
             if matches!(there, Recv::Closed) {
