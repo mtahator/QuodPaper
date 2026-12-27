@@ -173,6 +173,63 @@ Measured with the app's own code and a real picture model, on two older sets of 
 
 The run found one fault, now repaired: after the page was loaded again, one question that the old page had left open could switch off the check until the next start.
 
+## Whole papers in the real app
+
+The sets above hold chosen equations. This test takes whole published papers and every equation the app itself finds in them, easy ones too. The code was frozen (commit `efd8178`) and nothing was changed during or after the test. The release build ran in its own window on a copy of the data, with a real picture model.
+
+Five papers were chosen by field and layout before any reading was seen. In two of them the app found no equation at all. They stay in the result, and two more papers were added, again by field and before any reading. None of the seven was used to tune the rule or the loop. All were judged by eye against the print, letter style included, by one judge.
+
+| Paper (arXiv) | Field, layout | Found | Taken | Whole equation in the box | Right before | Right after | Sure without the model | Sure after |
+|---|---|---|---|---|---|---|---|---|
+| 1601.02947 | building control, two columns | 0 | 0 | – | – | – | – | – |
+| 2302.00725 | learning control, two columns | 13 | 13 | 3 | 3 | 3 | 0 | 0 |
+| 2203.09346 | numerical analysis, one column | 44 | 40 (random) | 17 | 3 | 6 | 0 | 1 |
+| 2112.12067 | statistics, one column | 0 | 0 | – | – | – | – | – |
+| 2304.11247 | quantum computing and flow, two columns | 7 | 7 | 6 | 1 | 1 | 1 | 0 |
+| **The five** | | **64** | **60** | **26** | **7** | **10** | **1** | **1** |
+| 2601.05155 (added) | astrophysics thesis, one column | 117 | 40 (random) | 31 | 9 | 14 | 1 | 0 |
+| 2305.08757 (added) | machine learning, one column | 3 | 3 | 3 | 3 | 3 | 1 | 0 |
+| **All seven** | | **184** | **103** | **60** | **19** | **27** | **3** | **1** |
+
+"Right" counts only boxes that hold a whole equation and nothing else. "Sure after" counts only new ones.
+
+- **No wrong reading was called sure**: 4 of 4 are right. Four is few, so this shows little about how safe the mark is. It mostly shows that the mark is rare: 3 of 103 without the model.
+- **Finding the equation is now the largest problem, not reading it.** Of 103 boxes, 60 held a whole equation. 36 cut a part off, or took in a line of text or another equation cut in half. 7 were no equation at all (all in 2302.00725: plain text, or a place outside the page).
+- **The model helped a little**: 19 to 27 of the 60 whole ones. No fully right reading of a whole equation was spoiled. Two right readings of cut-off pieces were, and one reading with only a wrong letter style got a wrong subscript.
+- Of the 33 whole equations still not right, 19 have every symbol right and only a wrong letter style (script, bold, upright). In 14 a symbol, a mark or a part is wrong or missing.
+
+| | Sent | Tokens for the paper | First reading, seconds (median, slowest) | Model step, seconds (median, slowest) |
+|---|---|---|---|---|
+| 2302.00725 | 13 | 102,000 | 11, 41 | 17, 99 |
+| 2203.09346 | 40 | 510,000 | 19, 74 | 21, 105 |
+| 2304.11247 | 6 | 46,000 | 1.5, 3.6 | 7, 33 |
+| 2601.05155 | 39 | 453,000 | 19, 112 | 19, 89 |
+| 2305.08757 | 2 | 7,000 | 3.5, 8.4 | 10, 12 |
+| All | 100 | 1,117,000 | 14, 112 | 18, 105 |
+
+The window stayed usable: its longest pause was 0.43 seconds. Consent was asked once for each paper, and only equation questions went to the server.
+
+### Equations the app misses
+
+Counted apart from the table. The page model was not installed in this test, so the app looked for equations in the text of the PDF alone.
+
+- **Equations without a printed number are not looked for.** 2112.12067 prints none, so all its equations are missed.
+- **Numbers with a letter, such as (A.1), are not known.** This loses 54 of the 112 numbered equations of 2203.09346 and 35 in the thesis.
+- **1601.02947** has ten numbered equations and none was found. The characters of its equations are stored under wrong codes in the PDF; this is the likely cause, but it was not traced.
+- Some numbered equations in the main text are missed as well: 5 in 2203.09346, 1 in 2302.00725 and about 20 in the thesis.
+
+### Main kinds of error left
+
+- Script, bold and upright letters lost. The model often answers that there is nothing to correct.
+- Arrows over letters read as bars or half arrows; italic `v` read as Greek `ν`.
+- Long equations of several lines: no reading at first, and sometimes a part lost after the model.
+- Large braces for cases, and limits under `max`.
+
+### Limits of this test
+
+- 22 of the 100 were sent with the app's own command and not by a click, because the test script did not find the button on the card. In 21 of them there was no first reading. The code shows the button there too, but this was not seen in the window.
+- One run each. Another run of the model may differ by a few.
+
 ## Limits
 
 - Scans and papers whose fonts have no telling names are never sure.
