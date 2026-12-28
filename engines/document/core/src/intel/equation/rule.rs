@@ -3,7 +3,7 @@
 
 use super::super::formula::Gray;
 use super::levels;
-use super::parts::{Look, likeness, look, median, pair};
+use super::parts::{Look, changed_over, likeness, look, median, pair};
 use super::pixels::trim;
 use super::shape::loose;
 use super::signs::{
@@ -74,6 +74,8 @@ pub enum Why {
     Elsewhere,
     /// A part looks different.
     Looks,
+    /// Two parts would fit better in each other's place (2/3 and 3/2 hold the same signs).
+    ChangedOver,
     /// A letter may have its other shape.
     Twin,
 }
@@ -156,6 +158,10 @@ fn hundredths(v: f64) -> f64 {
     (v * 100.0).round_ties_even() / 100.0
 }
 
+/// Two parts may fit each other's place a little better by chance: letters of two fonts differ.
+/// Measured on made-up equations: at most 0.13 for right LaTeX, 0.40 and more for exchanged signs.
+const CHANGED: f64 = 0.25;
+
 /// Judge one reading.
 #[must_use]
 pub fn judge(print: &Print, latex: &str, by: &dyn Drawer) -> Verdict {
@@ -211,6 +217,11 @@ fn signs_differ(print: &Print, latex: &str, m: &Node) -> Option<Why> {
     let (missing, extra) = print.signs.diff(m);
     // Tall signs come in odd pieces; the picture decides them.
     if !missing.is_empty() || extra.keys().any(|c| !"()∫ΣΠ".contains(*c)) {
+        return Some(Why::Letters);
+    }
+    // One bracket too many is no odd piece: it is ink from beside the formula.
+    let count = |c| ours.matches(c).count();
+    if !extra.is_empty() && count('(') != count(')') {
         return Some(Why::Letters);
     }
     if accents_off(&accents(m), &printed_accents(&print.text)) > 0
@@ -272,6 +283,10 @@ fn picture_differs(print: &Print, latex: &str, drawn: &Drawn, by: &dyn Drawer) -
     let least = same.iter().map(|x| x.2).fold(f64::INFINITY, f64::min);
     if same.is_empty() || hundredths(least) < 0.4 {
         return Some(Why::Looks);
+    }
+    let pairs: Vec<(usize, usize)> = same.iter().map(|x| (x.0, x.1)).collect();
+    if changed_over(p, &q, &pairs) > CHANGED {
+        return Some(Why::ChangedOver);
     }
     let fonts: Vec<(char, &str)> = print
         .chars
@@ -369,6 +384,23 @@ mod tests {
         let mut wider = print("abcdefgh", "CMMI10");
         wider.look = look(&bars(9));
         assert_eq!(judge(&wider, "a b c d e f g h", &Few).why, Why::Partner);
+    }
+
+    #[test]
+    fn short_formulas_need_every_sign() {
+        let p = print("abc", "CMMI10");
+        assert_eq!(judge(&p, "a b c", &Few).why, Why::Same);
+        assert_eq!(judge(&p, "a b", &Few).why, Why::NoMeasure);
+        let two = print("ab", "CMMI10");
+        assert_eq!(judge(&two, "a b", &Few).why, Why::NoMeasure);
+    }
+
+    #[test]
+    fn a_bracket_too_many_is_ink_from_beside() {
+        let p = print("abcdefgh", "CMMI10");
+        assert_eq!(judge(&p, "a b c d e f g h (", &Few).why, Why::Letters);
+        // Tall brackets may be missing among the characters: the picture decides.
+        assert_ne!(judge(&p, "( a b c d e f g h )", &Few).why, Why::Letters);
     }
 
     #[test]

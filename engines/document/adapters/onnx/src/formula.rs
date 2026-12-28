@@ -26,7 +26,7 @@ const MIN_H: u32 = 32;
 const BOS: i64 = 1;
 const EOS: i64 = 2;
 const MAX_TOKENS: usize = 512;
-/// A line that takes longer is cut off. (With 5 s one equation in eight lost its end; nearly all
+/// A line that takes longer is given up for now. (With 5 s one equation in eight was; nearly all
 /// are read in 20 s, on a laptop that is busy with other work.)
 const MAX_TIME: Duration = Duration::from_secs(20);
 /// The same token this many times in a row is a loop.
@@ -262,7 +262,6 @@ impl FormulaModel for LatexOcr {
     }
 
     fn latex(&self, line: &Gray) -> Result<Reading, String> {
-        let started = Instant::now();
         let Some(img) = self.sized(line)? else {
             return Ok(Reading::default());
         };
@@ -279,7 +278,13 @@ impl FormulaModel for LatexOcr {
         let mut ids: Vec<i64> = vec![BOS];
         let mut whole = false;
         let mut dec = self.decoder.lock();
-        while ids.len() <= MAX_TOKENS && started.elapsed() < MAX_TIME {
+        // From here: waiting behind other formulas is no fault of this one.
+        let started = Instant::now();
+        while ids.len() <= MAX_TOKENS {
+            if started.elapsed() > MAX_TIME {
+                // On a busy computer the same formula can be read later, so this is no reading.
+                return Err("the formula model took too long".into());
+            }
             let n = ids.len();
             let x = Tensor::from_array(([1usize, n], ids.clone())).map_err(err)?;
             let mask = Tensor::from_array(([1usize, n], vec![true; n])).map_err(err)?;

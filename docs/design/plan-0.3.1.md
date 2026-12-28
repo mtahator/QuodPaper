@@ -24,8 +24,8 @@ The founder's decisions behind this plan:
 | C. Test on whole papers in the real app | done | phase 0 |
 | D. Is the model suitable? | new | phase 1 |
 | D2. A connected service: *Everything* or *Custom*, and a limit for a paper | new | phase 1b |
-| D3. A model server on another computer at home | new | phase 1c, `docs/design/home-server.md`, ADR-021 |
-| D4. Equations are found whole | new | phase 1d, `docs/design/home-server.md` |
+| D3. A model server on another computer at home | built, not released | phase 1c, `docs/design/home-server.md`, ADR-021 |
+| D4. Equations are found whole | built, not released | phase 1d, `docs/design/home-server.md` |
 | E. Connections and summaries with proven formulas only | new | phases 2 and 5 |
 | F. *Enhance* in Contents, on an equation and in the AI outline | new | phase 3 |
 | G. The message after copying LaTeX | new | phase 4 |
@@ -162,7 +162,7 @@ has no name, line or measure. Checked with a stand-in service in the real app (`
 ### Phases 1c and 1d. A server at home, and whole equations
 
 Added by the founder while phases 2 to 5 were built. Their short form is `docs/design/home-server.md`; 0.3.1 is not
-ready without them. After 1d, connections and *Enhance* are measured again, because the boxes of equations change.
+ready without them. **Both are built (2026-12-28)**; what was measured is in `spikes/s9-equation-boxes/RESULTS.md`. After 1d, connections and *Enhance* are measured again, because the boxes of equations change.
 
 ### Phase 2. Connections use proven formulas only
 

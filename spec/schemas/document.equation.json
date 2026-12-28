@@ -133,6 +133,10 @@
             "default": null,
             "description": "The caption's box."
           },
+          "doubtful": {
+            "description": "Equations: the box may not hold one whole equation. Its reading is then never `sure`, and\nit is not sent to a model unasked.",
+            "type": "boolean"
+          },
           "id": {
             "description": "Stable within the file: `p<page>-<kind>-<n>`.",
             "type": "string"

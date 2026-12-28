@@ -284,6 +284,7 @@ mod tests {
             order: 0,
             parts: Vec::new(),
             panels: Vec::new(),
+            doubtful: false,
         };
         let t = super::super::tables::table(&page(1, &lines), &object);
         let row = |r: &Vec<ep_document_contract::Cell>| {

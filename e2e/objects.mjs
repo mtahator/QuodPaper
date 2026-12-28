@@ -211,7 +211,7 @@ await suite("objects", async (t) => {
     const model = await standInModel({
       thinks: 200,
       answer: ({ system, user }) => {
-        const cells = /Cells, row by row:\n([^\n]+)/.exec(user)?.[1] ?? "";
+        const cells = /Cells, row by row:\n([\s\S]+?)(?:\n\n|$)/.exec(user)?.[1] ?? "";
         const number = /\d+\.\d+/.exec(cells)?.[0];
         return /check/i.test(system) && /Explanation of/.test(user) ? "OK" : number ? ` values of the models. One of its cells is ${number}.` : " nothing that could be read.";
       },

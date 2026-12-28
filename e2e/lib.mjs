@@ -72,7 +72,9 @@ export async function suite(name, options, run) {
       consoleLog.push(`exception: ${(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text).slice(0, 300)}`);
     } else if (msg.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(msg.params.type)) {
       const text = msg.params.args.map((a) => a.value ?? a.description).join(" ");
-      if (!text.startsWith("IPC custom protocol")) consoleLog.push(`${msg.params.type}: ${text.slice(0, 300)}`);
+      // A suite reloads the page while the app still answers it: no fault of the app.
+      const reloaded = text.startsWith("[TAURI] Couldn't find callback id");
+      if (!text.startsWith("IPC custom protocol") && !reloaded) consoleLog.push(`${msg.params.type}: ${text.slice(0, 300)}`);
     }
   };
   /** Close the sessions, with a last picture of each when something failed. */

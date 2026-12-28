@@ -151,6 +151,10 @@ pub struct DocObject {
     /// Lettered panels ("a", "B") with their boxes, when they could be found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<Panel>,
+    /// Equations: the box may not hold one whole equation. Its reading is then never `sure`, and
+    /// it is not sent to a model unasked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubtful: bool,
 }
 
 /// One lettered panel of a figure.
@@ -574,6 +578,9 @@ pub struct KnownEquation {
     /// A model changed the reading, neither is proven, and the person has not picked one.
     #[serde(default)]
     pub to_pick: bool,
+    /// Its box may not hold one whole equation (`DocObject::doubtful`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubtful: bool,
     /// How often the text of the paper refers to it.
     #[serde(default)]
     pub mentions: u32,

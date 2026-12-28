@@ -13,7 +13,7 @@ use ep_types::PageRect;
 use regex::Regex;
 
 use super::headings::Heading;
-use super::{Line, iou, overlap, text_in};
+use super::{Line, displayed, iou, overlap, text_in};
 
 /// Labels of the Docling layout models (Heron, Egret), in output order.
 pub const DOCLING_LABELS: [&str; 17] = [
@@ -85,9 +85,6 @@ static STATEMENT: LazyLock<Regex> = LazyLock::new(|| {
         r"^(Theorem|Lemma|Definition|Proposition|Corollary|Box|Algorithm)\s+([A-Z]?\d{1,3}(?:\.\d{1,2})?)\s*(?:[.:|]|\(|$)",
     )
     .unwrap_or_else(|_| unreachable!())
-});
-static EQ_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\((\d{1,3}(?:\.\d{1,3}){0,2}[a-z]?)\)$").unwrap_or_else(|_| unreachable!())
 });
 
 /// A caption label in text: (is a table, "Table 2", "2").
@@ -576,135 +573,102 @@ pub fn clean_math_text(t: &str) -> String {
     }
 }
 
-static PROSE_REF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(see|in|from|of|by|and|eqs?\.?|equations?|using|with)\s*\(\d")
-        .unwrap_or_else(|_| unreachable!())
-});
-
-/// Whether text reads like a sentence (prose that merely ends in "(3)").
-fn prose(t: &str) -> bool {
-    let words = t
-        .split_whitespace()
-        .filter(|w| {
-            w.chars().count() >= 3
-                && w.chars()
-                    .all(|c| c.is_alphabetic() || matches!(c, ',' | '.' | ';' | '-'))
-        })
-        .count();
-    words >= 4 || PROSE_REF.is_match(t)
-}
-
-/// Displayed, numbered formulas found from the text alone (no layout model): a line ending in a
-/// printed number "(n)" whose formula is set apart from the column's text (indented), together
-/// with the displayed lines right above it. Prose ending in "(3)" is not an equation, and a
-/// lone number takes the formula lines above it (or is no equation).
-#[must_use]
-pub fn equation_blocks(lines: &[Line]) -> Vec<PageRect> {
-    // The column a box sits in: the span of the long (body text) lines that overlap it.
-    let column = |r: &PageRect| -> (f32, f32) {
-        let body: Vec<&Line> = lines
-            .iter()
-            .filter(|b| {
-                b.text.chars().count() > 40 && overlap(b.rect.x0, b.rect.x1, r.x0, r.x1) > 0.0
-            })
-            .collect();
-        if body.is_empty() {
-            return (r.x0 - 13.0, r.x1 + 5.0);
-        }
-        let left = body.iter().map(|b| b.rect.x0).fold(f32::MAX, f32::min);
-        let right = body.iter().map(|b| b.rect.x1).fold(f32::MIN, f32::max);
-        (left, right)
-    };
-    let indented = |l: &Line| l.rect.x0 > column(&l.rect).0 + 12.0;
-    // A row that starts at the column's left edge is running text (PDFium splits a sentence at
-    // its subscripts, so a piece of it can look indented on its own).
-    let text_row = |l: &Line| {
-        let (left, _) = column(&l.rect);
-        lines.iter().any(|o| {
-            o.page == l.page
-                && o.rect.x0 < left + 12.0
-                && overlap(o.rect.y0, o.rect.y1, l.rect.y0, l.rect.y1)
-                    > 0.5 * l.height().min(o.height())
-                && overlap(o.rect.x0, o.rect.x1, left, column(&l.rect).1) > 0.0
-        })
-    };
-    let displayed = |l: &Line| {
-        let (left, right) = column(&l.rect);
-        l.rect.x0 > left + 12.0 && l.rect.x1 < right - 4.0 && !prose(&l.text) && !text_row(l)
-    };
-    let mut out: Vec<PageRect> = Vec::new();
-    for l in lines {
-        let mut words: Vec<&str> = l.text.split_whitespace().collect();
-        let Some(last) = words.pop() else { continue };
-        if !EQ_NUMBER.is_match(last) {
-            continue;
-        }
-        let body = words.join(" ");
-        let has_body = body.chars().any(char::is_alphanumeric);
-        if has_body && (prose(&body) || !indented(l)) {
-            continue;
-        }
-        // Pieces of the same displayed formula: on the same row (PDFium splits a formula's row
-        // at its gaps) or just above, close together, displayed, and not another numbered line.
-        let mut rect = l.rect;
-        let mut taken = vec![false; lines.len()];
-        loop {
-            let mut grew = false;
-            for (k, a) in lines.iter().enumerate() {
-                if taken[k] || a.page != l.page || std::ptr::eq(a, l) {
-                    continue;
-                }
-                let h = l.height().max(a.height());
-                // Close to the block on any side: rows of a formula sit above, beside and below
-                // its number.
-                let vgap = (a.rect.y0 - rect.y1).max(rect.y0 - a.rect.y1);
-                let near = vgap < 1.6 * h
-                    && overlap(a.rect.x0, a.rect.x1, rect.x0 - 60.0, rect.x1 + 60.0) > 0.0;
-                let same_column = (column(&a.rect).0 - column(&l.rect).0).abs() < 20.0;
-                if near
-                    && same_column
-                    && !EQ_NUMBER.is_match(a.text.split_whitespace().last().unwrap_or(""))
-                    && displayed(a)
-                    && rect.union(&a.rect).height() < 12.0 * h
-                {
-                    rect = rect.union(&a.rect);
-                    taken[k] = true;
-                    grew = true;
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
-        // A lone number with no formula above it is not an equation.
-        if !has_body && rect == l.rect {
-            continue;
-        }
-        if out.iter().any(|o| {
-            overlap(o.y0, o.y1, rect.y0, rect.y1) > 0.0
-                && overlap(o.x0, o.x1, rect.x0, rect.x1) > 0.0
-        }) {
-            continue;
-        }
-        out.push(rect);
-    }
-    out
-}
-
-/// Equation number printed beside a formula: a line "(7)" in the same band, right of or at the
-/// end of the formula.
-fn equation_number(lines: &[Line], r: &PageRect) -> Option<(String, PageRect)> {
-    lines
+/// With a model: what the text shows more surely than its boxes. Two numbered equations in one
+/// box are two, a numbered equation the model passed over is one, and an algorithm is none.
+fn by_the_text(objs: &mut Vec<DocObject>, pt: &PageText) {
+    let is_equation = |o: &DocObject| o.kind == ObjectKind::Equation;
+    let others: Vec<PageRect> = objs
         .iter()
-        .filter(|l| {
-            let band = overlap(l.rect.y0, l.rect.y1, r.y0 - 2.0, r.y1 + 2.0);
-            band > 0.5 * l.height() && l.rect.x1 >= f32::midpoint(r.x0, r.x1)
+        .filter(|o| !is_equation(o))
+        .map(|o| o.rect)
+        .collect();
+    let read = displayed::equations(pt, &others);
+    let numbered: Vec<PageRect> = read
+        .iter()
+        .filter(|e| e.number.is_some())
+        .map(|e| e.rect)
+        .collect();
+    let within = |r: &PageRect, of: &PageRect| {
+        of.contains(ep_types::PagePoint {
+            x: f32::midpoint(r.x0, r.x1),
+            y: f32::midpoint(r.y0, r.y1),
         })
-        .find_map(|l| {
-            // The number may be the line's last token ("x = y (7)").
-            let last = l.text.split_whitespace().last()?;
-            EQ_NUMBER.captures(last).map(|c| (c[1].to_string(), l.rect))
+    };
+    // Of boxes within each other one is enough: the outer one, unless it holds several.
+    let boxes: Vec<PageRect> = objs
+        .iter()
+        .filter(|o| is_equation(o))
+        .map(|o| o.rect)
+        .collect();
+    let inside = |a: &PageRect, b: &PageRect| {
+        a.width() * a.height() < 0.9 * b.width() * b.height()
+            && overlap(a.x0, a.x1, b.x0, b.x1) > 0.9 * a.width()
+            && overlap(a.y0, a.y1, b.y0, b.y1) > 0.9 * a.height()
+    };
+    let holds = |b: &PageRect| boxes.iter().filter(|a| inside(a, b)).count();
+    objs.retain(|o| {
+        !is_equation(o)
+            || numbered.iter().filter(|e| within(e, &o.rect)).count() < 2
+                && holds(&o.rect) < 2
+                && !boxes.iter().any(|b| inside(&o.rect, b) && holds(b) == 1)
+                && !displayed::listing(&text_in(pt, &o.rect))
+    });
+    whole_boxes(objs, &read, pt);
+    for e in numbered {
+        let known = objs
+            .iter()
+            .any(|o| iou(&o.rect, &e) > 0.02 || within(&e, &o.rect));
+        if !known {
+            objs.push(new_object(ObjectKind::Equation, e, 0.6));
+        }
+    }
+}
+
+/// The model's box often ends inside the last row of a formula, or holds one row of a longer one.
+/// Where the text shows one equation there, the box takes in all of it. The text itself may have it
+/// in pieces (a limit far below its sign): one number says that they are one.
+fn whole_boxes(objs: &mut Vec<DocObject>, read: &[displayed::Displayed], pt: &PageText) {
+    let holds = |a: &PageRect, b: &PageRect| {
+        a.contains(ep_types::PagePoint {
+            x: f32::midpoint(b.x0, b.x1),
+            y: f32::midpoint(b.y0, b.y1),
         })
+    };
+    let meet = |a: &PageRect, b: &PageRect| holds(a, b) || holds(b, a);
+    for e in read {
+        let of: Vec<usize> = (0..objs.len())
+            .filter(|&k| objs[k].kind == ObjectKind::Equation && meet(&objs[k].rect, &e.rect))
+            .collect();
+        let pieces: Vec<&displayed::Displayed> = read
+            .iter()
+            .filter(|x| of.iter().any(|&k| meet(&objs[k].rect, &x.rect)))
+            .collect();
+        let numbers = pieces.iter().filter(|x| x.number.is_some()).count();
+        // Rows of their own, each whole, stay apart.
+        let rows = of.len() > 1
+            && numbers == 0
+            && !of
+                .iter()
+                .any(|&k| displayed::goes_beyond(&text_in(pt, &objs[k].rect)));
+        let Some(&first) = of.first() else { continue };
+        if rows || !(numbers == 1 || pieces.len() == 1) {
+            continue;
+        }
+        objs[first].rect = pieces
+            .iter()
+            .map(|x| x.rect)
+            .chain(of.iter().map(|&k| objs[k].rect))
+            .fold(e.rect, |a, b| PageRect {
+                x0: a.x0.min(b.x0),
+                y0: a.y0.min(b.y0),
+                x1: a.x1.max(b.x1),
+                y1: a.y1.max(b.y1),
+                ..a
+            });
+        for &k in of[1..].iter().rev() {
+            objs.remove(k);
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)] // one pass per rule, in order: detect, text, captions, numbers, order
@@ -784,13 +748,37 @@ pub fn objects(
                 }
             }
         }
-        for rect in equation_blocks(lines) {
-            objs.push(new_object(ObjectKind::Equation, rect, 1.0));
-        }
+        let taken: Vec<PageRect> = objs.iter().map(|o| o.rect).collect();
+        let found = displayed::equations(pt, &taken);
+        // A short row of signs may look like a heading: in an equation it is none.
         for h in heads.iter().filter(|h| h.line.page == page) {
-            objs.push(new_object(ObjectKind::Heading, h.line.rect, 1.0));
+            let (x, y) = (
+                f32::midpoint(h.line.rect.x0, h.line.rect.x1),
+                f32::midpoint(h.line.rect.y0, h.line.rect.y1),
+            );
+            if !found
+                .iter()
+                .any(|e| e.rect.contains(ep_types::PagePoint { x, y }))
+            {
+                objs.push(new_object(ObjectKind::Heading, h.line.rect, 1.0));
+            }
+        }
+        for e in found {
+            let mut o = new_object(ObjectKind::Equation, e.rect, 1.0);
+            o.label = e.number.as_ref().map(|n| format!("({n})"));
+            o.number = e.number;
+            objs.push(o);
         }
     }
+
+    if detected {
+        by_the_text(&mut objs, pt);
+    }
+    // A figure taken from another PDF may bring text along that lies outside the page, unseen.
+    objs.retain(|o| {
+        o.kind != ObjectKind::Equation
+            || o.rect.y1 <= size.height + 2.0 && o.rect.x1 <= size.width + 2.0
+    });
 
     // Text of every object. Equation text is math-font text: cleaned, and dropped when nothing
     // readable is left (it is never shown as the equation; the picture or LaTeX is).
@@ -895,16 +883,26 @@ pub fn objects(
         }
     }
 
-    // Equation numbers.
-    for o in objs.iter_mut().filter(|o| o.kind == ObjectKind::Equation) {
-        if let Some((n, nr)) = equation_number(lines, &o.rect) {
-            o.label = Some(format!("({n})"));
-            o.number = Some(n);
-            // Detected boxes often leave the number out; the object covers both.
-            if detected {
-                o.rect = o.rect.union(&nr);
+    // Equation numbers. Detected boxes often leave the number out; the object covers both.
+    if detected {
+        let all = displayed::pieces(pt);
+        let cols = displayed::columns(&all);
+        for o in objs.iter_mut().filter(|o| o.kind == ObjectKind::Equation) {
+            if let Some((n, at)) = displayed::number_beside(&all, &cols, &o.rect) {
+                o.label = Some(format!("({n})"));
+                o.number = Some(n);
+                o.rect = o.rect.union(&at);
             }
         }
+    }
+    let read = if detected {
+        displayed::equations(pt, &[])
+    } else {
+        Vec::new()
+    };
+    for o in objs.iter_mut().filter(|o| o.kind == ObjectKind::Equation) {
+        o.doubtful = displayed::goes_beyond(o.text.as_deref().unwrap_or_default())
+            || detected && !displayed::one_whole(&read, &o.rect);
     }
 
     // Headings: the number from the text.
@@ -1097,6 +1095,7 @@ pub fn new_object(kind: ObjectKind, rect: PageRect, score: f32) -> DocObject {
         order: 0,
         parts: Vec::new(),
         panels: Vec::new(),
+        doubtful: false,
     }
 }
 
@@ -1581,11 +1580,35 @@ mod tests {
                 ("(4)", 280.0, 400.0, 10.0),
             ],
         );
-        let blocks = equation_blocks(&page_lines(&p));
+        let blocks: Vec<PageRect> = displayed::equations(&p, &[])
+            .into_iter()
+            .map(|e| e.rect)
+            .collect();
         assert_eq!(blocks.len(), 1, "{blocks:?}");
         assert!(blocks[0].y0 < 131.0 && blocks[0].y1 > 143.0, "{blocks:?}");
         assert_eq!(clean_math_text("x\u{10} = \u{f8ee}y\u{11}"), "x = y");
         assert_eq!(clean_math_text(" , "), "");
+    }
+
+    #[test]
+    fn text_outside_the_page_is_no_equation() {
+        let row = |y| [("a = b + c", 200.0, y, 10.0), ("(12)", 456.0, y, 10.0)];
+        let found = |y: f32| {
+            let mut l = vec![(
+                "A long line of body text that sets where the column starts and ends.",
+                72.0,
+                150.0,
+                10.0,
+            )];
+            l.extend(row(y));
+            let p = page(3, &l);
+            objects(3, LETTER, vec![], &p, &page_lines(&p), &[])
+                .iter()
+                .filter(|o| o.kind == ObjectKind::Equation)
+                .count()
+        };
+        assert_eq!(found(300.0), 1);
+        assert_eq!(found(900.0), 0);
     }
 
     #[test]
@@ -1600,7 +1623,8 @@ mod tests {
                     150.0,
                     10.0,
                 ),
-                ("a = b + c (12)", 200.0, 200.0, 10.0),
+                ("a = b + c", 200.0, 200.0, 10.0),
+                ("(12)", 456.0, 200.0, 10.0),
             ],
         );
         let o = objects(3, LETTER, vec![], &p, &page_lines(&p), &[]);

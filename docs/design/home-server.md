@@ -1,6 +1,6 @@
 # A model server at home, and whole equations (0.3.1, phases 1c and 1d)
 
-Date: 2026-12-27. Part of `docs/design/plan-0.3.1.md`. Status: **1c is built, 1d is next**; 0.3.1 is not ready without them. The decision is ADR-021.
+Date: 2026-12-27. Part of `docs/design/plan-0.3.1.md`. Status: **both are built** (2026-12-28). The decision is ADR-021.
 The founder asked for both on 2026-12-27.
 
 ## Phase 1c. A server on another computer at home

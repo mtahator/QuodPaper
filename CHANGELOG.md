@@ -19,6 +19,13 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - The explanation of an equation, and *Continue* in the notes, no longer state a formula that is not proven as a fact.
   They link to the equation on the page.
 
+- Many more displayed equations are found, whole and with their printed numbers, also without the page model: numbers
+  at the left, such as `(A.1)`, `(S2)` and `(3a)`, equations without a number, and equations as wide as their column.
+  Two equations that stand close together are no longer taken for one, and program code is no longer an equation.
+- An equation whose box may hold only a part of it is never *Sure*, and is never sent to a model by itself.
+- When many equations were read at once, some were said to be unreadable though nothing was wrong with them, and stayed
+  so. They are read now.
+
 ### Connections
 - Papers are joined by proven formulas only. The map says how many equations it used and how many it left out, so you
   may see fewer links than before. With a fit model, and after one yes, up to three equations of a paper are enhanced

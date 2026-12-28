@@ -180,10 +180,14 @@ impl Text {
     }
 
     /// Whether these characters are a measure for our LaTeX: enough of them, and mostly the same.
+    /// Of a short formula every one must be the same.
     #[must_use]
     pub fn good(&self, m: &Node) -> bool {
+        if self.n < 8 {
+            return self.n >= 3 && self.far(m) == 0;
+        }
         let ours = bag(&shown(m));
-        self.n >= 8 && f64::from(self.same(&ours)) >= 0.8 * f64::from(self.n.max(total(&ours)))
+        f64::from(self.same(&ours)) >= 0.8 * f64::from(self.n.max(total(&ours)))
     }
 
     fn same(&self, ours: &Bag) -> i32 {
@@ -281,7 +285,9 @@ pub(super) fn small(s: &str) -> Bag {
 
 /// All other signs. Tall signs come in odd pieces; accents, primes and points have their own checks.
 pub(super) fn others(s: &str) -> Bag {
-    count(plain(s).chars().filter(|c| {
+    // The ring of a composition has two codes.
+    let s = plain(s).replace('◦', "∘");
+    count(s.chars().filter(|c| {
         !c.is_alphanumeric()
             && !"()∫ΣΠ∑∏~^¯→ˆ˜¨ˇ`´'\"…⋯⋮⋱.·⋅".contains(*c)
             && !is_combining_mark(*c)

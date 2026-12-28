@@ -49,7 +49,12 @@ pub fn printed(geom: &PageGeom, set: &Setting, rect: &PageRect) -> Vec<Printed> 
             return Vec::new();
         }
         out.push(Printed {
-            sign,
+            sign: if super::style::tall(&c.font) && matches!(sign, 'p'..='s') {
+                // Roots of every height, as the TeX font of tall signs holds them.
+                '√'
+            } else {
+                sign
+            },
             size: c.size,
             font: c.font.clone(),
         });

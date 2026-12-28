@@ -252,7 +252,7 @@ impl Document {
             let latex = if keep { first } else { verdict.latex.clone() };
             let known = Known {
                 latex: Some(latex).filter(|l| !l.trim().is_empty()),
-                check: if verdict.sure() {
+                check: if verdict.sure() && !o.doubtful && !cut.open {
                     EquationCheck::Sure
                 } else {
                     EquationCheck::Compare

@@ -17,10 +17,14 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
 2. **It draws with KaTeX 0.16.47** (MIT), kept in `ui/reader/public/katex/` (592 KB with fonts), loaded from the app itself when the first formula is checked. Nothing is downloaded and nothing is sent anywhere.
 3. **KaTeX is used for the check only.** What the app shows, in notes and elsewhere, is still its own MathML. The founder's choice of 2026-11-29 ("no JavaScript math library", `docs/design/notes-writing.md`) was about shown formulas; for the check it is set aside, for the reason in the table.
 4. **The rule is Rust** (`engines/document/core/src/intel/equation/`), a port of the spike: 1,840 verdicts were compared and none differed.
+   Version 0.3.1 changed it: two signs that would fit better in each other's place are noticed (2/3 for 3/2), a bracket
+   without its partner is a fault, short formulas can be proven, and the parts of `=`, *j* and small fractions are cut
+   better. Measured in `spikes/s9-equation-boxes/RESULTS.md`.
 5. **"Sure" needs everything.** The user sees *Sure* or *Compare with the page*. In doubt it is always the second:
    - a scan, hidden text or an unknown font;
    - no window (command line, MCP), or a window that does not answer in time;
-   - a reading that was cut off.
+   - a reading that was cut off;
+   - an equation whose box may hold only a part of it, or whose picture has ink of something else at its edge.
 6. **Readings and verdicts are kept apart.** LaTeX cached by older versions is never shown as checked. A verdict is kept only when the window answered every question.
 7. **A picture model may correct the rest** (step 3), under these limits (ADR-020 changes two of them: a newly connected
    service does this work too, and connections may start it by themselves after one yes):

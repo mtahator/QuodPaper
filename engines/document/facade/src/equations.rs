@@ -21,9 +21,9 @@ use crate::drawing::Drawing;
 use crate::{Document, backend_err};
 
 /// Version of the cut-out, the lines and the reading.
-const READING_IMPL: &str = "reading-1";
+const READING_IMPL: &str = "reading-2";
 /// Version of the rule and of the choice among readings.
-const RULE_IMPL: &str = "rule-1";
+const RULE_IMPL: &str = "rule-2";
 /// Sizes the picture is read at, as shares of 288 dots per inch, the best one first. Of 308
 /// equations 0.55 read 130 right and 1 read 90; one of the two was right for 150.
 const SIZES: [f64; 2] = [0.55, 1.0];
@@ -60,6 +60,8 @@ pub(crate) struct Cut {
     line: u32,
     /// The part of the page it shows.
     rect: ep_types::PageRect,
+    /// A part of the formula may be outside: then nothing is proven.
+    pub(crate) open: bool,
 }
 
 fn reading_key(file: &BlobRef, o: &DocObject, model: &str, size: f64) -> Hash {
@@ -148,11 +150,8 @@ impl Document {
         let (sizes, _) = self.sizes(file.hash, path)?;
         let idx = Self::page_index_of(sizes.len(), o.rect.page)?;
         let size = sizes[idx as usize];
-        let mut r = o.rect;
         let a = self.analysis(file, path)?;
-        if let Some(n) = Self::number_box(&a.pages[idx as usize], o) {
-            r.x1 = r.x1.min(n.x0 - 1.0);
-        }
+        let mut r = Self::without_number(&a.pages[idx as usize], o);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // positive, bounded
         let width = ((size.width * 4.0) as u32).clamp(800, 8192);
         let bmp = self
@@ -173,6 +172,23 @@ impl Document {
         );
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let line = (11.0 * s) as u32;
+        // Ink that comes in from the rows above and below is left out. Where nothing on the page
+        // tells whose it is, it may be a part of this formula.
+        let (from, to, above, below) = formula::own_rows(&gray, line);
+        let whose = |y: f32| self.someone_s(file, path, &a, o, &r, y);
+        let mut open = above && !whose(r.y0 - pad) || below && !whose(r.y1 + pad);
+        let gray = gray.rows(from, to);
+        open |= formula::over_the_edge(&gray);
+        #[allow(clippy::cast_precision_loss)]
+        {
+            let top = px(r.y0 - pad) as f32;
+            if above {
+                r.y0 = r.y0.max((top + from as f32) / s + 2.0);
+            }
+            if below {
+                r.y1 = r.y1.min((top + to as f32) / s - 2.0);
+            }
+        }
         // The printed number is cut off even when its box was not found in the text; then its
         // characters do not count either.
         let picture = formula::drop_number(&gray, line);
@@ -185,7 +201,40 @@ impl Document {
             picture,
             line,
             rect: r,
+            open,
         })
+    }
+
+    /// Whether the height `y`, just above or below the formula in `r`, belongs to another equation
+    /// or to a line of text.
+    fn someone_s(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        a: &crate::intel::Analysis,
+        o: &DocObject,
+        r: &ep_types::PageRect,
+        y: f32,
+    ) -> bool {
+        let there = |q: &ep_types::PageRect| {
+            q.x0 < r.x1
+                && q.x1 > r.x0
+                && q.y0 < y + 2.0
+                && q.y1 > y - 2.0
+                && !(q.y0 - 2.0..q.y1 + 2.0).contains(&f32::midpoint(r.y0, r.y1))
+        };
+        let text = |t: &str| {
+            t.split(|c: char| !c.is_alphabetic())
+                .filter(|w| w.chars().count() > 3)
+                .count()
+                > 2
+        };
+        a.lines[(r.page - 1) as usize]
+            .iter()
+            .any(|l| there(&l.rect) && text(&l.text))
+            || self
+                .found_objects(file, path, r.page, true)
+                .is_ok_and(|p| p.objects.iter().any(|q| q.id != o.id && there(&q.rect)))
     }
 
     /// The printed formula: its picture, and what the PDF holds of it (nothing for a scan).
@@ -300,7 +349,13 @@ impl Document {
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "formula model failed on a line");
-                        return Ok(None);
+                        // An earlier size may have been read: it is shown, and not kept, so the
+                        // rest is done the next time.
+                        return Ok(best.map(|b| Known {
+                            latex: Some(b.1),
+                            check: EquationCheck::Compare,
+                            ..Known::default()
+                        }));
                     }
                 },
             };
@@ -312,7 +367,7 @@ impl Document {
                 break;
             };
             let verdict = judge(page, &tidy::mend(&reading.latex, &board), &board);
-            if verdict.sure() {
+            if verdict.sure() && !o.doubtful && !cut.open {
                 let known = Known {
                     latex: Some(verdict.latex),
                     check: EquationCheck::Sure,

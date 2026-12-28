@@ -56,7 +56,9 @@ fn main_ones(
     let looked = all.iter().filter(|e| e.looked_by.is_some()).count();
     let mut open: Vec<KnownEquation> = all
         .into_iter()
-        .filter(|e| e.read && e.check != EquationCheck::Sure && e.looked_by.is_none())
+        .filter(|e| {
+            e.read && !e.doubtful && e.check != EquationCheck::Sure && e.looked_by.is_none()
+        })
         .collect();
     open.sort_by_key(|e| std::cmp::Reverse(e.mentions));
     open.truncate(MOST.saturating_sub(looked));
@@ -347,6 +349,7 @@ mod tests {
             looked_by: by.map(Into::into),
             mentions,
             to_pick: false,
+            doubtful: false,
         }
     }
 

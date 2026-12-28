@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.14.0     Stability: experimental      Tier: T1
+Version: 0.15.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -188,6 +188,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.15.0 (2026-12-27): `DocObject.doubtful` and `KnownEquation.doubtful` (left out when false): the box may not hold one whole equation. Such an equation is never `sure`, and hosts do not send it to a model by themselves.
 - 0.14.0 (2026-12-27): `document.pick_equation`, `Equation.other`, `picked`, `KnownEquation.to_pick`: when a model changed a reading and neither is proven, both are kept and the person picks. `document.try_equation_model`: the chosen picture model is tried on made-up equations (ADR-020). `document.known_equations` and the event `document.equation_checked`: which equations are proven, without reading any.
 - 0.13.0 (2026-12-27): `document.equation` says whether its LaTeX is proven (`check`), read at two sizes; `document.correct_equation` with a picture model (`corrected`, `looked_by`); `document.formula_drawn` and the event `document.draw_formula` (ADR-019).
 - 0.12.0 (2026-12-25): `PageColors.foreground` may be left out: the page is then only tinted by the `background` (sepia), in `document.render` and `document.region`.

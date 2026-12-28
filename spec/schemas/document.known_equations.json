@@ -76,6 +76,10 @@
             "default": "compare",
             "description": "Whether the LaTeX was proven to be the printed formula."
           },
+          "doubtful": {
+            "description": "Its box may not hold one whole equation (`DocObject::doubtful`).",
+            "type": "boolean"
+          },
           "latex": {
             "default": null,
             "description": "Its LaTeX, if the reading came to its end.",

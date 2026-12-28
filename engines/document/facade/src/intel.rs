@@ -36,7 +36,7 @@ use crate::models::{self, LAYOUT, Lazy};
 use crate::{Document, ReadPage, backend_err, blocking, png};
 
 /// Version of the rules that shape objects; bump to recompute cached objects.
-pub(crate) const INTEL_IMPL: &str = "intel-9";
+pub(crate) const INTEL_IMPL: &str = "intel-10";
 /// Width the page is rendered at for the layout model.
 const LAYOUT_RENDER_W: u32 = 800;
 /// A page with fewer characters than this has no usable text layer.
@@ -241,9 +241,9 @@ impl Document {
         m?.get().ok()
     }
 
-    /// The equation's printed number, as a box, when it sits at the right end of the formula
-    /// (it is not part of the formula the model reads).
-    pub(crate) fn number_box(pt: &PageText, o: &DocObject) -> Option<PageRect> {
+    /// The equation's printed number, as a box, when it sits at the right or left end of the
+    /// formula (it is not part of the formula the model reads).
+    fn number_box(pt: &PageText, o: &DocObject) -> Option<PageRect> {
         let label = o.label.as_deref()?;
         let chars: Vec<char> = pt.text.chars().collect();
         let want: Vec<char> = label.chars().collect();
@@ -264,11 +264,24 @@ impl Document {
                     .reduce(|a, b| a.union(&b))
             })
             .find(|b| {
-                b.x0 >= mid
+                (b.x0 >= mid || b.x0 <= o.rect.x0 + 4.0)
                     && b.x1 <= o.rect.x1 + 2.0
                     && b.y0 >= o.rect.y0 - 2.0
                     && b.y1 <= o.rect.y1 + 2.0
             })
+    }
+
+    /// The box of an equation without its printed number.
+    pub(crate) fn without_number(pt: &PageText, o: &DocObject) -> PageRect {
+        let mut r = o.rect;
+        if let Some(n) = Self::number_box(pt, o) {
+            if n.x0 > r.x0 + 4.0 {
+                r.x1 = r.x1.min(n.x0 - 5.0);
+            } else {
+                r.x0 = r.x0.max(n.x1 + 5.0);
+            }
+        }
+        r
     }
 
     /// The model specs (hosts download from these).
@@ -622,7 +635,7 @@ impl Document {
 
     /// Objects found on a page by itself: cached, else computed (with the layout model when
     /// `use_model` and it is loaded; from the text alone otherwise).
-    fn found_objects(
+    pub(crate) fn found_objects(
         &self,
         file: &BlobRef,
         path: &Path,
@@ -1127,6 +1140,7 @@ impl Document {
                         .copied()
                         .unwrap_or_default(),
                     page: o.rect.page,
+                    doubtful: o.doubtful,
                     object: o.id,
                     read,
                     to_pick: k.to_pick(),
@@ -1564,10 +1578,7 @@ impl Document {
         let a = self.analysis(file, path)?;
         let pt = &a.pages[(page - 1) as usize];
         // The picture is the formula without its number.
-        let mut rect = object.rect;
-        if let Some(n) = Self::number_box(pt, &object) {
-            rect.x1 = rect.x1.min(n.x0 - 1.0);
-        }
+        let rect = Self::without_number(pt, &object);
         let image = self.region_image(path, &g, page, &rect, 900, None)?;
         let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
         let known = known.unwrap_or_default();

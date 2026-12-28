@@ -149,6 +149,34 @@ pub fn drop_number(g: &Gray, em_px: u32) -> Gray {
     }
 }
 
+/// The rows of a formula without ink that comes in from above or below: `from..to`, and whether
+/// something was left out at the top and at the bottom. A formula's own ink ends before the edge
+/// of its picture, so what touches the edge and stands apart is not its own, or the picture is cut.
+#[must_use]
+pub fn own_rows(g: &Gray, line_height_px: u32) -> (u32, u32, bool, bool) {
+    let ink = runs(&ink_rows(g, 160));
+    let strip = |r: &(u32, u32)| r.1 - r.0 < line_height_px;
+    let (mut from, mut to) = (0, g.height);
+    let above = ink.len() > 1 && ink[0].0 == 0 && strip(&ink[0]);
+    let below = ink.len() > 1 + usize::from(above)
+        && ink[ink.len() - 1].1 == g.height
+        && strip(&ink[ink.len() - 1]);
+    if above {
+        from = u32::midpoint(ink[0].1, ink[1].0);
+    }
+    if below {
+        to = u32::midpoint(ink[ink.len() - 2].1, ink[ink.len() - 1].0);
+    }
+    (from, to, above, below)
+}
+
+/// Whether ink runs over the upper or lower edge of a picture.
+#[must_use]
+pub fn over_the_edge(g: &Gray) -> bool {
+    let rows = ink_rows(g, 160);
+    rows.first() == Some(&true) || rows.last() == Some(&true)
+}
+
 /// The lines of a displayed formula block, as row ranges. A block shorter than about two and a
 /// half lines stays whole (fractions, sums with limits and matrices have gaps inside them); a
 /// taller one is cut at blank gaps of at least half a line, and pieces thinner than a line (a
@@ -262,6 +290,22 @@ mod tests {
             height,
             data,
         }
+    }
+
+    #[test]
+    fn ink_of_the_neighbours_is_no_part_of_a_formula() {
+        // 4 wide: rows 0..2 come in from above, the formula is 6..20, 23..26 comes in from below.
+        let ink = |y: u32| y < 2 || (6..20).contains(&y) || y >= 23;
+        let g = |h: u32| Gray {
+            width: 4,
+            height: h,
+            data: (0..h)
+                .flat_map(|y| [if ink(y) { 0 } else { 255 }; 4])
+                .collect(),
+        };
+        assert_eq!(own_rows(&g(26), 12), (4, 21, true, true));
+        assert_eq!(own_rows(&g(22), 12), (4, 22, true, false));
+        assert!(over_the_edge(&g(12)) && !over_the_edge(&g(26).rows(4, 21)));
     }
 
     #[test]

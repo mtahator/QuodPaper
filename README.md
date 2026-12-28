@@ -118,7 +118,7 @@ Read in the light that suits you, with the option to keep the paper's own colour
 
 ## Use any AI model, cloud or local
 
-Connect the model you already use: **OpenAI**, **Anthropic**, **Ollama**, or any **OpenAI-compatible** server such as vLLM, LM Studio or your university's endpoint. Or run a GGUF model on your own computer through llama.cpp, with no account.
+Connect the model you already use: **OpenAI**, **Anthropic**, **Ollama**, or any **OpenAI-compatible** server such as vLLM, LM Studio or your university's endpoint. The server may also stand on another computer of your home network. Or run a GGUF model on your own computer through llama.cpp, with no account.
 
 New to this? [How to set up AI](docs/guides/set-up-ai.md) shows it step by step, with where to get a key.
 
@@ -126,7 +126,7 @@ Your papers, notes and annotations are kept on your computer, not on a QuodPaper
 
 ## Also inside
 
-- **Figures, tables and equations** recognised on the page, equations as LaTeX, and offline OCR for scanned PDFs (English, about 11 seconds a page).
+- **Figures, tables and equations** recognised on the page, equations as LaTeX that says whether it is proven against the page, and offline OCR for scanned PDFs (English, about 11 seconds a page).
 - **Adding papers:** a PDF, a DOI, a paper's web page, or your Zotero library.
 - **References:** a card for every citation, plus papers that cite this one.
 - **Terms:** see where a term is used across the paper, with its definition first.

@@ -1104,6 +1104,11 @@ export interface DocInfo {
 export type DocObject = {
   /** The caption's box. */
   caption_rect?: unknown & (PageRect | null);
+  /**
+   * Equations: the box may not hold one whole equation. Its reading is then never `sure`, and
+   * it is not sent to a model unasked.
+   */
+  doubtful?: boolean;
   /** Stable within the file: `p<page>-<kind>-<n>`. */
   id: string;
   /** What it is. */
@@ -1954,6 +1959,8 @@ export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "r
 export type KnownEquation = {
   /** Whether the LaTeX was proven to be the printed formula. */
   check?: EquationCheck;
+  /** Its box may not hold one whole equation (`DocObject::doubtful`). */
+  doubtful?: boolean;
   /** Its LaTeX, if the reading came to its end. */
   latex?: string | null;
   /** The picture model that looked at it: it is not asked again. */

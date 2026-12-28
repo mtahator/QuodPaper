@@ -124,6 +124,12 @@ fn bare(name: &str) -> String {
     name[cut..].replace(' ', "").to_lowercase()
 }
 
+/// Whether a font holds tall signs under the names of letters.
+#[must_use]
+pub fn tall(name: &str) -> bool {
+    BIG.is_match(&bare(name))
+}
+
 /// The style a font stands for; nothing when its name does not tell.
 #[must_use]
 pub fn of_font(name: &str) -> Option<Style> {

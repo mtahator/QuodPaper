@@ -1025,6 +1025,7 @@ mod tests {
             order: 0,
             parts: Vec::new(),
             panels: Vec::new(),
+            doubtful: false,
         };
         table(&p, &obj)
             .rows
@@ -1191,6 +1192,7 @@ mod tests {
             order: 0,
             parts: Vec::new(),
             panels: Vec::new(),
+            doubtful: false,
         }
     }
 

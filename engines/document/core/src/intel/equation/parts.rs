@@ -95,11 +95,18 @@ fn parts(g: &Gray) -> (Vec<Part>, f64) {
     let bar: Vec<bool> = (0..n)
         .map(|i| {
             let me = &b[i];
-            if h(me) > 0.16 * letter || w(me) < 0.7 * letter {
+            if h(me) > 0.16 * letter || w(me) < 0.35 * letter {
                 return false;
             }
+            // The short line of a small fraction has whole signs above and below, no dots or bars.
+            let least = if w(me) < 0.7 * letter {
+                0.4 * letter
+            } else {
+                0.0
+            };
             let near = |c: &Pix, gap: i32| {
                 f64::from(gap) < 0.7 * letter
+                    && h(c) >= least
                     && shared(me, c) > 0.6 * w(c)
                     && !(h(c) < 0.16 * letter && (w(c) - w(me)).abs() < 0.15 * w(me))
             };
@@ -121,7 +128,15 @@ fn parts(g: &Gray) -> (Vec<Part>, f64) {
             let (a, c) = (&b[i], &b[j]); // a above c
             let gap = f64::from(c[1] - a[3]);
             let (narrow, wide) = (w(a).min(w(c)), w(a).max(w(c)));
-            if a[1] > c[1] || gap > 0.3 * letter || shared(a, c) < 0.55 * narrow {
+            // The bars of = are as wide as each other; they may stand a little further apart.
+            let equals = h(a).max(h(c)) < 0.16 * letter && narrow > 0.85 * wide;
+            // The dot of an italic j stands beside its stem rather than over it.
+            let dot = h(a).max(w(a)) < 0.25 * letter;
+            let over = if dot { 0.2 } else { 0.55 };
+            if a[1] > c[1]
+                || gap > if equals { 0.42 } else { 0.3 } * letter
+                || shared(a, c) < over * narrow
+            {
                 continue;
             }
             if gap < 0.0 {
@@ -145,6 +160,7 @@ fn parts(g: &Gray) -> (Vec<Part>, f64) {
                 && w(c) < 1.8 * letter
                 && !(h(c) < 0.42 * letter && h(a) >= 0.25 * letter && gap > 0.12 * letter))
                 || (flat && gap < 0.28 * letter && h(a) < 1.1 * letter)
+                || (equals && gap >= 0.0 && wide < 1.5 * letter)
             {
                 let (x, y) = (root(&p, i), root(&p, j));
                 p[x] = y;
@@ -309,8 +325,74 @@ pub fn pair(p: &Look, q: &Look) -> (Vec<Option<(usize, f64)>>, usize) {
     (out, m - paired)
 }
 
+/// How much better two parts of `q` would fit `p` with their places changed over, at most. Shape
+/// alone counts, so a letter in an index and one on the line can be told apart too. Above nothing
+/// when two signs of a formula stand in each other's place: such a formula has all the right signs.
+#[must_use]
+pub fn changed_over(p: &Look, q: &Look, pairs: &[(usize, usize)]) -> f64 {
+    let shape = |i: usize, j: usize| -> f64 {
+        let (a, b) = (&p.faces[i].ink, &q.faces[j].ink);
+        f64::from(a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>())
+    };
+    let own: Vec<f64> = pairs.iter().map(|&(i, j)| shape(i, j)).collect();
+    let mut most = 0.0f64;
+    for (a, &(i, j)) in pairs.iter().enumerate() {
+        for (b, &(k, l)) in pairs.iter().enumerate().skip(a + 1) {
+            most = most.max(shape(i, l) + shape(k, j) - own[a] - own[b]);
+        }
+    }
+    most
+}
+
 /// How alike two pictures are, part by part.
 #[must_use]
 pub fn likeness(p: &Look, q: &Look) -> f64 {
     pair(p, q).0.iter().flatten().map(|x| x.1).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(boxes: &[[usize; 4]]) -> Gray {
+        let (w, h) = (200, 80);
+        let mut data = vec![255u8; w * h];
+        for b in boxes {
+            for y in b[1]..b[3] {
+                data[y * w + b[0]..y * w + b[2]].fill(0);
+            }
+        }
+        Gray {
+            width: 200,
+            height: 80,
+            data,
+        }
+    }
+
+    #[test]
+    fn signs_of_several_pieces_are_one_part() {
+        let letters = [[10, 20, 25, 44], [150, 20, 165, 44], [170, 20, 185, 44]];
+        // The bars of =, a little far apart.
+        let mut b = letters.to_vec();
+        b.extend([[60, 27, 84, 29], [60, 37, 84, 39]]);
+        assert_eq!(look(&picture(&b)).parts.len(), 4);
+        // A dot beside the stem it belongs to.
+        let mut b = letters.to_vec();
+        b.extend([[68, 20, 72, 24], [60, 27, 69, 48]]);
+        assert_eq!(look(&picture(&b)).parts.len(), 4);
+        // A small fraction: two digits and a line.
+        let mut b = letters.to_vec();
+        b.extend([[62, 14, 70, 28], [60, 31, 72, 33], [62, 36, 70, 50]]);
+        assert_eq!(look(&picture(&b)).parts.len(), 6);
+    }
+
+    #[test]
+    fn signs_in_each_others_place_are_noticed() {
+        // A tall bar and a wide one, apart and not in each other's place.
+        let right = look(&picture(&[[10, 10, 16, 40], [40, 20, 70, 30]]));
+        let turned = look(&picture(&[[10, 20, 40, 30], [64, 10, 70, 40]]));
+        let pairs = [(0, 0), (1, 1)];
+        assert!(changed_over(&right, &right, &pairs) < 0.01);
+        assert!(changed_over(&right, &turned, &pairs) > 0.4);
+    }
 }
