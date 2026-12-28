@@ -23,7 +23,7 @@ use crate::{Document, backend_err};
 /// Version of the cut-out, the lines and the reading.
 const READING_IMPL: &str = "reading-2";
 /// Version of the rule and of the choice among readings.
-const RULE_IMPL: &str = "rule-2";
+pub(crate) const RULE_IMPL: &str = "rule-2";
 /// Sizes the picture is read at, as shares of 288 dots per inch, the best one first. Of 308
 /// equations 0.55 read 130 right and 1 read 90; one of the two was right for 150.
 const SIZES: [f64; 2] = [0.55, 1.0];
@@ -45,6 +45,9 @@ pub(crate) struct Known {
     /// The person picked one of the two.
     #[serde(default)]
     pub(crate) picked: bool,
+    /// The person wrote the LaTeX (`edits.rs`); never kept with the readings.
+    #[serde(skip)]
+    pub(crate) edited: bool,
 }
 
 impl Known {
@@ -118,6 +121,9 @@ impl Document {
     /// Whether nothing is left to do for an equation: its check is done or, where nothing can be
     /// drawn, it was read.
     pub(crate) fn equation_done(&self, file: &BlobRef, o: &DocObject) -> bool {
+        if let Some(judged) = self.edit_judged(file, o) {
+            return judged || !self.board.is_there();
+        }
         self.known_equation(file, o).is_some()
             || (!self.board.is_there()
                 && self
@@ -263,10 +269,24 @@ impl Document {
         Ok(Print::new(cut.picture.clone(), chars))
     }
 
-    /// An equation as LaTeX, and whether that is proven: from the cache, else read and checked.
+    /// An equation as LaTeX, and whether that is proven: what the person wrote, else the app's own
+    /// reading.
+    pub(crate) fn read_equation(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        o: &DocObject,
+    ) -> Result<Option<Known>, CommandError> {
+        match self.edited(file, path, o) {
+            Some(k) => Ok(Some(k)),
+            None => self.app_reading(file, path, o),
+        }
+    }
+
+    /// The app's own reading of an equation: from the cache, else read and checked.
     /// `None` when the formula model is not installed, or failed on a line (such a formula is
     /// asked for again the next time).
-    pub(crate) fn read_equation(
+    fn app_reading(
         &self,
         file: &BlobRef,
         path: &Path,
@@ -305,11 +325,22 @@ impl Document {
         if let Some((_, index)) = self.renders.as_ref() {
             let _ = index.put(key, &json!(known));
         }
+        self.tell_equation(file, o, known, false);
+    }
+
+    /// Say what is known of an equation now; `by_hand`: because a person changed it.
+    pub(crate) fn tell_equation(
+        &self,
+        file: &BlobRef,
+        o: &DocObject,
+        known: &Known,
+        by_hand: bool,
+    ) {
         if let Some(bus) = self.bus.lock().upgrade() {
             bus.events().publish(
                 intel_events::EQUATION_CHECKED,
                 json!({ "file": file.hash, "object": o.id, "page": o.rect.page,
-                        "check": known.check, "looked_by": known.looked_by }),
+                        "check": known.check, "looked_by": known.looked_by, "by_hand": by_hand }),
                 ep_bus::Clock::now_ms(&ep_bus::SystemClock),
             );
         }
@@ -411,10 +442,14 @@ mod tests {
     use super::*;
     use crate::models::Lazy;
 
-    struct OneFile(PathBuf);
+    /// The file, and the folder of the open project.
+    struct OneFile(PathBuf, PathBuf);
     impl crate::BlobAccess for OneFile {
         fn path_of(&self, _: &Hash) -> Option<PathBuf> {
             Some(self.0.clone())
+        }
+        fn project(&self) -> Option<(String, PathBuf)> {
+            Some(("p".into(), self.1.clone()))
         }
     }
 
@@ -442,7 +477,7 @@ mod tests {
         blob: BlobRef,
         object: DocObject,
         seen: Arc<Mutex<Vec<u32>>>,
-        _tmp: tempfile::TempDir,
+        tmp: tempfile::TempDir,
         bus: Arc<Bus>,
     }
 
@@ -451,8 +486,8 @@ mod tests {
         let file = ep_testkit::root().join("fixtures/documents/report-business.pdf");
         let tmp = tempfile::tempdir().unwrap();
         let pdf = crate::start_pdfium(&dir).unwrap();
-        let doc =
-            Document::new(Arc::new(OneFile(file.clone())), Some(pdf), Some(tmp.path())).unwrap();
+        let blobs = OneFile(file.clone(), tmp.path().to_path_buf());
+        let doc = Document::new(Arc::new(blobs), Some(pdf), Some(tmp.path())).unwrap();
         let seen = Arc::<Mutex<Vec<u32>>>::default();
         let model: Arc<dyn FormulaModel> = Arc::new(Reader {
             seen: seen.clone(),
@@ -478,7 +513,7 @@ mod tests {
             }))
             .unwrap(),
             seen,
-            _tmp: tmp,
+            tmp,
             bus,
         })
     }
@@ -731,5 +766,134 @@ mod tests {
         let before = d.read();
         assert_eq!(kind(&d.correct(true).await.unwrap_err()), "server_failed");
         assert_eq!(d.read(), before);
+    }
+
+    /// The letters printed in the box, as the window would draw them.
+    fn window_that_draws_the_page(d: &Desk) {
+        use base64::Engine as _;
+        let cut = d.doc.cut_equation(&d.blob, &d.file, &d.object).unwrap();
+        let print = d.doc.print_of(&d.blob, &d.file, &cut).unwrap();
+        let signs = |text: &str| {
+            // The sample is set in Helvetica.
+            let sign = |c| format!(r#"<mi mathvariant="sans-serif">{c}</mi>"#);
+            let all: String = text.chars().map(sign).collect();
+            format!("<math><mrow>{all}</mrow></math>")
+        };
+        let (right, wrong) = (signs(&print.text), signs("zzz"));
+        let picture = ep_document_contract::DrawnPicture {
+            width: print.picture.width,
+            height: print.picture.height,
+            data: base64::engine::general_purpose::STANDARD.encode(&print.picture.data),
+        };
+        let mut sub = d.bus.events().subscribe(intel_events::DRAW_FORMULA);
+        let doc = d.doc.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            while let Recv::Event(e) = rt.block_on(sub.recv()) {
+                let mathml = match e.data["latex"].as_str() {
+                    Some("right") => Some(right.clone()),
+                    Some("wrong") => Some(wrong.clone()),
+                    _ => None,
+                };
+                doc.board.answer(FormulaDrawn {
+                    id: e.data["id"].as_u64(),
+                    picture: mathml.as_ref().map(|_| picture.clone()),
+                    mathml,
+                    failed: false,
+                });
+            }
+        });
+        d.doc.board.answer(FormulaDrawn::default());
+    }
+
+    impl Desk {
+        async fn write(&self, latex: Option<&str>) -> ep_document_contract::Equation {
+            let i = ep_document_contract::EditEquation {
+                file: self.blob.clone(),
+                object: ObjectRef {
+                    page: self.object.rect.page,
+                    id: self.object.id.clone(),
+                },
+                latex: latex.map(str::to_owned),
+            };
+            let done = self.doc.clone().edit_equation(Cx::test(), i).await;
+            done.unwrap()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_person_wrote_is_proven_as_any_reading_and_never_changed() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let Some(mut d) = desk(true) else { return };
+        let asked = d.with_eyes(Ok("```latex\ny=2\n```"));
+        window_that_draws_the_page(&d);
+        let own = d.read();
+        assert_eq!(own.check, EquationCheck::Compare);
+
+        // Not proven: kept as it was written, and no model is asked.
+        let e = d.write(Some(" wrong ")).await;
+        let not = (Some("wrong"), EquationCheck::Compare, true);
+        assert_eq!((e.latex.as_deref(), e.check, e.edited), not);
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.latex.as_deref(), e.check, e.edited), not);
+        assert_eq!((asked.load(SeqCst), e.looked_by), (0, None));
+
+        // What cannot be drawn is kept too.
+        let e = d.write(Some(r"\nothing{")).await;
+        assert_eq!(e.latex.as_deref(), Some(r"\nothing{"));
+        assert_eq!(e.check, EquationCheck::Compare);
+
+        // Proven, like any other.
+        let e = d.write(Some("right")).await;
+        assert_eq!((e.check, e.edited), (EquationCheck::Sure, true));
+
+        // Another reading of the page finds it by its place, whatever the name of the box; a box
+        // that moved is judged anew.
+        let mut moved = d.object.clone();
+        moved.id = "p1-equation-9".into();
+        assert_eq!(d.doc.edit_judged(&d.blob, &moved), Some(true));
+        moved.rect.x1 += 1.0;
+        assert_eq!(d.doc.edit_judged(&d.blob, &moved), Some(false));
+        let k = d.doc.edits(&d.blob).known(&moved).unwrap();
+        assert_eq!((k.check, k.edited), (EquationCheck::Compare, true));
+        moved.rect.y0 += 300.0;
+        moved.rect.y1 += 300.0;
+        assert!(d.doc.edits(&d.blob).known(&moved).is_none());
+
+        // A new reading of the app does not come in its place.
+        let id = d.doc.formula_id().unwrap_or("none").to_owned();
+        let key = known_key(&d.blob, &d.object, &id);
+        d.doc.keep_equation(&d.blob, &d.object, &key, &own);
+        assert_eq!(d.read().latex.as_deref(), Some("right"));
+
+        // Back to the app's reading.
+        let e = d.write(None).await;
+        assert_eq!((e.latex, e.edited), (own.latex.clone(), false));
+        assert_eq!(d.read(), own);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_person_wrote_is_there_after_a_restart_and_judged_when_a_window_can_draw() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Err(()));
+        let e = d.write(Some("right")).await;
+        assert_eq!((e.check, e.edited), (EquationCheck::Compare, true));
+        assert_eq!(d.lines(), 0, "nothing had to be read for it");
+        assert!(d.doc.equation_done(&d.blob, &d.object));
+
+        let blobs = OneFile(d.file.clone(), d.tmp.path().to_path_buf());
+        let pdf = crate::start_pdfium(&ep_testkit::pdfium().unwrap()).unwrap();
+        // Also without the results that were kept: an edit is not one of them.
+        let empty = tempfile::tempdir().unwrap();
+        d.doc = Document::new(Arc::new(blobs), Some(pdf), Some(empty.path())).unwrap();
+        d.bus = Arc::new(Bus::default());
+        d.doc.register(&d.bus).unwrap();
+        assert_eq!(d.read().latex.as_deref(), Some("right"));
+        window_that_draws_the_page(&d);
+        assert!(!d.doc.equation_done(&d.blob, &d.object));
+        assert_eq!(d.read().check, EquationCheck::Sure);
+        assert!(d.doc.equation_done(&d.blob, &d.object));
     }
 }

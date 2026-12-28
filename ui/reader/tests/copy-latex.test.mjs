@@ -20,6 +20,9 @@ test("an unproven one says so, and offers what can be done", () => {
   assert.deepEqual(says(open, "none"), ["copied.no_model", "connect"]);
   assert.deepEqual(says(open, "mistakes"), ["copied.unfit.mistakes", "choose"]);
   assert.deepEqual(says(open, "slow"), ["copied.unfit.slow", "choose"]);
+  assert.deepEqual(says(open, "offered"), ["copied.not_proven", "enhance"], "a service that nothing was chosen for");
+  assert.deepEqual(says(open, "off"), ["copied.no_model", null], "switched off: not offered again");
+  assert.deepEqual(says({ ...open, edited: true }, "suitable"), ["copied.edited", null], "what a person wrote is left alone");
   assert.deepEqual(says({ check: "compare", looked_by: "seer" }, "suitable"), ["copied.looked", null]);
 });
 

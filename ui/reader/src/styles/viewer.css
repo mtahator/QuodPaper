@@ -278,6 +278,18 @@ body,
   animation: flash 1.4s var(--ease) forwards;
 }
 
+/* A thing shown from a list: a ring around it, and the page stays readable. */
+.flash-box {
+  position: absolute;
+  box-sizing: content-box;
+  margin: -6px;
+  padding: 4px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  pointer-events: none;
+  animation: flash 2.4s var(--ease) forwards;
+}
+
 @keyframes flash {
   0%,
   40% {

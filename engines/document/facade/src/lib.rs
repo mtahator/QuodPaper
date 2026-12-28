@@ -29,6 +29,7 @@ use serde_json::json;
 mod annotations;
 mod corrections;
 mod drawing;
+mod edits;
 mod equations;
 mod intel;
 mod kept;
@@ -575,6 +576,12 @@ impl Document {
             commands::PICK_EQUATION,
             "Use the first reading of an equation, or the one a model corrected, when neither is proven",
             pick_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::EDIT_EQUATION,
+            "Keep the LaTeX a person wrote for an equation, or go back to the app's own reading",
+            edit_equation,
             Permission::create()
         );
         reg!(

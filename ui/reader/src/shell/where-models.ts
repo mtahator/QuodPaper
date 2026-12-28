@@ -137,15 +137,20 @@ export function modeOf(all: LlmModels | null): Mode {
 /** One model does every kind of work. */
 export const everything = (to: string): Choice => ({ runs: "api", routes: Object.fromEntries(ROUTED.map((k) => [k, to])) });
 
-/** Each kind by itself: `changed` as given, the others where they go now. */
+/**
+ * Each kind by itself: `changed` as given, the others where they go now. Equations stay without a
+ * word when nothing was ever chosen for them: *local* there means that the person said no.
+ */
 export function custom(all: LlmModels | null, changed: Routes = {}): Choice {
   const now = (k: string): string => routeOf(k, all?.runs ?? "local", (all?.routes ?? {}) as Routes, all?.servers ?? []);
-  return { runs: "hybrid", routes: { ...Object.fromEntries(ROUTED.map((k) => [k, now(k)])), ...changed } };
+  const said = ROUTED.filter((k) => k !== EQUATIONS || (all?.routes as Routes | undefined)?.[k]);
+  return { runs: "hybrid", routes: { ...Object.fromEntries(said.map((k) => [k, now(k)])), ...changed } };
 }
 
 /** What a newly connected model is chosen for: every kind (null), or these and the rest as it was. */
 export const connectedFor = (all: LlmModels | null, to: string, kinds: readonly string[] | null): Choice =>
-  kinds === null ? everything(to) : custom(all, Object.fromEntries(kinds.map((k) => [k, to])));
+  // The list the kinds were ticked in has equations too: left out, they are not wanted.
+  kinds === null ? everything(to) : custom(all, { [EQUATIONS]: (all?.routes as Routes | undefined)?.[EQUATIONS] ?? "local", ...Object.fromEntries(kinds.map((k) => [k, to])) });
 
 /** The model that does most of the work now, or the first that may be used: where a kind goes when it is switched on. */
 export function mainModel(all: LlmModels | null): string {
@@ -163,17 +168,33 @@ export function mainModel(all: LlmModels | null): string {
 export const doneHere = (kind: string, all: LlmModels | null): boolean =>
   kind !== EQUATIONS && !!all && all.runtime.backend !== "none" && all.models.some((m) => m.kind === "chat");
 
-/** What is known about the model chosen for equations. */
+/**
+ * The model equations go to, or would go to: `offered` when a service is connected and nothing was
+ * ever chosen for them (it was connected with an older version). Nothing is sent to that one
+ * before the person says yes.
+ */
+export function equationModel(all: LlmModels | null): { server: LlmServer; model: string; offered: boolean } | null {
+  const by = servedNow(EQUATIONS, all);
+  if (by) return { ...by, offered: false };
+  if ((all?.runs ?? "local") === "local" || (all?.routes as Routes | undefined)?.[EQUATIONS]) return null;
+  const to = mainModel(all);
+  const server = all?.servers?.find((s) => to.startsWith(`${s.id}/`));
+  return server ? { server, model: to.slice(server.id.length + 1), offered: true } : null;
+}
+
+/** What is known about the model for equations. `off`: there is a service, and the person keeps equations from it. */
 export type EquationState =
-  | { is: "none" }
+  | { is: "none" | "off" }
+  | { is: "offered"; model: string }
   | { is: "trying" | "unknown"; model: string }
   | { is: "fault"; model: string; why: string }
   | { is: "suitable" | "mistakes" | "slow"; model: string; check: LlmEquationsCheck };
 
 /** `trying` and `fault` are of the model they name (`<server id>/<model>`); an old one says nothing about a new choice. */
 export function equationState(all: LlmModels | null, trying: string | null, fault: { at: string; why: string } | null): EquationState {
-  const by = servedNow(EQUATIONS, all);
-  if (!by) return { is: "none" };
+  const by = equationModel(all);
+  if (!by) return { is: serverModels(all?.servers ?? []).length > 0 ? "off" : "none" };
+  if (by.offered) return { is: "offered", model: by.model };
   const { model, server } = by;
   const at = `${server.id}/${model}`;
   if (trying === at) return { is: "trying", model };

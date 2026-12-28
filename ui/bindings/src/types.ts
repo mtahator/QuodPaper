@@ -1182,6 +1182,16 @@ export interface EdgeQuery {
   id: string;
 }
 
+/** Input of `document.edit_equation`. */
+export type EditEquation = {
+  /** The file. */
+  file: BlobRef;
+  /** What the person wrote; none: back to the app's own reading. */
+  latex?: string | null;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+};
+
 /** Input of `workspace.edit_provenance`. */
 export interface EditProvenance {
   /** The entry. */
@@ -1285,6 +1295,8 @@ export type Equation = {
   check?: EquationCheck;
   /** A picture model changed the first reading. */
   corrected?: boolean;
+  /** The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is. */
+  edited?: boolean;
   /** The equation as a PNG. */
   image: BlobRef;
   /** LaTeX from the formula model, when it is available and the conversion succeeded. */
@@ -1961,6 +1973,8 @@ export type KnownEquation = {
   check?: EquationCheck;
   /** Its box may not hold one whole equation (`DocObject::doubtful`). */
   doubtful?: boolean;
+  /** The person wrote its LaTeX: no model is asked about it. */
+  edited?: boolean;
   /** Its LaTeX, if the reading came to its end. */
   latex?: string | null;
   /** The picture model that looked at it: it is not asked again. */

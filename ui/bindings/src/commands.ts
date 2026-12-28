@@ -73,6 +73,8 @@ export interface Commands {
   "document.contents": { input: T.FileOnly; output: T.Contents };
   /** Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent */
   "document.correct_equation": { input: T.CorrectEquation; output: T.Equation };
+  /** Keep the LaTeX a person wrote for an equation, or go back to the app's own reading */
+  "document.edit_equation": { input: T.EditEquation; output: T.Equation };
   /** An equation as an image, with LaTeX when the formula model is installed */
   "document.equation": { input: T.EquationRequest; output: T.Equation };
   /** The window's drawing of a formula that is being checked against the page */

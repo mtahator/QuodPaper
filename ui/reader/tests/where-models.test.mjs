@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { canAnswer, canSee, connectedFor, custom, doneHere, EQUATIONS, equationState, everything, KINDS, kindWith, lightOf, limitOf, mainModel, modeOf, ROUTED, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, tokens, USES, withRoute } from "../src/shell/where-models.ts";
+import { canAnswer, canSee, connectedFor, custom, doneHere, EQUATIONS, equationModel, equationState, everything, KINDS, kindWith, lightOf, limitOf, mainModel, modeOf, ROUTED, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, tokens, USES, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
   { id: "s1", kind: "openai", name: "University", address: "https://api.example.com", models: ["big", "small"], has_key: true },
@@ -223,6 +223,32 @@ test("what is known of the model for equations", () => {
   assert.equal(equationState(all({}), "s1/small", null).is, "unknown", "another model is tried");
   assert.equal(equationState(all({}), null, { at: "s1/big", why: "HTTP 401" }).is, "fault");
   assert.equal(equationState(all({ big: check("suitable") }), null, { at: "s1/small", why: "x" }).is, "suitable");
+});
+
+test("a service of an older version is offered for equations, and nothing is sent to it", () => {
+  // The settings as 0.3.0 leaves them: every kind of work it knew, and no word of equations.
+  const old = { ...nothing, servers, runs: "api", routes: Object.fromEntries(KINDS.map((k) => [k, "s1/big"])) };
+  const by = equationModel(old);
+  assert.deepEqual([by.server.id, by.model, by.offered], ["s1", "big", true]);
+  assert.deepEqual(equationState(old, null, null), { is: "offered", model: "big" });
+  assert.equal(servedNow(EQUATIONS, old), null, "not before the person says yes");
+  const yes = { ...old, routes: { ...old.routes, equations: "s1/big" } };
+  assert.equal(equationModel(yes).offered, false);
+  assert.equal(equationState(yes, null, null).is, "unknown", "tried first");
+});
+
+test("equations that the person switched off stay off", () => {
+  const old = { ...nothing, servers, runs: "api", routes: Object.fromEntries(KINDS.map((k) => [k, "s1/big"])) };
+  const off = { ...old, ...custom(old, { equations: "local" }) };
+  assert.equal(equationState(off, null, null).is, "off");
+  // Another change afterwards does not bring the offer back, and one before does not end it.
+  assert.equal(equationState({ ...off, ...custom(off, { notes: "local" }) }, null, null).is, "off");
+  assert.equal(equationState({ ...old, ...custom(old, { notes: "local" }) }, null, null).is, "offered");
+  // Not ticked when the service was connected.
+  assert.equal(equationState({ ...here, servers, ...connectedFor({ ...here, servers }, "s1/big", ["chat"]) }, null, null).is, "off");
+  // All work on this computer.
+  assert.equal(equationState({ ...old, runs: "local" }, null, null).is, "off");
+  assert.equal(equationState({ ...old, servers: [] }, null, null).is, "none");
 });
 
 test("limits and tokens are short", () => {

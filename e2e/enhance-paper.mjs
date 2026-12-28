@@ -53,7 +53,7 @@ await suite("enhance-paper", async (t) => {
     await s.js(`document.querySelector(".jump-equations .jump-head").getAttribute("aria-expanded") === "true" || document.querySelector(".jump-equations .jump-head").click()`);
     const alone = await bar("Connect", 15000);
     await s.shot("enhance-paper-1-no-model.png");
-    check("without_a_model_it_says_why_and_offers_to_connect", !!head && /Connect a model/.test(alone ?? "") && !(await s.js(`!!document.querySelector('.equation-side [aria-label^="Enhance"]')`)), { alone });
+    check("without_a_model_it_says_why_and_offers_to_connect", !!head && /A language model can read difficult equations more accurately/.test(alone ?? "") && /Connect AI/.test(alone ?? "") && !(await s.js(`!!document.querySelector('.equation-side [aria-label^="Enhance"]')`)), { alone });
 
     // The equations of the paper, read by the app itself.
     const all = await known();
@@ -63,6 +63,164 @@ await suite("enhance-paper", async (t) => {
     const open = (await known()).filter((k) => k.check !== "sure").sort((a, b) => (plain(a) < plain(b) ? -1 : plain(a) > plain(b) ? 1 : 0));
     report.equations = { all: all.length, open: open.length, first: open[0]?.latex };
     if (open.length < 5) throw new Error("this paper has too few equations that are not proven");
+
+    // The list is drawn anew once, when the paper is prepared.
+    await when(`document.querySelectorAll('.equation-item[data-mark="compare"]').length === ${open.length} ? true : null`, 60000);
+    for (let was = null, same = 0; same < 6; await sleep(500)) {
+      const first = await s.js(`(() => { const e = document.querySelector(".equation-item"); const old = !!e?.dataset.seen; if (e) e.dataset.seen = "1"; return old; })()`);
+      same = first && was !== null ? same + 1 : 0;
+      was = first;
+    }
+
+    // ---- Compare: the page and the reading together ---------------------------------------------------
+    const item = (id) => `document.querySelectorAll(".equation-item")[${all.findIndex((k) => k.object === id)}]`;
+    /** Press Compare in the list; what is on screen once the card is there. */
+    const compare = async (id, how = "click") => {
+      const button = `${item(id)}.querySelector(".equation-open")`;
+      await s.js(`${button}.scrollIntoView({ block: "center" })`);
+      await sleep(200);
+      if (how === "click") await s.click(button);
+      else {
+        await s.js(`${button}.focus()`);
+        await s.press("Enter", "Enter", 13, 0, "\r");
+      }
+      const marked = await when(`document.querySelector(".pane.focused .flash-box") ? true : null`, 8000);
+      const o = await object(id);
+      const w = (await s.call("document.info", { file })).sizes[o.rect.page - 1].width;
+      await when(`(() => { const c = document.querySelector(".peek .ep-card"); const i = c?.querySelector('.compared img'); return i?.naturalWidth && c.querySelector('[data-side="read"] :is(math, pre.latex)') ? true : null; })()`, 20000);
+      await sleep(400);
+      return s.js(`(() => {
+        const page = document.querySelector(".pane.focused .page[data-page='${o.rect.page}']")?.getBoundingClientRect();
+        const view = document.querySelector(".pane.focused .scroller").getBoundingClientRect();
+        const card = document.querySelector(".peek")?.getBoundingClientRect();
+        if (!page || !card) return null;
+        const k = page.width / ${w};
+        const e = { left: page.left + ${o.rect.x0} * k, right: page.left + ${o.rect.x1} * k, top: page.top + ${o.rect.y0} * k, bottom: page.top + ${o.rect.y1} * k };
+        const read = document.querySelector('.peek [data-side="read"]');
+        return {
+          marked: ${marked === true},
+          seen: e.top >= view.top && e.bottom <= view.bottom,
+          free: card.bottom <= e.top || card.top >= e.bottom || card.right <= e.left || card.left >= e.right,
+          inside: card.top >= 0 && card.bottom <= innerHeight && card.left >= 0 && card.right <= innerWidth,
+          both: [...document.querySelectorAll(".peek .compared figcaption")].map((x) => x.textContent),
+          drawn: !!read?.querySelector("math"),
+          katex: !!document.querySelector(".peek .katex"),
+          line: document.querySelector(".peek .compare-line")?.textContent.trim() ?? null,
+          latex: document.querySelector(".peek pre.latex")?.textContent.trim() ?? null,
+          copy: !!document.querySelector('.peek [aria-label="Copy LaTeX"]'),
+          focus: !!document.activeElement?.closest(".peek"),
+          state: document.querySelector(".peek .equation-mark")?.textContent.trim() ?? null,
+        };
+      })()`);
+    };
+    const good = (c) => !!c && c.marked && c.seen && c.free && c.inside && c.both.join("|") === "On the page|As read" && !!c.latex && c.copy && !c.katex;
+    const named = await s.js(`${item(open[0].object)}.querySelector(".equation-open").getAttribute("aria-label")`);
+    const clicked = await compare(open[0].object);
+    await s.shot("enhance-paper-compare-light.png");
+    check("compare_goes_to_the_equation_and_shows_both", good(clicked) && clicked.drawn && /^Compare equation .*with the page$/.test(named ?? "") && /Are both the same/.test(clicked.line ?? ""), { named, clicked });
+    await s.press("Escape", "Escape", 27);
+    await sleep(300);
+    const keys = await compare(open.at(-1).object, "keys");
+    await s.shot("enhance-paper-compare-keys.png");
+    await s.press("Escape", "Escape", 27);
+    await sleep(300);
+    const back = await s.js(`document.activeElement?.classList.contains("equation-open") ?? false`);
+    check("compare_works_with_the_keyboard_and_gives_the_focus_back", good(keys) && keys.focus && back, { keys, back });
+    const plainMarks = await s.js(`[...document.querySelectorAll(".equation-item")].filter((e) => (e.dataset.mark === "sure") === !!e.querySelector(".equation-open")).length`);
+    check("only_what_can_be_pressed_is_a_button", plainMarks === 0, { plainMarks });
+    const signs = await s.js(`[...document.querySelectorAll(".equation-item")].map((e) => { const m = e.querySelector("[data-mark]"); const n = e.querySelector(".equation-number").getBoundingClientRect(); const b = m.getBoundingClientRect(); return { mark: e.dataset.mark, name: m.getAttribute("aria-label"), tip: !!m.dataset.tip, words: m.textContent.trim(), beside: b.left >= n.right - 1 && b.top < n.bottom && b.bottom > n.top }; })`);
+    check("each_number_has_a_small_mark_beside_it_and_no_words", signs.length === all.length && signs.every((m) => m.name && m.tip && !m.words && m.beside), { signs: signs.filter((m) => !(m.name && m.tip && !m.words && m.beside)).slice(0, 3) });
+
+    // ---- the menu, in the list and on the page ------------------------------------------------------
+    const entries = () => when(`(() => { const e = [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent.trim()); return e.length ? e : null; })()`, 5000);
+    const right = async (at) => {
+      for (const type of ["mousePressed", "mouseReleased"]) await s.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", clickCount: 1 });
+      return entries();
+    };
+    const middle = (js) => s.js(`(() => { const r = ${js}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await s.js(`${item(open[0].object)}.scrollIntoView({ block: "center" })`);
+    await sleep(300);
+    const inList = await right(await middle(`${item(open[0].object)}.querySelector(".outline-title")`));
+    await s.shot("enhance-paper-menu-list.png");
+    await s.press("Escape", "Escape", 27);
+    await sleep(200);
+    // The menu key: the same menu, with no place of the mouse.
+    await s.js(`(() => { const e = ${item(open[0].object)}.querySelector(".outline-title"); e.focus(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 0, clientY: 0 })); })()`);
+    const byKey = await entries();
+    await s.press("Escape", "Escape", 27);
+    await sleep(200);
+    await compare(open[0].object);
+    await s.press("Escape", "Escape", 27);
+    await sleep(300);
+    const o0 = await object(open[0].object);
+    const w0 = (await s.call("document.info", { file })).sizes[o0.rect.page - 1].width;
+    const onPage = await right(await s.js(`(() => { const r = document.querySelector(".pane.focused .page[data-page='${o0.rect.page}']").getBoundingClientRect(); const k = r.width / ${w0}; return { x: r.left + ${(o0.rect.x0 + o0.rect.x1) / 2} * k, y: r.top + ${(o0.rect.y0 + o0.rect.y1) / 2} * k }; })()`));
+    await s.shot("enhance-paper-menu-page.png");
+    const three = ["Compare with the page", "Edit LaTeX", "Copy LaTeX"];
+    check("the_menu_is_the_same_in_the_list_and_on_the_page", [inList, byKey, onPage].every((m) => m && three.every((x) => m.includes(x)) && !m.includes("Enhance")), { inList, byKey, onPage });
+
+    // ---- LaTeX by hand --------------------------------------------------------------------------------
+    await s.js(`[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes("Edit LaTeX")).click()`);
+    const typed = async (text) => {
+      await when(`document.querySelector(".edit-latex textarea") ? true : null`, 20000);
+      await s.js(`(() => { const e = document.querySelector(".edit-latex textarea"); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await sleep(900);
+    };
+    const button = (name) => s.js(`(() => { const e = [...document.querySelectorAll(".peek .ep-card button")].find((x) => x.textContent.trim() === ${JSON.stringify(name)} && !x.disabled); e?.click(); return !!e; })()`);
+    const saved = () => when(`!document.querySelector(".edit-latex") && document.querySelector(".peek .equation-mark") ? document.querySelector(".peek .equation-mark").textContent.trim() : null`, 60000);
+    const now = () => s.call("document.equation", { file, object: { page: open[0].page, id: open[0].object } });
+    const app = (await now()).latex;
+    const mine = "a_{n}+\\frac{b}{c}=0";
+    await typed(mine);
+    const typing = await s.js(`({ drawn: !!document.querySelector(".edit-latex math mfrac"), picture: !!document.querySelector(".peek .compared img")?.naturalWidth, buttons: [...document.querySelectorAll(".edit-latex button")].map((e) => e.textContent.trim()) })`);
+    await s.shot("enhance-paper-edit-typing.png");
+    // A press beside the card does not lose what was typed.
+    await s.js(`document.querySelector(".topbar").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+    const stays = await s.js(`!!document.querySelector(".edit-latex textarea")`);
+    await button("Save");
+    const keptMark = await saved();
+    await s.shot("enhance-paper-edit-saved.png");
+    const byHand = await now();
+    const penned = await when(`${item(open[0].object)}.dataset.mark === "edited" ? true : null`, 10000);
+    check("latex_is_corrected_by_hand_and_drawn_while_typing", typing.drawn && typing.picture && typing.buttons.join("|") === "Save|Cancel" && stays && /Edited by you/.test(keptMark ?? "") && byHand.edited === true && byHand.latex === mine && byHand.check !== "sure" && penned === true, { typing, stays, keptMark, byHand, penned });
+    await button("Edit LaTeX");
+    await typed("\\nothing{");
+    const undrawn = await s.js(`document.querySelector(".edit-latex .not-drawn")?.textContent ?? null`);
+    await button("Save");
+    await saved();
+    const odd = await now();
+    check("latex_that_cannot_be_drawn_is_said_and_kept", /cannot be drawn here/.test(undrawn ?? "") && odd.latex === "\\nothing{" && odd.check !== "sure", { undrawn, odd });
+    await button("Edit LaTeX");
+    await when(`document.querySelector(".edit-latex textarea") ? true : null`, 10000);
+    await button("Back to the app's reading");
+    await saved();
+    const again = await now();
+    check("the_reading_of_the_app_comes_back", again.latex === app && !again.edited, { app, again });
+    await s.press("Escape", "Escape", 27);
+    await sleep(300);
+
+    const looks = {};
+    for (const theme of ["Dark", "Light"]) {
+      // The button of the themes is folded away in a narrow window.
+      await s.send("Emulation.clearDeviceMetricsOverride", {});
+      await sleep(400);
+      if (!(await s.theme(theme))) throw new Error(`no theme ${theme}`);
+      for (const w of [1400, 760]) {
+        await s.send("Emulation.setDeviceMetricsOverride", { width: w, height: 700, deviceScaleFactor: 1, mobile: false });
+        await sleep(600);
+        looks[`${theme}-${w}`] = await compare(open[1].object);
+        await s.shot(`enhance-paper-compare-${theme.toLowerCase()}-${w}.png`);
+        await button("Edit LaTeX");
+        await typed(mine);
+        await s.shot(`enhance-paper-edit-${theme.toLowerCase()}-${w}.png`);
+        await button("Cancel");
+        await s.press("Escape", "Escape", 27);
+        await sleep(300);
+      }
+    }
+    await s.send("Emulation.clearDeviceMetricsOverride", {});
+    await sleep(500);
+    check("compare_fits_a_narrow_window_and_both_themes", Object.values(looks).every(good), { looks });
 
     // ---- copying, without a model ------------------------------------------------------------------
     /** Copy the LaTeX from the card of an equation. */
@@ -97,13 +255,45 @@ await suite("enhance-paper", async (t) => {
     const server = await s.call("inference.add_server", { kind: "openai", name: "Stand-in", address: model.address });
     await s.call("inference.set_server_models", { id: server.id, models: ["stand-in"] });
     await s.call("inference.check_server_model", { id: server.id, model: "stand-in" });
-    await s.call("inference.choose", { runs: "hybrid", enhance: false, routes: { equations: `${server.id}/stand-in` } });
+    // It was set up behind the window's back; Settings reads it again.
+    const readAgain = async () => {
+      await s.key(",", { ctrl: true });
+      await when(`document.querySelector('.settings-tab[data-page="llm"]') ? true : null`, 10000);
+      await click('.settings-tab[data-page="llm"]');
+      await sleep(2000);
+      await s.press("Escape", "Escape", 27);
+      const gone = await when(`document.querySelector(".settings-tab") ? null : true`, 3000);
+      // Then the card that was under them.
+      await s.press("Escape", "Escape", 27);
+      await sleep(300);
+      if (!gone) throw new Error(`Settings stayed open: ${await s.js(`document.activeElement?.outerHTML.slice(0, 200)`)}`);
+    };
+    const to = `${server.id}/stand-in`;
+    // As 0.3.0 leaves it: every kind of work it knew goes to the service, and no word of equations.
+    const older = Object.fromEntries(["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"].map((k) => [k, to]));
+    model.asked.length = 0;
+    await s.call("inference.choose", { runs: "api", enhance: false, routes: { ...older, equations: "local" } });
+    await readAgain();
+    const off = await bar("not sent to a model", 20000);
+    const offButton = await s.js(`!!document.querySelector(".enhance-bar .ep-button") || !!document.querySelector(".equation-enhance")`);
+    check("switched_off_stays_off_with_one_quiet_line", !!off && !offButton && !/Connect AI/.test(off), { off, offButton });
+    await s.call("inference.choose", { routes: older });
+    await readAgain();
+    const older1 = await bar(`Enhance ${open.length}`, 20000);
+    await s.shot("enhance-paper-offered.png");
+    await click(".enhance-bar button", "Enhance");
+    const asks = await when(`document.querySelector(".enhance-ask")?.textContent.trim() ?? null`, 20000);
+    await sleep(1000);
+    const before0 = shown().length;
+    await s.shot("enhance-paper-offered-asks.png");
+    await click(".enhance-ask button", "Not now");
+    await sleep(500);
+    const kept0 = (await s.call("inference.models", null)).routes?.equations ?? null;
+    check("a_service_of_an_older_version_is_offered_and_nothing_is_sent_before_the_yes", !!older1 && !/Connect AI/.test(older1) && /stand-in is then kept for equations/.test(asks ?? "") && before0 === 0 && kept0 === null, { older1, asks, before0, kept0 });
+    await s.call("inference.choose", { runs: "hybrid", routes: { equations: to } });
     await s.call("document.try_equation_model", null);
     model.asked.length = 0;
-    // It was set up behind the window's back; Settings reads it again.
-    await s.key(",", { ctrl: true });
-    await when(`document.querySelector(".settings-tab") ? true : null`, 10000);
-    await s.press("Escape", "Escape", 27);
+    await readAgain();
     const offered = await bar(`Enhance ${open.length}`, 20000);
     const marks = await s.js(`[...document.querySelectorAll(".equation-item")].map((e) => e.dataset.mark)`);
     check("the_button_names_the_number_and_every_picture_has_a_mark", !!offered && offered.includes(`${all.length - open.length} of ${all.length} proven`) && marks.length === all.length && marks.filter((m) => m === "compare").length === open.length, { offered, marks });
@@ -132,7 +322,7 @@ await suite("enhance-paper", async (t) => {
     check("the_clipboard_stays_as_it_was", writes === 0, { writes });
     check("nothing_unproven_is_called_better", !!ended && after.check !== "sure" && !/better/.test(ended.text), { ended });
     check("a_changed_reading_keeps_the_first_one", after.corrected === true && after.other === before, { other: after.other });
-    const two = await when(`(() => { const e = [...document.querySelectorAll(".pick-reading .reading")]; return e.length === 2 && e.every((x) => x.querySelector(".katex, pre.latex")) ? e.map((x) => x.textContent) : null; })()`, 10000);
+    const two = await when(`(() => { const e = [...document.querySelectorAll(".pick-reading .reading")]; return e.length === 2 && e.every((x) => x.querySelector("math, pre.latex")) ? e.map((x) => x.textContent) : null; })()`, 10000);
     await s.shot("enhance-paper-4-before-after.png");
     await click(".pick-reading .reading button", "Use this");
     const picked = await when(`document.querySelector('.reading[data-used="true"]')?.textContent ?? null`, 10000);

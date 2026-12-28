@@ -7,17 +7,17 @@ import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 
-import { equationsNow, languageModels } from "../assistant/explain";
+import { equationsNow, languageModels, takeOffered } from "../assistant/explain";
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
-import { EQUATIONS, servedNow } from "../shell/where-models";
+import { equationModel } from "../shell/where-models";
 import { enhanceAll } from "./enhance-plan";
 import { peek } from "./state";
 
-/** The model that would look, or null when none was chosen. */
-export const looker = (): ReturnType<typeof servedNow> => servedNow(EQUATIONS, languageModels() ?? null);
-/** It passed the check: only then is it offered for many at once. */
-export const looksWell = (): boolean => looker() !== null && equationsNow().is === "suitable";
+/** The model that would look: the chosen one, or the one that is offered. Null when there is none. */
+export const looker = (): ReturnType<typeof equationModel> => equationModel(languageModels() ?? null);
+/** It passed the check, or is tried first once the person says yes: only then may it do many at once. */
+export const looksWell = (): boolean => equationsNow().is === "suitable" || equationsNow().is === "offered";
 
 // ---- consent, once for a paper and a service ------------------------------------------------------
 
@@ -88,7 +88,7 @@ export interface Run {
   from: "list" | "card";
   /** The one equation of a card. */
   only: string | null;
-  step: "reading" | "asking" | "looking";
+  step: "reading" | "asking" | "trying" | "looking";
   done: number;
   of: number;
 }
@@ -119,7 +119,7 @@ async function knownNow(file: BlobRef, which: readonly Which[]): Promise<KnownEq
       const k = listed.get(object);
       if (k) return k;
       const e = await bus("document.equation", { file, object: { page, id: object } });
-      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, mentions: 0 };
+      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, edited: e.edited ?? false, mentions: 0 };
     }),
   );
 }
@@ -150,14 +150,18 @@ export async function enhance(paper: string, file: BlobRef, which: readonly Whic
       ask: async (n) => {
         if (!looker()) return false;
         if (await keptHere(paper)) throw new Error(KEPT);
-        if (hasAgreed(paper)) return true;
+        const first = !!looker()?.offered;
+        if (hasAgreed(paper) && !first) return true;
         // A question nobody sees would hold up the paper.
         if (from === "card" && !peek()) return false;
         say({ step: "asking", done: 0, of: n });
         const yes = await new Promise<boolean>((ok) => (w.answer = ok));
         w.answer = null;
-        if (yes) agree(paper);
-        return yes;
+        if (!yes) return false;
+        agree(paper);
+        if (first) say({ step: "trying", done: 0, of: n });
+        // Not good enough: the list and the card say so, and nothing more is sent.
+        return takeOffered();
       },
       look: (k) => calling((id) => lookAt(file, k.page, k.object, id)).then(() => undefined),
       stopped: () => w.stopped,
@@ -165,7 +169,7 @@ export async function enhance(paper: string, file: BlobRef, which: readonly Whic
       ends: (e) => ["remote_not_allowed", "paper_limit", "not_drawn"].includes(failureOf(e).kind),
     });
   } catch (e) {
-    setEnds(file.hash, e instanceof Error && e.message === KEPT ? t("intel.latex_offline") : saidOf(e));
+    setEnds(file.hash, e instanceof Error && e.message === KEPT ? t("intel.latex_offline") : equationsNow().is === "fault" ? failureOf(e).message : saidOf(e));
     return "failed";
   } finally {
     working.delete(file.hash);

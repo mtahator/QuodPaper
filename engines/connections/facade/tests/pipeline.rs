@@ -1264,6 +1264,25 @@ async fn only_proven_equations_are_used_and_a_later_proof_is_taken_over() {
     }
     assert_eq!(now, (2, 0));
     assert_eq!(world.lock().read.len(), 2, "nothing was read again");
+
+    // The person wrote something else for it, and that is not proven: it is used no longer.
+    world.lock().mended = false;
+    bus.events().publish(
+        "document.equation_checked",
+        json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "compare", "by_hand": true }),
+        0,
+    );
+    for _ in 0..150 {
+        let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
+            .await
+            .unwrap();
+        now = (map.proven, map.left_out);
+        if now == (1, 1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(now, (1, 1));
 }
 
 /// What was called on the bus while this long passed.

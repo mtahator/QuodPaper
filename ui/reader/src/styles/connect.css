@@ -462,14 +462,10 @@
 }
 .task-uses {
   flex: none;
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--bg-hover);
   color: var(--fg-muted);
   font-size: var(--text-xs);
 }
 .task-uses[data-uses="much"] {
-  background: var(--accent-soft);
   color: var(--fg);
 }
 :is(.task-what, .enhance-switch) > input[role="switch"] {

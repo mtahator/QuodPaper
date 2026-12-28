@@ -933,6 +933,7 @@ export function App(): JSX.Element {
                       current={st()?.page ?? 1}
                       openPapers={openPapers()}
                       onGoTo={(page, y) => current().api?.goTo(page, y)}
+                      onShow={(o, edit) => current().api?.show(o, edit)}
                       onHits={showHits}
                       findFocus={findFocus()}
                       confirm={ask}

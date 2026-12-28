@@ -39,6 +39,17 @@ test("equations are counted by what is known of them", () => {
   assert.deepEqual([canEnhance(eq("b")), canEnhance(eq("b", { looked_by: "m" })), canEnhance(eq("b", { check: "sure" }))], [true, false, false]);
 });
 
+test("what a person wrote is never sent", async () => {
+  const mine = eq("mine", { edited: true });
+  assert.equal(markOf(mine), "edited");
+  assert.equal(markOf({ ...mine, check: "sure" }), "sure");
+  assert.equal(canEnhance(mine), false);
+  assert.equal(tally([mine]).open.length, 0);
+  const p = paper([mine, eq("b")]);
+  await enhanceAll(p.steps);
+  assert.deepEqual([p.did.asked, p.did.looked], [[1], ["b"]]);
+});
+
 test("what was never read is read first, and only the rest is asked about", async () => {
   const p = paper([eq("easy1", { read: false }), eq("hard1", { read: false }), eq("hard2"), eq("done", { check: "sure" })]);
   assert.equal(await enhanceAll(p.steps), "done");

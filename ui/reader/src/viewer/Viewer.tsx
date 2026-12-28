@@ -36,7 +36,9 @@ import { type PDFDocumentProxy, acquire, release } from "./pdf";
 import { loadPreviews, previewKey, previewsDone, previewsNear } from "./previews";
 import { afterDrawing } from "./queue";
 import { paperMoves } from "./rest";
-import { copyLatex } from "../intel/copy-latex";
+import { copyLatex, enhanceInCard } from "../intel/copy-latex";
+import { equationMenu } from "../intel/equation-menu";
+import { knownOf, learnEquations } from "../intel/enhance";
 import { copyText, copying } from "../text/copy";
 
 /** What the shell can do with a viewer. */
@@ -56,6 +58,8 @@ export interface ViewerApi {
   flash: (page: number, y: number) => void;
   /** Show a place and flash it, as soon as the pages are there (after the saved place). */
   openAt: (page: number, y: number) => void;
+  /** Go to a thing of the page, mark it for a moment, and open its card beside it. */
+  show: (o: DocObject, edit?: boolean) => void;
 }
 
 /** What the viewer tells the shell. */
@@ -139,7 +143,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const top = (scroller.scrollTop / range) * (h - thumbH);
     setThumb({ y: top + thumbH / 2, right: Math.max(8, scroller.offsetWidth - scroller.clientWidth) + 6 });
   };
-  const [flashAt, setFlashAt] = createSignal<{ page: number; y: number; n: number } | null>(null);
+  const [flashAt, setFlashAt] = createSignal<{ page: number; y: number; n: number; rect?: PageRect } | null>(null);
   const margin = (): number => (marginView(props.paper.id) ? MARGIN_W : 0);
   const history = new History();
   const [histTick, setHistTick] = createSignal(0);
@@ -350,12 +354,40 @@ export function Viewer(props: ViewerProps): JSX.Element {
       return true;
     },
     explainSelection: () => explainSelection(),
-    flash: (page, y) => {
-      const n = (flashAt()?.n ?? 0) + 1;
-      setFlashAt({ page, y, n });
-      window.setTimeout(() => setFlashAt((f) => (f?.n === n ? null : f)), 1400);
-    },
+    flash: (page, y) => mark({ page, y }, 1400),
+    show: (o, edit) => void showThing(o, edit),
   };
+
+  function mark(place: { page: number; y: number; rect?: PageRect }, ms: number): void {
+    const n = (flashAt()?.n ?? 0) + 1;
+    setFlashAt({ ...place, n });
+    window.setTimeout(() => setFlashAt((f) => (f?.n === n ? null : f)), ms);
+  }
+
+  let showing = 0;
+  async function showThing(o: DocObject, edit = false): Promise<void> {
+    const mine = ++showing;
+    const r = o.rect;
+    setPeek(null);
+    // Near the top of the view: the room for the card is under it.
+    goTo(r.page, Math.max(0, r.y0 - 8));
+    const wait = (ms: number): Promise<void> => new Promise((ok) => window.setTimeout(ok, ms));
+    // The view may glide there: the card opens where the thing comes to rest.
+    let [was, still] = [Number.NaN, 0];
+    for (const end = Date.now() + 2000; still < 3 && Date.now() < end; ) {
+      await wait(40);
+      still = scroller.scrollTop === was ? still + 1 : 0;
+      was = scroller.scrollTop;
+    }
+    const from = toScreen(lay(), r.page, r.x0, r.y0);
+    const to = toScreen(lay(), r.page, r.x1, r.y1);
+    if (mine !== showing || !props.active || !from || !to) return;
+    if (from.x < scroller.scrollLeft || to.x > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = Math.max(0, from.x - 16);
+    const box = scroller.getBoundingClientRect();
+    const at = new DOMRect(box.left + from.x - scroller.scrollLeft, box.top + from.y - scroller.scrollTop, to.x - from.x, to.y - from.y);
+    mark({ page: r.page, y: r.y0, rect: r }, 2400);
+    setPeek({ kind: "object", at, file: props.paper.file, object: o, beside: true, edit });
+  }
 
   // ---- annotations: the selection bar and the text-mark tools (P1.M3.UI.2, UI.9) -------------
   const markSelection = (kind: "highlight" | "underline" | "strike_out" | "squiggly", color?: string): void => {
@@ -479,7 +511,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       copy.push({ label: t("intel.copy_csv"), icon: "copy", run: () => copying(() => copyTextLater(bus("document.table", { file, object: ref }).then((tb) => tb.csv)), t("intel.copied_csv")) });
       copy.push(picture);
     } else if (kind === "equation") {
-      if (modelReady("latex-ocr")) copy.push({ label: t("intel.copy_latex"), icon: "sigma", run: () => copyLatex({ paper: props.paper.id, file, object: o, at: thing.at }) });
+      const place = { paper: props.paper.id, file, object: o, at: thing.at };
+      copy.push(...equationMenu(knownOf(file)?.find((k) => k.object === o.id), { show: (edit) => void showThing(o, edit), copy: () => copyLatex(place), enhance: () => enhanceInCard(place) }));
       copy.push(text, picture);
     } else {
       copy.push(text);
@@ -526,6 +559,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const objects = await Promise.race([objectsOf(props.paper.file, n).catch(() => []), late]);
     const o = objectAt(objects, x, y);
     const base = { paper: props.paper.id, file: props.paper.file, page: n };
+    // Its menu depends on what is known of it.
+    if (o?.kind === "equation" && !knownOf(props.paper.file)) await Promise.race([learnEquations(props.paper.file).catch(() => undefined), late]);
     if (o) {
       const name = kindOf(o) === "paragraph" ? t("explain.this_paragraph") : nameOf(o);
       return openMenu(name, objectMenu(o, { ...base, y: o.rect.y0, at: onScreen(page, o.rect), title: name, kind: kindOf(o), object: o.id }), at);
@@ -982,6 +1017,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     onExternalLink={(url) => void openExternal(url).catch((e: unknown) => setError(String(e)))}
                     selection={selected().find((r) => r.page === p) ?? null}
                     flash={flashAt()?.page === p ? (flashAt()?.y ?? null) : null}
+                    marked={flashAt()?.page === p ? flashAt()?.rect : undefined}
                   />
                   <Show when={margin() > 0}>
                     <MarginNotes paper={props.paper.id} page={p} scale={lay().scale} pageWidth={s().width} />

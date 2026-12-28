@@ -173,9 +173,10 @@ impl Document {
         blocking(move || {
             let o = me.find_object(&i.file, &path, &i.object)?;
             let known = me.read_equation(&i.file, &path, &o)?;
-            let open = known
-                .as_ref()
-                .is_none_or(|k| k.check != EquationCheck::Sure && k.looked_by.is_none());
+            let open = known.as_ref().is_none_or(|k| {
+                // What the person wrote is theirs: it is neither sent nor changed.
+                !k.edited && k.check != EquationCheck::Sure && k.looked_by.is_none()
+            });
             let known = if open {
                 let first = known.and_then(|k| k.latex).unwrap_or_default();
                 Some(me.look(&cx, &i, &path, &o, first, (&*model, who), rt)?)
@@ -261,6 +262,7 @@ impl Document {
                 looked_by: Some(who),
                 other,
                 picked: false,
+                edited: false,
             };
             self.keep_equation(file, o, key, &known);
             Ok(known)
@@ -276,6 +278,9 @@ impl Document {
         let path = self.path(&i.file)?;
         blocking(move || {
             let o = self.find_object(&i.file, &path, &i.object)?;
+            if let Some(k) = self.edited(&i.file, &path, &o) {
+                return self.equation_of(&i.file, &path, o, Some(k));
+            }
             let known = self.one_at_a_time(&i.file, &o, |key| {
                 let mut k = self
                     .known_equation(&i.file, &o)

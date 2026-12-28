@@ -6,15 +6,26 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 
 ### Equations
 - An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
-  agree with the PDF; everything else says *Compare with the page*, and the picture is always beside it. An equation
-  on a scanned page is never *Sure*.
+  agree with the PDF; everything else says *Not proven*. An equation on a scanned page is never *Sure*.
+- In *Contents → Equations* a small sign beside each number says what is known: a green tick for *Sure*, an amber
+  exclamation mark for one to compare, a grey ring for one that was not read. A press on the sign goes to the equation
+  on the page and opens a card with both, one under the other: *On the page*, and *As read* with the formula drawn. You
+  see whether they are the same without reading LaTeX.
+- A right-click on an equation, in the list or on the page: *Compare with the page*, *Edit LaTeX*, *Copy LaTeX* and
+  *Enhance*.
+- **Edit LaTeX**: correct an equation by hand and see it drawn while you type. It is checked as any other. What is not
+  proven is kept and marked *Edited by you*; no model changes it, connections do not use it, and you can go back to the
+  app's reading.
 - Equations are read at two picture sizes, and more of them are read right.
 - *Contents → Equations* says how many are proven. **Enhance** sends the pictures of the others to a model on a service
   you connected, all at once or one by one, and you can stop it at any time. Before the first picture of a paper is
   sent, the app says where it goes and about how many tokens it takes. A paper that is kept offline is never sent.
   The result is kept, so an equation is paid for once.
 - When a model changes the LaTeX and it is still not proven, you see *Before* and *After* and choose.
-- The model is tried first on four made-up equations. One that makes mistakes or is too slow is not offered.
+- The model is tried first on four made-up equations. One that makes mistakes or is too slow does not work through a
+  list. You can still use it for one equation, with a warning.
+- A service that was connected before 0.3.1 is offered for equations, and asked about before the first use. *Connect AI*
+  is only there when no service is connected.
 - *Copy LaTeX* copies at once and then says whether the LaTeX is proven, with a button for what you can do about it.
 - The explanation of an equation, and *Continue* in the notes, no longer state a formula that is not proven as a fact.
   They link to the equation on the page.

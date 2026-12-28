@@ -254,7 +254,8 @@ impl Connections {
                 e = checked.recv() => {
                     let files: Vec<Hash> = match e {
                         Recv::Closed => return,
-                        Recv::Event(e) if e.data["check"] == json!("sure") => {
+                        // What a person changed may also have taken a proven formula away.
+                        Recv::Event(e) if e.data["check"] == json!("sure") || e.data["by_hand"] == json!(true) => {
                             serde_json::from_value(e.data["file"].clone()).into_iter().collect()
                         }
                         Recv::Event(_) => Vec::new(),

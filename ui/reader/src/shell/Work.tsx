@@ -61,11 +61,13 @@ export function WorkRows(p: {
   );
 }
 
-const DOT: Record<EquationState["is"], RunState> = { none: "off", trying: "loading", unknown: "off", fault: "off", suitable: "ok", mistakes: "failed", slow: "failed" };
+const DOT: Record<EquationState["is"], RunState> = { none: "off", off: "off", offered: "off", trying: "loading", unknown: "off", fault: "off", suitable: "ok", mistakes: "failed", slow: "failed" };
 
 function said(s: EquationState): string {
   switch (s.is) {
     case "none":
+    case "off":
+    case "offered":
       return "";
     case "trying":
       return t("equations.trying", { model: s.model });
@@ -81,7 +83,7 @@ function said(s: EquationState): string {
 /** Whether the model chosen for equations is good enough, in one line, with *Check again*. */
 export function EquationModel(): JSX.Element {
   return (
-    <Show when={equationsNow().is !== "none"}>
+    <Show when={!["none", "off", "offered"].includes(equationsNow().is)}>
       <div class="equation-model" data-fit={equationsNow().is}>
         <RunDot state={DOT[equationsNow().is]} />
         <span role="status">{said(equationsNow())}</span>

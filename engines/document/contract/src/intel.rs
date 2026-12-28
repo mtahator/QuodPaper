@@ -488,6 +488,18 @@ pub struct PickEquation {
     pub first: bool,
 }
 
+/// Input of `document.edit_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EditEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// What the person wrote; none: back to the app's own reading.
+    #[serde(default)]
+    pub latex: Option<String>,
+}
+
 /// Output of `document.try_equation_model`: what the model did with a few made-up equations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EquationTrial {
@@ -548,6 +560,9 @@ pub struct Equation {
     /// The person picked one of the two.
     #[serde(default)]
     pub picked: bool,
+    /// The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// Output of `document.known_equations`: the equations `document.contents` lists, in its order.
@@ -559,6 +574,7 @@ pub struct KnownEquations {
 
 /// What is known of one equation. Nothing is read or drawn to tell it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[allow(clippy::struct_excessive_bools)] // each says one thing the list shows
 pub struct KnownEquation {
     /// The object, as `document.objects` names it.
     pub object: String,
@@ -581,6 +597,9 @@ pub struct KnownEquation {
     /// Its box may not hold one whole equation (`DocObject::doubtful`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub doubtful: bool,
+    /// The person wrote its LaTeX: no model is asked about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
     /// How often the text of the paper refers to it.
     #[serde(default)]
     pub mentions: u32,

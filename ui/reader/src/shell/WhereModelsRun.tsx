@@ -13,7 +13,7 @@ import { EXAMPLE_ADDRESS } from "./connect";
 import { modelName } from "./home-server";
 import { ChangeServer } from "./HomeServer";
 import { Choice } from "./Settings";
-import { custom, doneHere, EQUATIONS, everything, LIMITS, lightOf, mainModel, type Mode, type ModelRow, modeOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, type Work } from "./where-models";
+import { custom, doneHere, EQUATIONS, equationModel, everything, LIMITS, lightOf, mainModel, type Mode, type ModelRow, modeOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, type Work } from "./where-models";
 import { EquationModel, PaperLimit, SendsPictures, underWork, WorkRows } from "./Work";
 
 const MODES: Mode[] = ["local", "everything", "custom"];
@@ -68,7 +68,7 @@ export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promis
           to={to}
           models={offered()}
           disabled={p.busy}
-          off={(kind) => t(doneHere(kind, p.all) ? "runs.here" : "runs.off")}
+          off={(kind) => t(doneHere(kind, p.all) ? "runs.here" : kind === EQUATIONS && equationModel(p.all)?.offered ? "runs.not_chosen" : "runs.off")}
           onSwitch={(kind, on) => choose(custom(p.all, { [kind]: on ? mainModel(p.all) : "local" }))}
           onModel={(kind, m) => choose(custom(p.all, { [kind]: m }))}
           under={(kind) => (

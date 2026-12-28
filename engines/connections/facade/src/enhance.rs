@@ -57,7 +57,11 @@ fn main_ones(
     let mut open: Vec<KnownEquation> = all
         .into_iter()
         .filter(|e| {
-            e.read && !e.doubtful && e.check != EquationCheck::Sure && e.looked_by.is_none()
+            e.read
+                && !e.edited
+                && !e.doubtful
+                && e.check != EquationCheck::Sure
+                && e.looked_by.is_none()
         })
         .collect();
     open.sort_by_key(|e| std::cmp::Reverse(e.mentions));
@@ -350,6 +354,7 @@ mod tests {
             mentions,
             to_pick: false,
             doubtful: false,
+            edited: false,
         }
     }
 
@@ -367,6 +372,10 @@ mod tests {
                 KnownEquation {
                     read: false,
                     ..equation("unread", 9, Compare, None)
+                },
+                KnownEquation {
+                    edited: true,
+                    ..equation("by hand", 9, Compare, None)
                 },
             ],
         };

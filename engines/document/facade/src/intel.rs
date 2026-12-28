@@ -1128,8 +1128,9 @@ impl Document {
                     }
                 }
             }
+            let edits = self.edits(&i.file);
             let one = |o: DocObject| {
-                let known = self.known_equation(&i.file, &o);
+                let known = edits.known(&o).or_else(|| self.known_equation(&i.file, &o));
                 let read = known.is_some();
                 let k = known.unwrap_or_default();
                 KnownEquation {
@@ -1147,6 +1148,7 @@ impl Document {
                     latex: k.latex,
                     check: k.check,
                     looked_by: k.looked_by,
+                    edited: k.edited,
                 }
             };
             Ok(KnownEquations {
@@ -1602,6 +1604,7 @@ impl Document {
             looked_by: known.looked_by,
             other: known.other,
             picked: known.picked,
+            edited: known.edited,
         })
     }
 

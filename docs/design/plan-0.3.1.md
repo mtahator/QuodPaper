@@ -303,6 +303,13 @@ suggestion for the notes.
   written again beside the old one with a new chain, checked to its end, and only then put in its place; damaged logs
   kept aside are done too. When another program has the library open, the app starts as usual, says so and tries again at
   the next start. The address of *Another service* shows the example `https://api.example.com/v1`.
+- After the first trial by the founder: *Compare* looked like a button and did nothing. It now goes to the equation and
+  opens a card with the page and the drawn reading. The marks that cannot be pressed are plain text, also in the card
+  and in *Custom* of *Connect a service*. A look by the person proves nothing: *Sure* and the connections are unchanged.
+- Then, from the same trial: signs beside the number in place of words; the same menu for an equation in the list and on
+  the page; LaTeX corrected by hand (`document.edit_equation`, ADR-019); a service connected before 0.3.1 is offered for
+  equations in place of *Connect AI*, and *switched off* is told apart from *never chosen*; a model that did not pass its
+  trial can be used for one equation by hand.
 
 ## 4. Order
 

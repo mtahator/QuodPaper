@@ -2,7 +2,8 @@
 // in the paper's colours, loaded when it scrolls into view.
 
 import type { Paper } from "@quodpaper/bindings";
-import { type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { paper } from "@quodpaper/kit";
+import { type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { bus, renderUrl } from "../host";
 import { pageColors } from "../viewer/Viewer";
@@ -18,16 +19,26 @@ export interface PictureArea {
 export function ObjectPicture(props: { file: Paper["file"]; rect: PictureArea; label?: string | null; equation?: boolean }): JSX.Element {
   let box!: HTMLSpanElement;
   const [url, setUrl] = createSignal<string | null>(null);
+  const [seen, setSeen] = createSignal(false);
+  // Cut again when the colours of the paper change, as the page itself is.
+  createEffect(
+    on([seen, paper], ([now]) => {
+      if (!now) return;
+      let old = false;
+      onCleanup(() => (old = true));
+      const colors = pageColors();
+      const width = Math.round(Math.min(900, 280 * (window.devicePixelRatio || 1)));
+      void bus("document.region", { file: props.file, page: props.rect.page, rect: props.rect, exact: true, width_px: width, ...(colors ? { colors } : {}) })
+        .then((h) => !old && setUrl(renderUrl(h.image.hash)))
+        .catch(() => {});
+    }),
+  );
   onMount(() => {
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
-        const colors = pageColors();
-        const width = Math.round(Math.min(900, 280 * (window.devicePixelRatio || 1)));
-        void bus("document.region", { file: props.file, page: props.rect.page, rect: props.rect, exact: true, width_px: width, ...(colors ? { colors } : {}) })
-          .then((h) => setUrl(renderUrl(h.image.hash)))
-          .catch(() => {});
+        setSeen(true);
       },
       { rootMargin: "200px" },
     );

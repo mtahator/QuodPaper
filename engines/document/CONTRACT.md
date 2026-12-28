@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.15.0     Stability: experimental      Tier: T1
+Version: 0.16.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -109,7 +109,8 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.equation` | `EquationRequest { file, id or number }` → `Equation { object, page, latex?, check, corrected, looked_by?, note?, image, text }`. `image` is the formula without its number; `latex` comes from the formula model (ADR-015) and is empty, with a `note` saying why, until it is installed; `text` is cleaned PDF text (no private-use glyphs or control characters), empty when nothing readable is left | read |
 | `document.correct_equation` | `CorrectEquation { file, object, consent, by_itself? }` → `Equation`: the picture model the person chose for equations compares the LaTeX with the page and corrects it in small steps (see *Equations*) | create |
 | `document.pick_equation` | `PickEquation { file, object, first }` → `Equation`: use the first reading, or the one a model corrected; a choice is no proof (`check` stays *compare*) | create |
-| `document.known_equations` | `FileOnly` → `KnownEquations { equations: [KnownEquation { object, page, read, latex?, check, looked_by?, to_pick, mentions }] }`: the equations `document.contents` lists, in its order, with what is known of each; reads and draws nothing | read |
+| `document.edit_equation` | `EditEquation { file, object, latex? }` → `Equation`: keep the LaTeX a person wrote for an equation (kept in the project, needs an open one); without `latex` the app's own reading is back. It is checked as any reading: proven it is `sure`, else `compare`. `edited` is set; no reading and no model changes it | create |
+| `document.known_equations` | `FileOnly` → `KnownEquations { equations: [KnownEquation { object, page, read, latex?, check, looked_by?, to_pick, edited?, mentions }] }`: the equations `document.contents` lists, in its order, with what is known of each; reads and draws nothing | read |
 | `document.try_equation_model` | `null` → `EquationTrial { model, fit: suitable \| mistakes \| slow, right, of, ms }`: the chosen picture model reads 4 made-up equations that ship with the app; three hold a planted mistake and one is right already. Suitable: at least 3 right, the right one not spoiled, a median under 30 s. A fault of the service is an error and no verdict | create |
 | `document.formula_drawn` | `FormulaDrawn { id?, mathml?, picture?, failed }` → `null`: the window's answer to the event `document.draw_formula`; without `id` it says that a window that can draw is there | read |
 | `document.table` | `TableRequest { file, id }` → `Table { rows: [[Cell]], header_rows, units, csv, kinds, notes, regression }` (numbers parsed; see *Tables* below) | read |
@@ -188,6 +189,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.16.0 (2026-12-28): `document.edit_equation`, `Equation.edited` and `KnownEquation.edited` (left out when false): LaTeX written by a person. The event `document.equation_checked` has `by_hand`: a person changed the equation.
 - 0.15.0 (2026-12-27): `DocObject.doubtful` and `KnownEquation.doubtful` (left out when false): the box may not hold one whole equation. Such an equation is never `sure`, and hosts do not send it to a model by themselves.
 - 0.14.0 (2026-12-27): `document.pick_equation`, `Equation.other`, `picked`, `KnownEquation.to_pick`: when a model changed a reading and neither is proven, both are kept and the person picks. `document.try_equation_model`: the chosen picture model is tried on made-up equations (ADR-020). `document.known_equations` and the event `document.equation_checked`: which equations are proven, without reading any.
 - 0.13.0 (2026-12-27): `document.equation` says whether its LaTeX is proven (`check`), read at two sizes; `document.correct_equation` with a picture model (`corrected`, `looked_by`); `document.formula_drawn` and the event `document.draw_formula` (ADR-019).

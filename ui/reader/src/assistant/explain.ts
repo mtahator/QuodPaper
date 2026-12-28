@@ -4,11 +4,12 @@
 // the reader agreed, once per paper.
 
 import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmChangeServer, type LlmLookForServers, type LlmModels, type LlmPortSeen, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
-import { canAnswer, canSee, EQUATIONS, type EquationState, equationState, type Kind, servedNow } from "../shell/where-models";
+import { canAnswer, canSee, EQUATIONS, type EquationState, equationModel, equationState, type Kind, servedNow } from "../shell/where-models";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -143,6 +144,21 @@ export async function tryEquationModel(): Promise<void> {
   if (why !== null) setFault({ at, why });
   // Another model was chosen meanwhile.
   if (equationsBy() !== at && equationsNow().is === "unknown") void tryEquationModel();
+}
+
+/**
+ * The person said yes to the model that was offered for equations: keep the choice, and try it on
+ * the made-up ones. Whether it may go on; a fault of the service is thrown.
+ */
+export async function takeOffered(): Promise<boolean> {
+  const by = equationModel(models());
+  if (!by?.offered) return true;
+  const routes = { ...(models()?.routes as Record<string, string> | undefined), [EQUATIONS]: `${by.server.id}/${by.model}` };
+  setModels(await bus("inference.choose", { routes }));
+  if (equationsNow().is === "unknown") await tryEquationModel();
+  const now = equationsNow();
+  if (now.is === "fault") throw new Error(t("equations.fault", { reason: now.why }));
+  return now.is === "suitable";
 }
 
 /** Add a server that runs models; its key goes to the key store (plan C3). */

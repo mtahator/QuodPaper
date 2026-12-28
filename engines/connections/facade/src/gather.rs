@@ -390,9 +390,18 @@ impl Connections {
         if p.version != PROFILE_VERSION {
             return Ok(false);
         }
-        let (formulas, left_out) = proven(self.known_equations(cx, file).await?);
-        // Fewer than before: what is known was cleared, not refuted.
-        if formulas.len() < p.formulas.len() || (&formulas, left_out) == (&p.formulas, p.left_out) {
+        let known = self.known_equations(cx, file).await?;
+        // Fewer than before: what is known was cleared, or a person wrote something else for one.
+        // It was cleared when the equations of its page are not all known.
+        let cleared = |page: u32| {
+            let mut there = known.equations.iter().filter(|e| e.page == page).peekable();
+            there.peek().is_none() || there.any(|e| !e.read)
+        };
+        let cleared = p.formulas.iter().any(|f| cleared(f.page));
+        let (formulas, left_out) = proven(known);
+        if (formulas.len() < p.formulas.len() && cleared)
+            || (&formulas, left_out) == (&p.formulas, p.left_out)
+        {
             return Ok(false);
         }
         (p.formulas, p.left_out) = (formulas, left_out);

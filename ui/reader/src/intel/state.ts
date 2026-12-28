@@ -95,9 +95,15 @@ export type Peek = (
 ) & {
   /** Opened by hovering: it closes by itself (design language §17.7). */
   hover?: boolean;
+  /** Opened from a list, for the place on the page: it never lies over it, and takes the focus. */
+  beside?: boolean;
+  /** An equation whose LaTeX is to be typed at once. */
+  edit?: boolean;
 };
 
 export const [peek, setPeek] = createSignal<Peek | null>(null);
+/** LaTeX was typed in the card and is not saved: a press beside the card does not close it. */
+export const [typedLatex, setTypedLatex] = createSignal(false);
 
 // A hover popover closes 300 ms after the pointer leaves both its trigger and the popover,
 // and at once when the view scrolls or zooms.

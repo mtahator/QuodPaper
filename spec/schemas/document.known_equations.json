@@ -80,6 +80,10 @@
             "description": "Its box may not hold one whole equation (`DocObject::doubtful`).",
             "type": "boolean"
           },
+          "edited": {
+            "description": "The person wrote its LaTeX: no model is asked about it.",
+            "type": "boolean"
+          },
           "latex": {
             "default": null,
             "description": "Its LaTeX, if the reading came to its end.",

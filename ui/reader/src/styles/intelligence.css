@@ -418,11 +418,97 @@
 
 .reading-drawn {
   max-width: 100%;
-  overflow-x: auto;
+  padding-block: var(--space-1);
+  overflow: auto hidden;
 }
 
-.reading-drawn .katex-display {
+.reading-drawn math {
   margin: var(--space-1) 0;
+}
+
+/* The page and the reading, one under the other. */
+.compared {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+}
+
+.compared .peek-image {
+  height: auto;
+  object-fit: contain;
+}
+
+.compare-line,
+.not-drawn {
+  margin: 0;
+}
+
+/* What is known, in words: nothing to press, so no border and no ground. */
+.state-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.state-mark.ok {
+  color: var(--success);
+}
+
+.peek:focus {
+  outline: none;
+}
+
+.equation-number {
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+/* What is known of it: a sign with a colour, never a colour alone. */
+.equation-mark-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.equation-side [data-mark="sure"] {
+  color: var(--success);
+}
+
+.equation-side [data-mark="compare"],
+.equation-side [data-mark="compare"]:hover:not(:disabled) {
+  color: var(--warning);
+}
+
+.equation-side [data-mark="unread"] {
+  color: var(--fg-muted);
+}
+
+/* The LaTeX of an equation, typed by hand. */
+.edit-latex,
+.edit-latex-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.edit-latex-text textarea {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.edit-latex .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* LaTeX of an equation in its popover: selectable source, quiet. */

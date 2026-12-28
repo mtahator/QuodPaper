@@ -358,6 +358,10 @@
         "description": "A picture model changed the first reading.",
         "type": "boolean"
       },
+      "edited": {
+        "description": "The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.",
+        "type": "boolean"
+      },
       "image": {
         "$ref": "#/$defs/BlobRef",
         "description": "The equation as a PNG."

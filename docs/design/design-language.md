@@ -734,6 +734,8 @@ Hover popovers and previews close by themselves when:
 
 A card whose content grows (a list of related papers) keeps the side towards its anchor and stays inside the window: its head and foot stay, what is between them scrolls. Scrolling inside it does not close it.
 
+**Looks like a button, is a button.** A border or a tinted pill is for what can be pressed. A state in words (*Sure*, *Uses little*) is a plain mark: text, with an icon if it helps.
+
 ---
 
 ## 15. Governance and review

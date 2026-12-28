@@ -33,28 +33,31 @@ export function CheckWithModel(props: { file: BlobRef; paper: string; object: Do
   onCleanup(onEnhanced(props.file, props.object.id, reload));
 
   return (
-    <Show when={looker()} keyed>
-      {(to) => (
+    <Show when={looker()}>
+      {(by) => (
         <div class="equation-check">
           <Switch
             fallback={
               <Button variant="quiet" icon="sparkles" disabled={!!runOf(props.file)} onClick={() => void check()}>
-                {t("intel.latex_ask", { model: to.model })}
+                {t("intel.latex_ask", { model: by().model })}
               </Button>
             }
           >
             <Match when={mine()?.step === "asking"}>
-              <p class="small">{to.server.on_this_computer ? t("intel.latex_consent_here", { model: to.model }) : t("intel.latex_consent", { server: to.server.name })}</p>
+              <p class="small">{by().server.on_this_computer ? t("intel.latex_consent_here", { model: by().model }) : t("intel.latex_consent", { server: by().server.name })}</p>
+              <Show when={by().offered}>
+                <p class="small">{t("enhance.consent_first", { model: by().model })}</p>
+              </Show>
               <Button variant="quiet" onClick={() => answerEnhance(props.file, false)}>
                 {t("intel.not_now")}
               </Button>
               <Button variant="primary" onClick={() => answerEnhance(props.file, true)}>
-                {t(to.server.on_this_computer ? "intel.latex_check" : "intel.latex_send")}
+                {t(by().server.on_this_computer ? "intel.latex_check" : "intel.latex_send")}
               </Button>
             </Match>
             <Match when={mine()}>
               <p class="muted small" role="status">
-                {t("intel.latex_asking", { model: to.model })}
+                {t(mine()?.step === "trying" ? "equations.trying" : "intel.latex_asking", { model: by().model })}
               </p>
               <Button variant="quiet" onClick={() => stopEnhance(props.file)}>
                 {t("common.cancel")}
@@ -65,7 +68,7 @@ export function CheckWithModel(props: { file: BlobRef; paper: string; object: Do
             {(why) => (
               <p class="muted small equation-unfit">
                 <Icon name="circle-alert" size={14} />
-                <span>{t(`intel.latex_not_fit.${why()}`, { model: to.model })}</span>
+                <span>{t(`intel.latex_not_fit.${why()}`, { model: by().model })}</span>
               </p>
             )}
           </Show>

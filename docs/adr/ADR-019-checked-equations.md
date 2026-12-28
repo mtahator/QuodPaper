@@ -15,12 +15,12 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
 ## Decision
 1. **The app's own window draws.** The engine publishes `document.draw_formula`; the window answers with the command `document.formula_drawn` (MathML and, when asked, a grey picture).
 2. **It draws with KaTeX 0.16.47** (MIT), kept in `ui/reader/public/katex/` (592 KB with fonts), loaded from the app itself when the first formula is checked. Nothing is downloaded and nothing is sent anywhere.
-3. **KaTeX is used for the check only.** What the app shows, in notes and elsewhere, is still its own MathML. The founder's choice of 2026-11-29 ("no JavaScript math library", `docs/design/notes-writing.md`) was about shown formulas; for the check it is set aside, for the reason in the table.
+3. **KaTeX is used for the check only.** What the app shows, in notes, in the card of an equation and elsewhere, is still its own MathML. The founder's choice of 2026-11-29 ("no JavaScript math library", `docs/design/notes-writing.md`) was about shown formulas; for the check it is set aside, for the reason in the table.
 4. **The rule is Rust** (`engines/document/core/src/intel/equation/`), a port of the spike: 1,840 verdicts were compared and none differed.
    Version 0.3.1 changed it: two signs that would fit better in each other's place are noticed (2/3 for 3/2), a bracket
    without its partner is a fault, short formulas can be proven, and the parts of `=`, *j* and small fractions are cut
    better. Measured in `spikes/s9-equation-boxes/RESULTS.md`.
-5. **"Sure" needs everything.** The user sees *Sure* or *Compare with the page*. In doubt it is always the second:
+5. **"Sure" needs everything.** The user sees *Sure* or *Not proven*. In doubt it is always the second:
    - a scan, hidden text or an unknown font;
    - no window (command line, MCP), or a window that does not answer in time;
    - a reading that was cut off;
@@ -32,8 +32,9 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
    - only with a model the person chose for this kind of work. There is no default, because this is the one place where the app sends a picture to a server;
    - the first time in each paper the app says what is sent and where. A paper that is kept offline is refused;
    - the model makes small edits; a second, blind reading by the same model has to agree when signs of the PDF are in doubt; the loop ends by its own rules (`correct.rs`, a port of `harness.py`);
-   - its word is not a proof. The same rule judges the result, so most corrected equations still say *Compare with the page*, with the name of the model;
+   - its word is not a proof. The same rule judges the result, so most corrected equations still say *Not proven*, with the name of the model;
    - the result is kept, so an equation costs tokens once. A failure changes nothing.
+8. **A person may correct the LaTeX by hand.** That a person wrote it is no proof: the same rule judges it, and connections use it only when it is *Sure*. The rule judges a tidied form, so the proof counts only when what was written is drawn the same. It is kept in the project beside the readings and found again by its place on the page. No later reading and no model changes it, and the person can go back to the app's reading at any time.
 
 ## Alternatives considered
 Measured on 110 right LaTeX texts of equations that were not used for tuning:

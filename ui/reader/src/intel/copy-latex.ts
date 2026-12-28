@@ -8,7 +8,7 @@ import { bus } from "../host";
 import { openSettings } from "../shell/settings-page";
 import { copyText, copying } from "../text/copy";
 import { type After, saysAfterCopy, saysAfterEnhance } from "./copy-latex-says";
-import { endOf, enhance, hasAgreed } from "./enhance";
+import { endOf, enhance, hasAgreed, looker, looksWell } from "./enhance";
 import { setPeek } from "./state";
 
 /** These messages are longer than "Copied", and hold a button. */
@@ -47,11 +47,18 @@ export function copyLatex(p: Place, known?: Equation): void {
   );
 }
 
+/** Enhance from the menu of the page: in the card, which asks, says how far it is, and shows both. */
+export function enhanceInCard(p: Place): void {
+  setPeek({ kind: "object", at: p.at, file: p.file, object: p.object, beside: true });
+  // A model that may not be good enough: the card says so first, and has the button.
+  if (looksWell()) void enhance(p.paper, p.file, [{ object: p.object.id, page: p.object.rect.page }], "card");
+}
+
 /** Enhance what was copied. The clipboard may hold something else by then, so it is never changed here. */
 async function enhanceCopied(p: Place, copied: string): Promise<void> {
   const card = (): void => void setPeek({ kind: "object", at: p.at, file: p.file, object: p.object });
   // The first picture of a paper needs its yes: the card asks for it.
-  if (hasAgreed(p.paper)) showToast(t("copied.enhancing"));
+  if (hasAgreed(p.paper) && !looker()?.offered) showToast(t("copied.enhancing"));
   else card();
   const end = await enhance(p.paper, p.file, [{ object: p.object.id, page: p.object.rect.page }], "card");
   if (end === "failed") return showToast(endOf(p.file) ?? "");
