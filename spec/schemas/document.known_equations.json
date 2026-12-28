@@ -125,6 +125,10 @@
             "default": false,
             "description": "A model changed the reading, neither is proven, and the person has not picked one.",
             "type": "boolean"
+          },
+          "undrawn": {
+            "description": "A model looked at it, and still it cannot be drawn.",
+            "type": "boolean"
           }
         },
         "required": [

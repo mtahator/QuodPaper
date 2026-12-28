@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use ep_bus::{Clock, CommandError, Cx, SystemClock};
 use ep_inference_contract::{
-    EQUATIONS_CHECK, EquationsCheck, EquationsFit, EquationsModel, LlmRequest, Message, ModelCheck,
-    Sensitivity, errors, events,
+    EQUATIONS_CHECK, EquationsCheck, EquationsModel, LlmRequest, Message, ModelCheck, Sensitivity,
+    errors, events,
 };
 use ep_inference_core::{Image, PICTURE, prepare};
 use serde_json::json;
@@ -56,25 +56,28 @@ impl Inference {
         let to = self.route(EQUATIONS)?;
         let (id, model) = to.split_once('/')?;
         let server = self.server(id).ok()?;
-        let check = server.checks.get(model).and_then(|c| c.equations.as_ref());
+        let check = server
+            .checks
+            .get(model)
+            .and_then(|c| c.equations.as_ref())
+            .filter(|c| c.version == EQUATIONS_CHECK);
         let said = self.choices.read().enhance.clone();
         Some(EquationsModel {
             model: model.to_owned(),
             here: server.on_this_computer,
-            fit: check
-                .filter(|c| c.version == EQUATIONS_CHECK)
-                .map(|c| c.fit),
+            fit: check.map(|c| c.fit),
+            keeps_meaning: check.is_some_and(|c| c.keeps_meaning),
             enhance: said.filter(|(of, _)| *of == to).map(|(_, yes)| yes),
             server: server.name,
         })
     }
 
-    /// Whether the model for equations may work by itself: it passed the check, and the person
+    /// Whether the model for equations may work by itself: it keeps their meaning, and the person
     /// said yes to it.
     #[must_use]
     pub fn may_enhance(&self) -> bool {
         self.equations_now()
-            .is_some_and(|m| m.fit == Some(EquationsFit::Suitable) && m.enhance == Some(true))
+            .is_some_and(|m| m.keeps_meaning && m.enhance == Some(true))
     }
 
     /// Keep what the check of the model for equations found.

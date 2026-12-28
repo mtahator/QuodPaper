@@ -102,6 +102,7 @@ impl PictureModel for EquationModel {
             right: t.right,
             of: t.of,
             ms: t.ms,
+            keeps_meaning: t.keeps_meaning,
         };
         self.inference.keep_equations_check(&t.model, check)
     }

@@ -80,13 +80,19 @@ function said(s: EquationState): string {
   }
 }
 
+/** The second verdict of the same check: may the connections use what it reads by itself? */
+const forLinks = (s: EquationState): MessageKey | null => ("check" in s ? (s.check.keeps_meaning ? "equations.for_links" : "equations.not_for_links") : null);
+
 /** Whether the model chosen for equations is good enough, in one line, with *Check again*. */
 export function EquationModel(): JSX.Element {
   return (
     <Show when={!["none", "off", "offered"].includes(equationsNow().is)}>
       <div class="equation-model" data-fit={equationsNow().is}>
         <RunDot state={DOT[equationsNow().is]} />
-        <span role="status">{said(equationsNow())}</span>
+        <span role="status">
+          {said(equationsNow())}
+          <Show when={forLinks(equationsNow())}>{(says) => <span class="muted equation-links">{t(says())}</span>}</Show>
+        </span>
         <Show when={equationsNow().is !== "trying"}>
           <Button variant="quiet" onClick={() => void tryEquationModel()}>
             {t(equationsNow().is === "unknown" ? "equations.check" : "equations.check_again")}

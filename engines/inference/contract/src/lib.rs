@@ -14,7 +14,7 @@ pub const VERSION: &str = "0.18.0";
 
 /// Version of the check whether a model is fit for equations: a result of another version is not
 /// used any more.
-pub const EQUATIONS_CHECK: u32 = 1;
+pub const EQUATIONS_CHECK: u32 = 2;
 
 /// Command names.
 pub mod commands {
@@ -542,6 +542,9 @@ pub struct EquationsCheck {
     pub of: u32,
     /// Time for one equation (the median).
     pub ms: u32,
+    /// Every one meant what is printed at the end: good enough for the connections.
+    #[serde(default)]
+    pub keeps_meaning: bool,
 }
 
 /// Whether a model is fit for correcting equations.
@@ -826,6 +829,10 @@ pub struct EquationsModel {
     /// Whether it is fit for this work; none when this version of the check was not made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<EquationsFit>,
+    /// The same check found that it keeps the meaning of equations: it may work for the
+    /// connections by itself, whatever `fit` says.
+    #[serde(default)]
+    pub keeps_meaning: bool,
     /// Whether it may work by itself, behind the connections; none when the person was not asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enhance: Option<bool>,

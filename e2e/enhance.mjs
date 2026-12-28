@@ -80,8 +80,10 @@ await suite("enhance", async (t) => {
     const looked = known.filter((k) => k.looked_by);
     check("after_the_yes_at_most_three_are_looked_at", done.done === open.equations && looked.length === open.equations, { done, looked: looked.map((k) => [k.object, k.mentions, k.check]) });
     const asked = shown().length;
+    // The profile is made anew after the last look, so the map is asked once the window shows it.
+    const says = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return x && !/ and 0 read/.test(x) ? x : null; })()`, 30000).catch(() => null);
     const map = await s.call("connections.map", {});
-    check("a_model_that_finds_nothing_proves_nothing", done.proven === 0 && map.proven === profile.proven && map.left_out === profile.left_out, { proven: map.proven, left_out: map.left_out });
+    check("what_it_looked_at_is_used_and_never_called_proven", done.proven === 0 && map.proven === profile.proven && map.enhanced === looked.length && map.left_out === profile.left_out - looked.length && !!says, { proven: map.proven, enhanced: map.enhanced, left_out: map.left_out, says });
     await s.call("inference.choose", { enhance: true });
     await sleep(6000);
     check("an_equation_is_never_sent_twice", shown().length === asked, { asked: [asked, shown().length] });

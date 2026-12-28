@@ -232,6 +232,7 @@ fn made_up(n: u128, size: u32) -> PaperText {
             .map(|i| TextFormula {
                 page: 1 + u32::try_from(i).unwrap(),
                 latex: d.of(own.equations).to_owned(),
+                enhanced: false,
             })
             .collect(),
         markers: (1..6)

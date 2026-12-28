@@ -28,7 +28,7 @@ await suite("service", async (t) => {
   };
   const unfold = () => s.js(`document.querySelector('.ai-more[data-more="runs"]').open = true`);
   /** The line about the model for equations, once it says one of these. */
-  const fit = (which, ms = 90000) => s.until(`(() => { const e = document.querySelector(".runs-card .equation-model"); return ${JSON.stringify(which)}.includes(e?.dataset.fit) ? { fit: e.dataset.fit, says: e.querySelector("span[role=status]").textContent } : null; })()`, ms).catch(() => null);
+  const fit = (which, ms = 90000) => s.until(`(() => { const e = document.querySelector(".runs-card .equation-model"); return ${JSON.stringify(which)}.includes(e?.dataset.fit) ? { fit: e.dataset.fit, says: e.querySelector("span[role=status]").textContent, links: e.querySelector(".equation-links")?.textContent ?? "" } : null; })()`, ms).catch(() => null);
   try {
     await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 15 ? true : null`, 25000);
 
@@ -55,7 +55,7 @@ await suite("service", async (t) => {
     await s.shot("service-2-suitable.png");
     const pictures = model.asked.filter((a) => a.body.messages.some((m) => Array.isArray(m.content)));
     const kept = (await state()).servers[0].checks["stand-in"].equations;
-    check("a_model_that_reads_right_is_suitable", good?.fit === "suitable" && kept?.fit === "suitable" && kept.right === 4, { good, kept, requests: pictures.length });
+    check("a_model_that_reads_right_is_suitable", good?.fit === "suitable" && kept?.fit === "suitable" && kept.right === 4 && kept.keeps_meaning && /^Good enough for connections/.test(good.links), { good, kept, requests: pictures.length });
     report.requests_of_the_check = pictures.length;
 
     // ---- wrong, broken, and slow -----------------------------------------------------------------
@@ -67,7 +67,12 @@ await suite("service", async (t) => {
     };
     const wrong = await again(({ system }) => (system.startsWith("You copy") ? "```latex\nx+y\n```" : "SAME"), ["suitable", "mistakes", "slow", "fault"]);
     await s.shot("service-3-mistakes.png");
-    check("a_model_that_reads_wrong_makes_mistakes", wrong?.fit === "mistakes", { wrong });
+    check("a_model_that_reads_wrong_makes_mistakes", wrong?.fit === "mistakes" && /^Not good enough for connections/.test(wrong.links), { wrong });
+    // Its only fault is a comma that is not printed: too many mistakes for the list, the same meaning.
+    const comma = await again(readsRight((x) => x, (x) => `${x},`), ["suitable", "mistakes", "slow", "fault"]);
+    const meant = (await state()).servers[0].checks["stand-in"].equations;
+    await s.shot("service-3-only-style.png");
+    check("faults_of_style_are_good_enough_for_connections", comma?.fit === "mistakes" && meant.keeps_meaning && /^Good enough for connections/.test(comma.links), { comma, meant });
     model.fails = { status: 401, message: "Incorrect API key provided" };
     const broken = await again(readsRight(), ["suitable", "mistakes", "slow", "fault"]);
     await s.shot("service-4-fault.png");
@@ -122,7 +127,7 @@ await suite("service", async (t) => {
           await sleep(300);
           const bad = await s.js(`(() => { const card = document.querySelector(".runs-card"), box = card.getBoundingClientRect(); return [...card.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1); }).slice(0, 3).map((e) => e.className || e.tagName); })()`);
           // Switches in one column, and rows no higher than their words.
-          bad.push(...(await s.js(`(() => { const rows = [...document.querySelectorAll(".runs-card .task-row")], left = rows.map((r) => Math.round(r.querySelector("input").getBoundingClientRect().left)); const high = rows.filter((r) => [...r.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0) + 40 < r.getBoundingClientRect().height || r.querySelector(".task-what").getBoundingClientRect().height > r.querySelector(".task-text").scrollHeight + 12 || r.querySelector(".task-text").getBoundingClientRect().height > [...r.querySelector(".task-text").children].reduce((n, c) => n + c.getBoundingClientRect().height, 0) + 12); return [...(new Set(left).size > 1 ? ["switches: " + left] : []), ...high.map((r) => "high: " + r.dataset.kind)]; })()`)));
+          bad.push(...(await s.js(`(() => { const rows = [...document.querySelectorAll(".runs-card .task-row")], left = rows.map((r) => Math.round(r.querySelector("input").getBoundingClientRect().left)); const high = rows.filter((r) => [...r.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0) + 24 + 8 * (r.children.length - 1) < r.getBoundingClientRect().height || r.querySelector(".task-what").getBoundingClientRect().height > r.querySelector(".task-text").scrollHeight + 12 || r.querySelector(".task-text").getBoundingClientRect().height > [...r.querySelector(".task-text").children].reduce((n, c) => n + c.getBoundingClientRect().height, 0) + 12); return [...(new Set(left).size > 1 ? ["switches: " + left] : []), ...high.map((r) => "high: " + r.dataset.kind)]; })()`)));
           if (bad.length) spills.push({ theme, w, size, bad });
           await s.js(`document.querySelector(".runs-card .task-rows").scrollIntoView({ block: "start" })`);
           await s.shot(`service-custom-${theme.toLowerCase()}-${w}-${size}.png`);

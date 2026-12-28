@@ -623,8 +623,8 @@ function Overview(props: { map: LibraryMap; short: (id: string, max?: number) =>
   return (
     <div class="map-pane-body">
       <p class="muted small map-hint">{t("map.hint")}</p>
-      <Show when={(props.map.proven ?? 0) + (props.map.left_out ?? 0) > 0}>
-        <p class="muted small map-equations">{t("map.equations", { proven: props.map.proven ?? 0, left: props.map.left_out ?? 0 })}</p>
+      <Show when={(props.map.proven ?? 0) + (props.map.enhanced ?? 0) + (props.map.left_out ?? 0) > 0}>
+        <p class="muted small map-equations">{t("map.equations", { proven: props.map.proven ?? 0, enhanced: props.map.enhanced ?? 0, left: props.map.left_out ?? 0 })}</p>
       </Show>
       <EnhancingCard />
       <h3 class="map-pane-head">{t("map.topics")}</h3>
@@ -827,6 +827,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
               <span class="muted small">
                 {side(q.side, q.source)}
                 {q.page ? ` · ${t("map.page", { n: q.page })}` : ""}
+                {q.enhanced ? ` · ${t("connections.enhanced")}` : ""}
               </span>
               <blockquote>{q.quote}</blockquote>
             </li>

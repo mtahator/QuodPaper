@@ -66,6 +66,15 @@ pub fn strict(m: &Node) -> String {
     shape(m).replace('&', "")
 }
 
+/// What the formula says: the shape without what only sets it (columns, a line under a letter, a
+/// trailing stop, the slant of ≤). Letters, accents, signs, indices and exponents all count.
+#[must_use]
+pub fn meaning(m: &Node) -> String {
+    static UNDER: LazyLock<Regex> = LazyLock::new(|| re(r"_\{[_̲‾―─]\}"));
+    let s = loose(m).replace('⩽', "≤").replace('⩾', "≥");
+    UNDER.replace_all(&s, "").into_owned()
+}
+
 /// The same signs in the same places: columns and a trailing stop do not count.
 #[must_use]
 pub fn loose(m: &Node) -> String {
@@ -83,4 +92,38 @@ pub fn loose(m: &Node) -> String {
     let s = LIMIT_IN.replace_all(&s, "lim_{$1$2}");
     let s = s.replace("^{'}", "'").replace("^{''}", "''");
     s.trim_end_matches(['.', ',', ';']).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intel::equation::tree::read;
+
+    #[test]
+    fn how_a_formula_is_set_is_not_its_meaning() {
+        let of = |inner: &str| meaning(&read(&format!("<math>{inner}</math>")).unwrap());
+        let plain = of("<mi>u</mi><mo>≤</mo><msup><mi>x</mi><mn>2</mn></msup>");
+        assert_eq!(
+            of(
+                "<munder><mi>u</mi><mo>_</mo></munder><mo>⩽</mo><msup><mi>x</mi><mn>2</mn></msup><mo>,</mo>"
+            ),
+            plain
+        );
+        // Upright or bold.
+        assert_eq!(
+            of(
+                r#"<mi mathvariant="normal">u</mi><mo>≤</mo><msup><mi mathvariant="bold">x</mi><mn>2</mn></msup>"#
+            ),
+            plain
+        );
+        for other in [
+            "<mi>u</mi><mo>≥</mo><msup><mi>x</mi><mn>2</mn></msup>",
+            "<mi>u</mi><mo>≤</mo><msup><mi>x</mi><mn>3</mn></msup>",
+            "<mi>u</mi><mo>≤</mo><mi>x</mi>",
+            "<mi>u</mi><mo>≤</mo><msub><mi>x</mi><mn>2</mn></msub>",
+            "<mi>u</mi><mo>≤</mo><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup>",
+        ] {
+            assert_ne!(of(other), plain, "{other}");
+        }
+    }
 }

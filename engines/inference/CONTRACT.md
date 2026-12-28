@@ -99,7 +99,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
   - The bus keeps the field `key` of `add_server` and `change_server` out of its log.
 - Pictures go to a server for one kind of work only, `equations` (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
-- **Equations by itself** — `Models.equations?: { model, server, here, fit?, enhance? }` is the model that corrects equations now. `choose { enhance }` says whether it may do so by itself, behind the connections (ADR-020); the answer is for this model only, and another one is asked about again. When its check is kept, `inference.models_changed` is sent.
+- **Equations by itself** — `Models.equations?: { model, server, here, fit?, keeps_meaning, enhance? }` is the model that corrects equations now. `choose { enhance }` says whether it may do so by itself, behind the connections (ADR-020); the answer is for this model only, and another one is asked about again. When its check is kept, `inference.models_changed` is sent.
 - **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
   - `local` (default): every task runs on the local model; no server is asked.
   - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded (nor in `hybrid` when every kind of work has a server; `local_only` text starts it when it is needed).
@@ -118,7 +118,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - Not counted for any paper: requests that name none, such as a question to the whole library.
 
 ### Is a model good enough for equations? (ADR-020)
-- `checks[model].equations { version, fit: suitable | mistakes | slow, right, of, ms }` is what Document `try_equation_model` found. `Inference::equation_model_fits` says whether work may go to it by itself. The result of an older version of the check is not shown and counts as none.
+- `checks[model].equations { version, fit: suitable | mistakes | slow, right, of, ms, keeps_meaning }` is what Document `try_equation_model` found. `fit` is the strict verdict: whether it may work through a whole list. `keeps_meaning` is the second one: good enough for the connections. `Inference::may_enhance` says whether work may go to it by itself (`keeps_meaning` and the person's yes). The result of an older version of the check is not shown and counts as none.
 
 ## Events (hub)
 - `inference.paper_used` `PaperUse` — a service used tokens for a paper. `inference.paper_limit` `{ id, papers, limit }` — these papers reached their limit and work waits for a yes.

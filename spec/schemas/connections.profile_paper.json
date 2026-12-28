@@ -46,6 +46,13 @@
           "null"
         ]
       },
+      "enhanced": {
+        "default": 0,
+        "description": "Display formulas read by a model and not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "equations": {
         "description": "Equations that signed.",
         "format": "uint",
@@ -54,7 +61,7 @@
       },
       "left_out": {
         "default": 0,
-        "description": "Display formulas left out, because they are not proven.",
+        "description": "Display formulas left out: not proven, and no model looked at them.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"
@@ -82,7 +89,7 @@
       },
       "proven": {
         "default": 0,
-        "description": "Display formulas proven to be the printed ones: only these are used.",
+        "description": "Display formulas proven to be the printed ones.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"

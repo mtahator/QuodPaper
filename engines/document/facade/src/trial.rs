@@ -2,6 +2,9 @@
 //! loop that corrects real ones. Nothing here is from a paper. A model that passes may be used by
 //! the app itself (`docs/adr/ADR-020-one-service-for-all-work.md`); the rule still judges each of
 //! its results.
+//!
+//! There are two verdicts. The strict one asks for the printed equation, sign by sign, and quickly.
+//! The other one is for the connections: does every equation still say what is printed?
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,7 +13,8 @@ use std::time::{Duration, Instant};
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::{EquationFit, EquationTrial, intel_errors};
 use ep_document_core::intel::equation::correct::correct;
-use ep_document_core::intel::equation::shape::strict;
+use ep_document_core::intel::equation::shape::{meaning, strict};
+use ep_document_core::intel::equation::tree::Node;
 use ep_document_core::intel::equation::{Drawer, Print};
 use parking_lot::Mutex;
 
@@ -50,6 +54,8 @@ const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
 struct Went {
     was_right: bool,
     right: bool,
+    /// It says what is printed, whatever its style.
+    meant: bool,
     took: Duration,
 }
 
@@ -74,6 +80,12 @@ fn verdict(all: &[Went], quick: Duration) -> (EquationFit, u32, Duration) {
         EquationFit::Suitable
     };
     (fit, right, median)
+}
+
+/// Good enough for the connections: every equation says what is printed at the end. A model that
+/// leaves a wrong sign does not pass, nor one that makes it.
+fn keeps_meaning(all: &[Went]) -> bool {
+    !all.is_empty() && all.iter().all(|w| w.meant)
 }
 
 impl Document {
@@ -124,16 +136,21 @@ impl Document {
                 if let Some(e) = asked.wrong.into_inner() {
                     return Err(e);
                 }
-                let same = |latex: &str| {
+                let same = |latex: &str, how: fn(&Node) -> String| {
                     board
                         .signs(latex)
-                        .is_some_and(|m| strict(&m) == strict(&truth.signs))
+                        .is_some_and(|m| how(&m) == how(&truth.signs))
                 };
+                let end = done.map(|d| d.latex);
                 let went = Went {
-                    was_right: same(first),
-                    right: done.is_ok_and(|d| same(&d.latex)),
+                    was_right: same(first, strict),
+                    right: end.as_ref().is_ok_and(|l| same(l, strict)),
+                    meant: end.as_ref().is_ok_and(|l| same(l, meaning)),
                     took,
                 };
+                if !went.right {
+                    tracing::info!(printed, ?end, meant = went.meant, "not as printed");
+                }
                 if !board.answered() {
                     return Err(silent());
                 }
@@ -152,6 +169,7 @@ impl Document {
                 right,
                 of: u32::try_from(all.len()).unwrap_or(u32::MAX),
                 ms: u32::try_from(median.as_millis()).unwrap_or(u32::MAX),
+                keeps_meaning: keeps_meaning(&all),
             };
             tracing::info!(?trial, "the model for equations was tried");
             model.tried(&trial)?;
@@ -169,6 +187,7 @@ mod tests {
         Went {
             was_right,
             right,
+            meant: right,
             took: Duration::from_secs(secs),
         }
     }
@@ -204,6 +223,24 @@ mod tests {
             went(true, true, 20),
         ];
         assert_eq!(fit(&slow), EquationFit::Slow);
+    }
+
+    #[test]
+    fn for_the_connections_style_may_differ_and_meaning_may_not() {
+        let styled = Went {
+            meant: true,
+            ..went(false, false, 50)
+        };
+        // Not one as printed, and slow: still each says the same.
+        assert!(keeps_meaning(&[styled; 4]));
+        assert_eq!(verdict(&[styled; 4], QUICK).0, EquationFit::Slow);
+        assert!(!keeps_meaning(&[
+            styled,
+            styled,
+            styled,
+            went(true, false, 5)
+        ]));
+        assert!(!keeps_meaning(&[]));
     }
 
     #[test]

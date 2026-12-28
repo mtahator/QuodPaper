@@ -665,6 +665,8 @@ export interface CommandInfo {
 
 /** One quote behind an edge. */
 export type ConnectionEvidence = {
+  /** It is a formula read by a model, and not proven to be the printed one. */
+  enhanced?: boolean;
   /** The page (1-based), when it is in a paper. */
   page?: number | null;
   /** The paper it is in, when it is in one. */
@@ -695,6 +697,8 @@ export type ConnectionShared = {
   cites?: boolean;
   /** For sources: how many references both list. */
   count?: number;
+  /** For an equation: at least one of the two was read by a model, and is not proven. */
+  enhanced?: boolean;
   /**
    * What it is: the method's name, the equation's name, the term. Empty for the closest
    * sections (`a` and `b` name them) and for sources.
@@ -1340,6 +1344,11 @@ export type EquationRequest = {
 export interface EquationTrial {
   /** The verdict. */
   fit: EquationFit;
+  /**
+   * Every one meant what is printed at the end: it may differ in style alone. Good enough for
+   * the connections, however quick it is.
+   */
+  keeps_meaning?: boolean;
   /** The model. */
   model: string;
   /** Time for one equation (the median). */
@@ -1989,6 +1998,8 @@ export type KnownEquation = {
   read: boolean;
   /** A model changed the reading, neither is proven, and the person has not picked one. */
   to_pick?: boolean;
+  /** A model looked at it, and still it cannot be drawn. */
+  undrawn?: boolean;
 };
 
 /** Output of `document.known_equations`: the equations `document.contents` lists, in its order. */
@@ -2023,9 +2034,11 @@ export interface LibraryExported {
 export interface LibraryMap {
   /** The edges between them, strongest first. */
   edges: Edge[];
+  /** Display formulas read by a model and not proven: used too. */
+  enhanced?: number;
   /** The fields (clouds). */
   fields: MapField[];
-  /** Display formulas left out, because they are not proven. */
+  /** Display formulas left out: not proven, and no model looked at them. */
   left_out?: number;
   /** Shared methods and equations. */
   marks: MapMark[];
@@ -2285,6 +2298,8 @@ export type LlmChoose = {
 export interface LlmEquationsCheck {
   /** The verdict. */
   fit: LlmEquationsFit;
+  /** Every one meant what is printed at the end: good enough for the connections. */
+  keeps_meaning?: boolean;
   /** Time for one equation (the median). */
   ms: number;
   /** Equations it was asked about. */
@@ -2306,6 +2321,11 @@ export type LlmEquationsModel = {
   fit?: LlmEquationsFit | null;
   /** It runs on this computer. */
   here: boolean;
+  /**
+   * The same check found that it keeps the meaning of equations: it may work for the
+   * connections by itself, whatever `fit` says.
+   */
+  keeps_meaning?: boolean;
   /** The model. */
   model: string;
   /** The name of its server. */
@@ -3798,9 +3818,11 @@ export type PaperPage = {
 export type PaperProfileInfo = {
   /** The embedding model of the vectors. */
   embedder?: string | null;
+  /** Display formulas read by a model and not proven: used too. */
+  enhanced?: number;
   /** Equations that signed. */
   equations: number;
-  /** Display formulas left out, because they are not proven. */
+  /** Display formulas left out: not proven, and no model looked at them. */
   left_out?: number;
   /** When it was made (Unix ms). */
   made_ms: number;
@@ -3810,7 +3832,7 @@ export type PaperProfileInfo = {
   paper: PaperId;
   /** Paragraphs kept. */
   paragraphs: number;
-  /** Display formulas proven to be the printed ones: only these are used. */
+  /** Display formulas proven to be the printed ones. */
   proven?: number;
   /** Paragraphs the embedding model refused even cut short: they have no vector (design §20.5). */
   unembedded?: number;

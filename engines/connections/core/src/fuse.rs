@@ -19,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 8;
+pub const FUSE_VERSION: u32 = 9;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -615,6 +615,7 @@ fn shared_of(
         cites: false,
         count: 0,
         score: round(score),
+        enhanced: false,
     };
     let mut out = Vec::new();
     // Two forms that meet only after two special cases are told only when the papers dwell on
@@ -654,6 +655,7 @@ fn shared_of(
             b: said(e.b),
             relation,
             steps,
+            enhanced: e.a.enhanced || e.b.enhanced,
             ..blank(Channel::Equation, name, e.score)
         });
     }
@@ -1198,6 +1200,11 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 paper: Some(paper.paper),
                 page: Some(page),
                 quote: q.to_owned(),
+                enhanced: false,
+            };
+            let formula = |side, paper: &Profile, e: &ProfileEquation| Evidence {
+                enhanced: e.enhanced,
+                ..quote(side, paper, e.page, &e.quote)
             };
             let eq_any = equation(ra, rb, &library.signatures);
             let eq = eq_any.clone().filter(|h| h.score >= 0.4);
@@ -1220,6 +1227,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         paper: None,
                         page: None,
                         quote: s.quote.clone(),
+                        enhanced: false,
                     });
                 }
                 match m.relation {
@@ -1237,8 +1245,8 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                     }
                 }
             } else if let Some(e) = &eq {
-                evidence.push(quote(Side::A, a, e.a.page, &e.a.quote));
-                evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
+                evidence.push(formula(Side::A, a, e.a));
+                evidence.push(formula(Side::B, b, e.b));
                 EdgeKind::SameEquation
             } else if p.sources >= 0.4 {
                 let (_, shared, _) = sources(ra, rb);
@@ -1249,6 +1257,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         paper: None,
                         page: None,
                         quote: (*k).to_owned(),
+                        enhanced: false,
                     });
                 }
                 EdgeKind::SharedSource
@@ -1279,8 +1288,8 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 && kind != EdgeKind::SameEquation
                 && kind != EdgeKind::MethodAppliedToProblem
             {
-                evidence.push(quote(Side::A, a, e.a.page, &e.a.quote));
-                evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
+                evidence.push(formula(Side::A, a, e.a));
+                evidence.push(formula(Side::B, b, e.b));
             }
             let meaning_part = if strong_meaning {
                 (zmean / 3.0).min(0.4)

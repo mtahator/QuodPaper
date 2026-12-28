@@ -32,16 +32,17 @@ const PRINTED = [
 
 /**
  * A picture model that reads the made-up equations right. The picture tells it apart; our LaTeX,
- * asked about beside it, says which one it is. `of(ours)` is what it says about other equations.
+ * asked about beside it, says which one it is. `of(ours)` is what it says about other equations;
+ * `sets` is how it writes what it reads.
  */
-export function readsRight(of = (ours) => ours) {
+export function readsRight(of = (ours) => ours, sets = (right) => right) {
   const known = new Map();
   return async ({ system, body }) => {
     const parts = body.messages.filter((m) => m.role === "user").flatMap((m) => m.content);
     const picture = parts.find((p) => p.type === "image_url")?.image_url.url;
     if (!picture) return "Hello";
     const ours = /(?:^|\n)Our LaTeX:\n([^]*)/.exec(parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"))?.[1].trim();
-    if (ours) known.set(picture, PRINTED.find(([piece]) => ours.includes(piece))?.[1] ?? of(ours));
+    if (ours) known.set(picture, ((made) => (made ? sets(made[1]) : of(ours)))(PRINTED.find(([piece]) => ours.includes(piece))));
     for (let i = 0; i < 100 && !known.has(picture); i++) await sleep(50);
     const right = known.get(picture) ?? "x";
     if (system.startsWith("You copy")) return `\`\`\`latex\n${right}\n\`\`\``;

@@ -37,6 +37,8 @@ function equationRow(s: ConnectionShared): SharedRow {
   if (!same(a, b)) parts.push(s.relation && steps.length ? `${a} ${relationWords(s.relation)} ${b}` : `${a} ↔ ${b}`);
   if (steps.length) parts.push(t("connections.shared.meet", { steps: steps.join(", ") }));
   else if (s.relation === "same_family") parts.push(t("connections.shared.family"));
+  // Honest about what it rests on.
+  if (s.enhanced) parts.push(t("connections.enhanced"));
   return { tag: "equation", label: t("connections.shared.equation"), text: s.name, detail: parts.join(" · ") };
 }
 

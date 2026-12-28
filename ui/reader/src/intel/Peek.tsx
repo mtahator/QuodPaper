@@ -3,19 +3,20 @@
 // and Back returns to the sentence.
 
 import type { BlobRef, DocObject, Equation, EquationCheck, Reference, RegionHit } from "@quodpaper/bindings";
-import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover } from "@quodpaper/kit";
-import { For, type JSX, Show, createResource, createSignal, onCleanup } from "solid-js";
+import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover, paper } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
 
 import { aiMissing, canExplain, equationsNow, explain, languageModels } from "../assistant/explain";
 import { bus, renderUrl } from "../host";
 import { quoteToNotes } from "../notes/state";
 import { type Entry, byline, openPaper, referencesOf } from "../references/state";
 import { WorkView } from "../references/WorkView";
-import { copyImage, kindOf, nameOf } from "./objects";
+import { copyPart, kindOf, nameOf } from "./objects";
 import { MentionPeek } from "./MentionPeek";
 import { undoOverride } from "./review";
 import { titleOf } from "../library";
 import { openPapers } from "../shell/session";
+import { pageColors } from "../viewer/Viewer";
 import { pin as pinTo } from "./pins";
 import { hoverLeave, hoverStay, modelReady, type Peek, peek, setPeek, setTableOpen, tableOpen, typedLatex } from "./state";
 import { openSettings } from "../shell/settings-page";
@@ -305,14 +306,22 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
     const r = p.rect;
     return r.x1 - r.x0 < 1 && r.y1 - r.y0 < 1 ? { page: p.page, point: { x: r.x0, y: r.y0 } } : { page: p.page, rect: { page: p.page, ...r } };
   };
+  const cut = (): Promise<RegionHit> => {
+    const q = request();
+    const colors = pageColors();
+    return bus("document.region", { file: props.p.file, page: q.page, ...(q.rect ? { rect: q.rect as RegionHit["rect"] } : {}), ...(q.point ? { point: q.point as { x: number; y: number } } : {}), width_px: 840, ...(colors ? { colors } : {}) });
+  };
   const [hit] = createResource(async (): Promise<RegionHit | { error: string }> => {
     try {
-      const q = request();
-      return await bus("document.region", { file: props.p.file, page: q.page, ...(q.rect ? { rect: q.rect as RegionHit["rect"] } : {}), ...(q.point ? { point: q.point as { x: number; y: number } } : {}), width_px: 840 });
+      return await cut();
     } catch (e) {
       return { error: String((e as Error).message ?? e) };
     }
   });
+  // Only the picture is cut again when the colours of the paper change: what is being typed stays.
+  const [recoloured, setRecoloured] = createSignal<string | null>(null);
+  createEffect(on(paper, () => void cut().then((h) => setRecoloured(h.image.hash), () => undefined), { defer: true }));
+  const picture = (h: RegionHit): string => renderUrl(recoloured() ?? h.image.hash);
   const object = (): DocObject | null | undefined => {
     const h = hit();
     return h && "rect" in h ? h.object : props.p.kind === "object" ? props.p.object : null;
@@ -390,7 +399,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                 />
               </Show>
               <IconButton icon="copy" size="sm" label={t("intel.copy_text")} disabled={!h().text} onClick={() => copyText(h().text, t("intel.copied_text"))} />
-              <IconButton icon="image" size="sm" label={t("intel.copy_image")} onClick={() => copying(() => copyImage(h().image.hash), t("intel.copied_image"))} />
+              <IconButton icon="image" size="sm" label={t("intel.copy_image")} onClick={() => copying(() => copyPart(props.p.file, h().rect), t("intel.copied_image"))} />
               <IconButton
                 icon="notebook-pen"
                 size="sm"
@@ -413,10 +422,10 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                 <Show when={object()?.kind === "equation" && eq()?.latex && eq()?.check !== "sure" && !eq()?.other && !eq()?.edited && !editing()}>
                   <CompareLine looked={!!eq()?.looked_by} />
                 </Show>
-                <Show when={object()?.kind === "equation"} fallback={<img class="peek-image" ref={image} src={renderUrl(r().image.hash)} alt={title()} />}>
+                <Show when={object()?.kind === "equation"} fallback={<img class="peek-image" ref={image} src={picture(r())} alt={title()} />}>
                   <figure class="compared">
                     <figcaption class="muted small">{t("compare.page")}</figcaption>
-                    <img class="peek-image" ref={image} src={renderUrl(r().image.hash)} alt={title()} style={{ width: `${Math.round((r().rect.x1 - r().rect.x0) * enlarged(r().rect))}px` }} />
+                    <img class="peek-image" ref={image} src={picture(r())} alt={title()} style={{ width: `${Math.round((r().rect.x1 - r().rect.x0) * enlarged(r().rect))}px` }} />
                   </figure>
                 </Show>
                 <Show when={object()?.kind === "equation"}>

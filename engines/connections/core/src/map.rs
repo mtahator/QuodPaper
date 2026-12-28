@@ -1233,7 +1233,11 @@ pub fn library_map(
         fields,
         marks,
         not_profiled: Vec::new(),
-        proven: profiles.iter().map(|p| p.formulas.len()).sum(),
+        proven: profiles
+            .iter()
+            .map(|p| p.formulas.len() - p.enhanced())
+            .sum(),
+        enhanced: profiles.iter().map(Profile::enhanced).sum(),
         left_out: profiles.iter().map(|p| p.left_out).sum(),
     }
 }

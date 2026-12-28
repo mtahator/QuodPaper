@@ -232,6 +232,7 @@ fn engines_over(
         w.trials += 1;
         if let Some(m) = &mut w.equations_model {
             m["fit"] = json!("suitable");
+            m["keeps_meaning"] = json!(true);
         }
         Ok(json!({}))
     });
@@ -246,7 +247,7 @@ fn engines_over(
         if let Some(b) = b.upgrade() {
             b.events().publish(
                 "document.equation_checked",
-                json!({ "file": i["file"]["hash"], "object": i["object"]["id"], "page": 2, "check": check }),
+                json!({ "file": i["file"]["hash"], "object": i["object"]["id"], "page": 2, "check": check, "looked_by": "m" }),
                 0,
             );
         }
@@ -1228,7 +1229,7 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
 }
 
 #[tokio::test]
-async fn only_proven_equations_are_used_and_a_later_proof_is_taken_over() {
+async fn unproven_equations_are_left_out_and_a_later_proof_is_taken_over() {
     let d = tempfile::tempdir().unwrap();
     let world = Arc::new(Mutex::new(World {
         equations: true,
@@ -1315,8 +1316,9 @@ async fn a_burst_of_events_does_not_keep_the_work_ahead_busy_for_ever() {
     assert!(calls.len() < 50, "{} calls", calls.len());
 }
 
-fn equations_model(fit: Option<&str>, enhance: Option<bool>) -> Value {
-    json!({ "model": "seer", "server": "A service", "here": false, "fit": fit, "enhance": enhance })
+fn equations_model(fit: Option<&str>, keeps_meaning: bool, enhance: Option<bool>) -> Value {
+    json!({ "model": "seer", "server": "A service", "here": false, "fit": fit,
+            "keeps_meaning": keeps_meaning, "enhance": enhance })
 }
 
 /// One lock for both: two in one line would wait for each other.
@@ -1346,7 +1348,7 @@ async fn enhanced(world: World) -> (Arc<Bus>, Arc<Mutex<World>>, tempfile::TempD
 #[tokio::test]
 async fn nothing_is_sent_before_the_person_said_yes() {
     let (bus, world, _d) = enhanced(World {
-        equations_model: Some(equations_model(None, None)),
+        equations_model: Some(equations_model(None, false, None)),
         limit: 100_000,
         mends: true,
         ..World::default()
@@ -1359,14 +1361,14 @@ async fn nothing_is_sent_before_the_person_said_yes() {
     assert_eq!(sent_and_tried(&world), (0, 0));
 
     // No: nothing is sent, and it is not asked again.
-    world.lock().equations_model = Some(equations_model(None, Some(false)));
+    world.lock().equations_model = Some(equations_model(None, false, Some(false)));
     bus.events()
         .publish("inference.models_changed", json!({}), 0);
     assert!(until(async || enhancing(&bus).await.state == EnhanceState::Off).await);
     assert_eq!(sent_and_tried(&world), (0, 0));
 
     // Yes: the model is tried first, then the equation is mended and the map takes it over.
-    world.lock().equations_model = Some(equations_model(None, Some(true)));
+    world.lock().equations_model = Some(equations_model(None, false, Some(true)));
     bus.events()
         .publish("inference.models_changed", json!({}), 0);
     assert!(until(async || enhancing(&bus).await.proven > 0).await);
@@ -1386,34 +1388,53 @@ async fn nothing_is_sent_before_the_person_said_yes() {
     assert!(taken);
 }
 
+/// How the map counts the two equations of the BEM paper: proven, read by a model, left out.
+async fn counted(bus: &Bus) -> (usize, usize, usize) {
+    let map: LibraryMap = call(bus, cmd::MAP, json!({ "papers": [BEM] }))
+        .await
+        .unwrap();
+    (map.proven, map.enhanced, map.left_out)
+}
+
 #[tokio::test]
-async fn an_unfit_model_and_a_model_that_does_not_mend_add_nothing() {
-    let (bus, world, _d) = enhanced(World {
-        equations_model: Some(equations_model(Some("mistakes"), Some(true))),
+async fn without_a_model_that_keeps_meaning_only_proven_equations_are_used() {
+    // No model at all, and one that changed what an equation says in its trial.
+    for model in [
+        None,
+        Some(equations_model(Some("mistakes"), false, Some(true))),
+    ] {
+        let (bus, world, _d) = enhanced(World {
+            equations_model: model,
+            limit: 100_000,
+            ..World::default()
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        assert_eq!(enhancing(&bus).await.state, EnhanceState::None);
+        assert_eq!(sent_and_tried(&world), (0, 0));
+        assert_eq!(counted(&bus).await, (1, 0, 1));
+    }
+}
+
+#[tokio::test]
+async fn what_a_model_that_keeps_meaning_looked_at_is_used_and_called_not_proven() {
+    // Its small faults of style make it unfit for the list, not for the connections.
+    let (bus, _world, _d) = enhanced(World {
+        equations_model: Some(equations_model(Some("mistakes"), true, Some(true))),
         limit: 100_000,
         ..World::default()
     })
     .await;
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-    assert_eq!(enhancing(&bus).await.state, EnhanceState::None);
-    assert_eq!(world.lock().sent.len(), 0);
-
-    world.lock().equations_model = Some(equations_model(Some("suitable"), Some(true)));
-    bus.events()
-        .publish("inference.models_changed", json!({}), 0);
     assert!(until(async || enhancing(&bus).await.done > 0).await);
     assert_eq!(enhancing(&bus).await.proven, 0);
-    let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
-        .await
-        .unwrap();
-    assert_eq!((map.proven, map.left_out), (1, 1));
+    assert!(until(async || counted(&bus).await == (1, 1, 0)).await);
 }
 
 #[tokio::test]
 async fn the_limit_of_a_paper_and_papers_kept_offline_hold() {
     // Room for one more equation only: 11,200 used means 22,400 after it.
     let (bus, world, _d) = enhanced(World {
-        equations_model: Some(equations_model(Some("suitable"), Some(true))),
+        equations_model: Some(equations_model(Some("suitable"), true, Some(true))),
         limit: 20_000,
         ..World::default()
     })
@@ -1423,7 +1444,7 @@ async fn the_limit_of_a_paper_and_papers_kept_offline_hold() {
     assert_eq!(enhancing(&bus).await.at_limit, 1);
 
     let (bus, world, _d) = enhanced(World {
-        equations_model: Some(equations_model(Some("suitable"), Some(true))),
+        equations_model: Some(equations_model(Some("suitable"), true, Some(true))),
         limit: 100_000,
         ..World::default()
     })

@@ -35,6 +35,11 @@
         "$ref": "#/$defs/EquationFit",
         "description": "The verdict."
       },
+      "keeps_meaning": {
+        "default": false,
+        "description": "Every one meant what is printed at the end: it may differ in style alone. Good enough for\nthe connections, however quick it is.",
+        "type": "boolean"
+      },
       "model": {
         "description": "The model.",
         "type": "string"

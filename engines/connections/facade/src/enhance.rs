@@ -1,5 +1,5 @@
 //! Correcting equations by itself, so that the connections can use them (ADR-020): only with a
-//! model that passed its check, only after the person said yes to it once, at most three
+//! model that keeps the meaning of the made-up equations of its check, only after the person said yes to it once, at most three
 //! equations of a paper, and only up to the limit of the paper. The map never waits for this.
 
 use std::collections::BTreeSet;
@@ -11,8 +11,7 @@ use ep_connections_contract::work::{EnhanceState, Enhancing};
 use ep_connections_contract::{PaperId, events};
 use ep_document_contract::{Equation, EquationCheck, KnownEquation, KnownEquations, intel_errors};
 use ep_inference_contract::{
-    EquationsFit, EquationsModel, Models, PaperUse, Sensitivity, errors as inference,
-    events as models,
+    EquationsModel, Models, PaperUse, Sensitivity, errors as inference, events as models,
 };
 use ep_types::{BlobRef, Hash};
 use serde_json::{Value, json};
@@ -195,7 +194,7 @@ impl Connections {
     /// One round: tell what there is to ask, or do it.
     async fn enhance(&self, cx: &Cx, tried: &mut BTreeSet<(Hash, String)>) {
         let (model, limit) = self.equation_model(cx).await;
-        let Some(m) = model.filter(|m| m.fit.is_none_or(|f| f == EquationsFit::Suitable)) else {
+        let Some(m) = model.filter(|m| m.fit.is_none() || m.keeps_meaning) else {
             self.say(cx, &Enhancing::default());
             return;
         };
@@ -249,7 +248,7 @@ impl Connections {
                 return;
             }
             let (after, _) = self.equation_model(cx).await;
-            if after.is_none_or(|a| a.fit != Some(EquationsFit::Suitable)) {
+            if !after.is_some_and(|a| a.keeps_meaning) {
                 self.say(cx, &Enhancing::default());
                 return;
             }
@@ -308,10 +307,7 @@ impl Connections {
     ) -> Result<bool, Stop> {
         let (now, _) = self.equation_model(cx).await;
         let goes_on = now.is_some_and(|n| {
-            n.model == m.model
-                && n.server == m.server
-                && n.enhance == Some(true)
-                && n.fit == Some(EquationsFit::Suitable)
+            n.model == m.model && n.server == m.server && n.enhance == Some(true) && n.keeps_meaning
         });
         if !goes_on {
             return Err(Stop::All(None));
@@ -355,6 +351,7 @@ mod tests {
             to_pick: false,
             doubtful: false,
             edited: false,
+            undrawn: false,
         }
     }
 

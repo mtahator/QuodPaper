@@ -25,7 +25,7 @@ const TOGETHER: usize = 60;
 const EXPLAINED: usize = 3;
 /// The shortest time between making the links twice while papers are coming.
 const LINKS_EVERY: Duration = Duration::from_secs(5);
-/// How long proven equations are gathered before the links are made again with them.
+/// How long equations that may be used are gathered before the links are made again with them.
 const PROVEN_EVERY: Duration = Duration::from_secs(10);
 /// Failures in a row after which nothing more is explained ahead.
 const FAILURES: usize = 3;
@@ -194,9 +194,9 @@ impl Connections {
         Ok(())
     }
 
-    /// Use the equations of these files that became proven, and make the links again when that
+    /// Use the equations of these files that may be used since, and make the links again when that
     /// changed a profile.
-    async fn use_proven(
+    async fn use_formulas(
         &self,
         cx: &Cx,
         files: &BTreeSet<Hash>,
@@ -204,7 +204,7 @@ impl Connections {
     ) -> Result<(), CommandError> {
         for p in self.library_papers(cx).await? {
             if files.contains(&p.file.hash) {
-                links.stale |= self.take_proven(cx, p.id, &p.file).await.unwrap_or(false);
+                links.stale |= self.take_formulas(cx, p.id, &p.file).await.unwrap_or(false);
             }
         }
         if links.stale {
@@ -227,8 +227,9 @@ impl Connections {
         tokio::spawn(Arc::clone(&self).walk_ahead(apart(&cx)));
         tokio::spawn(Arc::clone(&self).renew_old(apart(&cx)));
         tokio::spawn(Arc::clone(&self).enhance_ahead(apart(&cx)));
-        // Files with an equation proven since the links were made, and when they are looked at.
-        let mut proven = BTreeSet::new();
+        // Files with an equation proven or looked at by a model since the links were made, and when
+        // they are looked at.
+        let mut formulas = BTreeSet::new();
         let mut look = tokio::time::Instant::now();
         let mut ahead = Ahead::default();
         let mut work = JoinSet::new();
@@ -254,8 +255,10 @@ impl Connections {
                 e = checked.recv() => {
                     let files: Vec<Hash> = match e {
                         Recv::Closed => return,
-                        // What a person changed may also have taken a proven formula away.
-                        Recv::Event(e) if e.data["check"] == json!("sure") || e.data["by_hand"] == json!(true) => {
+                        // What a person changed may also have taken a formula away.
+                        Recv::Event(e) if e.data["check"] == json!("sure")
+                            || !e.data["looked_by"].is_null()
+                            || e.data["by_hand"] == json!(true) => {
                             serde_json::from_value(e.data["file"].clone()).into_iter().collect()
                         }
                         Recv::Event(_) => Vec::new(),
@@ -265,14 +268,14 @@ impl Connections {
                             all.into_iter().map(|p| p.file.hash).collect()
                         }
                     };
-                    if proven.is_empty() {
+                    if formulas.is_empty() {
                         look = (Instant::now() + PROVEN_EVERY).max(links.next).into();
                     }
-                    proven.extend(files);
+                    formulas.extend(files);
                 }
-                () = tokio::time::sleep_until(look), if !proven.is_empty() => {
-                    let files = std::mem::take(&mut proven);
-                    let _ = self.use_proven(&apart(&cx), &files, &mut links).await;
+                () = tokio::time::sleep_until(look), if !formulas.is_empty() => {
+                    let files = std::mem::take(&mut formulas);
+                    let _ = self.use_formulas(&apart(&cx), &files, &mut links).await;
                 }
                 Some(ended) = work.join_next(), if !work.is_empty() => {
                     links.stale |= matches!(ended, Ok(Ok((_, true))));

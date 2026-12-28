@@ -1057,12 +1057,16 @@ fn signed(page: u32, from: EquationFrom, latex: &str, quote: &str) -> Option<Pro
         family: family_name(s.family).to_owned(),
         count: 1,
         role: ParagraphRole::Other,
+        enhanced: false,
     })
 }
 
-/// The equations of a paper: its proven formulas, and those it names in a sentence (design §16.2).
-/// One per normal form and source, the first kept. A line of the text that looks like an equation
-/// is not one of them: its levels and fractions are lost, so nobody knows what is printed.
+/// The equations of a paper: its formulas, and those it names in a sentence (design §16.2).
+/// One per normal form and source, the first kept, a proven one before one a model read. One given
+/// only once joins no papers (`fuse::central`): when it is a formula a model read that gives it
+/// again, this one is kept, so that a link says what it rests on. A line of the text that looks
+/// like an equation is not one of them: its levels and fractions are lost, so nobody knows what is
+/// printed.
 #[must_use]
 pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
     let mut out: Vec<ProfileEquation> = Vec::new();
@@ -1074,11 +1078,17 @@ pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
             .iter_mut()
             .find(|o| o.hash == e.hash && o.from == e.from)
         {
-            o.count += e.count;
+            let count = o.count + e.count;
+            if e.enhanced && o.count == 1 {
+                *o = e;
+            }
+            o.count = count;
         }
     };
-    for f in &text.formulas {
-        if let Some(e) = signed(f.page, EquationFrom::Formula, &f.latex, &f.latex) {
+    let (enhanced, proven): (Vec<_>, Vec<_>) = text.formulas.iter().partition(|f| f.enhanced);
+    for f in proven.into_iter().chain(enhanced) {
+        if let Some(mut e) = signed(f.page, EquationFrom::Formula, &f.latex, &f.latex) {
+            e.enhanced = f.enhanced;
             keep(e, &mut out);
         }
     }
@@ -1303,15 +1313,15 @@ pub fn profile(text: &PaperText, known: &KnownNames, made_ms: i64) -> Profile {
     }
 }
 
-/// The profile version since which every formula kept is proven.
-const PROVEN_ONLY: u32 = 6;
+/// The profile version since which only formulas are kept that may be used.
+const CHECKED: u32 = 6;
 
 /// Read the kept profile again with every name now known: its mentions, equations and keys (so
 /// that profiles kept from before give the keys of today). The methods a model read as the
 /// paper's own stay so.
 pub fn relearn(p: &mut Profile, known: &KnownNames) {
     // Formulas of an older profile were kept without a look at their check.
-    if p.version < PROVEN_ONLY {
+    if p.version < CHECKED {
         p.left_out += p.formulas.len();
         p.formulas.clear();
     }

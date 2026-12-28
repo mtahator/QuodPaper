@@ -200,6 +200,9 @@ await suite("enhance-paper", async (t) => {
     await sleep(300);
 
     const looks = {};
+    // The first pixel of the picture in the card: the paper of the page, in its colour.
+    const ground = () => s.js(`(async () => { const b = await createImageBitmap(await (await fetch(document.querySelector(".peek .compared img").src)).blob()); const c = new OffscreenCanvas(1, 1).getContext("2d"); c.drawImage(b, 0, 0); return c.getImageData(0, 0, 1, 1).data[0]; })()`);
+    const grounds = {};
     for (const theme of ["Dark", "Light"]) {
       // The button of the themes is folded away in a narrow window.
       await s.send("Emulation.clearDeviceMetricsOverride", {});
@@ -212,6 +215,7 @@ await suite("enhance-paper", async (t) => {
         await s.shot(`enhance-paper-compare-${theme.toLowerCase()}-${w}.png`);
         await button("Edit LaTeX");
         await typed(mine);
+        grounds[`${theme}-${w}`] = await ground();
         await s.shot(`enhance-paper-edit-${theme.toLowerCase()}-${w}.png`);
         await button("Cancel");
         await s.press("Escape", "Escape", 27);
@@ -221,6 +225,7 @@ await suite("enhance-paper", async (t) => {
     await s.send("Emulation.clearDeviceMetricsOverride", {});
     await sleep(500);
     check("compare_fits_a_narrow_window_and_both_themes", Object.values(looks).every(good), { looks });
+    check("the_picture_in_the_card_has_the_colour_of_the_page", Object.entries(grounds).every(([k, v]) => (k.startsWith("Dark") ? v < 90 : v > 200)), { grounds });
 
     // ---- copying, without a model ------------------------------------------------------------------
     /** Copy the LaTeX from the card of an equation. */

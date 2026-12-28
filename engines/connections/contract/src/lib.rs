@@ -207,6 +207,9 @@ pub struct Evidence {
     pub page: Option<u32>,
     /// The words, as they are in the text.
     pub quote: String,
+    /// It is a formula read by a model, and not proven to be the printed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
 }
 
 /// The score one channel gave an edge.
@@ -250,6 +253,9 @@ pub struct Shared {
     pub count: u32,
     /// How much it counts, 0–1.
     pub score: f64,
+    /// For an equation: at least one of the two was read by a model, and is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
 }
 
 /// A typed connection between two papers.

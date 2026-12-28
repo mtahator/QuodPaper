@@ -29,6 +29,7 @@ pub(crate) const RULE_IMPL: &str = "rule-2";
 const SIZES: [f64; 2] = [0.55, 1.0];
 
 /// What is known of an equation.
+#[allow(clippy::struct_excessive_bools)] // facts that do not depend on each other
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Known {
     /// The LaTeX; none when no reading came to its end.
@@ -45,6 +46,9 @@ pub(crate) struct Known {
     /// The person picked one of the two.
     #[serde(default)]
     pub(crate) picked: bool,
+    /// A model looked at it, and still it cannot be drawn.
+    #[serde(default)]
+    pub(crate) undrawn: bool,
     /// The person wrote the LaTeX (`edits.rs`); never kept with the readings.
     #[serde(skip)]
     pub(crate) edited: bool,
@@ -718,9 +722,9 @@ mod tests {
         d.open_window();
         let first = d.read().latex.unwrap();
         let e = d.correct(true).await.unwrap();
-        if !e.corrected {
-            // The stand-in's words were not taken: there is nothing to pick.
-            assert_eq!((e.latex.as_deref(), e.other), (Some(&*first), None));
+        if e.other.is_none() {
+            // The window here draws nothing, and what cannot be drawn is no choice.
+            assert!(d.read().undrawn && !d.read().to_pick());
             let mut k = d.read();
             (k.latex, k.other, k.corrected) = (Some("y=2".into()), Some(first.clone()), true);
             let id = d.doc.formula_id().unwrap_or("none").to_owned();

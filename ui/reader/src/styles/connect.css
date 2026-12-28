@@ -512,6 +512,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.equation-links {
+  display: block;
+}
 .enhance-switch {
   display: flex;
   flex-basis: 100%;

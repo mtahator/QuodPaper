@@ -302,7 +302,10 @@ pub struct LibraryMap {
     /// Display formulas of the papers that are proven, and used.
     #[serde(default)]
     pub proven: usize,
-    /// Display formulas left out, because they are not proven.
+    /// Display formulas read by a model and not proven: used too.
+    #[serde(default)]
+    pub enhanced: usize,
+    /// Display formulas left out: not proven, and no model looked at them.
     #[serde(default)]
     pub left_out: usize,
 }

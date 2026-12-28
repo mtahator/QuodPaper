@@ -216,6 +216,7 @@ fn formulas_kept_before_they_were_checked_are_not_used() {
     t.formulas = vec![TextFormula {
         page: 3,
         latex: r"-\Delta u = g".into(),
+        enhanced: false,
     }];
     let known = KnownNames::default();
     let mut p = profile(&t, &known, 0);
@@ -691,4 +692,26 @@ fn the_quick_search_finds_the_same_names() {
         found += check(&sentence);
     }
     assert!(found > 500, "{found}");
+}
+
+#[test]
+fn an_equation_that_counts_by_a_formula_a_model_read_says_so() {
+    let mut t = two_paragraphs();
+    let f = |page, enhanced| TextFormula {
+        page,
+        latex: r"-\Delta u = g".into(),
+        enhanced,
+    };
+    let mut kept = |formulas| {
+        t.formulas = formulas;
+        let p = profile(&t, &KnownNames::default(), 0);
+        let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+        let e = e.map(|e| (e.page, e.count, e.enhanced)).unwrap();
+        (e, p.info().proven, p.info().enhanced)
+    };
+    // Given twice with the one a model read: a link would rest on it.
+    assert_eq!(kept(vec![f(2, true), f(3, false)]), ((2, 2, true), 1, 1));
+    // Proven twice: it needs no other.
+    let three = vec![f(2, true), f(3, false), f(4, false)];
+    assert_eq!(kept(three), ((3, 3, false), 2, 1));
 }

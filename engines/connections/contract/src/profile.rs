@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again. Before 6 a
-/// profile held formulas that were never proven.
-pub const PROFILE_VERSION: u32 = 6;
+/// profile held formulas that were never proven; since 7 it also holds those a model looked at.
+pub const PROFILE_VERSION: u32 = 7;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -49,10 +49,13 @@ pub struct ProfileInfo {
     pub vectors: usize,
     /// Equations that signed.
     pub equations: usize,
-    /// Display formulas proven to be the printed ones: only these are used.
+    /// Display formulas proven to be the printed ones.
     #[serde(default)]
     pub proven: usize,
-    /// Display formulas left out, because they are not proven.
+    /// Display formulas read by a model and not proven: used too.
+    #[serde(default)]
+    pub enhanced: usize,
+    /// Display formulas left out: not proven, and no model looked at them.
     #[serde(default)]
     pub left_out: usize,
     /// Method mentions.
@@ -122,7 +125,8 @@ pub struct TextParagraph {
     pub text: String,
 }
 
-/// A display formula with its LaTeX, proven to be the printed one (ADR-019).
+/// A display formula with its LaTeX: proven to be the printed one (ADR-019), or read by a model
+/// (ADR-020).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionsTextFormula")]
 pub struct TextFormula {
@@ -130,6 +134,9 @@ pub struct TextFormula {
     pub page: u32,
     /// LaTeX.
     pub latex: String,
+    /// A model looked at it, and it is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
 }
 
 /// A citation marker in the text, with the reference entries it points to.
@@ -200,7 +207,7 @@ pub struct PaperText {
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "ConnectionsEquationFrom")]
 pub enum EquationFrom {
-    /// A display formula's LaTeX, proven to be the printed formula.
+    /// A display formula's LaTeX: proven, or read by a model.
     Formula,
     /// A line of the text that reads as an equation. Not made since profile version 6: the levels
     /// and fractions of a formula are lost in the text, so it is not proven.
@@ -233,6 +240,9 @@ pub struct ProfileEquation {
     /// The role of the paragraph of its quote.
     #[serde(default)]
     pub role: ParagraphRole,
+    /// It rests on a formula a model read, which is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
 }
 
 fn one() -> u32 {
@@ -318,10 +328,10 @@ pub struct Profile {
     /// The reference entries (for the sources a mention cites, E7).
     #[serde(default)]
     pub references: Vec<TextReference>,
-    /// The proven display formulas, as given.
+    /// The display formulas that are used, as given.
     #[serde(default)]
     pub formulas: Vec<TextFormula>,
-    /// Display formulas of the paper that are not proven.
+    /// Display formulas of the paper that are not used.
     #[serde(default)]
     pub left_out: usize,
     /// What its abbreviations stood for when it was made.
@@ -347,6 +357,12 @@ impl Profile {
         }
     }
 
+    /// How many of its formulas a model read, and are not proven.
+    #[must_use]
+    pub fn enhanced(&self) -> usize {
+        self.formulas.iter().filter(|f| f.enhanced).count()
+    }
+
     /// Its numbers.
     #[must_use]
     pub fn info(&self) -> ProfileInfo {
@@ -357,7 +373,8 @@ impl Profile {
             vectors: self.vectors.iter().filter(|v| !v.is_empty()).count(),
             unembedded: self.vectors.iter().filter(|v| v.is_empty()).count(),
             equations: self.equations.len(),
-            proven: self.formulas.len(),
+            proven: self.formulas.len() - self.enhanced(),
+            enhanced: self.enhanced(),
             left_out: self.left_out,
             mentions: self.mentions.len(),
             embedder: self.embedder.clone(),

@@ -2,9 +2,9 @@
 
 use ep_connections_contract::pack::PackPage;
 use ep_connections_contract::profile::{
-    Mention, PaperText, ParagraphRole, Profile, TextParagraph, TextReference,
+    Mention, PaperText, ParagraphRole, Profile, TextFormula, TextParagraph, TextReference,
 };
-use ep_connections_contract::{EdgeKind, Relation};
+use ep_connections_contract::{Channel, EdgeKind, Relation, Side};
 
 use super::*;
 use crate::profile::{self, KnownNames, paper};
@@ -660,4 +660,45 @@ fn the_quick_product_is_near_the_exact_one() {
         let off = (dot(&a, &b) - f64::from(quick_dot(&a, &b))).abs();
         assert!(off < QUICK_IS_OFF / 10.0, "{off}");
     }
+}
+
+#[test]
+fn a_link_on_a_formula_that_is_not_proven_says_so() {
+    let mut reg = Registry::new();
+    let link = |reg: &mut Registry, enhanced: bool| {
+        let mut ps = library(reg);
+        for (i, by_a_model) in [(4, false), (5, enhanced)] {
+            // Bold in one paper and upright in the other; given twice, so it is the paper's own.
+            let latex = [
+                r"\partial_t u = \kappa \nabla^2 u",
+                r"\partial_t \mathbf{u} = \kappa \nabla^2 \mathbf{u}",
+            ][i - 4];
+            ps[i].formulas = [2, 3]
+                .map(|page| TextFormula {
+                    page,
+                    latex: latex.into(),
+                    enhanced: by_a_model,
+                })
+                .into();
+            profile::relearn(&mut ps[i], &reg.known());
+        }
+        let e = edges(&ps, reg)
+            .into_iter()
+            .find(|e| e.id == edge_id(paper(5), paper(6)))
+            .unwrap();
+        let shared = e
+            .shared
+            .iter()
+            .find(|s| s.channel == Channel::Equation)
+            .map(|s| s.enhanced);
+        let sides: Vec<Side> = e
+            .evidence
+            .iter()
+            .filter(|q| q.enhanced)
+            .map(|q| q.side)
+            .collect();
+        (shared, sides)
+    };
+    assert_eq!(link(&mut reg, true), (Some(true), vec![Side::B]));
+    assert_eq!(link(&mut reg, false), (Some(false), vec![]));
 }

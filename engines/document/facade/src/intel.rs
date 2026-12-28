@@ -1149,6 +1149,7 @@ impl Document {
                     check: k.check,
                     looked_by: k.looked_by,
                     edited: k.edited,
+                    undrawn: k.undrawn,
                 }
             };
             Ok(KnownEquations {

@@ -40,11 +40,6 @@ export function objectAt(objects: DocObject[], x: number, y: number): DocObject 
 
 const picture = async (hash: string): Promise<Blob> => (await fetch(renderUrl(hash))).blob();
 
-/** Copy a picture kept by the app. */
-export async function copyImage(hash: string): Promise<void> {
-  await copyPictureLater(picture(hash));
-}
-
 /** Copy a part of a page as a picture. */
 export async function copyPart(file: BlobRef, rect: DocObject["rect"]): Promise<void> {
   const colors = pageColors();

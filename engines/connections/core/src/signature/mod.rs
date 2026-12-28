@@ -225,7 +225,7 @@ fn has_op(e: &Ex) -> bool {
 
 fn symbols(e: &Ex, out: &mut Vec<String>) {
     match e {
-        Ex::Sym { base, sub, .. } => out.push(sym_name(base, sub.as_ref())),
+        Ex::Sym { base, sub } => out.push(sym_name(base, sub.as_ref())),
         Ex::Sum(v) => v.iter().for_each(|(_, x)| symbols(x, out)),
         Ex::Prod(v) | Ex::Tuple(v) => v.iter().for_each(|x| symbols(x, out)),
         Ex::Frac(a, b) | Ex::Pow(a, b) | Ex::Adv(a, b) => {
@@ -255,7 +255,7 @@ fn look(e: &Ex, s: &mut Seen) {
         look(operand, s);
     };
     match e {
-        Ex::Sym { base, sub, .. } => {
+        Ex::Sym { base, sub } => {
             let n = sym_name(base, sub.as_ref());
             if !s.count.contains_key(&n) {
                 s.order.push(n.clone());
@@ -297,14 +297,9 @@ fn algebraic_unknown(e: &Ex, out: &mut Vec<String>) {
     match e {
         Ex::Prod(v) => {
             for w in v.windows(2) {
-                if let (
-                    Ex::Sym {
-                        base: m, bold: mb, ..
-                    },
-                    Ex::Sym { base, sub, .. },
-                ) = (&w[0], &w[1])
-                    && is_matrix(m, *mb)
-                    && !is_matrix(base, false)
+                if let (Ex::Sym { base: m, .. }, Ex::Sym { base, sub }) = (&w[0], &w[1])
+                    && is_matrix(m)
+                    && !is_matrix(base)
                 {
                     out.push(sym_name(base, sub.as_ref()));
                 }
@@ -320,10 +315,9 @@ fn algebraic_unknown(e: &Ex, out: &mut Vec<String>) {
     }
 }
 
-fn is_matrix(base: &str, bold: bool) -> bool {
-    let mut c = base.chars();
-    let one_capital = matches!((c.next(), c.next()), (Some(x), None) if x.is_ascii_uppercase());
-    one_capital || (bold && base.chars().next().is_some_and(|x| x.is_ascii_uppercase()))
+/// One capital letter, Latin or Greek (`\Phi`); bold or not.
+fn is_matrix(base: &str) -> bool {
+    base.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
 fn roles(e: &Ex) -> Roles {
@@ -526,7 +520,7 @@ impl Lower<'_> {
                     }]
                 }
             }
-            Ex::Sym { base, sub, bold } => {
+            Ex::Sym { base, sub } => {
                 let name = sym_name(base, sub.as_ref());
                 if self.roles.sub_derivs.contains(&name) {
                     let wrt: Vec<String> = sub
@@ -536,7 +530,6 @@ impl Lower<'_> {
                     let f = Ex::Sym {
                         base: base.clone(),
                         sub: None,
-                        bold: *bold,
                     };
                     return self.apply(&self.deriv_name(&wrt), &f);
                 }
@@ -550,7 +543,7 @@ impl Lower<'_> {
                         imag: true,
                         ..Mono::default()
                     }]
-                } else if self.roles.algebraic && is_matrix(base, *bold) {
+                } else if self.roles.algebraic && is_matrix(base) {
                     vec![Mono {
                         facs: vec![Fac::Mat],
                         ..Mono::default()

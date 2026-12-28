@@ -72,7 +72,7 @@ export function EnhancingCard(): JSX.Element {
 /** In Settings, under the model for equations: may it work by itself? */
 export function EnhancingSwitch(): JSX.Element {
   const model = () => languageModels()?.equations;
-  const fits = (): boolean => !!model() && (!model()?.fit || model()?.fit === "suitable");
+  const fits = (): boolean => !!model() && (!model()?.fit || model()?.keeps_meaning === true);
   return (
     <Show when={fits()}>
       <label class="enhance-switch">

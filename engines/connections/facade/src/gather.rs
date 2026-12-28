@@ -9,7 +9,7 @@ use ep_connections_contract::profile::{
     TextReference,
 };
 use ep_connections_core::profile::{self, same_embedder};
-use ep_document_contract::{EquationCheck, KnownEquations, PageCitations};
+use ep_document_contract::{EquationCheck, KnownEquation, KnownEquations, PageCitations};
 use ep_inference_contract::{Embedded, Embedder};
 use ep_knowledge_contract::{Meaning, Passage, PassageVectors, ReferenceEntry};
 use ep_text::meanings::long_key;
@@ -80,16 +80,25 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
-/// The proven formulas, and how many equations are left out.
-fn proven(known: KnownEquations) -> (Vec<TextFormula>, usize) {
+/// Whether a formula may join papers: it is proven, or a model looked at it (whether it changed
+/// it or agreed). Not one that a person wrote and nothing proves, one whose box may not hold one
+/// whole equation, or one that cannot be drawn.
+fn may_join(e: &KnownEquation) -> bool {
+    e.check == EquationCheck::Sure
+        || (e.looked_by.is_some() && !e.edited && !e.doubtful && !e.undrawn)
+}
+
+/// The formulas that may be used, and how many equations are left out.
+fn usable(known: KnownEquations) -> (Vec<TextFormula>, usize) {
     let all = known.equations.len();
     let formulas: Vec<TextFormula> = known
         .equations
         .into_iter()
-        .filter(|e| e.check == EquationCheck::Sure)
+        .filter(may_join)
         .filter_map(|e| {
             Some(TextFormula {
                 page: e.page,
+                enhanced: e.check != EquationCheck::Sure,
                 latex: e.latex.filter(|l| !l.trim().is_empty())?,
             })
         })
@@ -303,7 +312,7 @@ impl Connections {
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             Err(_) => {}
         }
-        let (formulas, left_out) = self.proven_formulas(cx, &item.file).await?;
+        let (formulas, left_out) = self.usable_formulas(cx, &item.file).await?;
         // A title and DOI the library lacks, from the first page (design §20.6).
         let page_one = self.page_one(cx, &item).await;
         let title = item
@@ -339,10 +348,10 @@ impl Connections {
             .await
     }
 
-    /// The display formulas of a paper that are proven to be the printed ones, and how many are
-    /// not. Those never read are read first, on this computer. A formula that is not proven is
-    /// never used: a wrong one would join papers that have nothing in common.
-    async fn proven_formulas(
+    /// The display formulas of a paper that may be used ([`may_join`]), and how many are left out.
+    /// Those never read are read first, on this computer. The app's own reading is not used before
+    /// it is proven or a model saw it: a wrong one would join papers that have nothing in common.
+    async fn usable_formulas(
         &self,
         cx: &Cx,
         file: &BlobRef,
@@ -369,12 +378,12 @@ impl Connections {
         if read {
             known = self.known_equations(cx, file).await.unwrap_or(known);
         }
-        Ok(proven(known))
+        Ok(usable(known))
     }
 
-    /// Take over what became proven since a paper was profiled (its equations were read later, or
-    /// a model corrected them); whether that changed the profile.
-    pub(crate) async fn take_proven(
+    /// Take over what may be used since a paper was profiled (its equations were read later, or a
+    /// model looked at them); whether that changed the profile.
+    pub(crate) async fn take_formulas(
         &self,
         cx: &Cx,
         paper: PaperId,
@@ -398,7 +407,7 @@ impl Connections {
             there.peek().is_none() || there.any(|e| !e.read)
         };
         let cleared = p.formulas.iter().any(|f| cleared(f.page));
-        let (formulas, left_out) = proven(known);
+        let (formulas, left_out) = usable(known);
         if (formulas.len() < p.formulas.len() && cleared)
             || (&formulas, left_out) == (&p.formulas, p.left_out)
         {
@@ -516,7 +525,7 @@ impl Connections {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::cut;
+    use super::*;
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {
@@ -531,5 +540,44 @@ mod tests {
             s.len()
         );
         assert_eq!(cut("short text"), "short text");
+    }
+
+    #[test]
+    fn proven_ones_and_those_a_model_looked_at_are_used() {
+        let known = |v: serde_json::Value| -> KnownEquation {
+            let mut all = json!({ "object": "e", "page": 1, "read": true, "latex": "x = 1", "check": "compare" });
+            for (k, x) in v.as_object().unwrap() {
+                all[k] = x.clone();
+            }
+            serde_json::from_value(all).unwrap()
+        };
+        let used = |v| {
+            usable(KnownEquations {
+                equations: vec![known(v)],
+            })
+            .0
+            .first()
+            .map(|f| f.enhanced)
+        };
+        assert_eq!(used(json!({ "check": "sure" })), Some(false));
+        assert_eq!(
+            used(json!({ "check": "sure", "looked_by": "m" })),
+            Some(false)
+        );
+        assert_eq!(
+            used(json!({ "check": "sure", "edited": true })),
+            Some(false)
+        );
+        assert_eq!(used(json!({ "looked_by": "m" })), Some(true));
+        // The one a person is still to pick, or picked, is the one in use.
+        assert_eq!(
+            used(json!({ "looked_by": "m", "to_pick": true })),
+            Some(true)
+        );
+        assert_eq!(used(json!({})), None, "the app's own reading");
+        for not in ["edited", "doubtful", "undrawn"] {
+            assert_eq!(used(json!({ "looked_by": "m", not: true })), None, "{not}");
+        }
+        assert_eq!(used(json!({ "looked_by": "m", "latex": " " })), None);
     }
 }

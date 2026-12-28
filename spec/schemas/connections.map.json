@@ -94,6 +94,10 @@
       "ConnectionEvidence": {
         "description": "One quote behind an edge.",
         "properties": {
+          "enhanced": {
+            "description": "It is a formula read by a model, and not proven to be the printed one.",
+            "type": "boolean"
+          },
           "page": {
             "default": null,
             "description": "The page (1-based), when it is in a paper.",
@@ -170,6 +174,10 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "enhanced": {
+            "description": "For an equation: at least one of the two was read by a model, and is not proven.",
+            "type": "boolean"
           },
           "name": {
             "description": "What it is: the method's name, the equation's name, the term. Empty for the closest\nsections (`a` and `b` name them) and for sources.",
@@ -662,6 +670,13 @@
         },
         "type": "array"
       },
+      "enhanced": {
+        "default": 0,
+        "description": "Display formulas read by a model and not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "fields": {
         "description": "The fields (clouds).",
         "items": {
@@ -671,7 +686,7 @@
       },
       "left_out": {
         "default": 0,
-        "description": "Display formulas left out, because they are not proven.",
+        "description": "Display formulas left out: not proven, and no model looked at them.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"

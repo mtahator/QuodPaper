@@ -247,9 +247,9 @@ impl Document {
                     (Some(a), Some(b)) => strict(a) != strict(b),
                     _ => first != verdict.latex,
                 };
-            // Of two readings that are both not proven the person picks: a model can spoil one.
-            let other =
-                (corrected && !verdict.sure() && !first.trim().is_empty()).then(|| first.clone());
+            // Of two readings that are both not proven the person picks: a model can spoil one. One
+            // that cannot be drawn is no choice.
+            let other = (corrected && !verdict.sure() && was.is_some()).then(|| first.clone());
             let latex = if keep { first } else { verdict.latex.clone() };
             let known = Known {
                 latex: Some(latex).filter(|l| !l.trim().is_empty()),
@@ -262,6 +262,7 @@ impl Document {
                 looked_by: Some(who),
                 other,
                 picked: false,
+                undrawn: now.is_none() && was.is_none(),
                 edited: false,
             };
             self.keep_equation(file, o, key, &known);

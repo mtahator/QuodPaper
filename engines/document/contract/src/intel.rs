@@ -513,6 +513,10 @@ pub struct EquationTrial {
     pub of: u32,
     /// Time for one equation (the median).
     pub ms: u32,
+    /// Every one meant what is printed at the end: it may differ in style alone. Good enough for
+    /// the connections, however quick it is.
+    #[serde(default)]
+    pub keeps_meaning: bool,
 }
 
 /// Whether a picture model is fit for correcting equations.
@@ -600,6 +604,9 @@ pub struct KnownEquation {
     /// The person wrote its LaTeX: no model is asked about it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// A model looked at it, and still it cannot be drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undrawn: bool,
     /// How often the text of the paper refers to it.
     #[serde(default)]
     pub mentions: u32,

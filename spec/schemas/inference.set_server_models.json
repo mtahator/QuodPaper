@@ -32,6 +32,11 @@
             "$ref": "#/$defs/LlmEquationsFit",
             "description": "The verdict."
           },
+          "keeps_meaning": {
+            "default": false,
+            "description": "Every one meant what is printed at the end: good enough for the connections.",
+            "type": "boolean"
+          },
           "ms": {
             "description": "Time for one equation (the median).",
             "format": "uint32",

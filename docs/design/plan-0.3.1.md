@@ -9,8 +9,9 @@ The founder's decisions behind this plan:
 2. *Enhance* is a button. It stands above the equations in **Contents** and on each equation.
 3. When LaTeX is copied and is not proven, the app says so and offers *Enhance*. Without a suitable model it
    says how the LaTeX was read and that it may hold a mistake.
-4. **Connections use proven formulas only.** With a suitable model the app enhances by itself while it builds.
-   Without one, a formula that is not proven has no part in the connections at all.
+4. **Connections use proven formulas, and those a model has looked at** (changed by the founder on 2026-12-28; before:
+   proven ones only). With a model that is good enough the app enhances by itself while it builds. Without one, a
+   formula that is not proven has no part in the connections at all.
 5. A wrong formula shown as right is worse than no formula.
 6. A connected service does **everything** by default. *Custom* shows each kind of work with a line that explains
    it, and there is one token limit for a paper.
@@ -41,7 +42,7 @@ The founder's decisions behind this plan:
 |---|---|---|---|
 | Reading and copying | *Sure* | *Compare*; *Enhance* is offered | *Compare*; says why there is no *Enhance* |
 | Summary, explanation, notes | used | enhanced ones used if proven, else as "not proven" | said to be not proven, with its page |
-| Connections | used | enhanced by itself, then used **if proven** | left out |
+| Connections | used | enhanced by itself, then used; said to be *read by a model, not proven* | left out |
 
 ## 3. Phases
 
@@ -210,15 +211,55 @@ number, as before; one without a number can be read on the page.
   that is sent (above, *By hand*); the app counts with 11,200. (The start value was 5; that would take more than half of the *Normal* limit.)
 - The main equations go first: numbered ones, then those the text refers to most often.
 - A paper that is kept offline is never sent. An equation a model has looked at is not sent again.
-- What is still not proven after *Enhance* is left out.
+- What is still not proven after *Enhance* was left out at first. Since 2026-12-28 it is used (below).
 - This changes ADR-019, point 7 ("never in the background"). A new **ADR-020** records it: only for connections,
-  only with a suitable model, only after that one yes, only up to the limit.
+  only with a model good enough for it, only after that one yes, only up to the limit.
 - **Done when** tests show: no model gives no unproven formula in any profile; a model that answers wrong adds
   none; the limit holds; *offline* papers send nothing; a stop in the middle leaves a whole map.
 
 **Done on 2026-12-27**, with a stand-in model (`e2e/enhance.mjs`). A paper with 25 equations has 8 proven and 17 left
 out; the card names 3 equations and about 33,600 tokens, and nothing is sent before the yes. The real model of phase 1
 did not pass its check, so this work was **not** seen running by itself with a real model.
+
+**Changed by the founder on 2026-12-28: every enhanced equation is used.** Most equations with the exclamation mark
+have only a small fault that does not touch what they say.
+
+- **Used**: *Sure* ones, and those a model has looked at, whether it changed the LaTeX or agreed, also when the person
+  pressed *Enhance*. Of *Before* and *After* the one in use counts.
+- **Not used**: the app's own reading that is not proven, a box that may not hold one whole equation, LaTeX that cannot
+  be drawn, and what a person wrote and the app could not prove.
+- **Enhanced is not *Sure*.** The mark stays. A link that rests on such a formula says *read by a model, not proven*
+  beside the equation and its sentence, and the map counts proven, read by a model and left out apart.
+- **A second verdict of the same trial**: *good enough for connections* when all 4 made-up equations say at the end
+  what is printed. Faults of style (upright or bold, a line under a letter, a stop at the end) and slowness do not
+  count; a sign, an operator, an index, an exponent or what stands under a root does. *Suitable* stays as strict as it
+  was, for the whole list and for the message after copying. Settings say both in plain words.
+- **Links compare meaning**: how a formula is set neither makes nor breaks a match. Before, a bold letter was another
+  letter, and `\sqrt{u}^2` was read as `\sqrt{u^2}`.
+
+**Measured on 2026-12-28** (24 papers of the test set, 384 numbered equations, 344 read, 59 *Sure*):
+
+| | Formulas used | Links | of these with an equation |
+|---|---|---|---|
+| before | 59 | 59 | 17 |
+| with 8 results a model had already given | 67 | 59 | 17 |
+| with the first three open ones of each paper | 110 | 59 | 17 |
+| with every open one | 321 | 59 | 17 |
+
+No link is new, lost or changed, so none is wrong. The last two rows use the app's own reading in the place of a model's
+answer. There are two reasons. Only 23 of the readings have a form that links can compare: systems, sums and integrals
+have none. And an equation that a paper gives only once is not taken as its own problem (design of connections, §16.7),
+so by itself it joins nothing. Trying it without the second rule changed nothing either on these papers.
+
+**Wrong on purpose.** In 16 well-known equations every sign was flipped, and every exponent and index was lost or
+changed, one at a time: 93 readings. 80 of them have a form, and each was compared with the 15 other equations. As if
+every paper called its equation its own, which is the worst case, 18 of 1,200 pairs were joined wrongly, all by an
+index of a derivative (`u_{xx}` read as `u`), 184 lost a true link. A flipped sign or a changed exponent made none. In
+the 24 papers the same faults, 135 in all, made no new link and lost one.
+
+**One real picture model** was given the made-up equations 18 times. Each time it kept 3 of 4 and moved a letter under a
+root that does not cover it. That changes the meaning, so it is good enough for neither verdict, and the app enhances
+nothing by itself with it.
 
 ### Phase 3. The Enhance button
 
@@ -323,7 +364,7 @@ state of phase 1 and the text of one message function, so they are not built sid
 |---|---|
 | Few formulas are proven, so few links come from formulas | That is the choice made: none rather than wrong. The map says how many were left out |
 | Tokens are spent without notice | One question before, one limit for a paper, the main equations first, each equation once |
-| A model passes the short check and is still weak | Its result is judged by the rule anyway; nothing unproven enters the connections |
+| A model passes the short check and is still weak | Its result is judged by the rule and is never called *Sure*. In the connections it can make a wrong link; the link says that it rests on a formula that is not proven |
 | The map takes longer | It is shown first; formulas come after it |
 | Messages after copying become a nuisance | They leave by themselves and never ask for an answer |
 | KaTeX is in the app now, for the check only | Recorded in ADR-019; the founder confirms it before `main` |
