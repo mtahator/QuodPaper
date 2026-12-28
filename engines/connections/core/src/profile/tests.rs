@@ -217,6 +217,7 @@ fn formulas_kept_before_they_were_checked_are_not_used() {
         page: 3,
         latex: r"-\Delta u = g".into(),
         enhanced: false,
+        edited: false,
     }];
     let known = KnownNames::default();
     let mut p = profile(&t, &known, 0);
@@ -695,12 +696,17 @@ fn the_quick_search_finds_the_same_names() {
 }
 
 #[test]
-fn an_equation_that_counts_by_a_formula_a_model_read_says_so() {
+fn an_equation_that_counts_by_a_formula_that_is_not_proven_says_so() {
     let mut t = two_paragraphs();
     let f = |page, enhanced| TextFormula {
         page,
         latex: r"-\Delta u = g".into(),
         enhanced,
+        edited: false,
+    };
+    let mine = |page| TextFormula {
+        edited: true,
+        ..f(page, false)
     };
     let mut kept = |formulas| {
         t.formulas = formulas;
@@ -714,4 +720,10 @@ fn an_equation_that_counts_by_a_formula_a_model_read_says_so() {
     // Proven twice: it needs no other.
     let three = vec![f(2, true), f(3, false), f(4, false)];
     assert_eq!(kept(three), ((3, 3, false), 2, 1));
+    // One a model read and one the person wrote: it rests on both.
+    t.formulas = vec![mine(2), f(3, true)];
+    let p = profile(&t, &KnownNames::default(), 0);
+    let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+    assert!(e.is_some_and(|e| e.count == 2 && e.enhanced && e.edited));
+    assert_eq!((p.proven(), p.enhanced(), p.edited()), (0, 1, 1));
 }

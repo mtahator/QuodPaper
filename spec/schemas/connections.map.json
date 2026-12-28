@@ -94,6 +94,10 @@
       "ConnectionEvidence": {
         "description": "One quote behind an edge.",
         "properties": {
+          "edited": {
+            "description": "It is a formula the person wrote, and not proven to be the printed one.",
+            "type": "boolean"
+          },
           "enhanced": {
             "description": "It is a formula read by a model, and not proven to be the printed one.",
             "type": "boolean"
@@ -174,6 +178,10 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "edited": {
+            "description": "For an equation: at least one of the two was written by the person, and is not proven.",
+            "type": "boolean"
           },
           "enhanced": {
             "description": "For an equation: at least one of the two was read by a model, and is not proven.",
@@ -670,6 +678,13 @@
         },
         "type": "array"
       },
+      "edited": {
+        "default": 0,
+        "description": "Display formulas the person wrote and nothing proves: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "enhanced": {
         "default": 0,
         "description": "Display formulas read by a model and not proven: used too.",
@@ -686,7 +701,7 @@
       },
       "left_out": {
         "default": 0,
-        "description": "Display formulas left out: not proven, and no model looked at them.",
+        "description": "Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"

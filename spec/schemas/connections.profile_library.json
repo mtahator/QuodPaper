@@ -41,6 +41,13 @@
       "PaperProfileInfo": {
         "description": "What a profile holds, in numbers (`connections.profile_paper` output).",
         "properties": {
+          "edited": {
+            "default": 0,
+            "description": "Display formulas the person wrote and nothing proves: used too.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "embedder": {
             "default": null,
             "description": "The embedding model of the vectors.",
@@ -64,7 +71,7 @@
           },
           "left_out": {
             "default": 0,
-            "description": "Display formulas left out: not proven, and no model looked at them.",
+            "description": "Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"

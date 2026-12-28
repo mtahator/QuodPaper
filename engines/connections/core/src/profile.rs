@@ -1058,13 +1058,14 @@ fn signed(page: u32, from: EquationFrom, latex: &str, quote: &str) -> Option<Pro
         count: 1,
         role: ParagraphRole::Other,
         enhanced: false,
+        edited: false,
     })
 }
 
 /// The equations of a paper: its formulas, and those it names in a sentence (design §16.2).
-/// One per normal form and source, the first kept, a proven one before one a model read. One given
-/// only once joins no papers (`fuse::central`): when it is a formula a model read that gives it
-/// again, this one is kept, so that a link says what it rests on. A line of the text that looks
+/// One per normal form and source, the first kept, a proven one before one that is not. One given
+/// only once joins no papers (`fuse::central`): when it is a formula that is not proven that gives
+/// it again, this one is kept, so that a link says what it rests on. A line of the text that looks
 /// like an equation is not one of them: its levels and fractions are lost, so nobody knows what is
 /// printed.
 #[must_use]
@@ -1079,16 +1080,23 @@ pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
             .find(|o| o.hash == e.hash && o.from == e.from)
         {
             let count = o.count + e.count;
-            if e.enhanced && o.count == 1 {
-                *o = e;
+            if (e.enhanced || e.edited) && o.count == 1 {
+                // Two that are not proven, by a model and by the person: it rests on both.
+                let (enhanced, edited) = (o.enhanced || e.enhanced, o.edited || e.edited);
+                *o = ProfileEquation {
+                    enhanced,
+                    edited,
+                    ..e
+                };
             }
             o.count = count;
         }
     };
-    let (enhanced, proven): (Vec<_>, Vec<_>) = text.formulas.iter().partition(|f| f.enhanced);
-    for f in proven.into_iter().chain(enhanced) {
+    let (proven, open): (Vec<_>, Vec<_>) =
+        (text.formulas.iter()).partition(|f| !f.enhanced && !f.edited);
+    for f in proven.into_iter().chain(open) {
         if let Some(mut e) = signed(f.page, EquationFrom::Formula, &f.latex, &f.latex) {
-            e.enhanced = f.enhanced;
+            (e.enhanced, e.edited) = (f.enhanced, f.edited);
             keep(e, &mut out);
         }
     }

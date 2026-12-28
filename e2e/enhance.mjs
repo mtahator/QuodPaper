@@ -81,12 +81,30 @@ await suite("enhance", async (t) => {
     check("after_the_yes_at_most_three_are_looked_at", done.done === open.equations && looked.length === open.equations, { done, looked: looked.map((k) => [k.object, k.mentions, k.check]) });
     const asked = shown().length;
     // The profile is made anew after the last look, so the map is asked once the window shows it.
-    const says = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return x && !/ and 0 read/.test(x) ? x : null; })()`, 30000).catch(() => null);
+    const says = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return x && !/ 0 read/.test(x) ? x : null; })()`, 30000).catch(() => null);
     const map = await s.call("connections.map", {});
     check("what_it_looked_at_is_used_and_never_called_proven", done.proven === 0 && map.proven === profile.proven && map.enhanced === looked.length && map.left_out === profile.left_out - looked.length && !!says, { proven: map.proven, enhanced: map.enhanced, left_out: map.left_out, says });
     await s.call("inference.choose", { enhance: true });
     await sleep(6000);
     check("an_equation_is_never_sent_twice", shown().length === asked, { asked: [asked, shown().length] });
+
+    // ---- LaTeX by hand counts too, and apart -------------------------------------------------------
+    const left = known.find((k) => k.read && k.check !== "sure" && !k.looked_by);
+    const counts = async () => { const m = await s.call("connections.map", {}); return [m.proven, m.enhanced, m.edited, m.left_out]; };
+    const until = async (want) => { let now = []; for (let i = 0; i < 60 && `${now}` !== `${want}`; i++) { await sleep(500); now = await counts(); } return now; };
+    const write = (latex) => s.call("document.edit_equation", { file: paper.file, object: { page: left.page, id: left.object }, latex });
+    const was = await counts();
+    const more = [was[0], was[1], 1, was[3] - 1];
+    await write("a_{n}+\\frac{b}{c}=0");
+    const written = await until(more);
+    const line = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return / 1 edited by you/.test(x) ? x : null; })()`, 30000).catch(() => null);
+    await write("\\nothing{");
+    const odd = await until(was);
+    await write("a_{n}+\\frac{b}{c}=0");
+    const again = await until(more);
+    await write(null);
+    const back = await until(was);
+    check("what_a_person_wrote_is_used_until_it_is_taken_back", was[2] === 0 && `${written}` === `${more}` && !!line && `${odd}` === `${was}` && `${again}` === `${more}` && `${back}` === `${was}`, { was, written, line, odd, again, back });
 
     // ---- settings --------------------------------------------------------------------------------
     await s.key(",", { ctrl: true });

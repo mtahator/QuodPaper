@@ -665,6 +665,8 @@ export interface CommandInfo {
 
 /** One quote behind an edge. */
 export type ConnectionEvidence = {
+  /** It is a formula the person wrote, and not proven to be the printed one. */
+  edited?: boolean;
   /** It is a formula read by a model, and not proven to be the printed one. */
   enhanced?: boolean;
   /** The page (1-based), when it is in a paper. */
@@ -697,6 +699,8 @@ export type ConnectionShared = {
   cites?: boolean;
   /** For sources: how many references both list. */
   count?: number;
+  /** For an equation: at least one of the two was written by the person, and is not proven. */
+  edited?: boolean;
   /** For an equation: at least one of the two was read by a model, and is not proven. */
   enhanced?: boolean;
   /**
@@ -1998,7 +2002,10 @@ export type KnownEquation = {
   read: boolean;
   /** A model changed the reading, neither is proven, and the person has not picked one. */
   to_pick?: boolean;
-  /** A model looked at it, and still it cannot be drawn. */
+  /**
+   * A model looked at it or the person wrote it, and it cannot be drawn. What a person wrote is
+   * also said to be so until a window has tried to draw it.
+   */
   undrawn?: boolean;
 };
 
@@ -2034,11 +2041,13 @@ export interface LibraryExported {
 export interface LibraryMap {
   /** The edges between them, strongest first. */
   edges: Edge[];
+  /** Display formulas the person wrote and nothing proves: used too. */
+  edited?: number;
   /** Display formulas read by a model and not proven: used too. */
   enhanced?: number;
   /** The fields (clouds). */
   fields: MapField[];
-  /** Display formulas left out: not proven, and no model looked at them. */
+  /** Display formulas left out: the app's own reading that is not proven, and what cannot be drawn. */
   left_out?: number;
   /** Shared methods and equations. */
   marks: MapMark[];
@@ -3816,13 +3825,15 @@ export type PaperPage = {
 
 /** What a profile holds, in numbers (`connections.profile_paper` output). */
 export type PaperProfileInfo = {
+  /** Display formulas the person wrote and nothing proves: used too. */
+  edited?: number;
   /** The embedding model of the vectors. */
   embedder?: string | null;
   /** Display formulas read by a model and not proven: used too. */
   enhanced?: number;
   /** Equations that signed. */
   equations: number;
-  /** Display formulas left out: not proven, and no model looked at them. */
+  /** Display formulas left out: the app's own reading that is not proven, and what cannot be drawn. */
   left_out?: number;
   /** When it was made (Unix ms). */
   made_ms: number;

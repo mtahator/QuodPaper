@@ -39,6 +39,7 @@ function equationRow(s: ConnectionShared): SharedRow {
   else if (s.relation === "same_family") parts.push(t("connections.shared.family"));
   // Honest about what it rests on.
   if (s.enhanced) parts.push(t("connections.enhanced"));
+  if (s.edited) parts.push(t("connections.edited"));
   return { tag: "equation", label: t("connections.shared.equation"), text: s.name, detail: parts.join(" · ") };
 }
 

@@ -19,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 9;
+pub const FUSE_VERSION: u32 = 10;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -616,6 +616,7 @@ fn shared_of(
         count: 0,
         score: round(score),
         enhanced: false,
+        edited: false,
     };
     let mut out = Vec::new();
     // Two forms that meet only after two special cases are told only when the papers dwell on
@@ -656,6 +657,7 @@ fn shared_of(
             relation,
             steps,
             enhanced: e.a.enhanced || e.b.enhanced,
+            edited: e.a.edited || e.b.edited,
             ..blank(Channel::Equation, name, e.score)
         });
     }
@@ -1201,9 +1203,11 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 page: Some(page),
                 quote: q.to_owned(),
                 enhanced: false,
+                edited: false,
             };
             let formula = |side, paper: &Profile, e: &ProfileEquation| Evidence {
                 enhanced: e.enhanced,
+                edited: e.edited,
                 ..quote(side, paper, e.page, &e.quote)
             };
             let eq_any = equation(ra, rb, &library.signatures);
@@ -1228,6 +1232,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         page: None,
                         quote: s.quote.clone(),
                         enhanced: false,
+                        edited: false,
                     });
                 }
                 match m.relation {
@@ -1258,6 +1263,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         page: None,
                         quote: (*k).to_owned(),
                         enhanced: false,
+                        edited: false,
                     });
                 }
                 EdgeKind::SharedSource

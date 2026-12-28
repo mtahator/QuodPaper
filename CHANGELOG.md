@@ -14,8 +14,8 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - A right-click on an equation, in the list or on the page: *Compare with the page*, *Edit LaTeX*, *Copy LaTeX* and
   *Enhance*.
 - **Edit LaTeX**: correct an equation by hand and see it drawn while you type. It is checked as any other. What is not
-  proven is kept and marked *Edited by you*; no model changes it, connections do not use it while it is not proven, and you can go back to the
-  app's reading.
+  proven is kept and marked *Edited by you*; no model changes it, connections use it, and you can go back to the app's
+  reading.
 - Equations are read at two picture sizes, and more of them are read right.
 - *Contents → Equations* says how many are proven. **Enhance** sends the pictures of the others to a model on a service
   you connected, all at once or one by one, and you can stop it at any time. Before the first picture of a paper is
@@ -37,9 +37,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   so. They are read now.
 
 ### Connections
-- Papers are joined by proven formulas and by those a model has looked at; the app's own reading that is not proven is
-  not used. A link that rests on such a formula says *read by a model, not proven*, and the map counts proven ones,
-  those read by a model and those left out. With a model that is good enough, and after one yes, up to three equations
+- Papers are joined by proven formulas, by those a model has looked at and by those you edited; the app's own reading
+  that is not proven is not used. A link says when it rests on a formula *read by a model, not proven* or *edited by you,
+  not proven*, and the map counts each kind and those left out. With a model that is good enough, and after one yes, up to three equations
   of a paper are enhanced while the map is built.
 - The check of a model for equations gives a second answer in Settings: whether it is good enough for connections. For
   that, every equation has to keep its meaning; small faults of style do not count.

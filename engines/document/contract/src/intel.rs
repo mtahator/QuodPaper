@@ -604,7 +604,8 @@ pub struct KnownEquation {
     /// The person wrote its LaTeX: no model is asked about it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
-    /// A model looked at it, and still it cannot be drawn.
+    /// A model looked at it or the person wrote it, and it cannot be drawn. What a person wrote is
+    /// also said to be so until a window has tried to draw it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undrawn: bool,
     /// How often the text of the paper refers to it.

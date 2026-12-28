@@ -91,6 +91,8 @@ struct World {
     /// The papers hold equations; the second of each is proven once it is `mended`.
     equations: bool,
     mended: bool,
+    /// The person wrote LaTeX for the second of each.
+    edited: bool,
     /// The model for equations, as `inference.models` tells it, and the limit of a paper.
     equations_model: Option<Value>,
     limit: u64,
@@ -333,7 +335,7 @@ fn engines_over(
         let read = !w.read.is_empty();
         Ok(json!({ "equations": [
             { "object": "p1-equation-1", "page": 1, "read": read, "latex": r"-\Delta u = g", "check": sure(read) },
-            { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by },
+            { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by, "edited": w.edited },
         ] }))
     });
     let w = Arc::clone(&world);
@@ -1229,7 +1231,7 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
 }
 
 #[tokio::test]
-async fn unproven_equations_are_left_out_and_a_later_proof_is_taken_over() {
+async fn unproven_equations_are_left_out_and_a_later_proof_or_an_edit_is_taken_over() {
     let d = tempfile::tempdir().unwrap();
     let world = Arc::new(Mutex::new(World {
         equations: true,
@@ -1266,24 +1268,24 @@ async fn unproven_equations_are_left_out_and_a_later_proof_is_taken_over() {
     assert_eq!(now, (2, 0));
     assert_eq!(world.lock().read.len(), 2, "nothing was read again");
 
-    // The person wrote something else for it, and that is not proven: it is used no longer.
+    // The person writes something else for it, and that is not proven: used, and counted apart,
+    // without any model. Back at the app's own reading it is used no longer.
     world.lock().mended = false;
-    bus.events().publish(
-        "document.equation_checked",
-        json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "compare", "by_hand": true }),
-        0,
-    );
-    for _ in 0..150 {
-        let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
-            .await
-            .unwrap();
-        now = (map.proven, map.left_out);
-        if now == (1, 1) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    for (edited, counts) in [(true, (1, 0, 1, 0)), (false, (1, 0, 0, 1))] {
+        world.lock().edited = edited;
+        bus.events().publish(
+            "document.equation_checked",
+            json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "compare", "by_hand": true }),
+            0,
+        );
+        let there = until(async || {
+            let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
+                .await
+                .unwrap();
+            (map.proven, map.enhanced, map.edited, map.left_out) == counts
+        });
+        assert!(there.await, "{edited}");
     }
-    assert_eq!(now, (1, 1));
 }
 
 /// What was called on the bus while this long passed.

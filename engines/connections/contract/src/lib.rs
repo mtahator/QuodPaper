@@ -210,6 +210,9 @@ pub struct Evidence {
     /// It is a formula read by a model, and not proven to be the printed one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced: bool,
+    /// It is a formula the person wrote, and not proven to be the printed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// The score one channel gave an edge.
@@ -256,6 +259,9 @@ pub struct Shared {
     /// For an equation: at least one of the two was read by a model, and is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced: bool,
+    /// For an equation: at least one of the two was written by the person, and is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// A typed connection between two papers.

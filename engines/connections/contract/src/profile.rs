@@ -10,7 +10,7 @@ use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again. Before 6 a
 /// profile held formulas that were never proven; since 7 it also holds those a model looked at.
-pub const PROFILE_VERSION: u32 = 7;
+pub const PROFILE_VERSION: u32 = 8;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -55,7 +55,10 @@ pub struct ProfileInfo {
     /// Display formulas read by a model and not proven: used too.
     #[serde(default)]
     pub enhanced: usize,
-    /// Display formulas left out: not proven, and no model looked at them.
+    /// Display formulas the person wrote and nothing proves: used too.
+    #[serde(default)]
+    pub edited: usize,
+    /// Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.
     #[serde(default)]
     pub left_out: usize,
     /// Method mentions.
@@ -125,8 +128,8 @@ pub struct TextParagraph {
     pub text: String,
 }
 
-/// A display formula with its LaTeX: proven to be the printed one (ADR-019), or read by a model
-/// (ADR-020).
+/// A display formula with its LaTeX: proven to be the printed one (ADR-019), read by a model
+/// (ADR-020), or written by the person.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionsTextFormula")]
 pub struct TextFormula {
@@ -137,6 +140,9 @@ pub struct TextFormula {
     /// A model looked at it, and it is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced: bool,
+    /// The person wrote it, and it is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// A citation marker in the text, with the reference entries it points to.
@@ -243,6 +249,9 @@ pub struct ProfileEquation {
     /// It rests on a formula a model read, which is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced: bool,
+    /// It rests on a formula the person wrote, which is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 fn one() -> u32 {
@@ -363,6 +372,18 @@ impl Profile {
         self.formulas.iter().filter(|f| f.enhanced).count()
     }
 
+    /// How many of its formulas the person wrote, and are not proven.
+    #[must_use]
+    pub fn edited(&self) -> usize {
+        self.formulas.iter().filter(|f| f.edited).count()
+    }
+
+    /// How many of its formulas are proven.
+    #[must_use]
+    pub fn proven(&self) -> usize {
+        self.formulas.len() - self.enhanced() - self.edited()
+    }
+
     /// Its numbers.
     #[must_use]
     pub fn info(&self) -> ProfileInfo {
@@ -373,8 +394,9 @@ impl Profile {
             vectors: self.vectors.iter().filter(|v| !v.is_empty()).count(),
             unembedded: self.vectors.iter().filter(|v| v.is_empty()).count(),
             equations: self.equations.len(),
-            proven: self.formulas.len() - self.enhanced(),
+            proven: self.proven(),
             enhanced: self.enhanced(),
+            edited: self.edited(),
             left_out: self.left_out,
             mentions: self.mentions.len(),
             embedder: self.embedder.clone(),

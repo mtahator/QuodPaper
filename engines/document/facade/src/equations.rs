@@ -46,7 +46,7 @@ pub(crate) struct Known {
     /// The person picked one of the two.
     #[serde(default)]
     pub(crate) picked: bool,
-    /// A model looked at it, and still it cannot be drawn.
+    /// A model looked at it or the person wrote it, and it is not known to be drawn.
     #[serde(default)]
     pub(crate) undrawn: bool,
     /// The person wrote the LaTeX (`edits.rs`); never kept with the readings.
@@ -840,6 +840,7 @@ mod tests {
         let e = d.write(Some(" wrong ")).await;
         let not = (Some("wrong"), EquationCheck::Compare, true);
         assert_eq!((e.latex.as_deref(), e.check, e.edited), not);
+        assert!(!d.read().undrawn, "the connections may use it");
         let e = d.correct(true).await.unwrap();
         assert_eq!((e.latex.as_deref(), e.check, e.edited), not);
         assert_eq!((asked.load(SeqCst), e.looked_by), (0, None));
@@ -848,6 +849,7 @@ mod tests {
         let e = d.write(Some(r"\nothing{")).await;
         assert_eq!(e.latex.as_deref(), Some(r"\nothing{"));
         assert_eq!(e.check, EquationCheck::Compare);
+        assert!(d.read().undrawn);
 
         // Proven, like any other.
         let e = d.write(Some("right")).await;
@@ -886,6 +888,7 @@ mod tests {
         assert_eq!((e.check, e.edited), (EquationCheck::Compare, true));
         assert_eq!(d.lines(), 0, "nothing had to be read for it");
         assert!(d.doc.equation_done(&d.blob, &d.object));
+        assert!(d.read().undrawn, "nobody has drawn it yet");
 
         let blobs = OneFile(d.file.clone(), d.tmp.path().to_path_buf());
         let pdf = crate::start_pdfium(&ep_testkit::pdfium().unwrap()).unwrap();

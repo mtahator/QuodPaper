@@ -32,6 +32,9 @@ pub(crate) struct Edit {
     /// The version of the rule that judged it; none: it is still to be judged.
     #[serde(default)]
     rule: Option<String>,
+    /// Whether it can be drawn; none: nobody has tried.
+    #[serde(default)]
+    drawn: Option<bool>,
 }
 
 impl Edit {
@@ -44,7 +47,9 @@ impl Edit {
 
     /// Whether it was judged against this very box, by the rule of today.
     fn judged(&self, o: &DocObject) -> bool {
-        self.rule.as_deref() == Some(RULE_IMPL) && iou(&self.rect, &o.rect) > 0.999
+        self.rule.as_deref() == Some(RULE_IMPL)
+            && self.drawn.is_some()
+            && iou(&self.rect, &o.rect) > 0.999
     }
 
     fn known(self, o: &DocObject) -> Known {
@@ -57,6 +62,7 @@ impl Edit {
             },
             latex: Some(self.latex),
             edited: true,
+            undrawn: self.drawn != Some(true),
             ..Known::default()
         }
     }
@@ -101,8 +107,8 @@ impl Document {
         if e.judged(o) || !self.board.is_there() {
             return Some(e.known(o));
         }
-        let check = match self.judge_edit(file, path, o, &e.latex) {
-            Ok(Some(check)) => check,
+        let (check, drawn) = match self.judge_edit(file, path, o, &e.latex) {
+            Ok(Some(found)) => found,
             // It stays as it is, not proven, and is judged the next time.
             Ok(None) => return Some(e.known(o)),
             Err(why) => {
@@ -114,6 +120,7 @@ impl Document {
             rect: o.rect,
             check,
             rule: Some(RULE_IMPL.into()),
+            drawn: Some(drawn),
             ..e.clone()
         };
         let kept = self.change_corrections(file, Kind::Equations, |all: &mut Vec<Edit>| {
@@ -135,31 +142,34 @@ impl Document {
         }
     }
 
-    /// The proof for what a person wrote; none when the window did not answer.
+    /// The proof for what a person wrote, and whether it can be drawn; none when the window did not
+    /// answer.
     fn judge_edit(
         &self,
         file: &BlobRef,
         path: &Path,
         o: &DocObject,
         latex: &str,
-    ) -> Result<Option<EquationCheck>, CommandError> {
+    ) -> Result<Option<(EquationCheck, bool)>, CommandError> {
         let cut = self.cut_equation(file, path, o)?;
         let print = self.print_of(file, path, &cut)?;
         let board = Drawing::new(&self.board, self.bus.lock().clone());
         let verdict = judge(&print, latex, &board);
         // The rule judges a tidied form. What the person wrote stays as they wrote it, so the
         // proof counts only when both are the same formula.
+        let own = board.signs(latex);
         let same = verdict.latex == latex
             || matches!(
-                (board.signs(latex), board.signs(&verdict.latex)),
-                (Some(a), Some(b)) if strict(&a) == strict(&b)
+                (&own, board.signs(&verdict.latex)),
+                (Some(a), Some(b)) if strict(a) == strict(&b)
             );
         Ok(board.answered().then(|| {
-            if verdict.sure() && same && !o.doubtful && !cut.open {
+            let check = if verdict.sure() && same && !o.doubtful && !cut.open {
                 EquationCheck::Sure
             } else {
                 EquationCheck::Compare
-            }
+            };
+            (check, own.is_some())
         }))
     }
 
@@ -190,6 +200,7 @@ impl Document {
                     latex,
                     check: EquationCheck::Compare,
                     rule: None,
+                    drawn: None,
                 }));
             })?;
             let known = self.read_equation(&i.file, &path, &o)?;

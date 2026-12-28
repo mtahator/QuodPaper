@@ -34,7 +34,7 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
    - the model makes small edits; a second, blind reading by the same model has to agree when signs of the PDF are in doubt; the loop ends by its own rules (`correct.rs`, a port of `harness.py`);
    - its word is not a proof. The same rule judges the result, so most corrected equations still say *Not proven*, with the name of the model;
    - the result is kept, so an equation costs tokens once. A failure changes nothing.
-8. **A person may correct the LaTeX by hand.** That a person wrote it is no proof: the same rule judges it, and connections use it only when it is *Sure*. The rule judges a tidied form, so the proof counts only when what was written is drawn the same. It is kept in the project beside the readings and found again by its place on the page. No later reading and no model changes it, and the person can go back to the app's reading at any time.
+8. **A person may correct the LaTeX by hand.** That a person wrote it is no proof: the same rule judges it. Connections use it also when it is not *Sure*, and say so (founder, 2026-12-28; ADR-020, point 8): the person compared it with the page. The rule judges a tidied form, so the proof counts only when what was written is drawn the same. It is kept in the project beside the readings and found again by its place on the page. No later reading and no model changes it, and the person can go back to the app's reading at any time.
 
 ## Alternatives considered
 Measured on 110 right LaTeX texts of equations that were not used for tuning:
