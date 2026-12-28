@@ -2,7 +2,7 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
-## Next
+## 0.3.1-alpha (not released yet)
 
 ### Equations
 - An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
@@ -18,7 +18,6 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - *Copy LaTeX* copies at once and then says whether the LaTeX is proven, with a button for what you can do about it.
 - The explanation of an equation, and *Continue* in the notes, no longer state a formula that is not proven as a fact.
   They link to the equation on the page.
-
 - Many more displayed equations are found, whole and with their printed numbers, also without the page model: numbers
   at the left, such as `(A.1)`, `(S2)` and `(3a)`, equations without a number, and equations as wide as their column.
   Two equations that stand close together are no longer taken for one, and program code is no longer an equation.
@@ -27,16 +26,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   so. They are read now.
 
 ### Connections
-- Papers are joined by proven formulas only. The map says how many equations it used and how many it left out, so you
-  may see fewer links than before. With a fit model, and after one yes, up to three equations of a paper are enhanced
-  while the map is built.
+- Papers are joined by proven formulas only. The map says how many equations it used and how many it left out. With a
+  fit model, and after one yes, up to three equations of a paper are enhanced while the map is built.
 
 ### AI
 - *Connect a service* now does everything with one press, equations too, or *Custom*: each kind of work has a switch, a
   line that says what it does and how much it uses. Services you connected earlier keep your choices.
 - Each paper has a limit of tokens, 100,000 at first. Work in the background stops there, and before you go on
   yourself, the app asks.
-
 - **Home server**: use Ollama, LM Studio, llama.cpp or vLLM on another computer at home. Write its address, such as
   `192.168.1.20`; the port is found by itself, or you write it. A key is optional. The way there is not encrypted, so
   the app asks whether you trust the network, and sends nothing from another one. Papers kept offline stay on this

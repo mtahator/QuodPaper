@@ -55,3 +55,9 @@ and connections have almost no proven formula to use.
 4. A doubtful box is never *Sure* and is not sent by itself.
 
 Parts of 0.3.1 built before these phases (connections, *Enhance*) are measured again after 1d.
+
+**What came out (2026-12-28).** On papers no test had used, the boxes that hold one whole equation went from 27 to 65 of
+68 without the page model, and stayed 67 of 68 with it; right numbers went from 48 to 67. Right equations that are *Sure*
+went from 16 to 50; none that is wrong is *Sure*, and none of 1,111 planted faults. The unseen papers are made-up ones:
+published papers have no list of their equations to compare with, and seven of those were only counted. Connections and
+*Enhance* were measured again; see `docs/design/plan-0.3.1.md`. Details: `spikes/s9-equation-boxes/RESULTS.md`.

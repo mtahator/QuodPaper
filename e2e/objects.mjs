@@ -207,9 +207,11 @@ await suite("objects", async (t) => {
       check("a_paragraph_goes_to_the_notes", noted === true);
     });
 
-    // A model on a server that thinks: it tells of the first cells it was given.
+    // A model on a server that thinks: it tells of the first cells it was given. A model that reads
+    // little gets only an outline of the table.
     const model = await standInModel({
       thinks: 200,
+      context: 32_000,
       answer: ({ system, user }) => {
         const cells = /Cells, row by row:\n([\s\S]+?)(?:\n\n|$)/.exec(user)?.[1] ?? "";
         const number = /\d+\.\d+/.exec(cells)?.[0];

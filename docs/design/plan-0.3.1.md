@@ -99,11 +99,23 @@ model works by hand and is **not used by itself** in connections. The check was 
 right equation says little about how often a model spoils one (6 of 111 in the earlier tests), so whether a longer
 check should allow a rare mistake is a question for the owner. Every result is still judged by the rule.
 
-The same model was then used by hand in the app on two papers no equation test had used (12 equations found, 9 with a
-first reading that could be sent). 62,900 tokens, 6 to 19 seconds each. Right before: 8. It mended one of two lines
-and rewrote one right equation into an equal form that is not the printed one, so 8 are right after it too. **None was
-proven, before or after**: nothing wrong was called *Sure*, but the 8 right ones were not either. Why the rule says no
-to right readings is to be looked at together with the boxes of equations; it is not made weaker without a test.
+**By hand, after phase 1d (2026-12-28).** An earlier trial on two papers was made without the page model and before the
+boxes were mended, so it does not count any more. It was done again with the 58 numbered equations of the made-up set 2
+(57 were read):
+
+| | Before | After |
+|---|---|---|
+| *Sure* without a model | 44 | |
+| sent to the model | 13 | |
+| of these right | 7 | 13 |
+| of these *Sure* | 0 | 3 |
+| *Sure* and wrong | 0 | 0 |
+
+It mended all 6 wrong ones and spoiled none of the 7 right ones; 4 to 40 seconds and about 8,900 tokens each (16,500 in
+the most expensive document). 13 equations are few, and made-up ones are easier than those of published papers.
+
+**How many are enhanced by themselves: 3 stays.** Three take 27,000 to 50,000 tokens, which leaves half of the *Normal*
+limit for reading and questions; five could take over 80,000. The estimate of 11,200 for each stays too.
 
 ### Phase 1b. Connecting a service: everything, or custom
 
@@ -162,7 +174,8 @@ has no name, line or measure. Checked with a stand-in service in the real app (`
 ### Phases 1c and 1d. A server at home, and whole equations
 
 Added by the founder while phases 2 to 5 were built. Their short form is `docs/design/home-server.md`; 0.3.1 is not
-ready without them. **Both are built (2026-12-28)**; what was measured is in `spikes/s9-equation-boxes/RESULTS.md`. After 1d, connections and *Enhance* are measured again, because the boxes of equations change.
+ready without them. **Both are built (2026-12-28)**; what was measured is in `spikes/s9-equation-boxes/RESULTS.md`.
+After 1d, connections and *Enhance* are measured again, because the boxes of equations change.
 
 ### Phase 2. Connections use proven formulas only
 
@@ -179,15 +192,22 @@ This comes before the buttons, because today a wrong formula can join two papers
 - The map says in one line what it did: *Equations: 14 proven ones are used, 23 are left out.*
 - Before and after are compared on the same papers: links gained, links lost, and each lost link looked at.
 
+**Measured after phase 1d (2026-12-28)** on 24 papers of the test set, against the app before this phase: 58 links
+before, 59 after; **none lost, one gained**, and that one is right (two papers with Poisson's equation). One link
+changed its kind. The map uses 59 equations and leaves 325 out. Three long papers (NACA 1135, 2511.21915, 2601.05155)
+were left out of this run, because reading all their equations takes hours. So few links hang on a formula because
+most equations are found by their name in a sentence. Contents and connections know only equations with a printed
+number, as before; one without a number can be read on the page.
+
 **Step 2b, with a suitable model**
 
 - The map is built first without waiting. Enhancing runs behind it, and links by formula are added when it ends.
 - **Asked once, before the first picture is sent.** One card says how many equations, about how many tokens, where
-  the pictures go, and the limit of each paper. *Not now* builds the map without them. After a yes it goes on by itself, also for
-  papers added later, until the limit; it can be switched off at any time.
+  the pictures go, and the limit of each paper. *Not now* builds the map without them. After a yes it goes on by
+  itself, also for papers added later, until the limit; it can be switched off at any time.
 - The limit is that of the paper (phase 1b); there is no second one. At most 3 equations of a paper are enhanced by
-  themselves, so that this work does not use up the limit. Measured cost: about 11,000 tokens for an equation that
-  is sent. (The start value was 5; that would take more than half of the *Normal* limit.)
+  themselves, so that this work does not use up the limit. Measured cost: 9,000 to 16,500 tokens for an equation
+  that is sent (above, *By hand*); the app counts with 11,200. (The start value was 5; that would take more than half of the *Normal* limit.)
 - The main equations go first: numbered ones, then those the text refers to most often.
 - A paper that is kept offline is never sent. An equation a model has looked at is not sent again.
 - What is still not proven after *Enhance* is left out.
@@ -266,9 +286,24 @@ suggestion for the notes.
 - Version 0.3.1, `CHANGELOG.md`, `docs/releases/v0.3.1-alpha.md`, the README and `docs/guides/set-up-ai.md`.
 - **Stop.** The founder decides about `main`, and separately about the release.
 
+**What came out (2026-12-28).**
+
+- The four hand-labelled papers (`cargo xtask eval intel`, with the page model), F1: references 100, citation markers
+  97.6, mentions 97.4, boxes 87.9. On 2026-12-13 they were 99.8, 97.1, 100 and 88.9. What is lost is one table (Table 1
+  of the GCB paper) and its two mentions. A build of the state before this plan misses it too, so it is not a fault of
+  0.3.1; it is left for a later version.
+- Suites on Windows, on the founder's laptop: all pass but two checks of `reader`, which pass on the CI machines, and
+  three of `intel` (the AI outline, its quotes, translating a selection). These three need a language model, and the
+  computer had no memory left for one, so they were not run. `update` needs an installer and `memory` a language model;
+  they were not run either.
+- Three faults were in the tests, not in the app, and are mended: the stand-in for a picture model did not find the LaTeX
+  in a question that also counts signs; a paper just added was clicked in the library before it was there; a figure's
+  card was opened while the page still moved.
+
 ## 4. Order
 
-`0 → 1 → 1b → 1c → 1d → 2a → 2b → 3 → 4 → 5 → 6`. 1c and 1d came later and are built after 5 and before 6. Step 2a needs no model and can start before phase 1. Phases 3 and 4 share the
+`0 → 1 → 1b → 1c → 1d → 2a → 2b → 3 → 4 → 5 → 6`. 1c and 1d came later and are built after 5 and before 6. Step 2a
+needs no model and can start before phase 1. Phases 3 and 4 share the
 state of phase 1 and the text of one message function, so they are not built side by side.
 
 ## 5. What can go wrong

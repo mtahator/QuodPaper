@@ -40,7 +40,7 @@ export function readsRight(of = (ours) => ours) {
     const parts = body.messages.filter((m) => m.role === "user").flatMap((m) => m.content);
     const picture = parts.find((p) => p.type === "image_url")?.image_url.url;
     if (!picture) return "Hello";
-    const ours = /Our LaTeX:\n([^]*)/.exec(parts.filter((p) => p.type === "text").map((p) => p.text).find((x) => x.startsWith("Our LaTeX:\n")) ?? "")?.[1].trim();
+    const ours = /(?:^|\n)Our LaTeX:\n([^]*)/.exec(parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"))?.[1].trim();
     if (ours) known.set(picture, PRINTED.find(([piece]) => ours.includes(piece))?.[1] ?? of(ours));
     for (let i = 0; i < 100 && !known.has(picture); i++) await sleep(50);
     const right = known.get(picture) ?? "x";
@@ -50,8 +50,9 @@ export function readsRight(of = (ours) => ours) {
   };
 }
 
-/** Start one. `answer(question)` gives the text of an answer; `question` is `{ system, user, schema, body }`. */
-export async function standInModel({ answer = () => "This is what the paper says [1].", thinks = 0, waits = 0 } = {}) {
+/** Start one. `answer(question)` gives the text of an answer; `question` is `{ system, user, schema, body }`.
+ * `context`: how much the model reads at once, as the list of models says it; not said when left out. */
+export async function standInModel({ answer = () => "This is what the paper says [1].", thinks = 0, waits = 0, context } = {}) {
   const asked = [];
   const server = createServer((req, res) => {
     let text = "";
@@ -59,7 +60,7 @@ export async function standInModel({ answer = () => "This is what the paper says
     req.on("end", async () => {
       if (req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ data: [{ id: MODEL }] }));
+        return res.end(JSON.stringify({ data: [{ id: MODEL, ...(context ? { context_length: context } : {}) }] }));
       }
       const body = JSON.parse(text || "{}");
       const said = (role) => (body.messages ?? []).filter((m) => m.role === role).map((m) => m.content).join("\n");

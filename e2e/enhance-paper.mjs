@@ -58,8 +58,10 @@ await suite("enhance-paper", async (t) => {
     // The equations of the paper, read by the app itself.
     const all = await known();
     for (const k of all) await s.call("document.equation", { file, object: { page: k.page, id: k.object } });
-    const open = (await known()).filter((k) => k.check !== "sure");
-    report.equations = { all: all.length, open: open.length };
+    // Short whole ones first. Not one with a tau: by it the stand-in knows a made-up equation of the trial.
+    const plain = (k) => (k.latex?.includes("=") && !k.latex.includes("\\tau") && !k.doubtful ? k.latex.length : Infinity);
+    const open = (await known()).filter((k) => k.check !== "sure").sort((a, b) => (plain(a) < plain(b) ? -1 : plain(a) > plain(b) ? 1 : 0));
+    report.equations = { all: all.length, open: open.length, first: open[0]?.latex };
     if (open.length < 5) throw new Error("this paper has too few equations that are not proven");
 
     // ---- copying, without a model ------------------------------------------------------------------
