@@ -31,10 +31,10 @@ time, only on request. Three things are different now:
    this computer are not counted. Work that runs by itself stops at the limit. Work the person asked for is never cut
    in the middle: the app asks before its first request.
 7. **What a paper kept offline means does not change.** It is never sent, and *Air-gapped* wins over everything.
-8. **Connections use proven equations, those a model has looked at, and those the person edited** (founder,
-   2026-12-28; before: proven ones only). The app's own reading that is not proven is not used. LaTeX that cannot be
-   drawn is never used, and of a doubtful box only what the person wrote, because they wrote the whole formula. A link
-   that rests on an unproven equation says who read or wrote it, and the map counts each kind apart. Links compare what formulas say, not how they are set.
+8. **Connections use proven equations, those a model has looked at, and those the person edited or
+   confirmed** (founder, 2026-12-28; before: proven ones only). Any other reading of the app that is not proven is not
+   used. LaTeX that cannot be drawn is never used, and of a doubtful box only what the person wrote, because they wrote
+   the whole formula. A link that rests on an unproven equation says who read, wrote or confirmed it, and the map counts each kind apart. Links compare what formulas say, not how they are set.
 
 ## Alternatives considered
 

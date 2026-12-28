@@ -65,7 +65,7 @@ await suite("equations", async (t) => {
     const shown = () => model.asked.filter((a) => a.body?.messages?.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "image_url")));
 
     /** Ctrl+click on an equation opens its card; what the card says once the LaTeX is there. */
-    const says = `(() => { const c = document.querySelector(".equation-mark")?.closest(".ep-card"); return c ? { mark: c.querySelector(".equation-mark").textContent.trim(), sure: !!c.querySelector(".state-mark.ok"), image: !!c.querySelector("img")?.naturalWidth, latex: c.querySelector("pre.latex")?.textContent.trim(), check: c.querySelector(".equation-check")?.textContent.trim() ?? null } : null; })()`;
+    const says = `(() => { const c = document.querySelector(".equation-mark")?.closest(".ep-card"); return c ? { mark: c.querySelector(".equation-mark").textContent.trim(), sure: !!c.querySelector(".state-mark[data-mark=sure]"), image: !!c.querySelector("img")?.naturalWidth, latex: c.querySelector("pre.latex")?.textContent.trim(), check: c.querySelector(".equation-check")?.textContent.trim() ?? null } : null; })()`;
     const card = async (o) => {
       const page = `document.querySelector(".pane.focused .page[data-page='${o.rect.page}']")`;
       await s.js(`(() => { const b = document.querySelector(".page-box"); b.value = "${o.rect.page}"; b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);

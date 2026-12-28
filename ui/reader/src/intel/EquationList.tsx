@@ -15,8 +15,8 @@ import { equationMenu } from "./equation-menu";
 import { ObjectPicture } from "./ObjectPicture";
 import { modelReady } from "./state";
 
-/** All but *Sure* open the card. */
-const ICON: Record<Mark, IconName> = { sure: "circle-check", compare: "circle-alert", pick: "columns-2", edited: "pencil", unread: "circle" };
+/** All but *Sure* open the card. The two ticks differ in colour and in what they say. */
+const ICON: Record<Mark, IconName> = { confirmed: "circle-check", sure: "circle-check", compare: "circle-alert", pick: "columns-2", edited: "pencil", unread: "circle" };
 
 export function EquationList(props: { paper: Paper; list: DocObject[]; onGoTo: (page: number, y: number) => void; onShow: (o: DocObject, edit: boolean) => void }): JSX.Element {
   createEffect(

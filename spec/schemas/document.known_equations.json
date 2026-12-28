@@ -76,6 +76,10 @@
             "default": "compare",
             "description": "Whether the LaTeX was proven to be the printed formula."
           },
+          "confirmed": {
+            "description": "The person confirmed this LaTeX: no model is asked about it.",
+            "type": "boolean"
+          },
           "doubtful": {
             "description": "Its box may not hold one whole equation (`DocObject::doubtful`).",
             "type": "boolean"
@@ -127,7 +131,7 @@
             "type": "boolean"
           },
           "undrawn": {
-            "description": "A model looked at it or the person wrote it, and it cannot be drawn. What a person wrote is\nalso said to be so until a window has tried to draw it.",
+            "description": "A model looked at it, or the person wrote or confirmed it, and it cannot be drawn. What a person wrote is\nalso said to be so until a window has tried to draw it.",
             "type": "boolean"
           }
         },

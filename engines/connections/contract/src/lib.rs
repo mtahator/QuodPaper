@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.13.0";
 
 /// Command names.
 pub mod commands {
@@ -213,6 +213,9 @@ pub struct Evidence {
     /// It is a formula the person wrote, and not proven to be the printed one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// It is a formula the person confirmed, and the app has not proven it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// The score one channel gave an edge.
@@ -228,6 +231,7 @@ pub struct ChannelScore {
 /// their texts, their closest sections, or their sources.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionShared")]
+#[allow(clippy::struct_excessive_bools)] // facts that do not depend on each other
 pub struct Shared {
     /// The channel that found it.
     pub channel: Channel,
@@ -262,6 +266,9 @@ pub struct Shared {
     /// For an equation: at least one of the two was written by the person, and is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// For an equation: at least one of the two was confirmed by the person, not proven by the app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// A typed connection between two papers.

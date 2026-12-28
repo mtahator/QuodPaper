@@ -163,6 +163,7 @@ mod tests {
             quote: quote.into(),
             enhanced: false,
             edited: false,
+            confirmed: false,
         };
         Edge {
             id: "e".into(),
@@ -185,6 +186,7 @@ mod tests {
                 score: 0.8,
                 enhanced: false,
                 edited: false,
+                confirmed: false,
             }],
             evidence: vec![
                 q(Side::A, "We solve Laplace's equation on the unit disk."),

@@ -132,7 +132,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
           <For each={props.edge.evidence ?? []}>
             {(q) => (
               <li>
-                <span class="muted small">{q.side === mine() ? t("connections.quote_here") : q.source === "pack" ? t("connections.quote_pack") : q.source === "known" ? t("connections.quote_known") : t("connections.quote_there")}{q.enhanced ? ` · ${t("connections.enhanced")}` : ""}{q.edited ? ` · ${t("connections.edited")}` : ""}</span>
+                <span class="muted small">{q.side === mine() ? t("connections.quote_here") : q.source === "pack" ? t("connections.quote_pack") : q.source === "known" ? t("connections.quote_known") : t("connections.quote_there")}{q.enhanced ? ` · ${t("connections.enhanced")}` : ""}{q.edited ? ` · ${t("connections.edited")}` : ""}{q.confirmed ? ` · ${t("connections.confirmed")}` : ""}</span>
                 <Show
                   when={q.side === mine() && q.page}
                   fallback={<blockquote>{q.quote}</blockquote>}

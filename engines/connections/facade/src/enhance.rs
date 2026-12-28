@@ -58,6 +58,7 @@ fn main_ones(
         .filter(|e| {
             e.read
                 && !e.edited
+                && !e.confirmed
                 && !e.doubtful
                 && e.check != EquationCheck::Sure
                 && e.looked_by.is_none()
@@ -351,6 +352,7 @@ mod tests {
             to_pick: false,
             doubtful: false,
             edited: false,
+            confirmed: false,
             undrawn: false,
         }
     }
@@ -372,6 +374,7 @@ mod tests {
                 },
                 KnownEquation {
                     edited: true,
+                    confirmed: false,
                     ..equation("by hand", 9, Compare, None)
                 },
             ],

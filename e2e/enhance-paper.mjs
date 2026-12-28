@@ -74,6 +74,8 @@ await suite("enhance-paper", async (t) => {
 
     // ---- Compare: the page and the reading together ---------------------------------------------------
     const item = (id) => `document.querySelectorAll(".equation-item")[${all.findIndex((k) => k.object === id)}]`;
+    /** The bottom row of the card: one line, nothing cut off, the tick first of the small icons. */
+    const row = `() => { const f = document.querySelector(".peek .ep-card-foot"); if (!f) return null; const box = f.getBoundingClientRect(); const all = [...f.querySelectorAll("button")].map((b) => b.getBoundingClientRect()); const small = [...f.querySelectorAll(".ep-icon-button")]; return { icons: small.length, first: small[0]?.classList.contains("confirm-tick") ?? false, fits: f.scrollWidth <= f.clientWidth && all.every((r) => r.left >= box.left && r.right <= box.right + 0.5 && Math.abs((r.top + r.bottom) / 2 - (all[0].top + all[0].bottom) / 2) < 2), same: new Set(small.map((b) => b.offsetWidth)).size === 1 }; }`;
     /** Press Compare in the list; what is on screen once the card is there. */
     const compare = async (id, how = "click") => {
       const button = `${item(id)}.querySelector(".equation-open")`;
@@ -109,15 +111,16 @@ await suite("enhance-paper", async (t) => {
           latex: document.querySelector(".peek pre.latex")?.textContent.trim() ?? null,
           copy: !!document.querySelector('.peek [aria-label="Copy LaTeX"]'),
           focus: !!document.activeElement?.closest(".peek"),
+          row: (${row})(),
           state: document.querySelector(".peek .equation-mark")?.textContent.trim() ?? null,
         };
       })()`);
     };
-    const good = (c) => !!c && c.marked && c.seen && c.free && c.inside && c.both.join("|") === "On the page|As read" && !!c.latex && c.copy && !c.katex;
+    const good = (c) => !!c && c.marked && c.seen && c.free && c.inside && c.both.join("|") === "On the page|As read" && !!c.latex && c.copy && !c.katex && c.row?.fits && c.row.first && c.row.same;
     const named = await s.js(`${item(open[0].object)}.querySelector(".equation-open").getAttribute("aria-label")`);
     const clicked = await compare(open[0].object);
     await s.shot("enhance-paper-compare-light.png");
-    check("compare_goes_to_the_equation_and_shows_both", good(clicked) && clicked.drawn && /^Compare equation .*with the page$/.test(named ?? "") && /Are both the same/.test(clicked.line ?? ""), { named, clicked });
+    check("compare_goes_to_the_equation_and_shows_both", good(clicked) && clicked.drawn && /^Compare equation .*with the page$/.test(named ?? "") && /^Are both the same\? If yes, press the tick below\. If not, /.test(clicked.line ?? ""), { named, clicked });
     await s.press("Escape", "Escape", 27);
     await sleep(300);
     const keys = await compare(open.at(-1).object, "keys");
@@ -126,6 +129,58 @@ await suite("enhance-paper", async (t) => {
     await sleep(300);
     const back = await s.js(`document.activeElement?.classList.contains("equation-open") ?? false`);
     check("compare_works_with_the_keyboard_and_gives_the_focus_back", good(keys) && keys.focus && back, { keys, back });
+    // ---- the reader's own tick -----------------------------------------------------------------------
+    const tick = `document.querySelector(".peek .confirm-tick")`;
+    const ticked = () => s.js(`(() => { const b = ${tick}; const m = document.querySelector(".peek .equation-mark"); return { on: b.getAttribute("aria-pressed"), name: b.getAttribute("aria-label"), dim: +getComputedStyle(b).opacity < 1, line: m?.textContent.trim() ?? null, mark: m?.querySelector("[data-mark]")?.dataset.mark ?? null, asks: !!document.querySelector(".peek .compare-line"), list: ${item(open[0].object)}.dataset.mark }; })()`);
+    const until = (mark) => when(`${item(open[0].object)}.dataset.mark === "${mark}" ? true : null`, 10000);
+    const word = async () => { const k = (await known()).find((x) => x.object === open[0].object); return [!!k.confirmed, k.check]; };
+    await compare(open[0].object);
+    const pale = await ticked();
+    await s.click(tick);
+    await until("confirmed");
+    const set = await ticked();
+    const setIs = await word();
+    await s.shot("enhance-paper-confirmed.png");
+    await s.js(`${tick}.focus()`);
+    await s.press(" ", "Space", 32, 0, " ");
+    await until("compare");
+    const bare = await ticked();
+    const offIs = await word();
+    await s.click(tick);
+    await until("confirmed");
+    check("the_reader_confirms_with_a_tick_and_takes_it_off",
+      pale.on === "false" && pale.dim && /^Confirm: same as on the page$/.test(pale.name) && /Not proven/.test(pale.line) && pale.asks &&
+      set.on === "true" && !set.dim && /Press to take it off/.test(set.name) && /^Confirmed by you/.test(set.line) && set.mark === "confirmed" && !set.asks && `${setIs}` === "true,compare" &&
+      bare.on === "false" && /Not proven/.test(bare.line) && bare.asks && `${offIs}` === "false,compare", { pale, set, setIs, bare, offIs });
+    await s.press("Escape", "Escape", 27);
+    await sleep(300);
+    // A proven one under the reader's tick: green, and blue again without it.
+    const proven = all[(await known()).findIndex((k) => k.check === "sure")];
+    const both = [];
+    const colours = {};
+    if (proven) {
+      const confirm = async (latex) => s.call("document.confirm_equation", { file, object: { page: proven.page, id: proven.object }, latex });
+      const latex = (await known()).find((k) => k.object === proven.object).latex;
+      both.push(await confirm(latex), await confirm(null));
+      const ofList = `(() => { const c = (m) => { const e = document.querySelector('.equation-side [data-mark="' + m + '"]'); return e ? { colour: getComputedStyle(e).color, name: e.getAttribute("aria-label") } : null; }; const probe = document.createElement("i"); document.body.append(probe); const v = (t) => { probe.style.color = "var(--" + t + ")"; return getComputedStyle(probe).color; }; const r = { confirmed: c("confirmed"), sure: c("sure"), success: v("success"), proven: v("proven") }; probe.remove(); return r; })()`;
+      for (const theme of ["Dark", "Night", "Sepia", "High contrast", "Light"]) {
+        if (!(await s.theme(theme))) throw new Error(`no theme ${theme}`);
+        await sleep(500);
+        colours[theme] = await s.js(ofList);
+        await s.shot(`enhance-paper-ticks-${theme.toLowerCase().replace(" ", "-")}.png`);
+      }
+    }
+    check("the_proof_is_there_again_when_the_tick_is_taken_off", both.length === 2 && both[0].confirmed === true && !both[1].confirmed && both.every((e) => e.check === "sure"), { both: both.map((e) => [e.confirmed, e.check]) });
+    check("the_two_ticks_differ_in_every_theme", Object.keys(colours).length === 5 && Object.values(colours).every((c) => c.confirmed && c.sure && c.confirmed.colour === c.success && c.sure.colour === c.proven && c.success !== c.proven && /^Confirmed by you/.test(c.confirmed.name) && /proven by the app/.test(c.sure.name)), { colours });
+    await compare(open[0].object);
+    await s.click(`document.querySelector('.peek [aria-label="Copy LaTeX"]')`);
+    const quiet = await when(`document.querySelector(".ep-toast")?.textContent.trim() ?? null`, 8000);
+    check("a_confirmed_one_is_copied_without_a_warning", /LaTeX copied/.test(quiet ?? "") && !/proven|mistake/.test(quiet), { quiet });
+    await s.click(tick);
+    await until("compare");
+    await s.press("Escape", "Escape", 27);
+    await when(`document.querySelector(".ep-toast") ? null : true`, 15000);
+
     const plainMarks = await s.js(`[...document.querySelectorAll(".equation-item")].filter((e) => (e.dataset.mark === "sure") === !!e.querySelector(".equation-open")).length`);
     check("only_what_can_be_pressed_is_a_button", plainMarks === 0, { plainMarks });
     const signs = await s.js(`[...document.querySelectorAll(".equation-item")].map((e) => { const m = e.querySelector("[data-mark]"); const n = e.querySelector(".equation-number").getBoundingClientRect(); const b = m.getBoundingClientRect(); return { mark: e.dataset.mark, name: m.getAttribute("aria-label"), tip: !!m.dataset.tip, words: m.textContent.trim(), beside: b.left >= n.right - 1 && b.top < n.bottom && b.bottom > n.top }; })`);
@@ -307,6 +362,8 @@ await suite("enhance-paper", async (t) => {
     changes = true;
     const before = (await s.call("document.equation", { file, object: { page: open[0].page, id: open[0].object } })).latex;
     await card(open[0].object);
+    const full = await s.js(`(${row})()`);
+    check("the_row_of_the_card_holds_every_icon", full?.fits && full.first && full.same, { full });
     await copy();
     const offer = await toast("not proven", 8000);
     check("with_a_model_the_message_offers_enhance", offer?.text.startsWith("LaTeX copied, but it is not proven.") && offer.button === "Enhance", { offer });
@@ -330,7 +387,7 @@ await suite("enhance-paper", async (t) => {
     const two = await when(`(() => { const e = [...document.querySelectorAll(".pick-reading .reading")]; return e.length === 2 && e.every((x) => x.querySelector("math, pre.latex")) ? e.map((x) => x.textContent) : null; })()`, 10000);
     await s.shot("enhance-paper-4-before-after.png");
     await click(".pick-reading .reading button", "Use this");
-    const picked = await when(`document.querySelector('.reading[data-used="true"]')?.textContent ?? null`, 10000);
+    const picked = await when(`[...document.querySelectorAll('.reading[data-used="true"]')].find((e) => e.textContent.includes("Before"))?.textContent ?? null`, 10000);
     const chosen = await s.call("document.equation", { file, object: { page: open[0].page, id: open[0].object } });
     check("before_and_after_are_shown_and_the_person_picks", two?.length === 2 && /Before/.test(picked ?? "") && chosen.latex === before && chosen.picked === true && chosen.check !== "sure", { two: two?.length, picked, latex: chosen.latex === before });
     changes = false;

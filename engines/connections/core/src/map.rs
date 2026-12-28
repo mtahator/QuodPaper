@@ -1236,6 +1236,7 @@ pub fn library_map(
         proven: profiles.iter().map(Profile::proven).sum(),
         enhanced: profiles.iter().map(Profile::enhanced).sum(),
         edited: profiles.iter().map(Profile::edited).sum(),
+        confirmed: profiles.iter().map(Profile::confirmed).sum(),
         left_out: profiles.iter().map(|p| p.left_out).sum(),
     }
 }

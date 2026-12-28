@@ -1059,6 +1059,7 @@ fn signed(page: u32, from: EquationFrom, latex: &str, quote: &str) -> Option<Pro
         role: ParagraphRole::Other,
         enhanced: false,
         edited: false,
+        confirmed: false,
     })
 }
 
@@ -1080,12 +1081,12 @@ pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
             .find(|o| o.hash == e.hash && o.from == e.from)
         {
             let count = o.count + e.count;
-            if (e.enhanced || e.edited) && o.count == 1 {
+            if (e.enhanced || e.edited || e.confirmed) && o.count == 1 {
                 // Two that are not proven, by a model and by the person: it rests on both.
-                let (enhanced, edited) = (o.enhanced || e.enhanced, o.edited || e.edited);
                 *o = ProfileEquation {
-                    enhanced,
-                    edited,
+                    enhanced: o.enhanced || e.enhanced,
+                    edited: o.edited || e.edited,
+                    confirmed: o.confirmed || e.confirmed,
                     ..e
                 };
             }
@@ -1093,10 +1094,10 @@ pub fn equations(text: &PaperText) -> Vec<ProfileEquation> {
         }
     };
     let (proven, open): (Vec<_>, Vec<_>) =
-        (text.formulas.iter()).partition(|f| !f.enhanced && !f.edited);
+        (text.formulas.iter()).partition(|f| !f.enhanced && !f.edited && !f.confirmed);
     for f in proven.into_iter().chain(open) {
         if let Some(mut e) = signed(f.page, EquationFrom::Formula, &f.latex, &f.latex) {
-            (e.enhanced, e.edited) = (f.enhanced, f.edited);
+            (e.enhanced, e.edited, e.confirmed) = (f.enhanced, f.edited, f.confirmed);
             keep(e, &mut out);
         }
     }

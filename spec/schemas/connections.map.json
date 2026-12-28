@@ -94,6 +94,10 @@
       "ConnectionEvidence": {
         "description": "One quote behind an edge.",
         "properties": {
+          "confirmed": {
+            "description": "It is a formula the person confirmed, and the app has not proven it.",
+            "type": "boolean"
+          },
           "edited": {
             "description": "It is a formula the person wrote, and not proven to be the printed one.",
             "type": "boolean"
@@ -170,6 +174,10 @@
           "cites": {
             "default": false,
             "description": "For sources: one paper cites the other.",
+            "type": "boolean"
+          },
+          "confirmed": {
+            "description": "For an equation: at least one of the two was confirmed by the person, not proven by the app.",
             "type": "boolean"
           },
           "count": {
@@ -671,6 +679,13 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "The map of a folder or of papers selected (design §17).",
     "properties": {
+      "confirmed": {
+        "default": 0,
+        "description": "Display formulas the person confirmed and the app has not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "edges": {
         "description": "The edges between them, strongest first.",
         "items": {

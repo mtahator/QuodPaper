@@ -80,12 +80,12 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
-/// Whether a formula may join papers: it is proven, the person wrote it, or a model looked at it
-/// (whether it changed it or agreed). Not one that cannot be drawn, and of a box that may not hold
-/// one whole equation only what the person wrote: they wrote all of it.
+/// Whether a formula may join papers: it is proven, the person wrote or confirmed it, or a model
+/// looked at it (whether it changed it or agreed). Not one that cannot be drawn, and of a box that
+/// may not hold one whole equation only what the person wrote: they wrote all of it.
 fn may_join(e: &KnownEquation) -> bool {
     e.check == EquationCheck::Sure
-        || (!e.undrawn && (e.edited || (e.looked_by.is_some() && !e.doubtful)))
+        || (!e.undrawn && (e.edited || ((e.confirmed || e.looked_by.is_some()) && !e.doubtful)))
 }
 
 /// The formulas that may be used, and how many equations are left out.
@@ -96,10 +96,13 @@ fn usable(known: KnownEquations) -> (Vec<TextFormula>, usize) {
         .into_iter()
         .filter(may_join)
         .filter_map(|e| {
+            // One word for each: the reader's before the pen's, and that before the model's.
+            let open = e.check != EquationCheck::Sure;
             Some(TextFormula {
                 page: e.page,
-                enhanced: e.check != EquationCheck::Sure && !e.edited,
-                edited: e.check != EquationCheck::Sure && e.edited,
+                enhanced: open && !e.edited && !e.confirmed,
+                edited: open && e.edited && !e.confirmed,
+                confirmed: open && e.confirmed,
                 latex: e.latex.filter(|l| !l.trim().is_empty())?,
             })
         })
@@ -383,7 +386,7 @@ impl Connections {
     }
 
     /// Take over what may be used since a paper was profiled (its equations were read later, a model
-    /// looked at them, or the person wrote one); whether that changed the profile.
+    /// looked at them, or the person wrote or confirmed one); whether that changed the profile.
     pub(crate) async fn take_formulas(
         &self,
         cx: &Cx,
@@ -408,11 +411,19 @@ impl Connections {
             there.peek().is_none() || there.any(|e| !e.read)
         };
         let cleared = p.formulas.iter().any(|f| cleared(f.page));
+        // One that is known, and that the person confirms no longer.
+        let taken_back = |f: &TextFormula| {
+            let same = |e: &KnownEquation| e.page == f.page && e.latex.as_ref() == Some(&f.latex);
+            f.confirmed && known.equations.iter().any(same)
+        };
+        let back: Vec<bool> = p.formulas.iter().map(taken_back).collect();
         let (mut formulas, mut left_out) = usable(known);
         if formulas.len() < p.formulas.len() && cleared {
             // What the person wrote is never cleared: where it is gone, they took it back.
-            let mut old = p.formulas.clone();
-            old.retain(|f| !f.edited || formulas.contains(f));
+            let old: Vec<TextFormula> = (p.formulas.iter().zip(back))
+                .filter(|(f, back)| !(f.edited || *back) || formulas.contains(f))
+                .map(|(f, _)| f.clone())
+                .collect();
             left_out = p.left_out + p.formulas.len() - old.len();
             formulas = old;
         }
@@ -563,10 +574,11 @@ mod tests {
             })
             .0
             .first()
-            .map(|f| match (f.enhanced, f.edited) {
-                (false, false) => "proven",
-                (true, false) => "by a model",
-                (false, true) => "by the person",
+            .map(|f| match (f.enhanced, f.edited, f.confirmed) {
+                (false, false, false) => "proven",
+                (true, false, false) => "by a model",
+                (false, true, false) => "by the person",
+                (false, false, true) => "confirmed",
                 _ => "both",
             })
         };
@@ -595,5 +607,23 @@ mod tests {
         assert_eq!(used(json!({ "edited": true, "doubtful": true })), own);
         assert_eq!(used(json!({ "edited": true, "undrawn": true })), None);
         assert_eq!(used(json!({ "looked_by": "m", "latex": " " })), None);
+        // The reader's word, whoever wrote it: of a whole box, and never more than a proof.
+        let word = Some("confirmed");
+        for with in [
+            json!({}),
+            json!({ "looked_by": "m" }),
+            json!({ "edited": true }),
+        ] {
+            let mut e = with;
+            e["confirmed"] = json!(true);
+            assert_eq!(used(e), word);
+        }
+        assert_eq!(
+            used(json!({ "check": "sure", "confirmed": true })),
+            Some("proven")
+        );
+        for not in ["doubtful", "undrawn"] {
+            assert_eq!(used(json!({ "confirmed": true, not: true })), None, "{not}");
+        }
     }
 }

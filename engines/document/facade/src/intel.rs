@@ -1129,10 +1129,12 @@ impl Document {
                 }
             }
             let edits = self.edits(&i.file);
+            let confirmed = self.confirmed(&i.file);
             let one = |o: DocObject| {
                 let known = edits.known(&o).or_else(|| self.known_equation(&i.file, &o));
                 let read = known.is_some();
                 let k = known.unwrap_or_default();
+                let sure_of = confirmed.of(&o, k.latex.as_deref());
                 KnownEquation {
                     mentions: o
                         .number
@@ -1149,7 +1151,8 @@ impl Document {
                     check: k.check,
                     looked_by: k.looked_by,
                     edited: k.edited,
-                    undrawn: k.undrawn,
+                    confirmed: sure_of.is_some(),
+                    undrawn: k.undrawn || sure_of.is_some_and(|c| !c.drawn),
                 }
             };
             Ok(KnownEquations {
@@ -1585,6 +1588,7 @@ impl Document {
         let image = self.region_image(path, &g, page, &rect, 900, None)?;
         let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
         let known = known.unwrap_or_default();
+        let confirmed = self.is_confirmed(file, &object, Some(&known));
         let latex = known.latex;
         let note = latex.is_none().then(|| {
                 if self.formula_id().is_some() {
@@ -1606,6 +1610,7 @@ impl Document {
             other: known.other,
             picked: known.picked,
             edited: known.edited,
+            confirmed,
         })
     }
 

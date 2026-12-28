@@ -500,6 +500,19 @@ pub struct EditEquation {
     pub latex: Option<String>,
 }
 
+/// Input of `document.confirm_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfirmEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The LaTeX that the person saw and confirms; when another one is in use by now, nothing is
+    /// kept. None: the confirmation is taken back.
+    #[serde(default)]
+    pub latex: Option<String>,
+}
+
 /// Output of `document.try_equation_model`: what the model did with a few made-up equations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EquationTrial {
@@ -533,6 +546,7 @@ pub enum EquationFit {
 
 /// Output of `document.equation` and `document.correct_equation`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[allow(clippy::struct_excessive_bools)] // facts that do not depend on each other
 pub struct Equation {
     /// The equation object.
     pub object: DocObject,
@@ -567,6 +581,10 @@ pub struct Equation {
     /// The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).
+    /// That is their word, and no proof: `check` stays as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// Output of `document.known_equations`: the equations `document.contents` lists, in its order.
@@ -604,7 +622,10 @@ pub struct KnownEquation {
     /// The person wrote its LaTeX: no model is asked about it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
-    /// A model looked at it or the person wrote it, and it cannot be drawn. What a person wrote is
+    /// The person confirmed this LaTeX: no model is asked about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
+    /// A model looked at it, or the person wrote or confirmed it, and it cannot be drawn. What a person wrote is
     /// also said to be so until a window has tried to draw it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undrawn: bool,

@@ -37,12 +37,16 @@ pub(crate) struct Edit {
     drawn: Option<bool>,
 }
 
+/// How well what is kept for a box belongs to this equation: the box counts, since after a new look
+/// at the page the same id can be another formula.
+pub(crate) fn same_box(rect: &PageRect, o: &DocObject) -> Option<f32> {
+    let share = iou(rect, &o.rect);
+    (rect.page == o.rect.page && share >= SAME).then_some(share)
+}
+
 impl Edit {
-    /// How well it belongs to this equation: the box counts, since after a new look at the page
-    /// the same id can be another formula.
     fn fits(&self, o: &DocObject) -> Option<f32> {
-        let share = iou(&self.rect, &o.rect);
-        (self.rect.page == o.rect.page && share >= SAME).then_some(share)
+        same_box(&self.rect, o)
     }
 
     /// Whether it was judged against this very box, by the rule of today.
@@ -204,6 +208,8 @@ impl Document {
                 }));
             })?;
             let known = self.read_equation(&i.file, &path, &o)?;
+            let now = known.as_ref().and_then(|k| k.latex.as_deref());
+            self.confirm_only(&i.file, &o, now)?;
             if back || self.edit_judged(&i.file, &o) == Some(false) {
                 self.tell_equation(&i.file, &o, &known.clone().unwrap_or_default(), true);
             }

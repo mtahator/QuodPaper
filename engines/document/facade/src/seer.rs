@@ -176,7 +176,7 @@ impl Document {
             let open = known.as_ref().is_none_or(|k| {
                 // What the person wrote is theirs: it is neither sent nor changed.
                 !k.edited && k.check != EquationCheck::Sure && k.looked_by.is_none()
-            });
+            }) && !me.is_confirmed(&i.file, &o, known.as_ref());
             let known = if open {
                 let first = known.and_then(|k| k.latex).unwrap_or_default();
                 Some(me.look(&cx, &i, &path, &o, first, (&*model, who), rt)?)
@@ -204,8 +204,8 @@ impl Document {
         self.one_at_a_time(file, o, |key| {
             // Someone else may have asked for the same one meanwhile.
             let before = self.known_equation(file, o);
-            if let Some(k) = before.filter(|k| k.looked_by.is_some()) {
-                return Ok(k);
+            if let Some(k) = before.as_ref().filter(|k| k.looked_by.is_some()) {
+                return Ok(k.clone());
             }
             let cut = self.cut_equation(file, path, o)?;
             let print = self.print_of(file, path, &cut)?;
@@ -235,6 +235,10 @@ impl Document {
                 }
             };
             tracing::info!(end = ?done.end, "a picture model looked at an equation");
+            // The person confirmed it meanwhile: it stays as it is.
+            if let Some(k) = before.filter(|k| self.is_confirmed(file, o, Some(k))) {
+                return Ok(k);
+            }
             let verdict = judge(&print, &done.latex, &board);
             let (was, now) = (board.signs(&first), board.signs(&verdict.latex));
             if !board.answered() {
@@ -297,6 +301,7 @@ impl Document {
                     k.corrected = !i.first;
                 }
                 k.picked = true;
+                self.confirm_only(&i.file, &o, k.latex.as_deref())?;
                 self.keep_equation(&i.file, &o, key, &k);
                 Ok::<_, CommandError>(k)
             })?;

@@ -7,10 +7,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 ### Equations
 - An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
   agree with the PDF; everything else says *Not proven*. An equation on a scanned page is never *Sure*.
-- In *Contents → Equations* a small sign beside each number says what is known: a green tick for *Sure*, an amber
+- In *Contents → Equations* a small sign beside each number says what is known: a blue tick for *Sure*, an amber
   exclamation mark for one to compare, a grey ring for one that was not read. A press on the sign goes to the equation
   on the page and opens a card with both, one under the other: *On the page*, and *As read* with the formula drawn. You
   see whether they are the same without reading LaTeX.
+- **Confirm an equation yourself**: when the page and the reading are the same, press the tick in the bottom row of the
+  card. It turns green and the equation says *Confirmed by you*; press again to take it off. It is your word, not a proof
+  by the app, so the blue tick of *Sure* and its count stay apart. It holds for exactly that LaTeX and goes when the
+  LaTeX changes. No model changes a confirmed equation, copying it brings no warning, and connections use it.
 - A right-click on an equation, in the list or on the page: *Compare with the page*, *Edit LaTeX*, *Copy LaTeX* and
   *Enhance*.
 - **Edit LaTeX**: correct an equation by hand and see it drawn while you type. It is checked as any other. What is not
@@ -37,9 +41,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   so. They are read now.
 
 ### Connections
-- Papers are joined by proven formulas, by those a model has looked at and by those you edited; the app's own reading
-  that is not proven is not used. A link says when it rests on a formula *read by a model, not proven* or *edited by you,
-  not proven*, and the map counts each kind and those left out. With a model that is good enough, and after one yes, up to three equations
+- Papers are joined by proven formulas, by those a model has looked at and by those you edited or confirmed; any other
+  reading of the app that is not proven is not used. A link says when it rests on a formula *read by a model, not
+  proven*, *edited by you, not proven* or *confirmed by you*, and the map counts each kind and those left out. With a model that is good enough, and after one yes, up to three equations
   of a paper are enhanced while the map is built.
 - The check of a model for equations gives a second answer in Settings: whether it is good enough for connections. For
   that, every equation has to keep its meaning; small faults of style do not count.

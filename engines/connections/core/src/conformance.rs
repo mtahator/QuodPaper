@@ -48,6 +48,7 @@ fn sample_edge(id: &str, a: PaperId, b: PaperId, confidence: f64) -> Edge {
             score: 0.8,
             enhanced: true,
             edited: true,
+            confirmed: false,
         }],
         evidence: vec![
             Evidence {
@@ -58,6 +59,7 @@ fn sample_edge(id: &str, a: PaperId, b: PaperId, confidence: f64) -> Edge {
                 quote: "∇²φ = 0 in Ω".into(),
                 enhanced: true,
                 edited: false,
+                confirmed: false,
             },
             Evidence {
                 side: Side::B,
@@ -67,6 +69,7 @@ fn sample_edge(id: &str, a: PaperId, b: PaperId, confidence: f64) -> Edge {
                 quote: "the steady temperature satisfies ΔT = 0".into(),
                 enhanced: false,
                 edited: true,
+                confirmed: false,
             },
             Evidence {
                 side: Side::Node,
@@ -76,6 +79,7 @@ fn sample_edge(id: &str, a: PaperId, b: PaperId, confidence: f64) -> Edge {
                 quote: "is equivalently a solution of Laplace's equation".into(),
                 enhanced: false,
                 edited: false,
+                confirmed: false,
             },
         ],
     }

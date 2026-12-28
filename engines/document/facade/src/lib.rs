@@ -27,6 +27,7 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::json;
 
 mod annotations;
+mod confirms;
 mod corrections;
 mod drawing;
 mod edits;
@@ -582,6 +583,12 @@ impl Document {
             commands::EDIT_EQUATION,
             "Keep the LaTeX a person wrote for an equation, or go back to the app's own reading",
             edit_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::CONFIRM_EQUATION,
+            "Keep the reader's word that the LaTeX of an equation is the printed formula, or take it back",
+            confirm_equation,
             Permission::create()
         );
         reg!(

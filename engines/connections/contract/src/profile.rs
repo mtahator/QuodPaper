@@ -10,7 +10,7 @@ use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again. Before 6 a
 /// profile held formulas that were never proven; since 7 it also holds those a model looked at.
-pub const PROFILE_VERSION: u32 = 8;
+pub const PROFILE_VERSION: u32 = 9;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -58,6 +58,9 @@ pub struct ProfileInfo {
     /// Display formulas the person wrote and nothing proves: used too.
     #[serde(default)]
     pub edited: usize,
+    /// Display formulas the person confirmed and the app has not proven: used too.
+    #[serde(default)]
+    pub confirmed: usize,
     /// Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.
     #[serde(default)]
     pub left_out: usize,
@@ -143,6 +146,9 @@ pub struct TextFormula {
     /// The person wrote it, and it is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// The person confirmed it, whoever wrote it, and the app has not proven it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// A citation marker in the text, with the reference entries it points to.
@@ -252,6 +258,9 @@ pub struct ProfileEquation {
     /// It rests on a formula the person wrote, which is not proven.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// It rests on a formula the person confirmed, which the app has not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 fn one() -> u32 {
@@ -378,10 +387,16 @@ impl Profile {
         self.formulas.iter().filter(|f| f.edited).count()
     }
 
+    /// How many of its formulas the person confirmed, and the app has not proven.
+    #[must_use]
+    pub fn confirmed(&self) -> usize {
+        self.formulas.iter().filter(|f| f.confirmed).count()
+    }
+
     /// How many of its formulas are proven.
     #[must_use]
     pub fn proven(&self) -> usize {
-        self.formulas.len() - self.enhanced() - self.edited()
+        self.formulas.len() - self.enhanced() - self.edited() - self.confirmed()
     }
 
     /// Its numbers.
@@ -397,6 +412,7 @@ impl Profile {
             proven: self.proven(),
             enhanced: self.enhanced(),
             edited: self.edited(),
+            confirmed: self.confirmed(),
             left_out: self.left_out,
             mentions: self.mentions.len(),
             embedder: self.embedder.clone(),

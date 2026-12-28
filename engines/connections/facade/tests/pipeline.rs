@@ -93,6 +93,8 @@ struct World {
     mended: bool,
     /// The person wrote LaTeX for the second of each.
     edited: bool,
+    /// The person confirmed the second equation.
+    confirmed: bool,
     /// The model for equations, as `inference.models` tells it, and the limit of a paper.
     equations_model: Option<Value>,
     limit: u64,
@@ -335,7 +337,7 @@ fn engines_over(
         let read = !w.read.is_empty();
         Ok(json!({ "equations": [
             { "object": "p1-equation-1", "page": 1, "read": read, "latex": r"-\Delta u = g", "check": sure(read) },
-            { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by, "edited": w.edited },
+            { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by, "edited": w.edited, "confirmed": w.confirmed },
         ] }))
     });
     let w = Arc::clone(&world);
@@ -1231,7 +1233,7 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
 }
 
 #[tokio::test]
-async fn unproven_equations_are_left_out_and_a_later_proof_or_an_edit_is_taken_over() {
+async fn unproven_equations_are_left_out_and_a_later_proof_or_the_reader_s_word_is_taken_over() {
     let d = tempfile::tempdir().unwrap();
     let world = Arc::new(Mutex::new(World {
         equations: true,
@@ -1271,8 +1273,16 @@ async fn unproven_equations_are_left_out_and_a_later_proof_or_an_edit_is_taken_o
     // The person writes something else for it, and that is not proven: used, and counted apart,
     // without any model. Back at the app's own reading it is used no longer.
     world.lock().mended = false;
-    for (edited, counts) in [(true, (1, 0, 1, 0)), (false, (1, 0, 0, 1))] {
+    let none = (1, 0, 0, 0, 1);
+    for (edited, confirmed, counts) in [
+        (true, false, (1, 0, 1, 0, 0)),
+        (false, false, none),
+        // The same with the app's own reading, once the person confirmed it.
+        (false, true, (1, 0, 0, 1, 0)),
+        (false, false, none),
+    ] {
         world.lock().edited = edited;
+        world.lock().confirmed = confirmed;
         bus.events().publish(
             "document.equation_checked",
             json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "compare", "by_hand": true }),
@@ -1282,9 +1292,10 @@ async fn unproven_equations_are_left_out_and_a_later_proof_or_an_edit_is_taken_o
             let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
                 .await
                 .unwrap();
-            (map.proven, map.enhanced, map.edited, map.left_out) == counts
+            let of = (map.proven, map.enhanced, map.edited);
+            (of.0, of.1, of.2, map.confirmed, map.left_out) == counts
         });
-        assert!(there.await, "{edited}");
+        assert!(there.await, "{edited} {confirmed}");
     }
 }
 

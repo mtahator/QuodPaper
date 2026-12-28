@@ -9,9 +9,9 @@ The founder's decisions behind this plan:
 2. *Enhance* is a button. It stands above the equations in **Contents** and on each equation.
 3. When LaTeX is copied and is not proven, the app says so and offers *Enhance*. Without a suitable model it
    says how the LaTeX was read and that it may hold a mistake.
-4. **Connections use proven formulas, those a model has looked at, and those the person edited** (changed by the
+4. **Connections use proven formulas, those a model has looked at, and those the person edited or confirmed** (changed by the
    founder on 2026-12-28; before: proven ones only). With a model that is good enough the app enhances by itself while
-   it builds. The app's own reading that is not proven has no part in the connections at all.
+   it builds. Any other reading of the app that is not proven has no part in the connections at all.
 5. A wrong formula shown as right is worse than no formula.
 6. A connected service does **everything** by default. *Custom* shows each kind of work with a line that explains
    it, and there is one token limit for a paper.
@@ -44,6 +44,7 @@ The founder's decisions behind this plan:
 | Summary, explanation, notes | used | enhanced ones used if proven, else as "not proven" | said to be not proven, with its page |
 | Connections | used | enhanced by itself, then used; said to be *read by a model, not proven* | left out |
 | Connections, edited by the person | used | used; said to be *edited by you, not proven* | the same |
+| Connections, confirmed by the person | used | used; said to be *confirmed by you* | the same |
 
 ## 3. Phases
 
@@ -230,10 +231,12 @@ have only a small fault that does not touch what they say.
 - **Used too: what the person edited**, with or without a model. They compared it with the page. This holds also for a
   box that may not hold one whole equation, because they wrote the whole formula. A link says *edited by you, not
   proven*, and the map counts these apart. Saving, changing or taking back an edit renews the profile of the paper.
-- **Not used**: the app's own reading that is not proven, a model's reading of a box that may not hold one whole
+- **Used too: what the person confirmed** with the tick in the card, for the LaTeX that was on screen and no other. A
+  link says *confirmed by you*. Taking the tick off takes it back to what it was before.
+- **Not used**: any other reading of the app that is not proven, a model's or a confirmed reading of a box that may not hold one whole
   equation, and LaTeX that cannot be drawn.
 - **Enhanced is not *Sure*.** The mark stays. A link that rests on such a formula says *read by a model, not proven*
-  beside the equation and its sentence, and the map counts proven, read by a model, edited and left out apart.
+  beside the equation and its sentence, and the map counts proven, read by a model, edited, confirmed and left out apart.
 - **A second verdict of the same trial**: *good enough for connections* when all 4 made-up equations say at the end
   what is printed. Faults of style (upright or bold, a line under a letter, a stop at the end) and slowness do not
   count; a sign, an operator, an index, an exponent or what stands under a root does. *Suitable* stays as strict as it
@@ -350,7 +353,9 @@ suggestion for the notes.
   the next start. The address of *Another service* shows the example `https://api.example.com/v1`.
 - After the first trial by the founder: *Compare* looked like a button and did nothing. It now goes to the equation and
   opens a card with the page and the drawn reading. The marks that cannot be pressed are plain text, also in the card
-  and in *Custom* of *Connect a service*. A look by the person proves nothing: *Sure* and the connections are unchanged.
+  and in *Custom* of *Connect a service*. A look by the person proves nothing: *Sure* is unchanged.
+- Then the tick (founder, 2026-12-28): the person confirms in the card that both are the same. Green is the word of the
+  person, blue the proof of the app (`document.confirm_equation`, ADR-019, point 9).
 - Then, from the same trial: signs beside the number in place of words; the same menu for an equation in the list and on
   the page; LaTeX corrected by hand (`document.edit_equation`, ADR-019); a service connected before 0.3.1 is offered for
   equations in place of *Connect AI*, and *switched off* is told apart from *never chosen*; a model that did not pass its

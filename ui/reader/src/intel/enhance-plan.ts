@@ -11,7 +11,7 @@ export interface Tally {
   proven: number;
   /** Not read yet: read on this computer first, free. */
   unread: KnownEquation[];
-  /** Read, not proven, and no model has looked. What a person wrote is left alone. */
+  /** Read, not proven, and no model has looked. What a person wrote or confirmed is left alone. */
   open: KnownEquation[];
   /** A model changed it and neither reading is proven: the person picks. */
   toPick: number;
@@ -22,17 +22,17 @@ export function tally(known: readonly KnownEquation[]): Tally {
     all: known.length,
     proven: known.filter((k) => k.read && k.check === "sure").length,
     unread: known.filter((k) => !k.read),
-    open: known.filter((k) => k.read && k.check !== "sure" && !k.looked_by && !k.edited),
-    toPick: known.filter((k) => k.to_pick).length,
+    open: known.filter((k) => k.read && k.check !== "sure" && !k.looked_by && !k.edited && !k.confirmed),
+    toPick: known.filter((k) => k.to_pick && !k.confirmed).length,
   };
 }
 
-/** What the small mark on a picture says. */
-export type Mark = "sure" | "compare" | "pick" | "edited" | "unread";
-export const markOf = (k: KnownEquation | undefined): Mark => (!k?.read ? "unread" : k.check === "sure" ? "sure" : k.edited ? "edited" : k.to_pick ? "pick" : "compare");
+/** What the small mark on a picture says. The reader's own word comes before the app's proof. */
+export type Mark = "confirmed" | "sure" | "compare" | "pick" | "edited" | "unread";
+export const markOf = (k: KnownEquation | undefined): Mark => (!k?.read ? "unread" : k.confirmed ? "confirmed" : k.check === "sure" ? "sure" : k.edited ? "edited" : k.to_pick ? "pick" : "compare");
 
 /** Whether *Enhance* can still do something for it. */
-export const canEnhance = (k: KnownEquation | undefined): boolean => !!k && (!k.read || (k.check !== "sure" && !k.looked_by && !k.edited));
+export const canEnhance = (k: KnownEquation | undefined): boolean => !!k && (!k.read || (k.check !== "sure" && !k.looked_by && !k.edited && !k.confirmed));
 
 export interface Steps {
   /** Read one on this computer. */

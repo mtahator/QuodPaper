@@ -40,6 +40,7 @@ function equationRow(s: ConnectionShared): SharedRow {
   // Honest about what it rests on.
   if (s.enhanced) parts.push(t("connections.enhanced"));
   if (s.edited) parts.push(t("connections.edited"));
+  if (s.confirmed) parts.push(t("connections.confirmed"));
   return { tag: "equation", label: t("connections.shared.equation"), text: s.name, detail: parts.join(" · ") };
 }
 

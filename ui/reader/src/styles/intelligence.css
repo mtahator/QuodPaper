@@ -455,7 +455,28 @@
   white-space: nowrap;
 }
 
-.state-mark.ok {
+/* Two ticks: the app's proof, and the reader's own word. */
+.state-mark[data-mark="sure"] {
+  color: var(--proven);
+}
+
+.state-mark[data-mark="confirmed"] {
+  color: var(--success);
+}
+
+.confirm-tick {
+  opacity: 0.7;
+}
+
+.confirm-tick:hover:not(:disabled),
+.confirm-tick:focus-visible,
+.confirm-tick[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.confirm-tick[aria-pressed="true"],
+.confirm-tick[aria-pressed="true"]:hover:not(:disabled) {
+  background: none;
   color: var(--success);
 }
 
@@ -478,6 +499,11 @@
 }
 
 .equation-side [data-mark="sure"] {
+  color: var(--proven);
+}
+
+.equation-side [data-mark="confirmed"],
+.equation-side [data-mark="confirmed"]:hover:not(:disabled) {
   color: var(--success);
 }
 

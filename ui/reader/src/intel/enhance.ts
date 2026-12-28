@@ -65,6 +65,13 @@ void onBusEvent("document.equation_checked", (e) => {
   );
 }).catch(() => {});
 
+/** Keep the person's word that this LaTeX is the printed formula, or take it back (`latex`: null). */
+export async function confirmLatex(file: BlobRef, e: Equation, latex: string | null): Promise<Equation> {
+  const now = await bus("document.confirm_equation", { file, object: { page: e.page, id: e.object.id }, latex });
+  void learnEquations(file).catch(() => undefined);
+  return now;
+}
+
 // ---- one equation -------------------------------------------------------------------------------------
 
 /** Have the model look at one equation; the person agreed. */
@@ -119,7 +126,7 @@ async function knownNow(file: BlobRef, which: readonly Which[]): Promise<KnownEq
       const k = listed.get(object);
       if (k) return k;
       const e = await bus("document.equation", { file, object: { page, id: object } });
-      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, edited: e.edited ?? false, mentions: 0 };
+      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, edited: e.edited ?? false, confirmed: e.confirmed ?? false, mentions: 0 };
     }),
   );
 }

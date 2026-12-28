@@ -38,6 +38,13 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "What a profile holds, in numbers (`connections.profile_paper` output).",
     "properties": {
+      "confirmed": {
+        "default": 0,
+        "description": "Display formulas the person confirmed and the app has not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "edited": {
         "default": 0,
         "description": "Display formulas the person wrote and nothing proves: used too.",

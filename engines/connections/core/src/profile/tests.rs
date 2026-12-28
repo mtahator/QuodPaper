@@ -218,6 +218,7 @@ fn formulas_kept_before_they_were_checked_are_not_used() {
         latex: r"-\Delta u = g".into(),
         enhanced: false,
         edited: false,
+        confirmed: false,
     }];
     let known = KnownNames::default();
     let mut p = profile(&t, &known, 0);
@@ -703,9 +704,11 @@ fn an_equation_that_counts_by_a_formula_that_is_not_proven_says_so() {
         latex: r"-\Delta u = g".into(),
         enhanced,
         edited: false,
+        confirmed: false,
     };
     let mine = |page| TextFormula {
         edited: true,
+        confirmed: false,
         ..f(page, false)
     };
     let mut kept = |formulas| {
@@ -726,4 +729,14 @@ fn an_equation_that_counts_by_a_formula_that_is_not_proven_says_so() {
     let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
     assert!(e.is_some_and(|e| e.count == 2 && e.enhanced && e.edited));
     assert_eq!((p.proven(), p.enhanced(), p.edited()), (0, 1, 1));
+    // One the person confirmed is not proven by that either.
+    let word = TextFormula {
+        confirmed: true,
+        ..f(2, false)
+    };
+    t.formulas = vec![word, f(3, false)];
+    let p = profile(&t, &KnownNames::default(), 0);
+    let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+    assert!(e.is_some_and(|e| e.count == 2 && e.confirmed && !e.edited));
+    assert_eq!((p.proven(), p.confirmed()), (1, 1));
 }

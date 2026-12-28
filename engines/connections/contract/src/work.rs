@@ -308,6 +308,9 @@ pub struct LibraryMap {
     /// Display formulas the person wrote and nothing proves: used too.
     #[serde(default)]
     pub edited: usize,
+    /// Display formulas the person confirmed and the app has not proven: used too.
+    #[serde(default)]
+    pub confirmed: usize,
     /// Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.
     #[serde(default)]
     pub left_out: usize,

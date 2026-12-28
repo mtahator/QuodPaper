@@ -69,6 +69,8 @@ export interface Commands {
   "document.citation_markers": { input: T.ObjectsRequest; output: T.CitationMarker[] };
   /** Undo one correction of a link, or all of them */
   "document.clear_link_override": { input: T.ClearLinkOverride; output: T.LinkOverride[] };
+  /** Keep the reader's word that the LaTeX of an equation is the printed formula, or take it back */
+  "document.confirm_equation": { input: T.ConfirmEquation; output: T.Equation };
   /** Generated outline and lists of figures, tables and equations */
   "document.contents": { input: T.FileOnly; output: T.Contents };
   /** Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent */

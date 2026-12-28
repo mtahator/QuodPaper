@@ -732,6 +732,8 @@ mod tests {
             d.doc.keep_equation(&d.blob, &d.object, &key, &k);
         }
         assert!(d.read().to_pick());
+        let now = d.read().latex;
+        assert!(d.confirm(now.as_deref()).await.confirmed);
         let i = |first| ep_document_contract::PickEquation {
             file: d.blob.clone(),
             object: ObjectRef {
@@ -760,6 +762,10 @@ mod tests {
             .unwrap();
         assert_eq!((e.latex.as_deref(), e.corrected), (Some("y=2"), true));
         assert!(!d.read().to_pick());
+        assert!(
+            !e.confirmed,
+            "it went with the other one, also when this one is back"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -902,5 +908,82 @@ mod tests {
         assert!(!d.doc.equation_done(&d.blob, &d.object));
         assert_eq!(d.read().check, EquationCheck::Sure);
         assert!(d.doc.equation_done(&d.blob, &d.object));
+    }
+
+    impl Desk {
+        async fn confirm(&self, latex: Option<&str>) -> ep_document_contract::Equation {
+            let i = ep_document_contract::ConfirmEquation {
+                file: self.blob.clone(),
+                object: ObjectRef {
+                    page: self.object.rect.page,
+                    id: self.object.id.clone(),
+                },
+                latex: latex.map(str::to_owned),
+            };
+            let done = self.doc.clone().confirm_equation(Cx::test(), i).await;
+            done.unwrap()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_person_confirms_is_their_word_and_no_proof() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let Some(mut d) = desk(true) else { return };
+        let asked = d.with_eyes(Ok("```latex\nwrong\n```"));
+        window_that_draws_the_page(&d);
+        let own = d.read();
+        let latex = own.latex.clone().unwrap();
+        let e = d.confirm(Some(&latex)).await;
+        assert_eq!((e.confirmed, e.check), (true, EquationCheck::Compare));
+        assert_eq!(d.read(), own, "nothing else changes");
+
+        // No model is asked about it.
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.latex.as_deref(), e.confirmed), (Some(&*latex), true));
+        assert_eq!(asked.load(SeqCst), 0);
+
+        // Pressed again it is off, and the model may look at it.
+        assert!(!d.confirm(None).await.confirmed);
+        let e = d.correct(true).await.unwrap();
+        assert!(asked.load(SeqCst) > 0 && !e.confirmed);
+
+        // What was not on screen is not confirmed.
+        assert!(!d.confirm(Some("something else")).await.confirmed);
+
+        // It is there after a restart, for the same LaTeX only.
+        let now = d.read().latex.unwrap();
+        assert!(d.confirm(Some(&now)).await.confirmed);
+        let blobs = OneFile(d.file.clone(), d.tmp.path().to_path_buf());
+        let pdf = crate::start_pdfium(&ep_testkit::pdfium().unwrap()).unwrap();
+        let again = Document::new(Arc::new(blobs), Some(pdf), None).unwrap();
+        let kept = again.confirmed(&d.blob);
+        assert!(kept.of(&d.object, Some(&now)).is_some());
+        assert!(kept.of(&d.object, Some("x=2")).is_none());
+
+        // Another LaTeX takes it away for good.
+        let e = d.write(Some("right")).await;
+        assert_eq!((e.check, e.confirmed), (EquationCheck::Sure, false));
+        assert!(!d.write(None).await.confirmed);
+
+        // Sure and confirmed: both are kept, and the proof is there when the tick is taken off.
+        d.write(Some("right")).await;
+        let e = d.confirm(Some("right")).await;
+        assert_eq!((e.check, e.confirmed), (EquationCheck::Sure, true));
+        let e = d.confirm(None).await;
+        assert_eq!((e.check, e.confirmed), (EquationCheck::Sure, false));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_confirmed_reading_that_cannot_be_drawn_is_said_to_be_so() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Err(()));
+        window_that_draws_the_page(&d);
+        for (latex, drawn) in [("wrong", true), (r"\nothing{", false)] {
+            d.write(Some(latex)).await;
+            d.confirm(Some(latex)).await;
+            let all = d.doc.confirmed(&d.blob);
+            let c = all.of(&d.object, Some(latex)).unwrap();
+            assert_eq!(c.drawn, drawn);
+        }
     }
 }

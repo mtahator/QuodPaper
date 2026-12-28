@@ -14,6 +14,10 @@ test("a proven formula is only said to be copied", () => {
   for (const is of ["none", "suitable", "mistakes"]) assert.deepEqual(says({ check: "sure", looked_by: "m" }, is), ["intel.copied_latex", null]);
 });
 
+test("nor is there more to say of one the reader confirmed", () => {
+  for (const is of ["none", "suitable", "mistakes"]) assert.deepEqual(says({ ...open, confirmed: true, edited: true }, is), ["intel.copied_latex", null]);
+});
+
 test("an unproven one says so, and offers what can be done", () => {
   assert.deepEqual(says(open, "suitable"), ["copied.not_proven", "enhance"]);
   assert.deepEqual(says(open, "unknown"), ["copied.not_proven", "enhance"]);

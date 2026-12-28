@@ -50,6 +50,19 @@ test("what a person wrote is never sent", async () => {
   assert.deepEqual([p.did.asked, p.did.looked], [[1], ["b"]]);
 });
 
+test("what a person confirmed is never sent, and its mark comes before the app's", async () => {
+  const mine = eq("mine", { confirmed: true, to_pick: true });
+  assert.equal(markOf(mine), "confirmed");
+  assert.equal(markOf({ ...mine, edited: true, check: "sure" }), "confirmed");
+  assert.equal(markOf({ ...mine, confirmed: false, check: "sure" }), "sure");
+  assert.equal(canEnhance(mine), false);
+  const s = tally([mine, eq("b", { check: "sure", confirmed: true })]);
+  assert.deepEqual([s.proven, s.open.length, s.toPick], [1, 0, 0], "the word of the reader is not counted as a proof");
+  const p = paper([mine, eq("b")]);
+  await enhanceAll(p.steps);
+  assert.deepEqual([p.did.asked, p.did.looked], [[1], ["b"]]);
+});
+
 test("what was never read is read first, and only the rest is asked about", async () => {
   const p = paper([eq("easy1", { read: false }), eq("hard1", { read: false }), eq("hard2"), eq("done", { check: "sure" })]);
   assert.equal(await enhanceAll(p.steps), "done");

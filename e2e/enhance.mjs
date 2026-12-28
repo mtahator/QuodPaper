@@ -90,11 +90,11 @@ await suite("enhance", async (t) => {
 
     // ---- LaTeX by hand counts too, and apart -------------------------------------------------------
     const left = known.find((k) => k.read && k.check !== "sure" && !k.looked_by);
-    const counts = async () => { const m = await s.call("connections.map", {}); return [m.proven, m.enhanced, m.edited, m.left_out]; };
+    const counts = async () => { const m = await s.call("connections.map", {}); return [m.proven, m.enhanced, m.edited, m.left_out, m.confirmed]; };
     const until = async (want) => { let now = []; for (let i = 0; i < 60 && `${now}` !== `${want}`; i++) { await sleep(500); now = await counts(); } return now; };
     const write = (latex) => s.call("document.edit_equation", { file: paper.file, object: { page: left.page, id: left.object }, latex });
     const was = await counts();
-    const more = [was[0], was[1], 1, was[3] - 1];
+    const more = [was[0], was[1], 1, was[3] - 1, 0];
     await write("a_{n}+\\frac{b}{c}=0");
     const written = await until(more);
     const line = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return / 1 edited by you/.test(x) ? x : null; })()`, 30000).catch(() => null);
@@ -105,6 +105,17 @@ await suite("enhance", async (t) => {
     await write(null);
     const back = await until(was);
     check("what_a_person_wrote_is_used_until_it_is_taken_back", was[2] === 0 && `${written}` === `${more}` && !!line && `${odd}` === `${was}` && `${again}` === `${more}` && `${back}` === `${was}`, { was, written, line, odd, again, back });
+
+    // The same for the app's own reading, once the person confirmed it.
+    const drawn = known.find((k) => k.read && k.latex && k.check !== "sure" && !k.looked_by && !k.undrawn);
+    const say = (latex) => s.call("document.confirm_equation", { file: paper.file, object: { page: drawn.page, id: drawn.object }, latex });
+    const sure = [was[0], was[1], 0, was[3] - 1, 1];
+    await say(drawn.latex);
+    const confirmed = await until(sure);
+    const says1 = await s.until(`(() => { const x = document.querySelector(".map-equations")?.textContent ?? ""; return / 1 confirmed by you/.test(x) ? x : null; })()`, 30000).catch(() => null);
+    await say(null);
+    const taken = await until(was);
+    check("what_a_person_confirmed_is_used_until_the_tick_is_taken_off", `${confirmed}` === `${sure}` && !!says1 && `${taken}` === `${was}`, { was, confirmed, says1, taken });
 
     // ---- settings --------------------------------------------------------------------------------
     await s.key(",", { ctrl: true });

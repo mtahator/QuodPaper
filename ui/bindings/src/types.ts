@@ -663,8 +663,23 @@ export interface CommandInfo {
   summary: string;
 }
 
+/** Input of `document.confirm_equation`. */
+export type ConfirmEquation = {
+  /** The file. */
+  file: BlobRef;
+  /**
+   * The LaTeX that the person saw and confirms; when another one is in use by now, nothing is
+   * kept. None: the confirmation is taken back.
+   */
+  latex?: string | null;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+};
+
 /** One quote behind an edge. */
 export type ConnectionEvidence = {
+  /** It is a formula the person confirmed, and the app has not proven it. */
+  confirmed?: boolean;
   /** It is a formula the person wrote, and not proven to be the printed one. */
   edited?: boolean;
   /** It is a formula read by a model, and not proven to be the printed one. */
@@ -697,6 +712,8 @@ export type ConnectionShared = {
   channel: Channel;
   /** For sources: one paper cites the other. */
   cites?: boolean;
+  /** For an equation: at least one of the two was confirmed by the person, not proven by the app. */
+  confirmed?: boolean;
   /** For sources: how many references both list. */
   count?: number;
   /** For an equation: at least one of the two was written by the person, and is not proven. */
@@ -1301,6 +1318,11 @@ export type Envelope = {
 export type Equation = {
   /** Whether the LaTeX was proven to be the printed formula (ADR-019). */
   check?: EquationCheck;
+  /**
+   * The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).
+   * That is their word, and no proof: `check` stays as it is.
+   */
+  confirmed?: boolean;
   /** A picture model changed the first reading. */
   corrected?: boolean;
   /** The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is. */
@@ -1984,6 +2006,8 @@ export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "r
 export type KnownEquation = {
   /** Whether the LaTeX was proven to be the printed formula. */
   check?: EquationCheck;
+  /** The person confirmed this LaTeX: no model is asked about it. */
+  confirmed?: boolean;
   /** Its box may not hold one whole equation (`DocObject::doubtful`). */
   doubtful?: boolean;
   /** The person wrote its LaTeX: no model is asked about it. */
@@ -2003,7 +2027,7 @@ export type KnownEquation = {
   /** A model changed the reading, neither is proven, and the person has not picked one. */
   to_pick?: boolean;
   /**
-   * A model looked at it or the person wrote it, and it cannot be drawn. What a person wrote is
+   * A model looked at it, or the person wrote or confirmed it, and it cannot be drawn. What a person wrote is
    * also said to be so until a window has tried to draw it.
    */
   undrawn?: boolean;
@@ -2039,6 +2063,8 @@ export interface LibraryExported {
 
 /** The map of a folder or of papers selected (design §17). */
 export interface LibraryMap {
+  /** Display formulas the person confirmed and the app has not proven: used too. */
+  confirmed?: number;
   /** The edges between them, strongest first. */
   edges: Edge[];
   /** Display formulas the person wrote and nothing proves: used too. */
@@ -3825,6 +3851,8 @@ export type PaperPage = {
 
 /** What a profile holds, in numbers (`connections.profile_paper` output). */
 export type PaperProfileInfo = {
+  /** Display formulas the person confirmed and the app has not proven: used too. */
+  confirmed?: number;
   /** Display formulas the person wrote and nothing proves: used too. */
   edited?: number;
   /** The embedding model of the vectors. */

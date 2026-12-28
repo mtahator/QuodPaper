@@ -665,9 +665,9 @@ fn the_quick_product_is_near_the_exact_one() {
 #[test]
 fn a_link_on_a_formula_that_is_not_proven_says_so() {
     let mut reg = Registry::new();
-    let link = |reg: &mut Registry, enhanced: bool, edited: bool| {
+    let link = |reg: &mut Registry, enhanced: bool, edited: bool, confirmed: bool| {
         let mut ps = library(reg);
-        for (i, (by_a_model, by_hand)) in [(4, (false, false)), (5, (enhanced, edited))] {
+        for (i, on) in [(4, false), (5, true)] {
             // Bold in one paper and upright in the other; given twice, so it is the paper's own.
             let latex = [
                 r"\partial_t u = \kappa \nabla^2 u",
@@ -677,8 +677,9 @@ fn a_link_on_a_formula_that_is_not_proven_says_so() {
                 .map(|page| TextFormula {
                     page,
                     latex: latex.into(),
-                    enhanced: by_a_model,
-                    edited: by_hand,
+                    enhanced: on && enhanced,
+                    edited: on && edited,
+                    confirmed: on && confirmed,
                 })
                 .into();
             profile::relearn(&mut ps[i], &reg.known());
@@ -691,20 +692,24 @@ fn a_link_on_a_formula_that_is_not_proven_says_so() {
             .shared
             .iter()
             .find(|s| s.channel == Channel::Equation)
-            .map(|s| (s.enhanced, s.edited));
+            .map(|s| (s.enhanced, s.edited, s.confirmed));
         let sides: Vec<Side> = e
             .evidence
             .iter()
-            .filter(|q| q.enhanced == enhanced && q.edited == edited)
+            .filter(|q| (q.enhanced, q.edited, q.confirmed) == (enhanced, edited, confirmed))
             .map(|q| q.side)
             .collect();
         (shared, sides)
     };
     let b = vec![Side::B];
-    assert_eq!(
-        link(&mut reg, true, false),
-        (Some((true, false)), b.clone())
-    );
-    assert_eq!(link(&mut reg, false, true), (Some((false, true)), b));
-    assert_eq!(link(&mut reg, false, false).0, Some((false, false)));
+    for says in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let got = link(&mut reg, says.0, says.1, says.2);
+        assert_eq!(got, (Some(says), b.clone()));
+    }
+    let none = (false, false, false);
+    assert_eq!(link(&mut reg, false, false, false).0, Some(none));
 }

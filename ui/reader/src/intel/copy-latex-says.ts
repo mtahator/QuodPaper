@@ -15,8 +15,8 @@ export interface Said {
   button: After | null;
 }
 
-export function saysAfterCopy(e: Pick<Equation, "check" | "looked_by" | "edited">, model: EquationState): Said {
-  if (e.check === "sure") return { key: "intel.copied_latex", args: {}, button: null };
+export function saysAfterCopy(e: Pick<Equation, "check" | "looked_by" | "edited" | "confirmed">, model: EquationState): Said {
+  if (e.check === "sure" || e.confirmed) return { key: "intel.copied_latex", args: {}, button: null };
   if (e.edited) return { key: "copied.edited", args: {}, button: null };
   if (e.looked_by) return { key: "copied.looked", args: { model: e.looked_by }, button: null };
   if (model.is === "none") return { key: "copied.no_model", args: {}, button: "connect" };

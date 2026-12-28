@@ -234,6 +234,7 @@ fn made_up(n: u128, size: u32) -> PaperText {
                 latex: d.of(own.equations).to_owned(),
                 enhanced: false,
                 edited: false,
+                confirmed: false,
             })
             .collect(),
         markers: (1..6)

@@ -358,6 +358,10 @@
         "default": "compare",
         "description": "Whether the LaTeX was proven to be the printed formula (ADR-019)."
       },
+      "confirmed": {
+        "description": "The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).\nThat is their word, and no proof: `check` stays as it is.",
+        "type": "boolean"
+      },
       "corrected": {
         "default": false,
         "description": "A picture model changed the first reading.",

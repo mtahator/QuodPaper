@@ -28,6 +28,8 @@ pub(crate) enum Kind {
     Checked,
     /// LaTeX of equations that the person wrote.
     Equations,
+    /// LaTeX of equations that the person confirmed.
+    Confirmed,
 }
 
 impl Kind {
@@ -38,6 +40,7 @@ impl Kind {
             Self::References => "reference_fixes",
             Self::Checked => "links_checked",
             Self::Equations => "equation_edits",
+            Self::Confirmed => "equation_confirms",
         }
     }
 }

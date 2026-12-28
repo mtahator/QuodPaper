@@ -37,6 +37,7 @@
     "document.correct_equation",
     "document.pick_equation",
     "document.edit_equation",
+    "document.confirm_equation",
     "document.known_equations",
     "document.try_equation_model",
     "document.equation",

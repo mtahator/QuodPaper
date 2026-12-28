@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.16.0";
+pub const VERSION: &str = "0.17.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -445,6 +445,8 @@ pub mod commands {
     pub const PICK_EQUATION: &str = "document.pick_equation";
     /// Keep the LaTeX a person wrote for an equation, or go back to the app's reading.
     pub const EDIT_EQUATION: &str = "document.edit_equation";
+    /// Keep the reader's word that the LaTeX of an equation is the printed formula, or take it back.
+    pub const CONFIRM_EQUATION: &str = "document.confirm_equation";
     /// Try the picture model chosen for equations on a few made-up ones.
     pub const TRY_EQUATION_MODEL: &str = "document.try_equation_model";
     /// The window's drawing of a formula that is being checked.
