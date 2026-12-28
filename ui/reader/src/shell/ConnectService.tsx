@@ -8,7 +8,7 @@ import { For, type JSX, Match, Show, Switch, createEffect, createSignal, on, onC
 
 import { addServer, checkServerModel, chooseModels, languageModels, lookForServers, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
-import { SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
+import { EXAMPLE_ADDRESS, SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { HomeHelp, HomePlace, type HomeFields, emptyHome } from "./HomeServer";
 import { USUAL_PORTS, answering, homeName, join, modelName, readPorts, whyNone } from "./home-server";
 import { setGuideOpen } from "./settings-page";
@@ -271,7 +271,7 @@ export function ConnectService(p: {
             </Show>
             <Show when={service() === "compatible"}>
               <Field label={t("connect.address")} note={t("connect.address_note")}>
-                <input class="ep-input" data-field="address" value={address()} spellcheck={false} onInput={(e) => setAddress(e.currentTarget.value)} />
+                <input class="ep-input" data-field="address" placeholder={EXAMPLE_ADDRESS} value={address()} spellcheck={false} onInput={(e) => setAddress(e.currentTarget.value)} />
               </Field>
             </Show>
             <Show when={service() === "home"}>

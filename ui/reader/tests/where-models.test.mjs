@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { canAnswer, canSee, connectedFor, custom, doneHere, EQUATIONS, equationState, everything, KINDS, kindWith, lightOf, limitOf, mainModel, modeOf, ROUTED, routeOf, servedNow, routesFromRows, rowModels, serverModels, tickKind, tokens, USES, withRoute } from "../src/shell/where-models.ts";
 
 const servers = [
-  { id: "s1", kind: "openai", name: "University", address: "https://gpu.example.org", models: ["big", "small"], has_key: true },
+  { id: "s1", kind: "openai", name: "University", address: "https://api.example.com", models: ["big", "small"], has_key: true },
   { id: "s2", kind: "ollama", name: "Ollama", address: "http://localhost:11434", models: [], has_key: false },
 ];
 

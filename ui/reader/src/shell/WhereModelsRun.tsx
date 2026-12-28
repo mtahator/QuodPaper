@@ -9,6 +9,7 @@ import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { EnhancingSwitch } from "../connections/Enhancing";
 import { network, setNetwork } from "../references/state";
+import { EXAMPLE_ADDRESS } from "./connect";
 import { modelName } from "./home-server";
 import { ChangeServer } from "./HomeServer";
 import { Choice } from "./Settings";
@@ -156,7 +157,7 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
         </label>
         <label class="settings-row">
           <span>{t("server.address")}</span>
-          <input class="ep-input" placeholder={kind() === "ollama" ? "http://localhost:11434" : "https://"} value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
+          <input class="ep-input" placeholder={kind() === "ollama" ? "http://localhost:11434" : EXAMPLE_ADDRESS} value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
         </label>
         <Show when={plain()}>
           <label class="home-trust">

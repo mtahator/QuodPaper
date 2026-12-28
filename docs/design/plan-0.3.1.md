@@ -299,6 +299,10 @@ suggestion for the notes.
 - Three faults were in the tests, not in the app, and are mended: the stand-in for a picture model did not find the LaTeX
   in a question that also counts signs; a paper just added was clicked in the library before it was there; a figure's
   card was opened while the page still moved.
+- Added at the end: the first start takes the keys that older versions wrote into the event log out of it. The log is
+  written again beside the old one with a new chain, checked to its end, and only then put in its place; damaged logs
+  kept aside are done too. When another program has the library open, the app starts as usual, says so and tries again at
+  the next start. The address of *Another service* shows the example `https://api.example.com/v1`.
 
 ## 4. Order
 

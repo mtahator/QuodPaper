@@ -83,7 +83,7 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     let e = call::<Server>(
         &bus,
         "inference.add_server",
-        json!({ "kind": "openai", "name": "U", "address": "http://gpu.example.org" }),
+        json!({ "kind": "openai", "name": "U", "address": "http://api.example.com" }),
     )
     .await
     .unwrap_err();
@@ -94,13 +94,13 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     let s: Server = call(
         &bus,
         "inference.add_server",
-        json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org/",
+        json!({ "kind": "openai", "name": "University", "address": "https://api.example.com/",
                 "key": "secret-key-1" }),
     )
     .await
     .unwrap();
     assert!(s.has_key && !s.on_this_computer);
-    assert_eq!(s.address, "https://gpu.example.org");
+    assert_eq!(s.address, "https://api.example.com");
     assert_eq!(
         keys.get(&format!("server:{}", s.id)).unwrap().as_deref(),
         Some("secret-key-1")
@@ -183,7 +183,7 @@ async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen(
         Arc::new(r) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["bad", "good"] });
     let before: Server = call(&bus, "inference.set_server_models", offer)
@@ -265,7 +265,7 @@ async fn suggested(says: Vec<&'static str>) -> (Result<LlmResponse, CommandError
         }) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)
@@ -317,7 +317,7 @@ async fn what_the_model_reads_is_known() {
     };
     let here = || (8192, "replay".to_owned());
     assert_eq!(reads("any").await, here());
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)
@@ -358,7 +358,7 @@ async fn a_key_that_will_not_last_is_said_so() {
     let add = |key: Value| {
         let bus = bus.clone();
         async move {
-            let server = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org",
+            let server = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com",
                                  "key": key });
             call::<Server>(&bus, "inference.add_server", server)
                 .await
@@ -386,7 +386,7 @@ async fn equations_go_only_where_the_person_sent_them() {
         Arc::new(Served(a.clone())) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)
@@ -463,7 +463,7 @@ async fn counting(tokens: u32) -> (Arc<Bus>, Arc<AtomicUsize>, Arc<Inference>) {
         Arc::new(Counts(tokens, a.clone())) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)

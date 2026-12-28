@@ -25,7 +25,7 @@ pub use provenance::*;
 pub use zotero::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.19.0";
+pub const VERSION: &str = "0.20.0";
 
 /// Project folder format written by this version (ADR-010).
 pub const PROJECT_FORMAT: u32 = 1;
@@ -207,6 +207,9 @@ pub struct ProjectInfo {
     pub created_ms: i64,
     /// Number of papers.
     pub papers: u64,
+    /// The event log may still hold keys an older version wrote: they could not be taken out.
+    #[serde(default)]
+    pub keys_in_log: bool,
 }
 
 /// Input of `workspace.classify` and `workspace.add_file`.

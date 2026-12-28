@@ -892,10 +892,10 @@ mod tests {
     #[test]
     fn addresses() {
         assert_eq!(
-            check_address(" https://api.example.org/ ").unwrap(),
-            "https://api.example.org"
+            check_address(" https://api.example.com/ ").unwrap(),
+            "https://api.example.com"
         );
-        assert!(check_address("api.example.org").is_err());
+        assert!(check_address("api.example.com").is_err());
         assert!(check_address("https://").is_err());
         assert!(on_this_computer("http://localhost:11434"));
         assert!(on_this_computer("http://127.0.0.1:8080/v1"));

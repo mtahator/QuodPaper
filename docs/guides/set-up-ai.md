@@ -74,7 +74,7 @@ Do this only in your own network, and never make the server reachable from the i
 **Another service** (vLLM, a university server)
 
 1. Look for *API* on its website, or ask who runs the server.
-2. Copy its API address. It often ends in `/v1`. Make a key there, if it needs one.
+2. Copy its API address. It looks like `https://api.example.com/v1` and often ends in `/v1`. Make a key there, if it needs one.
 3. In QuodPaper choose *Another service* and paste both.
 
 Then choose a model from the list and press **Connect**. QuodPaper asks one test question. When it

@@ -21,8 +21,11 @@ export const SERVICES: Record<Service, ServiceFacts> = {
   anthropic: { name: "Anthropic", address: "https://api.anthropic.com", model: "claude-sonnet-5-5" },
   ollama: { name: "Ollama", address: "http://localhost:11434", model: "qwen3:8b" },
   home: { name: "", address: "", model: "" },
-  compatible: { name: "", address: "https://", model: "model name" },
+  compatible: { name: "", address: "", model: "model name" },
 };
+
+/** The grey example where the address of another service is written; a hint, never a value. */
+export const EXAMPLE_ADDRESS = "https://api.example.com/v1";
 export const SERVICE_IDS = ["openai", "anthropic", "ollama", "home", "compatible"] as const satisfies readonly Service[];
 
 /** What Help shows, all alike: the person chooses. More than the services with a tile, for those behind

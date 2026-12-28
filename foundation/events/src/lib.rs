@@ -6,6 +6,10 @@
 //! cuts it off. Publishers never wait for readers: replay reads the files.
 #![deny(missing_docs)]
 
+mod clean;
+
+pub use clean::{clean, may_hold_secrets};
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -59,6 +63,9 @@ pub enum EventError {
     /// The chain is broken at this sequence number (tampering or disk damage).
     #[error("event log chain broken at record {0}")]
     Broken(u64),
+    /// The log written again without its secrets did not come out as the old one.
+    #[error("the event log could not be written again without its secrets")]
+    NotCleaned,
 }
 
 /// Result alias.
@@ -202,6 +209,10 @@ impl EventLog {
             .open(dir.join(LOCK))?;
         let tail = {
             let _turn = Turn::take(&turn);
+            if segments(&dir)?.is_empty() {
+                // Begun by a version that writes no secrets: there is nothing to look for.
+                clean::mark(&dir)?;
+            }
             read_tail(&dir)?
         };
         Ok(Self {

@@ -483,7 +483,7 @@ pub struct Server {
     pub kind: ServerKind,
     /// Name shown.
     pub name: String,
-    /// Address (`https://api.example.org`, `http://localhost:11434`).
+    /// Address (`https://api.example.com`, `http://localhost:11434`).
     pub address: String,
     /// Models offered beside the local ones.
     #[serde(default)]

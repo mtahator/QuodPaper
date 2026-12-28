@@ -70,7 +70,8 @@ practice: command
 - A call can carry its own id so the window can cancel it (`bus_cancel`).
 - best: a cancelled call ends and says so — `test:cancel_stops_the_answer`
 - best: the event log survives any number and any damage; large inputs are kept by size and hash — `test:any_number_survives_being_written_and_read` `test:two_programs_write_one_chain` `test:a_broken_log_is_kept_aside_and_work_goes_on` `test:large_inputs_are_recorded_by_size_and_hash`
-check: `cargo test -p ep-bus`
+- best: a key never stays in the event log, also not one an older version wrote; a crash meanwhile leaves one whole log (`foundation/events/src/clean.rs`) — `test:a_key_goes_from_any_segment_and_the_chain_holds` `test:a_crash_at_any_moment_leaves_one_whole_log` `test:damage_stays_to_be_seen_and_its_key_goes`
+check: `cargo test -p ep-bus -p ep-events`
 
 ## #pdfium PDF engine and lanes
 tags: pdfium, render, lane, priority, background, worker, slow

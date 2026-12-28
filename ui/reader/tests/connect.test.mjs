@@ -47,7 +47,8 @@ test("models_that_answer_come_first_and_one_is_offered", () => {
 });
 
 test("a_server_is_named_by_itself", () => {
-  assert.equal(nameOf("openai", "https://proxy.example/v1"), "OpenAI");
+  assert.equal(SERVICES.compatible.address, "", "the example is a hint, never a value");
+  assert.equal(nameOf("openai", "https://api.example.com/v1"), "OpenAI");
   assert.equal(nameOf("compatible", "https://openrouter.ai/api/v1"), "openrouter.ai");
   assert.equal(kindOf("compatible"), "openai");
 });

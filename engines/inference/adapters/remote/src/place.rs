@@ -354,7 +354,7 @@ mod tests {
         is("https://nas.local", "https://nas.local", None, "");
         for w in [
             "8.8.8.8",
-            "gpu.example.org",
+            "api.example.com",
             "192.168.1.5.example.com",
             "",
             "http://",

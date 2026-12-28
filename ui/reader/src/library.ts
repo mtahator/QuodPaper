@@ -3,7 +3,7 @@
 
 import type { Collection, Paper, PaperSort, ProjectInfo, TagCount } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
-import { t } from "@quodpaper/kit";
+import { showToast, t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "./host";
@@ -31,7 +31,9 @@ const [filter, setFilterSignal] = createSignal<Filter>({ query: "", collection: 
 export { collections, filter, papers, project, tags };
 
 export async function openDefaultLibrary(): Promise<void> {
-  setProject(await bus("workspace.open_default_library", null));
+  const opened = await bus("workspace.open_default_library", null);
+  setProject(opened);
+  if (opened.keys_in_log) showToast(t("library.keys_in_log"));
   await refresh();
 }
 

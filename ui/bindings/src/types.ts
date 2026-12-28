@@ -2553,7 +2553,7 @@ export type LlmSensitivity = "local_only" | "any";
 
 /** A server that runs models. */
 export interface LlmServer {
-  /** Address (`https://api.example.org`, `http://localhost:11434`). */
+  /** Address (`https://api.example.com`, `http://localhost:11434`). */
   address: string;
   /** It runs on another computer of the home network: not this computer, and not a service. */
   at_home?: boolean;
@@ -4136,6 +4136,8 @@ export interface ProjectInfo {
   format: number;
   /** Stable id (kept when the folder moves). */
   id: ProjectId;
+  /** The event log may still hold keys an older version wrote: they could not be taken out. */
+  keys_in_log?: boolean;
   /** Library or project. */
   kind: ProjectKind;
   /** Display name. */

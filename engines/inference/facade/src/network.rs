@@ -51,10 +51,10 @@ mod tests {
     #[test]
     fn an_address_is_kept_without_what_could_be_a_secret() {
         assert_eq!(
-            bare("https://me:pw@ai.example.org:8443/v1/models?key=secret#x"),
+            bare("https://me:pw@api.example.com:8443/v1/models?key=secret#x"),
             (
-                "https://ai.example.org:8443/v1/models".into(),
-                "ai.example.org:8443".into()
+                "https://api.example.com:8443/v1/models".into(),
+                "api.example.com:8443".into()
             )
         );
         assert_eq!(

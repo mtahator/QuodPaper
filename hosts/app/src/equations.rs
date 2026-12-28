@@ -141,7 +141,7 @@ mod tests {
             }
             let call = async |name: &str, v: Value| bus.call(Envelope::new(name, v)).await.unwrap();
             let server =
-                json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+                json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
             let id = call("inference.add_server", server).await["id"].clone();
             let models = json!({ "id": id, "models": ["big"] });
             call("inference.set_server_models", models).await;

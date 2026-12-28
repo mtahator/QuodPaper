@@ -568,7 +568,7 @@ async fn a_background_answer_moves_when_the_switch_does() {
     let s: Server = a
         .call(
             "inference.add_server",
-            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+            json!({ "kind": "openai", "name": "University", "address": "https://api.example.com" }),
         )
         .await
         .unwrap();
@@ -720,7 +720,7 @@ async fn a_question_that_a_server_lost_is_asked_once_more() {
         loses: Some(1),
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     let t0 = tokio::time::Instant::now();
     many(&a, 20).await; // sent together, as a library is
     let took = t0.elapsed().as_secs();
@@ -746,7 +746,7 @@ async fn a_server_elsewhere_gets_background_work_all_at_once() {
         takes: 1000,
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     let most = async |sensitivity: &str| {
         let v: Value = a
             .call(
@@ -779,7 +779,7 @@ async fn a_server_that_is_too_busy_gets_fewer_and_nothing_is_lost() {
         takes: 20,
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     many(&a, 60).await;
     assert!(server.peak.load(Ordering::SeqCst) > 20);
 }

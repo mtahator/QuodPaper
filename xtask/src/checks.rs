@@ -211,8 +211,8 @@ mod tests {
         let ci = std::fs::read_to_string(crate::repo_root().join(".github/workflows/ci.yml"))
             .unwrap()
             .replace('\r', "");
-        // The Windows job is the full one.
-        let from = ci.find("\n  windows:").unwrap();
+        // The Windows job is the full one; the licences have their own, just before it.
+        let from = ci.find("\n  licences:").unwrap();
         let job = &ci[from..ci.find("\n  linux:").unwrap()];
         for c in &CHECKS {
             let line = format!("run: {}", c.ci);

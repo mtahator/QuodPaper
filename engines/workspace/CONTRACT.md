@@ -1,6 +1,6 @@
 # Workspace engine — contract
 
-Version: 0.19.0      Stability: experimental      Tier: T1
+Version: 0.20.0      Stability: experimental      Tier: T1
 Crates: `ep-workspace-contract` (types), `ep-workspace-core` (format, classification, schema), `ep-workspace-zotero` (adapter: reads Zotero), `ep-workspace` (facade)
 
 ## Purpose
@@ -127,6 +127,7 @@ The same facts are appended to the project's event log; opening a project also m
 - Conformance suite: `engines/workspace/facade/tests/conformance.rs` (through the bus).
 
 ## Changelog
+- 0.20.0 (2026-12-28): `ProjectInfo.keys_in_log`: the event log may still hold keys an older version wrote into it. They are taken out when a library is first opened and no other program has it open; when that cannot be done, a host tells the person.
 - 0.19.0 (2026-12-27): `AirGap.papers`: the papers asked about, by id, so that the tokens of a service can be counted for them.
 - 0.18.0 (2026-12-25): `Paper.year`, `venue` and `looked_up_ms` (migration 11), and `set_paper_metadata` with `year`, `venue` and `looked_up`: a citation needs them, and what a person typed is never overwritten by a source. In `set_paper_metadata` an empty `title` takes the title away and an empty `source` means "not known" (both were kept as empty text before).
 - 0.17.0 (2026-12-25): event `workspace.folders_changed`, so that a list of the library is renewed only by what changed; `save_matrix` / `get_matrices`, the cells of the matrix kept with their paper.

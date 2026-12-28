@@ -6,6 +6,7 @@ import { IS_MAC, wording } from "./platform.ts";
 /** Every UI string. */
 const en = {
   "library.title": "Library",
+  "library.keys_in_log": "An earlier version wrote the keys of your AI services into this app's log. They could not be taken out now. QuodPaper tries again at the next start; close other QuodPaper windows and tools first.",
   "library.empty": "No papers yet. Add a PDF to start.",
   "library.no_match": "No papers match.",
   "library.add": "Add PDF",

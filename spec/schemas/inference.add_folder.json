@@ -445,7 +445,7 @@
         "description": "A server that runs models.",
         "properties": {
           "address": {
-            "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+            "description": "Address (`https://api.example.com`, `http://localhost:11434`).",
             "type": "string"
           },
           "at_home": {
