@@ -19,12 +19,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux-only, through zbus (single-instance plugin, keyring store)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: Linux-only, through zbus (single-instance plugin, keyring store)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: Linux-only, through zbus (single-instance plugin, keyring store)" },
-    # Denial of service, published 2026-12-27: another program of the same user on the session bus
-    # can cut the app off from D-Bus. It can read or change nothing; at worst a second start opens a
-    # second window and the key store fails until the app is started again. Linux only. Fixed in zbus
-    # 6.9 only, and tauri-plugin-single-instance 2.5.5 (the latest) needs zbus 5. Remove this when
-    # the plugin moves to zbus 6.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5: Linux-only, no fixed 5.x; tauri-plugin-single-instance needs zbus 5" },
     # Unmaintained (not a vulnerability), published 2026-11-18. chrono is a required dependency of
     # pdfium-render 0.9.5 (the latest), used there for PDF date fields; no release without it
     # exists. Revisit when pdfium-render moves to jiff or time.
