@@ -122,26 +122,30 @@ that happens. We do not promise "never".
   the number is an estimate and is called one.
 - When the assistant reaches its limit, the work rests. What was done is kept.
 
-## 6. The terms: to be settled before anything is released
+## 6. The terms: allowed in this form
 
-From Claude Code's own page on [legal matters and compliance](https://code.claude.com/docs/en/legal-and-compliance),
-read on 2026-12-28:
+**The founder's rule: the app is the server.** The person's own assistant connects to it, and the person tells the
+assistant what to do. The app never asks Claude for anything by itself.
 
-- Developers may not offer the claude.ai login in their own app, nor send their users' requests through the login of a
-  Claude subscription for them.
-- A person may use the unmodified Claude Code with their own subscription.
-- The names and logos may not be part of a feature's name.
+Read on 2026-12-28:
 
-A local MCP server that a person adds to their own Claude Code is an ordinary use of it. But here the app hands out a
-long list of its own work, and the page does not say on which side of the line that is. Therefore:
+- [Legal matters and compliance](https://code.claude.com/docs/en/legal-and-compliance): a person may sign in to the
+  unmodified Claude Code with their own subscription. What is not allowed is an app that offers the claude.ai login, or
+  sends its users' requests through their subscription for them. Subscriptions are meant for ordinary use by one person.
+- [MCP in Claude Code](https://code.claude.com/docs/en/mcp): connecting tools and data of other programs, and asking
+  Claude to read and act on them, is what MCP is made for.
 
-1. The person starts the work in their own assistant. **The app never starts Claude Code**, never sees a login, and
-   never sends anything to Anthropic itself.
-2. **We ask Anthropic in writing before a release**, with this plan in short. No clear yes, no release of this for
-   Claude subscriptions. The founder sends the question.
-3. The feature has a neutral name (*Use an assistant I already have*). "Works with Claude Code" is said in plain text.
-4. The door is MCP, an open standard, so the work is not lost if the answer is no: it can serve other assistants whose
-   terms allow it, and Claude Code with an API key.
+No page names this very case, a list of work handed out by an app. In this form it is on the allowed side by our reading,
+as long as these four things hold:
+
+1. The person starts the work in their own assistant. **The app never starts Claude Code**, also not in the background or
+   at a set time.
+2. The app never sees, asks for or keeps a login, and changes nothing in Claude Code.
+3. The work stays that of one person for their own papers, with pauses and a limit.
+4. The feature has a neutral name (*Use an assistant I already have*); "works with Claude Code" is said in plain text only.
+
+The page is read again before the release. Asking Anthropic is a precaution, not a condition. The door is MCP, an open
+standard, so other assistants can use it too.
 
 ## 7. Phases
 
@@ -159,8 +163,6 @@ Each phase ends with numbers, and the founder sees them before the next one begi
 - **Go on when** way (b) or (c) has no planted fact in the wrong paper, is at least as right as the model on this
   computer, and one paper does not use up an ordinary subscription. How much of it is fair is for the founder to say.
 - It uses the founder's own Claude subscription, so the size is agreed before it runs.
-
-At the same time: the question to Anthropic (§6).
 
 ### Phase 1. The list of work
 
@@ -199,7 +201,7 @@ At the same time: the question to Anthropic (§6).
 | Risk | What we do |
 |---|---|
 | Something of one paper gets into another | §4; phase 0 measures it before anything is built |
-| The terms do not allow it for subscriptions | §6; asked before release; the door also serves others |
+| The terms change | §6; read again before each release that touches it; the door also serves others |
 | It uses up the person's subscription | one paper first, estimate, stop and go on later |
 | Text in a PDF gives the assistant orders | text is marked as data; the helper has no other tools; answers are checked |
 | The assistant stops in the middle of a long list | pieces come back; it goes on where it stopped |
@@ -216,4 +218,3 @@ At the same time: the question to Anthropic (§6).
 
 1. When: before or after *Listen* (0.3.2). The three-level tests come first in either case.
 2. How much of a subscription one paper may use at most, once phase 0 has measured it.
-3. Sending the question to Anthropic (§6). A draft will be written for it.
