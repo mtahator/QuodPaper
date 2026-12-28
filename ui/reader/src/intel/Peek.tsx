@@ -2,8 +2,8 @@
 // OBJ.5, EQ.3, TAB.2; the citation card of P1.M6.UI.4). One at a time; Esc or a click elsewhere closes it; "Go to" moves the view
 // and Back returns to the sentence.
 
-import type { BlobRef, DocObject, Equation, EquationCheck, Reference, RegionHit } from "@quodpaper/bindings";
-import { Button, Card, Icon, IconButton, type IconName, Skeleton, showToast, t, type DismissOptions, Popover, paper } from "@quodpaper/kit";
+import type { BlobRef, DocObject, Equation, EquationCheck, EquationDoubt, Reference, RegionHit } from "@quodpaper/bindings";
+import { Button, Card, Icon, IconButton, type IconName, type MessageKey, Skeleton, showToast, t, type DismissOptions, Popover, paper } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
 
 import { aiMissing, canExplain, equationsNow, explain, languageModels } from "../assistant/explain";
@@ -260,13 +260,14 @@ function SymbolPeek(props: { p: Extract<Peek, { kind: "symbol" }>; paper: string
 }
 
 /** Whether the LaTeX is proven to be what is printed, or is to be compared with the picture. */
-function EquationMark(props: { check?: EquationCheck | undefined; confirmed?: boolean | undefined; edited?: boolean | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
+function EquationMark(props: { check?: EquationCheck | undefined; why?: EquationDoubt | null | undefined; confirmed?: boolean | undefined; edited?: boolean | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
   const sure = (): boolean => props.check === "sure";
   const mark = (): "confirmed" | "sure" | "open" => (props.confirmed ? "confirmed" : sure() ? "sure" : "open");
+  const says = (): string => (props.confirmed ? t("confirm.by_you") : sure() ? t("intel.latex_sure") : props.why ? t("intel.latex_doubt", { why: t(`doubt.${props.why}` as MessageKey) }) : t("intel.latex_not_proven"));
   return (
     <p class="equation-mark">
       <span class="state-mark" data-mark={mark()} data-tip={t(props.confirmed ? "confirm.tip" : sure() ? "intel.latex_sure_tip" : props.edited ? "edit.not_proven_tip" : "intel.latex_not_proven_tip")}>
-        <Icon name={mark() !== "open" ? "circle-check" : props.edited ? "pencil" : "circle-alert"} size={14} /> {t(props.confirmed ? "confirm.by_you" : sure() ? "intel.latex_sure" : "intel.latex_not_proven")}
+        <Icon name={mark() !== "open" ? "circle-check" : props.edited ? "pencil" : "circle-alert"} size={14} /> {says()}
       </span>
       <Show when={props.edited}>
         <span class="muted small edited-mark">{t("edit.by_you")}</span>
@@ -475,7 +476,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                                         <figcaption class="muted small">{t("compare.read")}</figcaption>
                                         <AsRead latex={l()} scale={enlarged(r().rect)} />
                                       </figure>
-                                      <EquationMark check={eq()?.check} confirmed={eq()?.confirmed} edited={eq()?.edited} corrected={eq()?.corrected} by={eq()?.looked_by} />
+                                      <EquationMark check={eq()?.check} why={eq()?.why} confirmed={eq()?.confirmed} edited={eq()?.edited} corrected={eq()?.corrected} by={eq()?.looked_by} />
                                       <pre class="latex" aria-label={t("intel.latex")}>
                                         {l()}
                                       </pre>

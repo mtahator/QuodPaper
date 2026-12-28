@@ -565,6 +565,9 @@ pub struct Equation {
     /// Whether the LaTeX was proven to be the printed formula (ADR-019).
     #[serde(default)]
     pub check: EquationCheck,
+    /// Why it is not proven; none when it is, or when nobody noted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<EquationDoubt>,
     /// A picture model changed the first reading.
     #[serde(default)]
     pub corrected: bool,
@@ -632,6 +635,30 @@ pub struct KnownEquation {
     /// How often the text of the paper refers to it.
     #[serde(default)]
     pub mentions: u32,
+}
+
+/// Why the LaTeX of an equation is not proven, as far as a person can use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationDoubt {
+    /// The page has no text of its own there: a scan or a picture.
+    Scan,
+    /// The LaTeX cannot be drawn.
+    Undrawn,
+    /// Too few characters, or too many others, to tell.
+    Few,
+    /// Letters or other signs differ from those of the PDF.
+    Signs,
+    /// The same signs, and some stand elsewhere.
+    Places,
+    /// A font whose name does not tell bold, italic or script.
+    Font,
+    /// Bold, italic, script … differ.
+    Style,
+    /// The drawn letters look different from the printed ones.
+    Looks,
+    /// All agrees, and the box may hold only a part of the equation.
+    Part,
 }
 
 /// How far the LaTeX of an equation can be trusted.

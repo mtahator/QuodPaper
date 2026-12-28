@@ -3,6 +3,7 @@
 
 use super::super::formula::Gray;
 use super::levels;
+use super::order;
 use super::parts::{Look, changed_over, likeness, look, median, pair};
 use super::pixels::trim;
 use super::shape::loose;
@@ -74,7 +75,7 @@ pub enum Why {
     Elsewhere,
     /// A part looks different.
     Looks,
-    /// Two parts would fit better in each other's place (2/3 and 3/2 hold the same signs).
+    /// Two signs are in each other's place (2/3 and 3/2 hold the same signs).
     ChangedOver,
     /// A letter may have its other shape.
     Twin,
@@ -110,6 +111,7 @@ pub struct Print {
     pub(super) signs: Text,
     pub(super) levels: Option<levels::Levels>,
     styles: style::Styles,
+    order: Vec<char>,
     look: Look,
 }
 
@@ -124,6 +126,7 @@ impl Print {
             signs: Text::new(&text),
             levels: levels::printed(&sized),
             styles: style::printed(chars.iter().map(|c| (c.sign, c.font.as_str()))),
+            order: order::printed(&chars),
             picture,
             chars,
             text,
@@ -229,6 +232,9 @@ fn signs_differ(print: &Print, latex: &str, m: &Node) -> Option<Why> {
     {
         return Some(Why::Places);
     }
+    if order::off(&print.order, m) {
+        return Some(Why::ChangedOver);
+    }
     let mut roots = 0;
     m.each(&mut |n| roots += usize::from(n.tag == "msqrt" || n.tag == "mroot"));
     if others(&print.text) != others(&(ours.clone() + &"√".repeat(roots))) {
@@ -332,6 +338,8 @@ mod tests {
                     .split_whitespace()
                     .map(|c| match c.strip_prefix("\\mathcal") {
                         Some(c) => format!("<mi mathvariant=\"script\">{c}</mi>"),
+                        // As KaTeX has it: Greek capitals are upright.
+                        None if c == "Δ" => format!("<mi mathvariant=\"normal\">{c}</mi>"),
                         None if c.chars().all(char::is_alphabetic) => format!("<mi>{c}</mi>"),
                         None => format!("<mo>{c}</mo>"),
                     })
@@ -401,6 +409,33 @@ mod tests {
         assert_eq!(judge(&p, "a b c d e f g h (", &Few).why, Why::Letters);
         // Tall brackets may be missing among the characters: the picture decides.
         assert_ne!(judge(&p, "( a b c d e f g h )", &Few).why, Why::Letters);
+    }
+
+    #[test]
+    fn an_equation_in_the_fonts_of_newtx_can_be_sure() {
+        let of = |font_of_delta: &str| {
+            let sign = |sign, font: &str| Printed {
+                sign,
+                size: 10.0,
+                font: font.into(),
+            };
+            let chars = vec![
+                sign('Δ', font_of_delta),
+                sign('𝑞', "ABCDEF+NewTXMI"),
+                sign('=', "ABCDEF+txmiaX"),
+                sign('∑', "ABCDEF+txexs"),
+                // Its other shape; no sign of its own.
+                sign('\u{fe01}', "ABCDEF+txexs"),
+                sign('𝑘', "ABCDEF+NewTXMI"),
+                sign('𝑥', "ABCDEF+NewTXMI"),
+                sign('𝑏', "ABCDEF+NewTXMI"),
+            ];
+            judge(&Print::new(bars(7), chars), "Δ q = ∑ k x b", &Few).why
+        };
+        assert_eq!(of("ABCDEF+txmiaX"), Why::Same);
+        // An upright letter is not taken for a slanted one, nor an unknown font for a known.
+        assert_eq!(of("ABCDEF+NewTXMI"), Why::Styles);
+        assert_eq!(of("ABCDEF+txmiaY"), Why::NoStyle);
     }
 
     #[test]

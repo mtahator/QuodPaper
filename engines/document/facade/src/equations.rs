@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use ep_bus::CommandError;
 use ep_bus::cache::cache_key;
-use ep_document_contract::{DocObject, EquationCheck, intel_events};
-use ep_document_core::intel::equation::{Print, judge, print::printed, tidy};
+use ep_document_contract::{DocObject, EquationCheck, EquationDoubt, intel_events};
+use ep_document_core::intel::equation::{Print, Verdict, Why, judge, print::printed, tidy};
 use ep_document_core::intel::formula::{self, FormulaModel, Gray, Reading};
 use ep_document_core::intel::resize::{Filter, resize};
 use ep_types::{BlobRef, Hash};
@@ -23,7 +23,9 @@ use crate::{Document, backend_err};
 /// Version of the cut-out, the lines and the reading.
 const READING_IMPL: &str = "reading-2";
 /// Version of the rule and of the choice among readings.
-pub(crate) const RULE_IMPL: &str = "rule-2";
+pub(crate) const RULE_IMPL: &str = "rule-3";
+/// The one before: what a model made of an equation then is judged again and not asked again.
+const RULE_BEFORE: &str = "rule-2";
 /// Sizes the picture is read at, as shares of 288 dots per inch, the best one first. Of 308
 /// equations 0.55 read 130 right and 1 read 90; one of the two was right for 150.
 const SIZES: [f64; 2] = [0.55, 1.0];
@@ -36,6 +38,9 @@ pub(crate) struct Known {
     pub(crate) latex: Option<String>,
     /// Whether it is proven.
     pub(crate) check: EquationCheck,
+    /// Why it is not proven.
+    #[serde(default)]
+    pub(crate) why: Option<EquationDoubt>,
     /// A picture model corrected it.
     pub(crate) corrected: bool,
     /// The picture model that looked at it: it is not asked again.
@@ -61,6 +66,27 @@ impl Known {
     }
 }
 
+/// Whether a reading is proven and, if not, why.
+pub(crate) type Found = (EquationCheck, Option<EquationDoubt>);
+
+/// Tell it from a verdict. In a box that may hold only a part (`part`)
+/// nothing is.
+pub(crate) fn found(v: &Verdict, part: bool) -> Found {
+    let why = match v.why {
+        Why::Same if part => EquationDoubt::Part,
+        Why::Same => return (EquationCheck::Sure, None),
+        Why::NoText => EquationDoubt::Scan,
+        Why::NotDrawable => EquationDoubt::Undrawn,
+        Why::NoMeasure => EquationDoubt::Few,
+        Why::Points | Why::Letters | Why::OtherSigns | Why::SmallSigns => EquationDoubt::Signs,
+        Why::Places | Why::Partner | Why::Elsewhere | Why::ChangedOver => EquationDoubt::Places,
+        Why::NoStyle => EquationDoubt::Font,
+        Why::Styles => EquationDoubt::Style,
+        Why::Shapes | Why::Looks | Why::Twin => EquationDoubt::Looks,
+    };
+    (EquationCheck::Compare, Some(why))
+}
+
 /// The picture of a formula without its number, and how high a line of text is in it.
 pub(crate) struct Cut {
     picture: Gray,
@@ -81,9 +107,13 @@ fn reading_key(file: &BlobRef, o: &DocObject, model: &str, size: f64) -> Hash {
 }
 
 fn known_key(file: &BlobRef, o: &DocObject, model: &str) -> Hash {
+    key_under(RULE_IMPL, file, o, model)
+}
+
+fn key_under(rule: &str, file: &BlobRef, o: &DocObject, model: &str) -> Hash {
     cache_key(
         "document.equation_known",
-        RULE_IMPL,
+        rule,
         &json!({ "file": file.hash, "object": o.id, "rect": o.rect, "model": model, "reading": READING_IMPL, "sizes": SIZES }),
     )
 }
@@ -120,6 +150,15 @@ impl Document {
         let model = self.formula_id().unwrap_or("none");
         let v = index.get(&known_key(file, o, model))?;
         serde_json::from_value(v).ok()
+    }
+
+    /// What a picture model made of an equation under the rule before: its LaTeX is judged again,
+    /// so nothing that was paid for is lost.
+    fn looked_at_before(&self, file: &BlobRef, o: &DocObject, model: &str) -> Option<Known> {
+        let (_, index) = self.renders.as_ref()?;
+        let v = index.get(&key_under(RULE_BEFORE, file, o, model))?;
+        let k: Known = serde_json::from_value(v).ok()?;
+        (k.looked_by.is_some() && k.latex.is_some()).then_some(k)
     }
 
     /// Whether nothing is left to do for an equation: its check is done or, where nothing can be
@@ -366,9 +405,25 @@ impl Document {
         } else {
             None
         };
+        if let Some(mut k) = self.looked_at_before(file, o, model.id()) {
+            if let Some((page, latex)) = print.as_ref().zip(k.latex.clone()) {
+                let verdict = judge(page, &latex, &board);
+                (k.check, k.why) = found(&verdict, o.doubtful || cut.open);
+                if k.check == EquationCheck::Sure {
+                    k.latex = Some(verdict.latex);
+                    (k.other, k.undrawn) = (None, false);
+                }
+                if board.answered() {
+                    self.keep_equation(file, o, key, &k);
+                }
+            }
+            return Ok(Some(k));
+        }
         // Without a drawing, or on a scan, nothing can be proven: one reading is enough.
         let provable = print.as_ref().is_some_and(|p| !p.chars.is_empty());
-        let mut best: Option<(i32, String)> = None;
+        let scan = print.as_ref().filter(|p| p.chars.is_empty());
+        let scan = scan.map(|_| EquationDoubt::Scan);
+        let mut best: Option<(i32, String, Option<EquationDoubt>)> = None;
         for size in SIZES {
             let reading = match self.kept_reading(file, o, model.id(), size) {
                 Some(r) => r,
@@ -398,11 +453,12 @@ impl Document {
                 continue;
             }
             let Some(page) = print.as_ref().filter(|_| provable) else {
-                best = Some((0, reading.latex));
+                best = Some((0, reading.latex, scan));
                 break;
             };
             let verdict = judge(page, &tidy::mend(&reading.latex, &board), &board);
-            if verdict.sure() && !o.doubtful && !cut.open {
+            let (check, why) = found(&verdict, o.doubtful || cut.open);
+            if check == EquationCheck::Sure {
                 let known = Known {
                     latex: Some(verdict.latex),
                     check: EquationCheck::Sure,
@@ -418,10 +474,11 @@ impl Document {
                 .as_ref()
                 .map_or(i32::MAX, |d| page.far(&d.signs));
             if best.as_ref().is_none_or(|b| far < b.0) {
-                best = Some((far, verdict.latex));
+                best = Some((far, verdict.latex, why));
             }
         }
         let known = Known {
+            why: best.as_ref().and_then(|b| b.2),
             latex: best.map(|b| b.1).filter(|l| !l.trim().is_empty()),
             check: EquationCheck::Compare,
             ..Known::default()
@@ -985,5 +1042,46 @@ mod tests {
             let c = all.of(&d.object, Some(latex)).unwrap();
             assert_eq!(c.drawn, drawn);
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn it_says_why_it_is_not_proven() {
+        let Some(mut d) = desk(true) else { return };
+        d.with_eyes(Err(()));
+        window_that_draws_the_page(&d);
+        assert_eq!(d.write(Some("right")).await.why, None);
+        assert_eq!(d.write(Some("wrong")).await.why, Some(EquationDoubt::Few));
+        assert_eq!(
+            d.write(Some(r"\nothing{")).await.why,
+            Some(EquationDoubt::Undrawn)
+        );
+        // A verdict kept without a reason shows none.
+        let old =
+            json!({ "latex": "x", "check": "compare", "corrected": false, "looked_by": null });
+        let old: Known = serde_json::from_value(old).unwrap();
+        assert_eq!(old.why, None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_model_made_under_an_older_rule_is_judged_again_and_not_asked_again() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let Some(mut d) = desk(true) else { return };
+        let asked = d.with_eyes(Ok("```latex\nwrong\n```"));
+        window_that_draws_the_page(&d);
+        let model = d.doc.formula_id().unwrap_or("none").to_owned();
+        let key = key_under(RULE_BEFORE, &d.blob, &d.object, &model);
+        let k = Known {
+            latex: Some("right".into()),
+            corrected: true,
+            looked_by: Some("m".into()),
+            other: Some("wrong".into()),
+            ..Known::default()
+        };
+        d.doc.keep_equation(&d.blob, &d.object, &key, &k);
+        let now = d.read();
+        assert_eq!((now.check, now.why), (EquationCheck::Sure, None));
+        assert_eq!((now.looked_by.as_deref(), now.other), (Some("m"), None));
+        d.correct(true).await.unwrap();
+        assert_eq!(asked.load(SeqCst), 0);
     }
 }

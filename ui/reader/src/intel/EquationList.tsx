@@ -8,7 +8,7 @@ import { For, type JSX, Match, Show, Switch, createEffect, on } from "solid-js";
 import { equationsNow, languageModels, tryEquationModel } from "../assistant/explain";
 import { openSettings } from "../shell/settings-page";
 import { tokens } from "../shell/where-models";
-import { answerEnhance, endOf, enhance, equationsOpen, knownOf, learnEquations, looker, looksWell, runOf, setEquationsOpen, stopEnhance } from "./enhance";
+import { answerEnhance, endOf, enhance, equationsOpen, knownOf, learnEquations, looker, looksWeak, looksWell, runOf, setEquationsOpen, stopEnhance } from "./enhance";
 import { canEnhance, type Mark, markOf, tally, TOKENS_EACH } from "./enhance-plan";
 import { copyLatex } from "./copy-latex";
 import { equationMenu } from "./equation-menu";
@@ -147,10 +147,13 @@ function EnhanceBar(props: { paper: Paper }): JSX.Element {
             <Why text={t("enhance.needs_ocr")} button={t("intel.latex_offer")} run={() => openSettings("models")} />
           </Match>
           <Match when={!languageModels()}>{null}</Match>
-          <Match when={looksWell()}>
-            <Button variant="primary" icon="sparkles" onClick={() => void enhance(props.paper.id, file(), left())}>
+          <Match when={looksWell() || looksWeak()}>
+            <Button variant={looksWell() ? "primary" : undefined} icon="sparkles" onClick={() => void enhance(props.paper.id, file(), left())}>
               {t("enhance.all", { n: left().length })}
             </Button>
+            <Show when={looksWeak()}>
+              <Why text={t(`enhance.unfit.${equationsNow().is}` as MessageKey, { model: looker()?.model ?? "" })} button={t("enhance.choose_another")} run={() => openSettings("llm")} />
+            </Show>
           </Match>
           <Match when={equationsNow().is === "none"}>
             <Why text={t("enhance.no_model")} button={t("nomodel.connect")} run={() => openSettings("llm")} />
@@ -167,9 +170,6 @@ function EnhanceBar(props: { paper: Paper }): JSX.Element {
             <p class="muted small" role="status">
               {t("equations.trying", { model: looker()?.model ?? "" })}
             </p>
-          </Match>
-          <Match when={equationsNow().is === "mistakes" || equationsNow().is === "slow"}>
-            <Why text={t(`enhance.unfit.${equationsNow().is}` as MessageKey, { model: looker()?.model ?? "" })} button={t("enhance.choose_another")} run={() => openSettings("llm")} />
           </Match>
           <Match when={true}>
             <Why text={t("enhance.unchecked", { model: looker()?.model ?? "" })} button={t("equations.check")} run={() => void tryEquationModel()} />

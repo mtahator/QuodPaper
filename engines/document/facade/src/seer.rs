@@ -19,7 +19,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 
 use crate::drawing::Drawing;
-use crate::equations::Known;
+use crate::equations::{Known, found};
 use crate::{Document, blocking};
 
 /// A piece of a question to the picture model.
@@ -255,13 +255,11 @@ impl Document {
             // that cannot be drawn is no choice.
             let other = (corrected && !verdict.sure() && was.is_some()).then(|| first.clone());
             let latex = if keep { first } else { verdict.latex.clone() };
+            let (check, why) = found(&verdict, o.doubtful || cut.open);
             let known = Known {
                 latex: Some(latex).filter(|l| !l.trim().is_empty()),
-                check: if verdict.sure() && !o.doubtful && !cut.open {
-                    EquationCheck::Sure
-                } else {
-                    EquationCheck::Compare
-                },
+                check,
+                why,
                 corrected,
                 looked_by: Some(who),
                 other,
@@ -299,6 +297,8 @@ impl Document {
                 if k.corrected == i.first {
                     std::mem::swap(&mut k.latex, &mut k.other);
                     k.corrected = !i.first;
+                    // It was noted for the other one.
+                    k.why = None;
                 }
                 k.picked = true;
                 self.confirm_only(&i.file, &o, k.latex.as_deref())?;

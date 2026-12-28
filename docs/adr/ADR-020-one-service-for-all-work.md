@@ -21,9 +21,9 @@ time, only on request. Three things are different now:
    person's papers. It is *suitable* when at least 3 are right, none that was right is spoiled, and the median time is
    under 30 seconds. A fault of the network, the key or the account is no verdict, and nothing is kept.
 4. **The same trial gives a second verdict: good enough for connections.** It needs all 4 equations to say at the end
-   what is printed; faults of style and slowness do not count. *Suitable* decides about the whole list and about every
-   word that calls a model reliable. A model with neither is never used by itself; the person can still use it by hand,
-   with a warning.
+   what is printed; faults of style and slowness do not count. *Suitable* decides about every word that calls a
+   model reliable, and whether *Enhance all* comes with a warning. A model with neither is never used by itself; the
+   person can still use it by hand, for one equation or for the whole list, with that warning.
 5. **Correcting equations may run by itself in one place: while connections are built.** Only with a model that
    is good enough for connections, only after the person said yes once to a card that names the number, the tokens and
    the service, at most 3 equations of a paper, and only up to the limit of the paper.

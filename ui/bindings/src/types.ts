@@ -1348,10 +1348,15 @@ export type Equation = {
   picked?: boolean;
   /** Text of the equation from the PDF (often partial for math). */
   text: string;
+  /** Why it is not proven; none when it is, or when nobody noted it. */
+  why?: EquationDoubt | null;
 };
 
 /** How far the LaTeX of an equation can be trusted. */
 export type EquationCheck = "sure" | "compare";
+
+/** Why the LaTeX of an equation is not proven, as far as a person can use it. */
+export type EquationDoubt = "scan" | "undrawn" | "few" | "signs" | "places" | "font" | "style" | "looks" | "part";
 
 /** Whether a picture model is fit for correcting equations. */
 export type EquationFit = "suitable" | "mistakes" | "slow";

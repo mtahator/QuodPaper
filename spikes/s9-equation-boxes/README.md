@@ -19,6 +19,7 @@ There are two sets, with other layouts, fonts and equations. The finder is mende
 | File | Does |
 |---|---|
 | `set1.py`, `set2.py` | The documents |
+| `set3.py` | The same in the letters of newtx, and Greek capitals; for the check of the LaTeX only |
 | `make.py` | Builds them and writes `truth.json` |
 | `score.py` | Boxes and numbers against the truth |
 | `readings.py` | The LaTeX the app reads, and its *Sure* mark, against the truth |

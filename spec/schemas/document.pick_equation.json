@@ -213,6 +213,56 @@
           }
         ]
       },
+      "EquationDoubt": {
+        "description": "Why the LaTeX of an equation is not proven, as far as a person can use it.",
+        "oneOf": [
+          {
+            "const": "scan",
+            "description": "The page has no text of its own there: a scan or a picture.",
+            "type": "string"
+          },
+          {
+            "const": "undrawn",
+            "description": "The LaTeX cannot be drawn.",
+            "type": "string"
+          },
+          {
+            "const": "few",
+            "description": "Too few characters, or too many others, to tell.",
+            "type": "string"
+          },
+          {
+            "const": "signs",
+            "description": "Letters or other signs differ from those of the PDF.",
+            "type": "string"
+          },
+          {
+            "const": "places",
+            "description": "The same signs, and some stand elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "font",
+            "description": "A font whose name does not tell bold, italic or script.",
+            "type": "string"
+          },
+          {
+            "const": "style",
+            "description": "Bold, italic, script … differ.",
+            "type": "string"
+          },
+          {
+            "const": "looks",
+            "description": "The drawn letters look different from the printed ones.",
+            "type": "string"
+          },
+          {
+            "const": "part",
+            "description": "All agrees, and the box may hold only a part of the equation.",
+            "type": "string"
+          }
+        ]
+      },
       "Hash": {
         "description": "BLAKE3 content hash (hex)",
         "pattern": "^[0-9a-f]{64}$",
@@ -420,6 +470,17 @@
       "text": {
         "description": "Text of the equation from the PDF (often partial for math).",
         "type": "string"
+      },
+      "why": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/EquationDoubt"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why it is not proven; none when it is, or when nobody noted it."
       }
     },
     "required": [

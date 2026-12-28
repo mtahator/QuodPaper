@@ -62,7 +62,7 @@ impl Style {
 static NAMES: LazyLock<Vec<(Regex, Style)>> = LazyLock::new(|| {
     [
         (r"^(rsfs|mathrsfs)", Script),
-        (r"^(cmbsy)", BoldCalligraphic),
+        (r"^(cmbsy|txbsys?[0-9]*$)", BoldCalligraphic),
         (
             r"^(cmsy|txsys?[0-9]*$|pxsys?[0-9]*$|lmmathsymbols|newtxsy)",
             Calligraphic,
@@ -79,11 +79,11 @@ static NAMES: LazyLock<Vec<(Regex, Style)>> = LazyLock::new(|| {
         (r"^(cmss|helvetica|arial|nimbussan)", Sans),
         (r"^(cmtt|courier|nimbusmon)", Mono),
         (
-            r"^(cmmib|lmmathitalic.*bold|txbmi|rtxbmi|newtxbmi|libertinemathbmi)",
+            r"^(cmmib|lmmathitalic.*bold|txbmi[0-9]*$|rtxbmi|rntxbmi|newtxbmi|libertinemathbmi)",
             BoldItalic,
         ),
         (
-            r"^(cmmi|cmti|lmmathitalic|rtxmi|txmi$|newtxmi|libertinemathmi|pxmi)",
+            r"^(cmmi|cmti|lmmathitalic|rtxmi|rntxmi|txmi$|newtxmi|libertinemathmi|pxmi)",
             Italic,
         ),
         (r"^(cmbxti)", BoldItalic),
@@ -102,8 +102,13 @@ fn re(r: &str) -> Regex {
 }
 
 /// Letters of these fonts are tall signs.
-static BIG: LazyLock<Regex> =
-    LazyLock::new(|| re(r"^(cmex|lmmathextension|n?txex|pxex|esint|tex-mathx|mathx|yhmath|euex)"));
+static BIG: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(cmex|lmmathextension|n?txb?ex|pxex|esint|tex-mathx|mathx|yhmath|euex)")
+});
+/// Fonts of txfonts and newtx that hold several alphabets: read from their own tables, they have
+/// upright Greek, Fraktur, blackboard letters, a few slanted ones and signs (`txmia`), or
+/// blackboard capitals and signs (`txsym`).
+static MIXED: LazyLock<Regex> = LazyLock::new(|| re(r"^(txb?mia([0-9]*|x|stbb)|txb?sym)$"));
 /// Text fonts that name their style themselves.
 static ROMAN: LazyLock<Regex> = LazyLock::new(|| {
     re(
@@ -145,6 +150,38 @@ pub fn of_font(name: &str) -> Option<Style> {
             (true, false) => Bold,
             (true, true) => BoldItalic,
         })
+}
+
+/// The style of one character of a font with several alphabets. Told are only the letters whose
+/// shape its table leaves no doubt of. Not the small Greek ones: they are upright there, and LaTeX
+/// has them slanted. Nor letters under a plain name: in older versions `A` is a Fraktur letter.
+fn in_mixed(font: &str, c: char) -> Option<Style> {
+    let bold = font.starts_with("txb");
+    let upright = if bold { Bold } else { Upright };
+    if c == 'ℏ' {
+        return Some(upright);
+    }
+    if font.ends_with("sym") {
+        return (c.is_ascii_uppercase() && !bold).then_some(Double);
+    }
+    let name = plain(&c.to_string());
+    let mut letters = name.chars();
+    match (letters.next()?, letters.next()) {
+        ('Γ' | 'Δ' | 'Θ' | 'Λ' | 'Ξ' | 'Π' | 'Σ' | 'Υ' | 'Φ' | 'Ψ' | 'Ω' | '∇', None) => {
+            Some(upright)
+        }
+        (d, None) if d.is_ascii_alphabetic() => of_char(c),
+        _ => None,
+    }
+}
+
+/// The style of a printed character: by itself, or by its font.
+fn of_print(c: char, font: &str) -> Option<Style> {
+    let n = bare(font);
+    if MIXED.is_match(&n) {
+        return in_mixed(&n, c);
+    }
+    of_char(c).or_else(|| of_font(font))
 }
 
 /// A math letter of Unicode carries its style itself.
@@ -212,6 +249,13 @@ fn put(out: &mut Styles, c: char, s: Option<Style>, script: Style, ours: bool) {
         out.entry(c).or_default().push(k);
         return;
     }
+    // Small letters of these alphabets are printed under their own names only.
+    let own_name = !c.is_ascii()
+        && plain(&c.to_string())
+            .chars()
+            .all(|d| d.is_ascii_lowercase());
+    let small = matches!(s, Some(Double | Calligraphic | BoldCalligraphic));
+    let s = s.filter(|_| ours || !small || !own_name || matches!(c, '𝕜'));
     for d in plain(&c.to_string()).chars() {
         if d == '∇' {
             out.entry(d).or_default().push(match s {
@@ -239,13 +283,7 @@ pub fn printed<'a>(chars: impl IntoIterator<Item = (char, &'a str)>) -> Styles {
     let mut out = Styles::new();
     for (c, f) in chars {
         if !BIG.is_match(&bare(f)) {
-            put(
-                &mut out,
-                c,
-                of_char(c).or_else(|| of_font(f)),
-                Calligraphic,
-                false,
-            );
+            put(&mut out, c, of_print(c, f), Calligraphic, false);
         }
     }
     out
@@ -374,6 +412,51 @@ mod tests {
         ] {
             assert_eq!(of_font(name), style, "{name}");
         }
+    }
+
+    #[test]
+    fn the_fonts_of_newtx_are_known_by_name_or_by_character() {
+        for (name, style) in [
+            ("ABCDEF+rntxmi7", Some(Italic)),
+            ("rntxbmi", Some(BoldItalic)),
+            ("NewTXMI5", Some(Italic)),
+            ("NewTXBMI", Some(BoldItalic)),
+            ("txsys", Some(Calligraphic)),
+            ("txbsys", Some(BoldCalligraphic)),
+            ("txbsy7", Some(BoldCalligraphic)),
+            // These hold several alphabets: the name says nothing.
+            ("txmiaX", None),
+            ("txmia", None),
+            ("txbmiaX", None),
+            ("txsym", None),
+        ] {
+            assert_eq!(of_font(name), style, "{name}");
+        }
+        for (c, font, style) in [
+            ('Δ', "ABCDEF+txmiaX", Upright),
+            ('Σ', "txmia7", Upright),
+            ('𝚫', "txbmiaX", Bold),
+            ('𝔄', "txmiaX", Fraktur),
+            ('ℝ', "txmiaX", Double),
+            ('𝑤', "txmiaX", Italic),
+            ('ℝ', "txmiaSTbb", Double),
+            ('R', "txsym", Double),
+            // Upright small letters, an upright ∂, and names that may be another alphabet.
+            ('α', "txmiaX", Unknown),
+            ('𝛂', "txbmiaX", Unknown),
+            ('∂', "txmiaX", Unknown),
+            ('A', "txmia", Unknown),
+            ('k', "txsym", Unknown),
+            ('R', "txbsym", Unknown),
+            // A small blackboard letter is no slanted one.
+            ('𝕒', "txmiaX", Unknown),
+        ] {
+            let got = printed([(c, font)]);
+            assert_eq!(got.into_values().next(), Some(vec![style]), "{c} {font}");
+        }
+        // Signs have no style, whatever font they are from.
+        assert!(printed([('=', "txmiaX"), ('+', "Foo")]).is_empty());
+        assert!(tall("txbexs") && tall("ntxexmods") && !tall("txmiaX"));
     }
 
     #[test]

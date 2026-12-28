@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
-use ep_document_contract::{DocObject, EditEquation, Equation, EquationCheck};
+use ep_document_contract::{DocObject, EditEquation, Equation, EquationCheck, EquationDoubt};
 use ep_document_core::intel::equation::{Drawer, judge, shape::strict};
 use ep_document_core::intel::iou;
 use ep_types::{BlobRef, PageRect};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::corrections::Kind;
 use crate::drawing::Drawing;
-use crate::equations::{Known, RULE_IMPL};
+use crate::equations::{Found, Known, RULE_IMPL, found};
 use crate::{Document, blocking};
 
 /// Longest LaTeX that is kept.
@@ -29,6 +29,9 @@ pub(crate) struct Edit {
     rect: PageRect,
     latex: String,
     check: EquationCheck,
+    /// Why it is not proven.
+    #[serde(default)]
+    why: Option<EquationDoubt>,
     /// The version of the rule that judged it; none: it is still to be judged.
     #[serde(default)]
     rule: Option<String>,
@@ -57,13 +60,15 @@ impl Edit {
     }
 
     fn known(self, o: &DocObject) -> Known {
-        let sure = self.check == EquationCheck::Sure && self.judged(o) && !o.doubtful;
+        let judged = self.judged(o);
+        let sure = self.check == EquationCheck::Sure && judged && !o.doubtful;
         Known {
             check: if sure {
                 EquationCheck::Sure
             } else {
                 EquationCheck::Compare
             },
+            why: self.why.filter(|_| judged),
             latex: Some(self.latex),
             edited: true,
             undrawn: self.drawn != Some(true),
@@ -111,7 +116,7 @@ impl Document {
         if e.judged(o) || !self.board.is_there() {
             return Some(e.known(o));
         }
-        let (check, drawn) = match self.judge_edit(file, path, o, &e.latex) {
+        let ((check, why), drawn) = match self.judge_edit(file, path, o, &e.latex) {
             Ok(Some(found)) => found,
             // It stays as it is, not proven, and is judged the next time.
             Ok(None) => return Some(e.known(o)),
@@ -123,6 +128,7 @@ impl Document {
         let now = Edit {
             rect: o.rect,
             check,
+            why,
             rule: Some(RULE_IMPL.into()),
             drawn: Some(drawn),
             ..e.clone()
@@ -154,7 +160,7 @@ impl Document {
         path: &Path,
         o: &DocObject,
         latex: &str,
-    ) -> Result<Option<(EquationCheck, bool)>, CommandError> {
+    ) -> Result<Option<(Found, bool)>, CommandError> {
         let cut = self.cut_equation(file, path, o)?;
         let print = self.print_of(file, path, &cut)?;
         let board = Drawing::new(&self.board, self.bus.lock().clone());
@@ -168,12 +174,15 @@ impl Document {
                 (Some(a), Some(b)) if strict(a) == strict(&b)
             );
         Ok(board.answered().then(|| {
-            let check = if verdict.sure() && same && !o.doubtful && !cut.open {
-                EquationCheck::Sure
+            let is = found(&verdict, o.doubtful || cut.open);
+            // Its tidied form is proven, and it is not the same: there is no plain word for it.
+            let other = verdict.sure() && !same;
+            let is = if other {
+                (EquationCheck::Compare, None)
             } else {
-                EquationCheck::Compare
+                is
             };
-            (check, own.is_some())
+            (is, own.is_some())
         }))
     }
 
@@ -203,6 +212,7 @@ impl Document {
                     rect: o.rect,
                     latex,
                     check: EquationCheck::Compare,
+                    why: None,
                     rule: None,
                     drawn: None,
                 }));

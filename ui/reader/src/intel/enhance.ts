@@ -16,8 +16,10 @@ import { peek } from "./state";
 
 /** The model that would look: the chosen one, or the one that is offered. Null when there is none. */
 export const looker = (): ReturnType<typeof equationModel> => equationModel(languageModels() ?? null);
-/** It passed the check, or is tried first once the person says yes: only then may it do many at once. */
+/** It passed the check, or is tried first once the person says yes. */
 export const looksWell = (): boolean => equationsNow().is === "suitable" || equationsNow().is === "offered";
+/** It did not pass the check: it works on a press only, with a warning beside the button. */
+export const looksWeak = (): boolean => equationsNow().is === "mistakes" || equationsNow().is === "slow";
 
 // ---- consent, once for a paper and a service ------------------------------------------------------
 

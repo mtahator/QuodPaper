@@ -1605,6 +1605,7 @@ impl Document {
             image,
             text,
             check: known.check,
+            why: known.why,
             corrected: known.corrected,
             looked_by: known.looked_by,
             other: known.other,

@@ -83,7 +83,7 @@ PREAMBLE = r"""
 """
 
 
-def source(doc, coloured):
+def source(doc, coloured, packages=PREAMBLE):
     """The LaTeX of a document and its equations."""
     truth, body, defs = [], [], []
 
@@ -128,7 +128,7 @@ def source(doc, coloured):
     text = "\n".join(
         [
             rf"\documentclass[{doc.get('options', '11pt')}]{{{doc.get('class', 'article')}}}",
-            PREAMBLE,
+            packages,
             doc.get("preamble", ""),
             *defs,
             r"\begin{document}",
@@ -178,11 +178,13 @@ def main():
     which, out = sys.argv[1], Path(sys.argv[2]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     everything = {}
-    for doc in importlib.import_module(which).DOCUMENTS:
+    documents = importlib.import_module(which)
+    packages = getattr(documents, "PREAMBLE", PREAMBLE)
+    for doc in documents.DOCUMENTS:
         name, engine = doc["name"], doc.get("engine", "pdflatex")
-        text, truth = source(doc, True)
+        text, truth = source(doc, True, packages)
         build(out, f"{name}-colour", text, engine)
-        build(out, name, source(doc, False)[0], engine)
+        build(out, name, source(doc, False, packages)[0], engine)
         for t, at in zip(truth, boxes(out / f"{name}-colour.pdf", truth)):
             t["at"] = at
         lost = [t["latex"] for t in truth if not t["at"]]

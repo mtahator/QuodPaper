@@ -26,8 +26,14 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   sent, the app says where it goes and about how many tokens it takes. A paper that is kept offline is never sent.
   The result is kept, so an equation is paid for once.
 - When a model changes the LaTeX and it is still not proven, you see *Before* and *After* and choose.
-- The model is tried first on four made-up equations. One that makes mistakes or is too slow does not work through a
-  list. You can still use it for one equation, with a warning.
+- The model is tried first on four made-up equations. One that makes mistakes or is too slow never starts by itself.
+  You can still press *Enhance all* or enhance one equation with it; a warning stands beside the button.
+- *Not proven* says why in a few plain words: a font the app does not know, letters that look different from the page,
+  a scan, a sign that differs.
+- The letters of the *newtx* and *txfonts* families are known, so an equation with Δ or Ω in them is no longer held
+  back by the name of its font.
+- Two letters that look much alike and stand in each other's place, such as *b* and *h*, are now noticed. Such a wrong
+  reading could be called *Sure* before.
 - A service that was connected before 0.3.1 is offered for equations, and asked about before the first use. *Connect AI*
   is only there when no service is connected.
 - *Copy LaTeX* copies at once and then says whether the LaTeX is proven, with a button for what you can do about it.

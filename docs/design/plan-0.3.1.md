@@ -283,6 +283,10 @@ nothing by itself with it.
 - **Done when** an end-to-end run covers: enhance one, enhance all, stop, start again, no model, offline paper; in a
   narrow side panel too.
 
+**Changed on 2026-12-28 (founder).** The button reads **Enhance all (12)** and is there for a model that makes mistakes
+or is too slow as well, with a warning beside it and *Choose another*. It works on a press only, after the same
+question; connections never start such a model. *Not proven* in the card says why.
+
 **Done on 2026-12-27** with a stand-in model (`e2e/enhance-paper.mjs`). The offline paper is covered by a test of the
 engine and not end to end, because the stand-in runs on this computer.
 

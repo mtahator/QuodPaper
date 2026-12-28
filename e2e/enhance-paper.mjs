@@ -79,8 +79,13 @@ await suite("enhance-paper", async (t) => {
     /** Press Compare in the list; what is on screen once the card is there. */
     const compare = async (id, how = "click") => {
       const button = `${item(id)}.querySelector(".equation-open")`;
-      await s.js(`${button}.scrollIntoView({ block: "center" })`);
-      await sleep(200);
+      // The pictures of the list are drawn as they come into view and move what is below them.
+      for (let was = null, still = 0, i = 0; still < 3 && i < 40; i++) {
+        const top = await s.js(`(${button}.scrollIntoView({ block: "center" }), ${button}.getBoundingClientRect().top)`);
+        still = top === was ? still + 1 : 0;
+        was = top;
+        await sleep(200);
+      }
       if (how === "click") await s.click(button);
       else {
         await s.js(`${button}.focus()`);
@@ -154,6 +159,10 @@ await suite("enhance-paper", async (t) => {
       bare.on === "false" && /Not proven/.test(bare.line) && bare.asks && `${offIs}` === "false,compare", { pale, set, setIs, bare, offIs });
     await s.press("Escape", "Escape", 27);
     await sleep(300);
+    // Beside "Not proven" stands why, in plain words.
+    const whys = {};
+    for (const k of open) { const e = await s.call("document.equation", { file, object: { page: k.page, id: k.object } }); whys[e.why ?? "none"] = (whys[e.why ?? "none"] ?? 0) + 1; }
+    check("each_one_that_is_not_proven_says_why", !whys.none && /^Not proven: [a-z ,]+$/.test(pale.line), { whys, line: pale.line });
     // A proven one under the reader's tick: green, and blue again without it.
     const proven = all[(await known()).findIndex((k) => k.check === "sure")];
     const both = [];
@@ -339,7 +348,7 @@ await suite("enhance-paper", async (t) => {
     check("switched_off_stays_off_with_one_quiet_line", !!off && !offButton && !/Connect AI/.test(off), { off, offButton });
     await s.call("inference.choose", { routes: older });
     await readAgain();
-    const older1 = await bar(`Enhance ${open.length}`, 20000);
+    const older1 = await bar(`Enhance all (${open.length})`, 20000);
     await s.shot("enhance-paper-offered.png");
     await click(".enhance-bar button", "Enhance");
     const asks = await when(`document.querySelector(".enhance-ask")?.textContent.trim() ?? null`, 20000);
@@ -351,10 +360,30 @@ await suite("enhance-paper", async (t) => {
     const kept0 = (await s.call("inference.models", null)).routes?.equations ?? null;
     check("a_service_of_an_older_version_is_offered_and_nothing_is_sent_before_the_yes", !!older1 && !/Connect AI/.test(older1) && /stand-in is then kept for equations/.test(asks ?? "") && before0 === 0 && kept0 === null, { older1, asks, before0, kept0 });
     await s.call("inference.choose", { runs: "hybrid", routes: { equations: to } });
+    // One that makes mistakes: the button is there with a warning, and works on a press only.
+    const well = model.answer;
+    const tryWeak = async () => {
+      model.answer = ({ system }) => (system.startsWith("You copy") ? "```latex\nx+y\n```" : "SAME");
+      const tried = await s.call("document.try_equation_model", null);
+      model.answer = well;
+      await readAgain();
+      return tried;
+    };
+    const weak = await tryWeak();
+    model.asked.length = 0;
+    const warned = await bar(`Enhance all (${open.length})`, 20000);
+    await s.shot("enhance-paper-weak-model.png");
+    await click(".enhance-bar button", "Enhance all");
+    const weakAsks = await when(`document.querySelector(".enhance-ask")?.textContent.trim() ?? null`, 20000);
+    await sleep(1000);
+    const weakSent = shown().length;
+    await click(".enhance-ask button", "Not now");
+    await when(`document.querySelector(".enhance-ask") ? null : true`, 10000);
+    check("a_weaker_model_works_on_a_press_with_a_warning", weak.fit === "mistakes" && /made mistakes in the check, so look at the results/.test(warned ?? "") && /Choose another/.test(warned ?? "") && new RegExp(`stand-in .*pictures of ${open.length} equations`).test(weakAsks ?? "") && weakSent === 0, { fit: weak.fit, warned, weakAsks, weakSent });
     await s.call("document.try_equation_model", null);
     model.asked.length = 0;
     await readAgain();
-    const offered = await bar(`Enhance ${open.length}`, 20000);
+    const offered = await bar(`Enhance all (${open.length})`, 20000);
     const marks = await s.js(`[...document.querySelectorAll(".equation-item")].map((e) => e.dataset.mark)`);
     check("the_button_names_the_number_and_every_picture_has_a_mark", !!offered && offered.includes(`${all.length - open.length} of ${all.length} proven`) && marks.length === all.length && marks.filter((m) => m === "compare").length === open.length, { offered, marks });
 
@@ -409,13 +438,15 @@ await suite("enhance-paper", async (t) => {
     await sleep(3000);
     check("stop_ends_it_and_keeps_what_is_done", !!runs && !!rest && kept >= 3 && (await looked()) === kept && !saysFault(rest), { runs, rest, kept });
     model.waits = 0;
-    // Closing the panel does not lose the work.
+    // The rest by a model that made mistakes: a press is enough. Closing the panel does not lose the work.
+    const nowWeak = (await tryWeak()).fit;
+    await bar("made mistakes", 20000);
     await click(".enhance-bar button", "Enhance");
     await bar("Enhancing", 10000);
     await panel();
     let end = 0;
     for (const until = Date.now() + 300000; Date.now() < until && end < open.length; await sleep(1000)) end = await looked();
-    check("start_again_goes_on_with_the_rest_with_the_panel_closed", end === open.length, { end, of: open.length, pictures: sent() });
+    check("start_again_goes_on_with_the_rest_with_the_panel_closed", nowWeak === "mistakes" && end === open.length, { nowWeak, end, of: open.length, pictures: sent() });
     await panel();
     await when(`document.querySelector(".enhance-bar") ? true : null`, 10000);
 

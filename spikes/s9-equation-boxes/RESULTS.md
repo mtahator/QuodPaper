@@ -45,6 +45,18 @@ While the rule was being mended, one wrong reading of set 1 was called *Sure* (i
 
 At first 13 of the 1,603 passed. In all of them two signs had changed places (`3/2` for `2/3`), so every sign was right, and the picture of one digit is too much like that of another. The rule now also asks whether two parts would fit better in each other's place. For right LaTeX this measure is 0.13 at most, for exchanged signs 0.40 at least; the limit is 0.25.
 
+### Again with the letters of newtx (2026-12-28)
+
+The rule now knows the fonts of newtx. The documents of both sets were set in them (`set3.py`), and all sets were tried again in the app. Set 2 has three more equations than in the table above.
+
+| | Set 1 | Set 2 | Set 3 (newtx) |
+|---|---|---|---|
+| faults tried | 1,603 | 1,170 | 2,666 |
+| called *Sure* | **0** | **0** | **0** |
+| right LaTeX that is called *Sure* | 77 of 90 | 58 of 68 | 105 of 155 |
+
+At first 3 of the 2,666 passed: `f(t)` read as `t(f)`, and *b* and *h* in each other's place, tried twice. These letters are too much alike in Times and in KaTeX's font for the picture to tell. The first of them did not need the new fonts, so versions before this could make the mistake too. The rule now compares the order of the letters and digits with the order in which the PDF writes them. No right LaTeX lost its *Sure* by this.
+
 ## Why right readings were not *Sure* (set 1)
 
 | Cause | Before | After |
