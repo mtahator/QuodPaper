@@ -282,18 +282,17 @@ impl About {
         }
         let mut levels = vec![broad];
         for _ in 0..2 {
-            let finer = levels
-                .last()
-                .into_iter()
-                .flatten()
-                .flat_map(|g| self.parts(g))
-                .collect();
+            let above = levels.last().map_or(&[][..], Vec::as_slice);
+            let finer: Vec<Group> = above.iter().flat_map(|g| self.parts(g)).collect();
+            // One that divides next to nothing more is no level of its own.
+            if finer.len() * 5 < above.len() * 6 {
+                break;
+            }
             levels.push(finer);
         }
         for level in &mut levels {
             level.sort_unstable();
         }
-        levels.dedup();
         levels
     }
 }

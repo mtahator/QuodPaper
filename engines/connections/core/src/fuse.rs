@@ -19,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 12;
+pub const FUSE_VERSION: u32 = 13;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -440,8 +440,9 @@ struct Read<'a> {
     whole: Option<Vec<f64>>,
     /// Its terms another paper has too: number in the alphabet, times, IDF; sorted.
     terms: Vec<(usize, u32, f64)>,
-    /// The keys of its references, sorted, each once.
-    sources: Vec<&'a str>,
+    /// The keys of its references, sorted, each once, with how much sharing it says
+    /// ([`source_weight`]).
+    sources: Vec<(&'a str, f64)>,
 }
 
 /// The library as the channels read it.
@@ -468,6 +469,13 @@ impl<'a> Library<'a> {
         let mut df: HashMap<usize, usize> = HashMap::new();
         for i in nodes.iter().flat_map(BTreeMap::keys) {
             *df.entry(*i).or_insert(0) += 1;
+        }
+        let mut cited: HashMap<&str, usize> = HashMap::new();
+        for p in profiles {
+            let keys: BTreeSet<&str> = p.sources.iter().map(|s| s.key.as_str()).collect();
+            for k in keys {
+                *cited.entry(k).or_insert(0) += 1;
+            }
         }
         let idf = term_idf(profiles);
         let mut terms: Vec<&str> = idf.keys().copied().collect();
@@ -507,6 +515,13 @@ impl<'a> Library<'a> {
                 let mut sources: Vec<&str> = p.sources.iter().map(|s| s.key.as_str()).collect();
                 sources.sort_unstable();
                 sources.dedup();
+                let sources = sources
+                    .into_iter()
+                    .map(|k| {
+                        let cited = cited.get(k).copied().unwrap_or(1);
+                        (k, source_weight(cited, profiles.len()))
+                    })
+                    .collect();
                 Read {
                     p,
                     equations: p
@@ -1172,21 +1187,35 @@ fn term_idf(profiles: &[Profile]) -> HashMap<&str, f64> {
         .collect()
 }
 
-/// The sources channel: shared reference keys, and whether one cites the other.
+/// How much it says that two papers share a reference which `cited` of the library's papers cite:
+/// 1 for one that few do, down to nothing for the standard work all of them cite. A library of a
+/// few papers cannot tell the two apart.
+fn source_weight(cited: usize, papers: usize) -> f64 {
+    if papers < 8 {
+        return 1.0;
+    }
+    #[allow(clippy::cast_precision_loss)] // paper counts
+    let (cited, papers) = (cited as f64, papers as f64);
+    let few = (papers / 20.0).max(3.0);
+    ((papers / cited).ln() / (papers / few).ln()).clamp(0.0, 1.0)
+}
+
+/// The sources channel: how much the shared references say, their keys, the most telling first,
+/// and whether one cites the other.
 fn sources<'a>(a: &Read<'a>, b: &Read<'a>) -> (f64, Vec<&'a str>, bool) {
-    let shared: Vec<&str> = meet_in_order(&a.sources, &b.sources, |s| *s)
+    let mut shared: Vec<(&str, f64)> = meet_in_order(&a.sources, &b.sources, |s| s.0)
         .map(|(s, _)| *s)
         .collect();
+    shared.sort_by(|x, y| y.1.total_cmp(&x.1).then_with(|| x.0.cmp(y.0)));
     let lists = |x: &Read<'_>, y: &Read<'_>| {
-        let has = |k: &String| y.sources.binary_search(&k.as_str()).is_ok();
+        let has = |k: &String| y.sources.binary_search_by(|s| s.0.cmp(k.as_str())).is_ok();
         x.p.own_keys.iter().any(has)
     };
     let cites = lists(a, b) || lists(b, a);
-    #[allow(clippy::cast_precision_loss)] // reference counts
-    let s = (shared.len() as f64 / 5.0)
+    let s = (shared.iter().map(|x| x.1).sum::<f64>() / 5.0)
         .min(1.0)
         .max(if cites { 0.8 } else { 0.0 });
-    (s, shared, cites)
+    (s, shared.into_iter().map(|x| x.0).collect(), cites)
 }
 
 /// All channels of one pair.

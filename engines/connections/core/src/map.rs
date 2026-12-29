@@ -34,7 +34,7 @@ const MOST_GROUPS: usize = 40;
 const LEAST_SILHOUETTE: f64 = 0.02;
 
 /// How much nearer papers of one finer group are placed, for each level it is a group of.
-const NEARER: f64 = 0.85;
+const NEARER: f64 = 0.65;
 
 /// Words that tell no method or topic apart: a name made of them only ("training process",
 /// "baseline model", "network model") is no mark and names no field.

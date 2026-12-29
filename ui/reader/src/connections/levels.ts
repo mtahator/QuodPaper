@@ -72,7 +72,7 @@ function colour(m: Levelled, at: TopicAt): { hue: number; tone: number } {
   const beside = (levels[at.level] ?? []).flatMap((f, i) => (f.within === within ? [i] : []));
   if (beside.length < 2) return above;
   const step = beside.indexOf(at.index) - (beside.length - 1) / 2;
-  const turn = Math.min(at.level === 1 ? 14 : 7, 42 / beside.length);
+  const turn = Math.min(at.level === 1 ? 24 : 12, 60 / beside.length);
   return { hue: (above.hue + step * turn + 360) % 360, tone: Math.max(-1, Math.min(1, above.tone + (step % 2 === 0 ? -0.5 : 0.5) * Math.sign(step || 1))) };
 }
 

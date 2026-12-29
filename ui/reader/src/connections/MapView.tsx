@@ -19,7 +19,7 @@ import { pick, toSegment } from "./scene";
 import { RefusedList, SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { project } from "../library";
 import { explain, kindLabel, strength } from "./state";
-import { FITTED, type Pt, hull, inShape, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
+import { FITTED, type Pt, drawOrder, hull, inShape, keptChoice, nameSides, placeLabels, shortTitle, strongEdges, telling } from "./view2d";
 import { failureOf, needsModel } from "../shell/engine-call";
 import { canExplain } from "../assistant/explain";
 import { NoModel, why } from "../shell/NoModel";
@@ -152,6 +152,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     return d;
   });
   const strong = createMemo(() => strongEdges(map()?.edges ?? []));
+  const order = createMemo(() => drawOrder(map()?.edges ?? []));
   const matches = createMemo((): ReadonlySet<number> => {
     const q = query().trim().toLowerCase();
     if (q.length < 2) return new Set();
@@ -300,8 +301,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
 
     // Edges: the strongest, or all; every edge of the paper pointed at, and the edge chosen.
     segments = [];
-    m.edges.forEach((e, i) => {
-      if (hidden().has(e.kind)) return;
+    order().forEach((i) => {
+      const e = m.edges[i];
+      if (!e || hidden().has(e.kind)) return;
       const ia = index().get(e.a) ?? -1;
       const ib = index().get(e.b) ?? -1;
       const a = pts[ia];
@@ -311,9 +313,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       const chosen = sel?.kind === "edge" && sel.index === i;
       const base = links() === "all" || strong().has(i);
       if (!base && !mine && !chosen) return;
-      const quiet = (fp !== null && !mine) || (sel?.kind === "edge" && !chosen) || (sel?.kind === "field" || sel?.kind === "mark");
+      const quiet = (fp !== null && !mine) || (sel?.kind === "edge" && !chosen) || sel?.kind === "field" || sel?.kind === "mark" || (!sel && !!within && !(parts.has(ia) && parts.has(ib)));
       ctx.strokeStyle = KIND_COLOUR[e.kind];
-      ctx.globalAlpha = (mine || chosen ? 0.95 : quiet ? 0.1 : 0.25 + 0.5 * e.confidence) * fade((a.z + b.z) / 2);
+      ctx.globalAlpha = (mine || chosen ? 0.95 : quiet ? 0.1 : (0.25 + 0.5 * e.confidence) * (telling(e) ? 1 : 0.4)) * fade((a.z + b.z) / 2);
       ctx.lineWidth = mine || chosen ? 1.5 + 2 * e.confidence : 0.8 + 1.8 * e.confidence;
       if (e.kind === "related") ctx.setLineDash([5, 4]);
       ctx.beginPath();
@@ -362,9 +364,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     }
 
     // Papers: coloured by topic, sized a little by their connections; what is not chosen fades.
-    const order = pts.map((q, i) => ({ q, i })).sort((x, y) => x.q.z - y.q.z);
+    const nearest = pts.map((q, i) => ({ q, i })).sort((x, y) => x.q.z - y.q.z);
     const dots: { x: number; y: number; r: number }[] = [];
-    for (const { q, i } of order) {
+    for (const { q, i } of nearest) {
       const p = m.papers[i];
       if (!p) continue;
       const deg = degree().get(p.paper) ?? 0;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FITTED, fitTo, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "../src/connections/view2d.ts";
+import { FITTED, drawOrder, fitTo, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges, toScreen, zoomAt } from "../src/connections/view2d.ts";
 
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
@@ -55,11 +55,24 @@ test("before anything is pointed at, each paper keeps its strongest link and the
     { a: "p3", b: "p4", confidence: 0.55 },
     { a: "p2", b: "p4", confidence: 0.8 },
     { a: "p2", b: "p3", confidence: 0.5 },
-  ];
+  ].map((e) => ({ ...e, kind: "same_method" }));
   const shown = strongEdges(edges);
   assert.ok(shown.has(0) && shown.has(3), "strong links stay");
   assert.ok(shown.has(2), "p3's best link stays, though weak");
   assert.ok(!shown.has(1) && !shown.has(4), "weak links that are no paper's best go");
+});
+
+test("links that are only shared references hide no telling one", () => {
+  const edges = [
+    { a: "p1", b: "p2", confidence: 0.9, kind: "shared_source" },
+    { a: "p1", b: "p3", confidence: 0.45, kind: "same_method" },
+    { a: "p2", b: "p3", confidence: 0.8, kind: "same_problem" },
+    { a: "p4", b: "p1", confidence: 0.6, kind: "shared_source" },
+    { a: "p4", b: "p2", confidence: 0.5, kind: "shared_source" },
+  ];
+  // p4 has nothing else: its strongest stays, so that it is not alone.
+  assert.deepEqual([...strongEdges(edges)].sort(), [1, 2, 3]);
+  assert.deepEqual(drawOrder(edges), [4, 3, 0, 1, 2]);
 });
 
 test("a hull holds every point and only the outer ones", () => {

@@ -900,3 +900,38 @@ fn an_equation_the_app_proved_is_doubted_never_taken_away() {
     assert_eq!(after.evidence, before.evidence);
     assert!(after.confidence <= 0.5);
 }
+
+#[test]
+fn a_reference_most_of_the_library_cites_joins_no_two_papers() {
+    let reg = Registry::new();
+    let standard = [
+        "10.1/standard-a",
+        "10.1/standard-b",
+        "10.1/standard-c",
+        "10.1/standard-d",
+    ];
+    let rare = ["10.2/rare-a", "10.2/rare-b"];
+    let ps: Vec<Profile> = (1..=20)
+        .map(|n| {
+            let mut refs = standard.to_vec();
+            if n <= 2 {
+                refs.extend(rare);
+            }
+            let text = format!("Paper {n} is about its own subject number {n}.");
+            prof(n, &[(ParagraphRole::Introduction, &text)], &refs, &reg)
+        })
+        .collect();
+    let of: Vec<Edge> = edges(&ps, &reg)
+        .into_iter()
+        .filter(|e| e.kind == EdgeKind::SharedSource)
+        .collect();
+    assert_eq!(of.len(), 1, "only the two with references of their own");
+    assert_eq!((of[0].a, of[0].b), (ps[0].paper, ps[1].paper));
+    assert!(
+        rare.iter().any(|r| of[0].evidence[0].quote.contains(r)),
+        "the telling reference is the one shown: {:?}",
+        of[0].evidence
+    );
+    // In a library of a few papers there is nothing to tell a standard work by.
+    assert_eq!(edges(&ps[2..5], &reg).len(), 3);
+}

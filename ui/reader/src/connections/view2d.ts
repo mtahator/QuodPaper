@@ -3,6 +3,8 @@
 // the person; names placed so none covers another; only the strongest links drawn until a paper
 // is pointed at. Pure, so it is tested without a window.
 
+import type { EdgeKind } from "@quodpaper/bindings";
+
 import { toSegment } from "./scene.ts";
 
 export interface Pt {
@@ -66,20 +68,42 @@ export function zoomAt(view: View, factor: number, px: number, py: number, w: nu
   return { k, x: px - w / 2 - (px - w / 2 - view.x) * f, y: py - h / 2 - (py - h / 2 - view.y) * f };
 }
 
-/** The edges drawn before anything is pointed at: each paper's strongest, and every edge of at least `min`. */
-export function strongEdges(edges: readonly { a: string; b: string; confidence: number }[], min = 0.75): Set<number> {
+interface Link {
+  a: string;
+  b: string;
+  confidence: number;
+  kind: EdgeKind;
+}
+
+/** Whether a link says what two papers have in common: shared references and a general likeness do not. */
+export const telling = (e: { kind: EdgeKind }): boolean => e.kind !== "shared_source" && e.kind !== "related";
+
+/**
+ * The edges drawn before anything is pointed at: each paper's strongest and every one of at least
+ * `min`, of those that tell; a paper with none that tells keeps its strongest of the others.
+ */
+export function strongEdges(edges: readonly Link[], min = 0.75): Set<number> {
   const best = new Map<string, number>();
+  const better = (e: Link, than: Link): boolean => (telling(e) === telling(than) ? e.confidence > than.confidence : telling(e));
   edges.forEach((e, i) => {
     for (const p of [e.a, e.b]) {
-      const j = best.get(p);
-      if (j === undefined || (edges[j]?.confidence ?? 0) < e.confidence) best.set(p, i);
+      const was = edges[best.get(p) ?? -1];
+      if (!was || better(e, was)) best.set(p, i);
     }
   });
   const out = new Set(best.values());
   edges.forEach((e, i) => {
-    if (e.confidence >= min) out.add(i);
+    if (telling(e) && e.confidence >= min) out.add(i);
   });
   return out;
+}
+
+/** The order edges are drawn in: the telling ones and the strong ones last, over the others. */
+export function drawOrder(edges: readonly Link[]): number[] {
+  return edges
+    .map((e, i) => ({ e, i }))
+    .sort((x, y) => Number(telling(x.e)) - Number(telling(y.e)) || x.e.confidence - y.e.confidence)
+    .map((x) => x.i);
 }
 
 /** What a map holds, by which a choice is found again on the next one. */

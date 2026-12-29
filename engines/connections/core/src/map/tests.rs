@@ -655,7 +655,7 @@ fn a_large_library_on_one_subject_falls_into_its_parts_and_they_into_theirs() {
     let fine: Vec<Option<usize>> = (part.iter().zip(kinds(&part, 3)))
         .map(|(p, k)| Some(p.as_ref()? * 10 + k?))
         .collect();
-    assert_eq!(m.finer.len(), 2);
+    assert!(!m.finer.is_empty());
     for l in &m.finer {
         let got = alike(&of_level(&l.fields, ps.len()), &fine);
         assert!(got > 0.9, "{:?}: {got}", l.name);
