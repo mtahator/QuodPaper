@@ -1356,6 +1356,7 @@ dependencies = [
  "ep-os-windows",
  "ep-publishing",
  "ep-realization",
+ "ep-testkit",
  "ep-types",
  "ep-understanding",
  "ep-workspace",

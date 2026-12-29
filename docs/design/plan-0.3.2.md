@@ -159,6 +159,28 @@ may be asked. The reasons are: refused, nothing there, no answer, a page without
 
 Grouping by other angles (method, material, time).
 
+## A card for each paper
+
+A link "same method" came up when both papers only had the name in them. Now it needs both to use the
+method. The sentences around a name tell whether the paper uses it, only names it, or leave it open.
+Only named: no link. Left open: a weaker reason that says "not certain that both papers use it".
+
+The card is not a second reading. The digest already keeps, with quotes and pages, what the problem
+is (introduction), what was studied (abstract) and what came out (results). The methods, used or only
+named, are now asked in the same request, in at most six sections. The separate question
+about a paper's own methods is gone. Digests made before are not read again: for them the words of the
+paper count, and the answers kept from the old question.
+
+Measured on the 27 public papers without a model: 52 links before, 47 after. Of 45 reasons "method"
+before, about 8 rested on something wrong (a plain word such as "expansion", a table of comparison, a
+method only named); these are gone, or the link stays for its true reason. No link that is clearly
+right was lost; one pair of theses that both name the same statistical methods was, and it may have
+been right. The words were chosen while looking at these papers, so papers not used here are looked
+at separately. The part of the model could not be measured: a recorded model does not read. It adds
+about 1,400 tokens to a paper; the question it replaces took about 2,500.
+
+No rule makes a link "same problem" today, so there was none to make more careful.
+
 ## Before many papers are read
 
 Every quick digest, made without a model, says about how many tokens reading its paper takes. When a
@@ -166,8 +188,8 @@ service would read papers by itself that take more together than one paper may u
 the person is asked: start, later, or never by itself. Links explained ahead for the map ask the same
 way. A paper that is opened is read at once, and a model on this computer needs no question.
 
-Measured with a recorded model on the 27 public papers: a paper takes 10,000 to 41,000 tokens, half
-of them more than 22,000; two theses of over 200 pages take 130,000 and 160,000. So 200 papers take
-about 5 million tokens. What is sent was between 62 and 76 percent of the number shown; the rest is
+Measured with a recorded model on the 27 public papers, with the card below: 25 papers take 12,000 to
+42,000 tokens each, about 25,000 in the middle; two theses of over 200 pages take 129,000 and 163,000.
+So 200 papers take 5 to 7 million tokens. What is sent was 60 to 74 percent of the number shown; the rest is
 the form of the answer and the answer itself, which a recorded model does not write at full length.
 Not checked against the bill of a real service.

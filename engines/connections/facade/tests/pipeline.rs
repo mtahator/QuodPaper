@@ -77,9 +77,6 @@ struct World {
     removed: Vec<String>,
     /// The models are on a server on another computer.
     far: bool,
-    /// Model requests out now, and the most there were at the same time.
-    out: usize,
-    most: usize,
     /// Entries of the bibliography (0: the one of the BEM paper), and how many of them the list
     /// match finds.
     entries: usize,
@@ -427,7 +424,6 @@ fn engines_over(
         )
     };
     let answer = Arc::new(answer);
-    let w = Arc::clone(&world);
     bus.register(
         Spec {
             name: "inference.complete",
@@ -436,15 +432,9 @@ fn engines_over(
             permission: Permission::read(),
         },
         move |_cx, i: Value| {
-            let (answer, w) = (Arc::clone(&answer), Arc::clone(&w));
+            let answer = Arc::clone(&answer);
             async move {
-                {
-                    let mut w = w.lock();
-                    w.out += 1;
-                    w.most = w.most.max(w.out);
-                }
                 tokio::time::sleep(std::time::Duration::from_millis(40)).await;
-                w.lock().out -= 1;
                 answer(i)
             }
         },
@@ -1401,8 +1391,11 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
         let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
         let of = json!({ "of": { "kind": "paper", "paper": BEM } });
         let _: MethodCard = call(&bus, cmd::CARD, of).await.unwrap();
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        let link = json!({ "id": g.edges[0].id });
+        let _: Edge = call(&bus, cmd::EXPLAIN, link).await.unwrap();
         let went = world.lock().went.clone();
-        assert!(went.len() >= 3, "{went:?}");
+        assert!(went.len() >= 2, "{went:?}");
         assert!(went.iter().all(|s| s == to), "{went:?}");
     }
 }
@@ -1661,23 +1654,50 @@ async fn profiled(bus: &Bus) -> u64 {
     s["profiled"].as_u64().unwrap()
 }
 
+/// How the paper stands to a method named in it.
+async fn usage(bus: &Bus, paper: &str, key: &str) -> Option<bool> {
+    let g: Graph = call(bus, cmd::GRAPH, json!({})).await.unwrap();
+    let uses: Vec<MethodUse> = call(bus, cmd::METHODS, json!({ "paper": paper }))
+        .await
+        .unwrap();
+    let named = uses.iter().any(|u| u.node == format!("m:{key}"));
+    let shared = g.edges.iter().flat_map(|e| &e.shared);
+    named.then(|| shared.clone().any(|s| s.name == key && !s.unsure))
+}
+
 #[tokio::test]
-async fn a_server_is_asked_about_all_papers_at_once_and_this_computer_about_one() {
-    for (far, open, most) in [(true, true, 2), (true, false, 1), (false, true, 1)] {
-        let d = tempfile::tempdir().unwrap();
-        let world = Arc::new(Mutex::new(World {
-            open,
-            far,
-            ..World::default()
-        }));
-        let bus = engine(Arc::clone(&world), d.path());
-        let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
-        assert_eq!(
-            infos.iter().map(|i| i.paper).collect::<Vec<_>>(),
-            [id(BEM), id(HEAT)]
-        );
-        assert_eq!(world.lock().most, most, "far {far}, open {open}");
-    }
+async fn what_the_digest_read_of_the_methods_is_taken_without_a_question() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert!(world.lock().asked.is_empty(), "profiling asks no model");
+    assert_eq!(usage(&bus, BEM, "logarithmic kernel").await, None);
+
+    // Its digest is there: a method it uses, one whose quote is not in the paper.
+    let said = |name: &str, quote: &str| json!({ "name": name, "usage": "used", "quote": { "page": 2, "text": quote } });
+    let digest = json!({ "version": 1, "paper": BEM, "pages": 9, "level": "full", "complete": true,
+        "title": "t", "objects": [], "made_ms": 0, "sections": [
+            { "id": "s1", "title": "1", "level": 1, "pages": [1, 9], "methods": [
+                said("logarithmic kernel", "Laplace's equation has a logarithmic kernel."),
+                said("panel clustering", "We use panel clustering."),
+            ] },
+        ] });
+    reg(&bus, "knowledge.get_digest", move |i| {
+        Ok(if i["paper"] == json!(BEM) {
+            digest.clone()
+        } else {
+            Value::Null
+        })
+    });
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    let read = json!({ "paper": BEM, "level": "full", "complete": true });
+    bus.events().publish("knowledge.digested", read, 0);
+    let there = until(async || usage(&bus, BEM, "logarithmic kernel").await.is_some()).await;
+    assert!(there);
+    assert_eq!(usage(&bus, BEM, "panel clustering").await, None);
+    assert!(world.lock().asked.is_empty(), "still no question");
 }
 
 #[tokio::test]

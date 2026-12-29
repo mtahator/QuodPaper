@@ -6,12 +6,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use ep_connections_contract::PaperId;
 use ep_connections_contract::profile::{
     EquationFrom, Mention, PROFILE_VERSION, PaperText, ParagraphRole, Profile, ProfileEquation,
-    SourceKey, TextParagraph,
+    SourceKey, TextParagraph, Usage,
 };
 use ep_text::{abbreviations::right_after, ids, sentences, statements};
 
 use crate::names::{self, is_stop, key};
 use crate::signature::{self, Family};
+use crate::usage::{self, Says, Tally};
 
 /// Names the engine already knows (registry and packs), by key.
 #[derive(Debug, Default, Clone)]
@@ -845,6 +846,14 @@ pub fn method_meanings(meanings: &[(String, String)], known: &KnownNames) -> Vec
         .collect()
 }
 
+/// Whether the paper uses what it names: by its title, then by what all sentences say together.
+fn used(m: &Mention, title: &str, tally: Option<Tally>) -> Usage {
+    if names::spaced(title).contains(&names::spaced(&m.key)) {
+        return Usage::Used;
+    }
+    tally.map_or(Usage::Unclear, Tally::usage)
+}
+
 /// Mentions of methods in a paper's paragraphs (design §16.2).
 #[must_use]
 pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
@@ -857,9 +866,10 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
         .flat_map(|(s, name)| [s.clone(), format!("{s}s")].map(|s| (s, key(name))))
         .collect();
     let mut known_keys: BTreeSet<String> = BTreeSet::new();
-    // Keys whose quote is still the page-one header (the title run into the authors): any
-    // other sentence that names it is the better quote (design §20.7).
-    let mut header_quote: BTreeSet<String> = BTreeSet::new();
+    // How good each name's quote is so far, and what its sentences say together. The page-one
+    // header (the title run into the authors) is the worst quote (design §20.7), then a table read
+    // as text; the best one says that the paper does it.
+    let mut read: BTreeMap<String, (_, Tally)> = BTreeMap::new();
     let title_key = text.title.as_deref().map(names::key).unwrap_or_default();
     for p in &text.paragraphs {
         if p.role == ParagraphRole::Other && p.section.to_lowercase().contains("reference") {
@@ -880,6 +890,9 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
             let header = is_front_matter(sentence)
                 || (title_key.split(' ').count() >= 3
                     && names::key(sentence).contains(title_key.as_str()));
+            let numbers = crate::fuse::mostly_numbers(sentence);
+            let says = usage::says(sentence, p.role, !cites.is_empty());
+            let good = (!header, !numbers, says == Says::Done, rank(p.role));
             let mut seen = BTreeSet::new();
             for f in found {
                 if !seen.insert(f.key.clone()) {
@@ -892,23 +905,26 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                     shorts.entry(sh.clone()).or_insert_with(|| f.key.clone());
                 }
                 let page = page_of(p);
-                let was_header = header_quote.contains(&f.key);
-                let better = |m: &Mention| {
-                    (was_header && !header) || (header == was_header && rank(p.role) > rank(m.role))
-                };
+                let (was, tally) = read
+                    .entry(f.key.clone())
+                    .or_insert_with(|| (good, Tally::default()));
+                if header || numbers {
+                    tally.unread();
+                } else {
+                    tally.add(says, p.role);
+                }
+                let better = good > *was;
+                *was = good.max(*was);
                 if let Some(m) = by_key.get_mut(&f.key) {
                     m.count += 1;
                     if m.short.is_none() {
                         m.short.clone_from(&f.short);
                     }
-                    if better(m) {
+                    if better {
                         sentence.clone_into(&mut m.quote);
                         m.page = page;
                         m.paragraph = p.n;
                         m.role = p.role;
-                        if !header {
-                            header_quote.remove(&f.key);
-                        }
                     }
                     // Every sentence that names it may cite its source.
                     for c in &cites {
@@ -917,9 +933,6 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                         }
                     }
                 } else {
-                    if header {
-                        header_quote.insert(f.key.clone());
-                    }
                     by_key.insert(
                         f.key.clone(),
                         Mention {
@@ -932,6 +945,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
                             quote: sentence.to_owned(),
                             cites: cites.clone(),
                             count: 1,
+                            usage: Usage::Unclear,
                             own: false,
                         },
                     );
@@ -944,6 +958,9 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
         .filter(|m| known_keys.contains(&m.key) || sure_shape(m))
         .filter(|m| !crate::map::generic(&m.name))
         .collect();
+    for m in &mut v {
+        m.usage = used(m, &title_key, read.remove(&m.key).map(|(_, tally)| tally));
+    }
     v.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
     v
 }
@@ -972,10 +989,46 @@ const STRONG_HEADS: &[&str] = &[
     "boltzmann",
 ];
 
+/// What is expanded in a method called an expansion.
+const EXPANDED: &[&str] = &[
+    "series",
+    "taylor",
+    "fourier",
+    "loeve",
+    "loève",
+    "chaos",
+    "polynomial",
+    "asymptotic",
+    "perturbation",
+    "basis",
+    "mode",
+    "modal",
+    "multipole",
+    "eigenfunction",
+    "laurent",
+    "edgeworth",
+    "virial",
+    "cluster",
+    "harmonic",
+    "wavelet",
+    "chebyshev",
+    "function",
+    "query",
+    "gradient",
+];
+
 /// A name found by its shape only is kept when the text gives its abbreviation, or names it
 /// again: twice with a strong head, three times otherwise.
 fn sure_shape(m: &Mention) -> bool {
-    let head = m.key.rsplit(' ').next().unwrap_or("");
+    let mut from_end = m.key.rsplit(' ');
+    let head = from_end.next().unwrap_or("");
+    // Towns, farms and markets expand too.
+    if head == "expansion"
+        && m.short.is_none()
+        && !from_end.next().is_some_and(|w| EXPANDED.contains(&w))
+    {
+        return false;
+    }
     m.short.is_some() || m.count >= 3 || (m.count >= 2 && STRONG_HEADS.contains(&head))
 }
 
@@ -1331,6 +1384,7 @@ pub fn profile(text: &PaperText, known: &KnownNames, made_ms: i64) -> Profile {
         formulas: text.formulas.clone(),
         left_out: 0,
         meanings: text.meanings.clone(),
+        said: None,
         made_ms,
     }
 }
@@ -1353,6 +1407,7 @@ pub fn relearn(p: &mut Profile, known: &KnownNames) {
     for m in own {
         crate::own::take(&mut p.mentions, m);
     }
+    crate::own::read(p);
     p.equations = equations(&text);
     p.sources = sources(&text);
     // The paper's DOI is not in the kept text: the kept key is put in today's spelling.

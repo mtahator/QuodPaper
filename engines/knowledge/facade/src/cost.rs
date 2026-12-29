@@ -18,7 +18,7 @@ use super::digest::is_read;
 
 /// Tokens of a paper whose digest does not say how many it takes: about the middle of the papers
 /// measured.
-const UNKNOWN: u64 = 22_000;
+const UNKNOWN: u64 = 25_000;
 /// Tokens for the links of one paper on the map, explained when the papers are read.
 const LINKS: u64 = 2_000;
 

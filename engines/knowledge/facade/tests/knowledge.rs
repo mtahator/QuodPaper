@@ -141,7 +141,17 @@ fn card(summary: &str, p: &Prepared) -> String {
         .find(|w| w.len() > 4 && w.chars().all(char::is_alphanumeric))
         .unwrap_or("x")
         .to_string();
-    json!({ "summary": summary, "tags": ["Coffee Grinders", "coffee grinder", "a b c d e"], "terms": [word, "not in the text at all"], "role": "instructions", "support": [1, 1] }).to_string()
+    let mut card = json!({ "summary": summary, "tags": ["Coffee Grinders", "coffee grinder", "a b c d e"],
+        "terms": [word, "not in the text at all"], "role": "instructions", "support": [1, 1] });
+    // Only some sections are asked for their methods.
+    if p.messages[1].content.contains("Also write: methods") {
+        card["methods"] = json!([
+            { "name": word, "use": "used", "sentence": 1 },
+            { "name": word, "use": "mentioned", "sentence": 1 },
+            { "name": "not in the text at all", "use": "used", "sentence": 1 },
+        ]);
+    }
+    card.to_string()
 }
 
 fn paper_card() -> &'static str {
@@ -205,9 +215,18 @@ async fn summaries_are_checked_against_their_section() {
             assert!(text.contains(&squash(&q.text)), "{q:?}");
         }
         assert!(!s.terms.iter().any(|t| t.contains("not in the text")));
+        // A method is kept once, with the sentence that names it, on its page.
+        let methods = s.methods.iter().flatten().collect::<Vec<_>>();
+        assert!(methods.len() <= 1, "{methods:?}");
+        for m in methods {
+            assert_eq!(m.usage, ep_knowledge_contract::Usage::Used);
+            assert!(m.quote.text.contains(&m.name) && text.contains(&squash(&m.quote.text)));
+            assert!((s.pages.0..=s.pages.1).contains(&m.quote.page));
+        }
         assert!(s.tags.iter().all(|t| t == "coffee grinder"), "{:?}", s.tags);
         assert!(s.pages.0 >= 1 && s.pages.1 <= d.pages);
     }
+    assert!(d.sections.iter().flat_map(|s| &s.methods).flatten().count() > 0);
     assert_eq!(d.topics, ["coffee grinder"]);
     assert_eq!(d.questions, ["How is the grinder cleaned?"]);
     assert!(

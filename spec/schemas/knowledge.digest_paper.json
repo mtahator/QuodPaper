@@ -44,6 +44,29 @@
           }
         ]
       },
+      "DigestMethod": {
+        "description": "A method a section names, as the model read it.",
+        "properties": {
+          "name": {
+            "description": "Its name, as it stands in the quote.",
+            "type": "string"
+          },
+          "quote": {
+            "$ref": "#/$defs/Quote",
+            "description": "The sentence that shows it, word for word."
+          },
+          "usage": {
+            "$ref": "#/$defs/DigestUsage",
+            "description": "Whether the paper uses it."
+          }
+        },
+        "required": [
+          "name",
+          "usage",
+          "quote"
+        ],
+        "type": "object"
+      },
       "DigestObject": {
         "description": "A labelled figure, table or equation.",
         "properties": {
@@ -98,6 +121,26 @@
           "object"
         ],
         "type": "object"
+      },
+      "DigestUsage": {
+        "description": "Whether a paper uses a method it names.",
+        "oneOf": [
+          {
+            "const": "used",
+            "description": "It uses or proposes it.",
+            "type": "string"
+          },
+          {
+            "const": "mentioned",
+            "description": "It only names it: others use it, or it is compared with it.",
+            "type": "string"
+          },
+          {
+            "const": "unclear",
+            "description": "The words do not tell.",
+            "type": "string"
+          }
+        ]
       },
       "PlaceKind": {
         "description": "Kind of a labelled object or of a place.",
@@ -161,6 +204,16 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "methods": {
+            "description": "The methods it names; missing when no model was asked for them (0.28.0).",
+            "items": {
+              "$ref": "#/$defs/DigestMethod"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "pages": {
             "description": "First and last page (1-based).",

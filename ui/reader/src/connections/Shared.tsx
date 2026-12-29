@@ -24,10 +24,12 @@ export const whyNoSentence = (e: Edge): string =>
 const same = (x: string, y: string): boolean => x.trim().toLowerCase() === y.trim().toLowerCase();
 
 function methodRow(s: ConnectionShared): SharedRow {
+  // The words of one paper do not tell whether it uses the method or only names it.
+  const unsure = s.unsure ? t("connections.unsure") : "";
   const [a, b] = [s.a ?? "", s.b ?? ""];
-  if (s.relation && a && b) return { tag: "method", label: t("connections.shared.methods_related"), text: `${a} ${relationWords(s.relation)} ${b}`, detail: "" };
-  if (a && b && !same(a, b)) return { tag: "method", label: t("connections.shared.method_names"), text: `${a} = ${b}`, detail: same(a, s.name) || same(b, s.name) ? "" : s.name };
-  return { tag: "method", label: t("connections.shared.method"), text: s.name, detail: "" };
+  if (s.relation && a && b) return { tag: "method", label: t("connections.shared.methods_related"), text: `${a} ${relationWords(s.relation)} ${b}`, detail: unsure };
+  if (a && b && !same(a, b)) return { tag: "method", label: t("connections.shared.method_names"), text: `${a} = ${b}`, detail: [same(a, s.name) || same(b, s.name) ? "" : s.name, unsure].filter(Boolean).join(" · ") };
+  return { tag: "method", label: t("connections.shared.method"), text: s.name, detail: unsure };
 }
 
 function equationRow(s: ConnectionShared): SharedRow {

@@ -770,6 +770,8 @@ export type ConnectionShared = {
    * ("steady state"); empty when they are the same form.
    */
   steps?: string[];
+  /** For a method: the words of at least one of the two do not tell whether it uses it. */
+  unsure?: boolean;
 };
 
 /** Output of `document.contents`: what the paper contains, for navigation. */
@@ -982,6 +984,16 @@ export type DigestLibrary = {
   papers?: PaperId[] | null;
 };
 
+/** A method a section names, as the model read it. */
+export interface DigestMethod {
+  /** Its name, as it stands in the quote. */
+  name: string;
+  /** The sentence that shows it, word for word. */
+  quote: Quote;
+  /** Whether the paper uses it. */
+  usage: DigestUsage;
+}
+
 /** A labelled figure, table or equation. */
 export type DigestObject = {
   /** Caption or text of it. */
@@ -1043,6 +1055,9 @@ export type DigestStatus = {
   /** Why it waits. */
   waiting?: unknown & (DigestWaiting | null);
 };
+
+/** Whether a paper uses a method it names. */
+export type DigestUsage = "used" | "mentioned" | "unclear";
 
 /** Why making digests waits. */
 export type DigestWaiting = "battery";
@@ -4891,11 +4906,13 @@ export interface SearchStream {
 }
 
 /** The digest of one section. */
-export interface SectionDigest {
+export type SectionDigest = {
   /** Stable within the digest (`s12`). */
   id: string;
   /** Depth of the heading, from 1. */
   level: number;
+  /** The methods it names; missing when no model was asked for them (0.28.0). */
+  methods?: DigestMethod[] | null;
   /** First and last page (1-based). */
   pages: [number, number];
   /** What it does. */
@@ -4912,7 +4929,7 @@ export interface SectionDigest {
   terms?: string[];
   /** Heading, or the pages. */
   title: string;
-}
+};
 
 /** What a section does. */
 export type SectionRole = "introduction" | "background" | "method" | "data" | "results" | "discussion" | "conclusion" | "instructions" | "legal" | "administrative" | "appendix" | "references" | "other";

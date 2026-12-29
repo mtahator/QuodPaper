@@ -36,3 +36,4 @@ pub mod profile;
 pub mod registry;
 pub mod seed;
 pub mod signature;
+mod usage;

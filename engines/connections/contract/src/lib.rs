@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.13.0";
+pub const VERSION: &str = "0.14.0";
 
 /// Command names.
 pub mod commands {
@@ -252,6 +252,9 @@ pub struct Shared {
     /// ("steady state"); empty when they are the same form.
     #[serde(default)]
     pub steps: Vec<String>,
+    /// For a method: the words of at least one of the two do not tell whether it uses it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
     /// For sources: one paper cites the other.
     #[serde(default)]
     pub cites: bool,

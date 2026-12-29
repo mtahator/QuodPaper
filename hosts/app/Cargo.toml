@@ -42,6 +42,7 @@ ep-os-macos = { path = "../../foundation/os-macos" }
 serde = { workspace = true, optional = true }
 
 [dev-dependencies]
+ep-testkit = { path = "../../testkit" }
 tempfile.workspace = true
 tokio.workspace = true
 

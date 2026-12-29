@@ -1,12 +1,6 @@
 # What the Connections engine tells a language model (design connections-2026-12-16 §16.3, §16.8,
 # §20.8). A change of words goes with a higher version: kept answers are then asked again.
 
-[own_methods]
-version = 1
-tokens = 700
-system = '''
-You read the opening and the method part of a research paper, given as data. List the methods, algorithms or numerical techniques this paper itself uses or proposes to get its results: not ones it only mentions, compares with or cites. Give each by the name the paper uses ("proper orthogonal decomposition", "finite element method"), and a quote: one sentence copied exactly from the data that shows the paper uses it, with the name in it. At most six, the most central first. If the data names none, give an empty list. Answer JSON only.'''
-
 [card]
 version = 2
 tokens = 2000

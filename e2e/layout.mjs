@@ -56,7 +56,7 @@ await suite("layout", async (t) => {
       if (!w) return false; w.scrollIntoView({ block: "nearest" }); const r = document.createRange(); r.selectNodeContents(w); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
       document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
-  // covers: shell/PaperLimitAsk.tsx (its event is played), shell/Work.tsx (e2e/service.mjs), connections/Enhancing.tsx (e2e/enhance.mjs), intel/EquationList.tsx, intel/PickReading.tsx (e2e/enhance-paper.mjs)
+  // covers: shell/PaperLimitAsk.tsx, shell/ReadingCostAsk.tsx (their events are played), shell/Work.tsx (e2e/service.mjs), connections/Enhancing.tsx (e2e/enhance.mjs), intel/EquationList.tsx, intel/PickReading.tsx (e2e/enhance-paper.mjs)
   // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/Models.tsx (its edit panel for a server: e2e/model-states.mjs), shell/ConnectService.tsx, shell/SetupGuide.tsx, downloads/Downloads.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts), shell/FromWeb.tsx
   // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
   // covers: connections/ConnectedPanel.tsx, connections/DiscoverView.tsx, connections/KnowledgePacks.tsx
@@ -165,6 +165,7 @@ await suite("layout", async (t) => {
     },
     print: { open: async () => (await s.js(`document.querySelector(".pane.focused .scroller").focus()`), await key("p", "KeyP", 80, 2), has(".ep-dialog .print-sheet")), close: escape },
     paper_limit: { open: async () => (await s.js(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "bus-event", payload: { kind: "inference.paper_limit", data: { id: "a b", papers: ["a", "b"], limit: 100000 }, at_ms: Date.now() } }).then(() => true)`), has(".ep-dialog .limit-ask")), close: escape },
+    reading_cost: { open: async () => (await s.js(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "bus-event", payload: { kind: "knowledge.digesting", data: { running: false, full: false, done: 0, total: 0, cost: { papers: 1200, tokens: 30000000, links: true, later: false } }, at_ms: Date.now() } }).then(() => true)`), has(".ep-dialog [data-autofocus]")), close: escape },
     model_question: { open: async () => (await click(".ep-status-item", "Recognise"), has(".ep-dialog")), close: escape },
     address: { open: async () => (await key("O", "KeyO", 79, 10), has(".ep-dialog .prompt-input")), close: escape },
     // Nothing listens there: the reason with its way on (§17.22).
@@ -340,7 +341,7 @@ await suite("layout", async (t) => {
           check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
           if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
           await part.close?.();
-          if (["settings", "settings_llm", "settings_edit", "settings_connect", "settings_key", "guide", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "paper_limit", "address", "address_failed", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+          if (["settings", "settings_llm", "settings_edit", "settings_connect", "settings_key", "guide", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "paper_limit", "reading_cost", "address", "address_failed", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
           await sleep(120);
         }
       }

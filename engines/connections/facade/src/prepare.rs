@@ -311,7 +311,12 @@ impl Connections {
                 let read = (e.data["level"] == json!("full"))
                     .then(|| serde_json::from_value(e.data["paper"].clone()).ok())
                     .flatten();
-                return read.filter(|p| ahead.seen.insert(*p)).into_iter().collect();
+                // Read to its end, it is looked at once more: the methods found in it are told.
+                let whole = e.data["complete"] == json!(true);
+                return read
+                    .filter(|p| ahead.seen.insert(*p) || whole)
+                    .into_iter()
+                    .collect();
             }
             Some(e) => match serde_json::from_value(e.data) {
                 Ok(s) => s,

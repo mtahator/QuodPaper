@@ -130,6 +130,7 @@ Every AI output and every annotation change is kept as a `Provenance` entry in t
 - **Section by section:** `SectionDigest { id, title, level, pages: [from, to], role, summary, tags, terms, support, source: written | quoted | none }`, in the order of the document. Sections come from the PDF's own outline, else from its headings, else from pages (about 3 500 characters each). Long sections are split, short ones joined to the next; at most 80 (deeper levels are joined first). Running heads and feet are left out. A section without a telling heading takes the role of the heading above it; lists of references are recognised without a heading too.
 - **Clean tags:** lower case, 1–3 words, singular where that is safe, no doubles, at most 6. `role` is one of: introduction, background, method, data, results, discussion, conclusion, instructions, legal, administrative, appendix, references, other.
 - **`terms`** stand in the section word for word; **`support`** are whole sentences of it, with their page, copied by code from the numbers the model names.
+- **`methods`** (up to 6 sections: the first one read, those about the method, those whose heading tells nothing): up to 5 `{ name, usage: used | mentioned | unclear, quote }`, asked with the summary. One is kept only when its name stands in the sentence named for it; the sentence is copied by code, with its page. Missing: not asked, or a digest from before 0.28.0, which is not made again for this. With `support` of the introduction, the abstract and the results this is the card of the paper that other engines read.
 - **`objects`**: every labelled figure, table and equation with its page, caption and the words in it (from the Document engine, no model).
 - **Level `basic`** (no model, about a second per paper): title, headings, captions, the most telling words. **Level `full`**: written summaries on top.
 
@@ -165,7 +166,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds the 
 `Place { paper, page, y, kind: figure | table | equation | section | text, label?, object?, rect?, quote, terms, section?, score, nearest }` — `quote` stands in the paper word for word.
 
 ## Events (hub)
-- `knowledge.digesting` `DigestStatus`; `knowledge.digested` `{ paper, level }` (also while a written digest grows: what is there can be read).
+- `knowledge.digesting` `DigestStatus`; `knowledge.digested` `{ paper, level, complete }` (also while a written digest grows: what is there can be read).
 - `knowledge.finding` `{ id, step: understanding | related | searching | nearest | done, result }`.
 - `knowledge.indexed` `IndexInfo`.
 - `knowledge.network_changed` `NetworkSetting`: asking sources was allowed or stopped.
@@ -198,7 +199,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds the 
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
-- 0.28.0 (2026-12-29): `cost`, `digest_answer`, `may_read`: a question before a service reads many papers; `Digest.tokens`.
+- 0.28.0 (2026-12-29): `cost`, `digest_answer`, `may_read`: a question before a service reads many papers; `Digest.tokens`. `SectionDigest.methods`: the methods of a section, used or only named.
 - 0.27.0 (2026-12-29): `ChatRequest.model` and `Chat.model`: the model of a chat, one of those ticked for the chat in Inference. `ChatTurn.fault`: why the model that was asked gave no answer; missing when there was none to ask.
 - 0.26.0 (2026-12-27): `sensitivity` also says which papers were asked about, by id: requests to models carry them (Inference, *A limit for each paper*).
 - 0.25.0 (2026-12-25): `look_up_paper`: authors, year and journal of a paper by its DOI or arXiv id, once, never for a paper kept offline. In a chat, passages come before summaries and have the room the model has; before "The paper does not say." the passages are read alone; each part of a question gets an answer or "Not in the paper: …" (`partly`); no search is made twice.

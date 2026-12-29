@@ -230,7 +230,7 @@ impl Knowledge {
         if let Ok(bus) = self.bus() {
             bus.events().publish(
                 events::DIGESTED,
-                json!({ "paper": d.paper, "level": d.level }),
+                json!({ "paper": d.paper, "level": d.level, "complete": d.complete }),
                 cx.clock.now_ms(),
             );
         }

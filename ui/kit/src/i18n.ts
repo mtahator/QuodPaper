@@ -404,6 +404,7 @@ const en = {
   "connections.enhanced": "read by a model, not proven",
   "connections.edited": "edited by you, not proven",
   "connections.confirmed": "confirmed by you",
+  "connections.unsure": "not certain that both papers use it",
   "connections.shared.sources": "Sources",
   "connections.shared.terms": "Shared terms",
   "connections.shared.sections": "Closest sections",

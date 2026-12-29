@@ -132,7 +132,7 @@ pub mod commands {
 pub mod events {
     /// State of making digests: `DigestStatus`.
     pub const DIGESTING: &str = "knowledge.digesting";
-    /// A digest was made: `{ paper, level }`.
+    /// A digest was made: `{ paper, level, complete }`.
     pub const DIGESTED: &str = "knowledge.digested";
     /// A search so far: `{ id, step, result }`.
     pub const FINDING: &str = "knowledge.finding";
@@ -237,6 +237,32 @@ pub struct Quote {
     pub text: String,
 }
 
+/// Whether a paper uses a method it names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "DigestUsage")]
+pub enum Usage {
+    /// It uses or proposes it.
+    Used,
+    /// It only names it: others use it, or it is compared with it.
+    Mentioned,
+    /// The words do not tell.
+    #[default]
+    Unclear,
+}
+
+/// A method a section names, as the model read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DigestMethod")]
+pub struct Method {
+    /// Its name, as it stands in the quote.
+    pub name: String,
+    /// Whether the paper uses it.
+    pub usage: Usage,
+    /// The sentence that shows it, word for word.
+    pub quote: Quote,
+}
+
 /// The digest of one section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SectionDigest {
@@ -263,6 +289,9 @@ pub struct SectionDigest {
     /// Sentences that carry the summary.
     #[serde(default)]
     pub support: Vec<Quote>,
+    /// The methods it names; missing when no model was asked for them (0.28.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<Vec<Method>>,
     /// Where the summary comes from.
     #[serde(default)]
     pub source: Source,

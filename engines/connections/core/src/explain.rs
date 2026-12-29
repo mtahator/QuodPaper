@@ -235,6 +235,7 @@ mod tests {
                 b: Some("heat equation".into()),
                 relation: None,
                 steps: vec!["steady state".into()],
+                unsure: false,
                 cites: false,
                 count: 0,
                 score: 0.8,

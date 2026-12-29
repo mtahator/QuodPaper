@@ -259,6 +259,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "unsure": {
+            "description": "For a method: the words of at least one of the two do not tell whether it uses it.",
+            "type": "boolean"
           }
         },
         "required": [

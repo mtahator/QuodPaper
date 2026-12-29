@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ep_connections_contract::profile::{
-    EquationFrom, Mention, ParagraphRole, Profile, ProfileEquation,
+    EquationFrom, Mention, ParagraphRole, Profile, ProfileEquation, Usage,
 };
 use ep_connections_contract::{
     Channel, ChannelScore, Edge, EdgeKind, Evidence, EvidenceSource, PaperId, Refusal, Relation,
@@ -19,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 13;
+pub const FUSE_VERSION: u32 = 14;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -302,6 +302,12 @@ fn weight(m: &Mention) -> f64 {
         ParagraphRole::Introduction => 0.5,
         ParagraphRole::Background => 0.3,
     };
+    // Said to be used in an introduction, it is used no less.
+    let role = if m.usage == Usage::Used {
+        f64::max(role, 0.8)
+    } else {
+        role
+    };
     let times = (f64::from(m.count.min(10)) / 10.0).mul_add(0.5, 0.5);
     role * times
 }
@@ -535,6 +541,7 @@ impl<'a> Library<'a> {
                         .mentions
                         .iter()
                         .filter(|m| m.role == ParagraphRole::Method && m.count >= 3)
+                        .filter(|m| m.usage != Usage::Mentioned)
                         .filter_map(|m| reg.find(&m.name))
                         .collect(),
                     longest: telling
@@ -651,6 +658,8 @@ fn hits<'a>(
             }
         })
     });
+    // What one of them only names, they do not share.
+    let all = all.filter(|h| h.a.usage != Usage::Mentioned && h.b.usage != Usage::Mentioned);
     all.filter(|h| !set_aside(refused, Channel::Method, &h.a.quote, &h.b.quote))
 }
 
@@ -677,7 +686,18 @@ fn method_score(x: &Uses<'_>, y: &Uses<'_>, relation: Relation, papers: usize) -
     if x.plain && y.plain {
         score *= 0.5;
     }
+    if unsure(x.mention, y.mention) {
+        score *= UNSURE;
+    }
     score
+}
+
+/// How much less a method counts when the words of one paper do not tell whether it uses it.
+const UNSURE: f64 = 0.6;
+
+/// Whether the words of one of the two do not tell that it uses the method.
+fn unsure(x: &Mention, y: &Mention) -> bool {
+    x.usage != Usage::Used || y.usage != Usage::Used
 }
 
 /// The [`hits`], the strongest first; among equals the earlier nodes.
@@ -740,6 +760,7 @@ fn shared_of(
         b: None,
         relation: None,
         steps: Vec::new(),
+        unsure: false,
         cites: false,
         count: 0,
         score: round(score),
@@ -814,6 +835,7 @@ fn shared_of(
             a: differ.then(|| shown(&h.a.name)),
             b: differ.then(|| shown(&h.b.name)),
             relation: two.then_some(h.relation),
+            unsure: unsure(h.a, h.b),
             ..blank(Channel::Method, name, h.score)
         });
     }
@@ -1522,6 +1544,14 @@ pub fn edges_but(profiles: &[Profile], reg: &Registry, refused: &Refusals) -> Ve
                     .map_or(0.0, |h| h.score);
                 let without = taken(sound.map_or(0.0, |h| h.score), method);
                 confidence = confidence.min(without.max(DOUBTED));
+            }
+            // Nor does a method that one of them may only name.
+            if me.as_ref().is_some_and(|m| unsure(m.a, m.b)) {
+                let sure = hits
+                    .iter()
+                    .find(|h| !unsure(h.a, h.b))
+                    .map_or(0.0, |h| h.score);
+                confidence = confidence.min(taken(p.equation, sure).max(DOUBTED));
             }
             if kind == EdgeKind::Related {
                 confidence = confidence.min(0.5);

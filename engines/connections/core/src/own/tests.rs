@@ -63,7 +63,6 @@ fn the_prompt_gives_the_abstract_then_the_method_part() {
     );
     assert!(a < m);
     assert!(!data.contains("Many authors"));
-    assert!(worth_asking(&p));
 }
 
 #[test]
@@ -146,4 +145,58 @@ fn what_any_study_does_is_no_method_of_its_own() {
     ];
     assert_eq!(merge(&mut p, &said), 0);
     assert_eq!(p.mentions.len(), before);
+}
+
+#[test]
+fn what_a_model_read_settles_what_the_words_leave_open() {
+    let m = |name: &str, usage, quote: &str| SaidMethod {
+        name: name.into(),
+        usage,
+        quote: quote.into(),
+    };
+    let of = |p: &Profile, key: &str| p.mentions.iter().find(|m| m.key == key).map(|m| m.usage);
+    let galerkin = "A Galerkin projection of the equations onto these modes gives the model.";
+    let elements = "Many authors used the finite element method for such flows.";
+    let snapshots =
+        "The snapshots are decomposed by proper orthogonal decomposition into a few modes.";
+    let mut p = profiled();
+    let known = {
+        let mut reg = crate::registry::Registry::new();
+        reg.add_seed();
+        reg.known()
+    };
+    profile::relearn(&mut p, &known);
+    assert_eq!(of(&p, "finite element method"), Some(Usage::Mentioned));
+    // Two sections: used in one of them is used.
+    p.said = Some(together(vec![
+        m("Galerkin projection", Usage::Mentioned, galerkin),
+        m("Galerkin projection", Usage::Used, galerkin),
+        m("finite element method", Usage::Mentioned, elements),
+        m(
+            "proper orthogonal decomposition",
+            Usage::Mentioned,
+            snapshots,
+        ),
+        m(
+            "reduced basis method",
+            Usage::Used,
+            "We use the reduced basis method.",
+        ),
+    ]));
+    // Read again with new names, it stays.
+    for _ in 0..2 {
+        profile::relearn(&mut p, &known);
+        assert_eq!(of(&p, "galerkin projection"), Some(Usage::Used));
+        assert_eq!(of(&p, "finite element method"), Some(Usage::Mentioned));
+        // The paper's words and the model do not agree.
+        assert_eq!(
+            of(&p, "proper orthogonal decomposition"),
+            Some(Usage::Unclear)
+        );
+        assert_eq!(
+            of(&p, "reduced basis method"),
+            None,
+            "its quote is not the paper's"
+        );
+    }
 }

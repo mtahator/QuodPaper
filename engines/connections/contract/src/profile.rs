@@ -10,7 +10,7 @@ use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again. Before 6 a
 /// profile held formulas that were never proven; since 7 it also holds those a model looked at.
-pub const PROFILE_VERSION: u32 = 10;
+pub const PROFILE_VERSION: u32 = 11;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -267,6 +267,20 @@ fn one() -> u32 {
     1
 }
 
+/// Whether a paper uses a method it names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "ConnectionsUsage")]
+pub enum Usage {
+    /// It uses, proposes or studies it.
+    Used,
+    /// Its words do not tell.
+    #[default]
+    Unclear,
+    /// It only names it: what others do, or what it sets itself apart from.
+    Mentioned,
+}
+
 /// A method the paper names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionsMention")]
@@ -291,10 +305,25 @@ pub struct Mention {
     pub cites: Vec<u32>,
     /// How many times the paper names it.
     pub count: u32,
+    /// Whether the paper uses it, or only names it.
+    #[serde(default)]
+    pub usage: Usage,
     /// A model read it as the paper's own method (design §20.8): kept when the mentions are
     /// found again.
     #[serde(default)]
     pub own: bool,
+}
+
+/// A method a model read in the paper's text (`knowledge.get_digest`, methods of the sections).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "ConnectionsSaidMethod")]
+pub struct SaidMethod {
+    /// The name, as it stands in the quote.
+    pub name: String,
+    /// Whether the paper uses it, all its sections together.
+    pub usage: Usage,
+    /// The sentence that shows it, word for word.
+    pub quote: String,
 }
 
 /// A reference of the paper as a key for the sources channel.
@@ -355,6 +384,9 @@ pub struct Profile {
     /// What its abbreviations stood for when it was made.
     #[serde(default)]
     pub meanings: Vec<(String, String)>,
+    /// The methods a model read in it; missing when none read it for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Vec<SaidMethod>>,
     /// When it was made (Unix ms).
     pub made_ms: i64,
 }

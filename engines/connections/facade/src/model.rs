@@ -7,16 +7,17 @@ use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::pack::SectionRole;
-use ep_connections_contract::profile::ParagraphRole;
+use ep_connections_contract::profile::{ParagraphRole, Profile, SaidMethod, Usage};
 use ep_connections_contract::work::{CardOf, CardRequest, ExplainRequest, MethodCard};
 use ep_connections_contract::{
     Channel, Edge, EdgeKind, ExplanationDropped, PaperId, Refusal, errors,
 };
 use ep_connections_core::fuse::{self, Refusals};
 use ep_connections_core::ports::Tables;
-use ep_connections_core::{card, explain, own};
+use ep_connections_core::{card, explain, own, profile};
 use ep_inference_client::{Ask, PromptAsset};
 use ep_inference_contract::{Models, Runs, Sensitivity};
+use ep_knowledge_contract::{Digest, Usage as Said};
 use futures::{StreamExt, TryStreamExt};
 use serde::Deserialize;
 use serde_json::json;
@@ -24,10 +25,7 @@ use serde_json::json;
 use crate::{Connections, store_failed};
 
 /// Of a paper's method sections, the one that names its own methods most, when one does.
-fn own_section(
-    p: &ep_connections_contract::profile::Profile,
-    mut sections: Vec<(String, String)>,
-) -> Vec<(String, String)> {
+fn own_section(p: &Profile, mut sections: Vec<(String, String)>) -> Vec<(String, String)> {
     if sections.len() < 2 {
         return sections;
     }
@@ -198,14 +196,14 @@ impl Connections {
         Some(hash(&format!("{:?}{first:?}{server:?}", m.runs)))
     }
 
-    /// The paper's own methods as the local model reads them (design §20.8), merged into its
-    /// profile; asked once per text and kept. With no model, or a failed call, the profile
-    /// stays as code read it.
-    pub(crate) async fn read_own_methods(
-        &self,
-        cx: &Cx,
+    /// The methods a model read in the paper: with its digest, when that was read for them, else
+    /// as an answer kept from when Connections asked for them itself (design §20.8). Nothing is
+    /// asked here.
+    pub(crate) fn take_methods(
         t: &Arc<dyn Tables>,
-        p: &mut ep_connections_contract::profile::Profile,
+        p: &mut Profile,
+        said: Option<Vec<SaidMethod>>,
+        known: &profile::KnownNames,
     ) -> Result<(), CommandError> {
         #[derive(Deserialize)]
         struct Answer {
@@ -219,33 +217,15 @@ impl Connections {
             #[serde(default)]
             quote: String,
         }
-        if !own::worth_asking(p) {
+        if said.is_some() {
+            p.said = said;
+            profile::relearn(p, known);
             return Ok(());
         }
         let (user, data) = own::prompt(p);
-        let key = format!(
-            "{}:{}",
-            PROMPTS.get("own_methods")?.version,
-            hash(&format!("{user}\n{data}"))
-        );
-        let models = self.models_asked(cx).await;
-        let models = models.as_deref();
-        let answer = if let Some(kept) = kept_answer(t, "own_methods", &key, models)? {
-            kept
-        } else {
-            let sensitivity = self.model.of_papers(cx, &[p.paper], &[], None).await;
-            let _mark = self.model.mark(cx, sensitivity);
-            let question = ask("own_methods", user, data, own::SCHEMA)?;
-            match self.model.text(cx, question).await {
-                Ok(r) => {
-                    keep_answer(t, "own_methods", &key, models, &r.content)?;
-                    r.content
-                }
-                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-                Err(_) => return Ok(()),
-            }
-        };
-        if let Ok(a) = serde_json::from_str::<Answer>(&answer) {
+        let key = format!("1:{}", hash(&format!("{user}\n{data}")));
+        let kept = kept_answer(t, "own_methods", &key, None)?;
+        if let Some(a) = kept.and_then(|k| serde_json::from_str::<Answer>(&k).ok()) {
             let said: Vec<own::Said> = a
                 .methods
                 .into_iter()
@@ -257,6 +237,31 @@ impl Connections {
             own::merge(p, &said);
         }
         Ok(())
+    }
+
+    /// The methods named in the digest of a paper; none while no model has read all of it for them.
+    pub(crate) async fn methods_read(&self, cx: &Cx, paper: PaperId) -> Option<Vec<SaidMethod>> {
+        let d: Option<Digest> = self
+            .call(cx, "knowledge.get_digest", json!({ "paper": paper }))
+            .await
+            .ok()?;
+        let d = d.filter(|d| d.complete)?;
+        // One made before this was asked says nothing of them.
+        let mut asked = d.sections.iter().filter_map(|s| s.methods.as_ref());
+        let first = asked.next()?;
+        let all = first.iter().chain(asked.flatten());
+        Some(own::together(
+            all.map(|m| SaidMethod {
+                name: m.name.clone(),
+                usage: match m.usage {
+                    Said::Used => Usage::Used,
+                    Said::Mentioned => Usage::Mentioned,
+                    Said::Unclear => Usage::Unclear,
+                },
+                quote: m.quote.text.clone(),
+            })
+            .collect(),
+        ))
     }
 
     /// The sections a card is made from: (title, text).
@@ -593,9 +598,9 @@ mod tests {
     fn every_prompt_asked_for_is_there_with_the_room_of_its_answer() {
         assert_eq!(
             PROMPTS.all().unwrap().names().collect::<Vec<_>>(),
-            ["card", "explain", "explain_check", "own_methods"]
+            ["card", "explain", "explain_check"]
         );
-        for name in ["card", "explain", "explain_check", "own_methods"] {
+        for name in ["card", "explain", "explain_check"] {
             assert!(PROMPTS.get(name).unwrap().tokens.is_some(), "{name}");
         }
     }

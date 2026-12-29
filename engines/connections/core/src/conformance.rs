@@ -44,6 +44,7 @@ fn sample_edge(id: &str, a: PaperId, b: PaperId, confidence: f64) -> Edge {
             b: None,
             relation: None,
             steps: vec!["steady state".into()],
+            unsure: true,
             cites: false,
             count: 0,
             score: 0.8,
@@ -262,6 +263,7 @@ fn sample_profile(p: PaperId, made_ms: i64) -> Profile {
         formulas: vec![],
         left_out: 3,
         meanings: vec![],
+        said: None,
         made_ms,
     }
 }

@@ -9,7 +9,8 @@ use ep_document_contract::{
 use ep_inference_client::{Marked, Said};
 use ep_inference_contract::Sensitivity;
 use ep_knowledge_contract::{
-    DIGEST_VERSION, Digest, Kind, Level, ObjectDigest, Quote, Role, SectionDigest, Source, errors,
+    DIGEST_VERSION, Digest, Kind, Level, Method, ObjectDigest, Quote, Role, SectionDigest, Source,
+    errors,
 };
 use ep_knowledge_core::{check, head, pages, split, squash};
 use ep_types::{BlobRef, PaperId};
@@ -82,7 +83,7 @@ pub(crate) fn is_read(r: Role) -> bool {
 }
 
 /// About how many tokens reading these sections takes, at four characters a token.
-fn tokens<'a>(read: impl Iterator<Item = &'a split::Piece>) -> u32 {
+fn tokens<'a>(read: impl Iterator<Item = &'a split::Piece>, methods: usize) -> u32 {
     let told = PROMPTS
         .get("digest.section")
         .map_or(0, |p| p.system.chars().count());
@@ -97,11 +98,64 @@ fn tokens<'a>(read: impl Iterator<Item = &'a split::Piece>) -> u32 {
             (text + told + FORM) / 4 + ANSWER + CARD
         })
         .sum::<usize>();
-    u32::try_from(each + WHOLE).unwrap_or(u32::MAX)
+    u32::try_from(each + methods * ASKED + WHOLE).unwrap_or(u32::MAX)
 }
 
 fn role(s: &str) -> Role {
     serde_json::from_value(Value::String(s.into())).unwrap_or_default()
+}
+
+/// Methods asked for in one section, in how many sections of a paper, and about how many tokens
+/// that adds to each.
+const METHODS: usize = 5;
+const TELLING: usize = 6;
+const ASKED: usize = 230;
+
+/// The sections asked for their methods: what opens the document and its method part, then those
+/// whose heading tells nothing.
+fn telling(roles: &[Role]) -> HashSet<usize> {
+    let of = |r: Role| (0..roles.len()).filter(move |&i| roles[i] == r);
+    (0..roles.len())
+        .find(|&i| is_read(roles[i]))
+        .into_iter()
+        .chain(of(Role::Method))
+        .chain(of(Role::Other))
+        .fold(vec![], |mut v: Vec<usize>, i| {
+            if v.len() < TELLING && !v.contains(&i) {
+                v.push(i);
+            }
+            v
+        })
+        .into_iter()
+        .collect()
+}
+
+/// The methods a section's answer names: each stands in the sentence it points to.
+fn methods(said: &Value, sentences: &[(u32, String)]) -> Vec<Method> {
+    let mut out: Vec<Method> = vec![];
+    for m in said.as_array().into_iter().flatten().take(METHODS) {
+        let at = m["sentence"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok()?.checked_sub(1));
+        let Some((page, text)) = at.and_then(|i| sentences.get(i)) else {
+            continue;
+        };
+        let name = [m["name"].as_str().unwrap_or_default().to_string()];
+        let Some(name) = check::keep_terms(&name, text, 1).pop() else {
+            continue;
+        };
+        if out.iter().all(|x| !x.name.eq_ignore_ascii_case(&name)) {
+            out.push(Method {
+                name,
+                usage: serde_json::from_value(m["use"].clone()).unwrap_or_default(),
+                quote: Quote {
+                    page: *page,
+                    text: text.clone(),
+                },
+            });
+        }
+    }
+    out
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -306,6 +360,7 @@ impl Knowledge {
                     .zip(&sections)
                     .filter(|(_, s)| is_read(s.role))
                     .map(|(p, _)| p),
+                telling(&sections.iter().map(|s| s.role).collect::<Vec<_>>()).len(),
             ),
             sections,
             objects,
@@ -322,6 +377,7 @@ impl Knowledge {
         cx: &Cx,
         piece: &split::Piece,
         s: &mut SectionDigest,
+        with_methods: bool,
     ) -> Result<String, CommandError> {
         let sentences = shown(piece);
         if sentences.is_empty() {
@@ -334,7 +390,7 @@ impl Knowledge {
             .map(|(i, (_, t))| format!("{}. {}", i + 1, head(t, SENTENCE)))
             .collect::<Vec<_>>()
             .join("\n");
-        let schema = json!({
+        let mut schema = json!({
             "type": "object",
             "properties": {
                 "summary": { "type": "string", "maxLength": 520 },
@@ -346,7 +402,25 @@ impl Knowledge {
             "required": ["summary", "tags", "terms", "role", "support"],
             "additionalProperties": false
         });
-        let question = format!("Heading: {}", s.title);
+        let mut question = format!("Heading: {}", s.title);
+        if with_methods {
+            question = format!("{question}\n\n{}", PROMPTS.get("digest.methods")?.system);
+            schema["properties"]["methods"] = json!({
+                "type": "array", "maxItems": METHODS, "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "maxLength": 60 },
+                        "use": { "type": "string", "enum": ["used", "mentioned", "unclear"] },
+                        "sentence": { "type": "integer", "minimum": 1, "maximum": sentences.len() }
+                    },
+                    "required": ["name", "use", "sentence"],
+                    "additionalProperties": false
+                }
+            });
+            if let Some(needed) = schema["required"].as_array_mut() {
+                needed.push(json!("methods"));
+            }
+        }
         let told = |question| {
             Ok::<_, CommandError>(
                 ask("digest.section", question, schema.clone())?
@@ -420,6 +494,7 @@ impl Knowledge {
         if !terms.is_empty() {
             s.terms = terms;
         }
+        s.methods = with_methods.then(|| methods(&said["methods"], &sentences));
         if s.role == Role::Other {
             s.role = role(said["role"].as_str().unwrap_or("other"));
         }
@@ -537,6 +612,7 @@ impl Knowledge {
         step: Step<'_>,
     ) -> Result<Digest, CommandError> {
         let (mut d, pieces) = self.basic(cx, item).await?;
+        let for_methods = telling(&d.sections.iter().map(|s| s.role).collect::<Vec<_>>());
         // Go on where it stopped, when the document is still cut the same way.
         if let Some(o) =
             old.filter(|o| o.version == DIGEST_VERSION && o.sections.len() == d.sections.len())
@@ -583,9 +659,10 @@ impl Knowledge {
                 }
                 left.pop_front();
                 let (piece, mut s) = (&pieces[i], d.sections[i].clone());
+                let with_methods = for_methods.contains(&i);
                 asked.push(async move {
                     let (own, _mark) = self.about(cx, &item.id).await;
-                    let r = self.section(&own, piece, &mut s).await;
+                    let r = self.section(&own, piece, &mut s, with_methods).await;
                     (i, s, r)
                 });
             }

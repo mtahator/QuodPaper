@@ -484,7 +484,15 @@ impl Connections {
             }
             && self.same_methods(cx, &p).await?
         {
-            return Ok((p.info(), false));
+            // Its text is the same: only what a model read in it since then is taken.
+            let said = self.methods_read(cx, paper).await;
+            if said.is_none() || said == p.said {
+                return Ok((p.info(), false));
+            }
+            let (mut p, known) = (p, self.registry(cx).await?.known());
+            Self::take_methods(&t, &mut p, said, &known)?;
+            self.changing(t.as_ref(), || t.put_profile_data(&p))?;
+            return Ok((p.info(), true));
         }
         // Answered on this computer, papers take turns; a server gets them all at once.
         let _here = if self.at_once(cx, &[paper]).await > 1 {
@@ -511,8 +519,8 @@ impl Connections {
             let there = self.vectors_there(cx, paper, embedder.as_deref()).await;
             self.embed_paragraphs(cx, &texts, there).await
         };
-        let (asked, vectors) = tokio::join!(self.read_own_methods(cx, &t, &mut p), vectors);
-        asked?;
+        let (said, vectors) = tokio::join!(self.methods_read(cx, paper), vectors);
+        Self::take_methods(&t, &mut p, said, &known)?;
         if let Some((model, v)) = vectors?
             && v.len() == texts.len()
         {

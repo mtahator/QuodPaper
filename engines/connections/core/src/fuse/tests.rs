@@ -606,6 +606,7 @@ fn an_abbreviation_is_not_a_word_of_another_language() {
             quote: String::new(),
             cites: vec![],
             count: 1,
+            usage: Usage::Unclear,
             own: false,
         };
         Front::of(&p).own(&m) == Own::Said
@@ -719,9 +720,9 @@ fn alike_in_a_section(section: &str) -> (Registry, Vec<Profile>) {
     let m = ParagraphRole::Method;
     let mut reg = Registry::new();
     let mut ps: Vec<Profile> = [
-        "Bridges bend under lorries. The steel is tested with the rank reversal method. The rank reversal method orders the loads.",
-        "Wheat grows in dry soil. Rain is changed with the rank reversal method. The rank reversal method orders the fields.",
-        "Loans fail in bad years. Rates are changed with the rank reversal method. The rank reversal method orders the banks.",
+        "Bridges bend under lorries. We test the steel using the rank reversal method. The rank reversal method orders the loads.",
+        "Wheat grows in dry soil. We change the rain using the rank reversal method. The rank reversal method orders the fields.",
+        "Loans fail in bad years. We change the rates using the rank reversal method. The rank reversal method orders the banks.",
         "Planar graphs are coloured with four colours.",
         "Old coins are dated by their edges.",
         "Whales sing at night in winter.",
@@ -786,9 +787,8 @@ fn a_paper_read_before_names_of_any_study_were_dropped_joins_nothing_by_them() {
 #[test]
 fn a_known_method_joins_papers_though_its_name_begins_with_a_plain_word() {
     let of = |name: &str| {
-        let first = format!("Wakes behind towers are computed by {name}. The {name} runs long.");
-        let second =
-            format!("Smoke in tunnels is followed by {name}. The {name} needs fine grids.");
+        let first = format!("We compute wakes behind towers by {name}. The {name} runs long.");
+        let second = format!("We use {name} for smoke in tunnels. The {name} needs fine grids.");
         let (reg, ps) = seeded(&[(1, &first), (2, &second)]);
         edges(&ps, &reg)
             .iter()
@@ -934,4 +934,51 @@ fn a_reference_most_of_the_library_cites_joins_no_two_papers() {
     );
     // In a library of a few papers there is nothing to tell a standard work by.
     assert_eq!(edges(&ps[2..5], &reg).len(), 3);
+}
+
+#[test]
+fn a_method_joins_two_papers_only_when_both_use_it() {
+    // One of the two uses it; the other says this of it.
+    let of = |says: &str, role, refs: &[&str]| {
+        let mut reg = Registry::new();
+        let m = ParagraphRole::Method;
+        let one =
+            "We use the rank reversal method for the loads. The rank reversal method is quick.";
+        let mut ps = vec![
+            prof(1, &[(m, one)], refs, &reg),
+            prof(2, &[(role, says)], refs, &reg),
+        ];
+        ps.extend(
+            (8..16).map(|n| prof(n, &[(m, &format!("Village{n} keeps bees{n}."))], &[], &reg)),
+        );
+        for p in &ps {
+            for mm in &p.mentions {
+                reg.add_mention(p.paper, mm);
+            }
+        }
+        edges(&ps, &reg).pop()
+    };
+    let intro = ParagraphRole::Introduction;
+    let sure = of(
+        "We use the rank reversal method for wheat. The rank reversal method is good.",
+        intro,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(sure.kind, EdgeKind::SameMethod);
+    assert!(!sure.shared[0].unsure);
+    for named in [
+        "Farmers used the rank reversal method before. The rank reversal method is slow.",
+        "Unlike the rank reversal method, ours is quick. We compared it with the rank reversal method.",
+    ] {
+        assert_eq!(of(named, intro, &[]), None, "{named}");
+    }
+    // The words leave it open: it joins them by itself no more than weakly, and says so.
+    let open = "The rank reversal method orders fields. The rank reversal method is slow.";
+    let alone = of(open, ParagraphRole::Method, &[]);
+    assert!(alone.is_none_or(|e| e.confidence <= 0.5));
+    let refs = ["10.1/a", "10.1/b", "10.1/c", "10.1/d", "10.1/e"];
+    let cited = of(open, ParagraphRole::Method, &refs).unwrap();
+    assert_ne!(cited.kind, EdgeKind::SameMethod);
+    assert!(cited.shared.iter().any(|s| s.unsure), "{cited:?}");
 }
