@@ -24,7 +24,7 @@ and the release notes do not mention them.
 | The two unfinished commits | `cargo test -p ep-understanding-core -p ep-understanding -p ep-connections-core -p ep-connections`, clippy, then the golden links (`hosts/app/tests/paper_links.rs`): the new rule for a method can add links. For the menu see its section | not done |
 | Everything on the final commit | `gh workflow run ci.yml --ref feature/0.3.2` | not done since `275849d0` |
 | `reader` in the real app on a slow computer | `node e2e/reader.mjs <reader.exe> <scratch> <out>`. `the_place_stays` and `a_pinch_draws_once` failed in several of the runs on one laptop, with the program of 0.3.1 as well; both passed on GitHub | cause not found |
-| Papers not used while building | See *Check with unseen papers* | done once, in part |
+| Papers not used while building | See *Check with unseen papers*; the 12 are used up, so other ones are needed | done once, in part |
 | A real model or service | Connect one to a small public library, say first how many tokens it takes, then look at: links it refuses, answers of the table and their quotes, names of topics, cards of papers, tokens used against the number shown | not done; only recorded and made-up models were used |
 | A real embedding model | Open the map of a library whose topics are known and compare the groups | not done; the groups were measured on made-up sets |
 | A real library of about 200 papers | Time to prepare it, and the map of it, in a release build | not done |
@@ -104,7 +104,8 @@ What it showed:
 - **Meanings of symbols in the glossary** are often a piece of a sentence ("same", "corresponding").
 
 `f9fdd64b` has a first repair for each of the three, not compiled and not tested. Since the rules were
-changed after looking at these papers, they are no longer unseen for them.
+changed after looking at these papers, they are no longer unseen: the final check before a release
+needs other papers, and a new yes of the owner to download them.
 
 Not looked at with these papers: dragging over equations, the groups of the map, the table, captions.
 
