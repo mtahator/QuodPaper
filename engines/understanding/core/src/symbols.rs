@@ -121,6 +121,44 @@ const GOES_ON: [&str; 16] = [
     "both", "each", "all",
 ];
 
+/// Words that end a phrase cut short: "the probability of" names nothing.
+const CUT_SHORT: [&str; 7] = ["and", "or", "such", "between", "under", "the", "which"];
+
+/// Words that name nothing when they are all there is ("at the same V", "for three f").
+const VAGUE: [&str; 14] = [
+    "same",
+    "corresponding",
+    "respective",
+    "following",
+    "previous",
+    "other",
+    "different",
+    "given",
+    "one",
+    "two",
+    "three",
+    "four",
+    "certain",
+    "new",
+];
+
+/// Whether the words are a piece of a sentence and no name.
+fn a_piece(meaning: &str) -> bool {
+    let words: Vec<String> = meaning.split_whitespace().map(str::to_lowercase).collect();
+    let bare: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .skip_while(|w| matches!(*w, "a" | "an" | "the"))
+        .collect();
+    let Some(last) = bare.last() else {
+        return true;
+    };
+    CUT_SHORT.contains(last)
+        || GOES_ON.contains(last)
+        || matches!(bare[0], "under" | "between" | "which" | "whose")
+        || (bare.len() == 1 && (VAGUE.contains(last) || last.contains('/')))
+}
+
 /// How far after an equation the text still explains it, and how near a name has to stand
 /// (characters).
 const AFTER: usize = 1500;
@@ -439,6 +477,11 @@ impl Found<'_> {
             .any(|w| w.chars().count() > 2);
         let first = meaning.split(' ').next().unwrap_or("").to_lowercase();
         if letters < 3 || !word || NO_MEANING.contains(&first.as_str()) || property(&meaning) {
+            return;
+        }
+        // "We" begins a sentence, unless it is the Weber number.
+        let sentence_begins = !said && printed == "We" && !meaning.contains("number");
+        if a_piece(&meaning) || sentence_begins {
             return;
         }
         let key = latex::key(&printed);
@@ -947,6 +990,26 @@ mod tests {
             "p",
             "the constant pressure of the room",
         );
+    }
+
+    #[test]
+    fn a_piece_of_a_sentence_is_no_meaning() {
+        for t in [
+            "Both beams were loaded at the same V, and then released.",
+            "It is the bond between V and the wall.",
+            "They ask under which conditions i, the rate, may grow.",
+            "This tells of the probability. We find the rest.",
+        ] {
+            let f = found(t);
+            assert!(
+                f.iter().all(|(_, m)| !a_piece(m)) && f.iter().all(|(s, _)| s != "We"),
+                "{t}: {f:?}"
+            );
+        }
+        has("We vary the Weber number We, and wait.", "We", "Weber number");
+        has("where q is the same load as before.", "q", "the same load as before");
+        assert!(a_piece("the corresponding") && a_piece("a/b") && a_piece("the probability of"));
+        assert!(!a_piece("the ratio a/b") && !a_piece("load") && !a_piece("three loads"));
     }
 
     #[test]

@@ -143,6 +143,23 @@ async fn the_glossary_is_the_paper_s_own_words_where_it_defines_them() {
 }
 
 #[tokio::test]
+async fn a_word_broken_at_the_end_of_a_line_is_whole_in_the_glossary() {
+    let pages = [
+        "The optimal fluc\u{ad}tuation method (OFM) is old. We want a transforma-\ntive kiln (TK) here.",
+        "Nothing more.",
+    ];
+    let meaning = |g: &Glossary, term: &str| {
+        let e = g.entries.iter().find(|e| e.term == term);
+        e.map(|e| e.meaning.clone()).unwrap_or_default()
+    };
+    let g = glossary(pages).await;
+    assert_eq!(meaning(&g, "OFM"), "optimal fluctuation method");
+    let known = json!([{ "short": "TK", "long": "transformative kiln", "from": "paper", "page": 1 }]);
+    let g = glossary_with(pages, Some(known)).await;
+    assert_eq!(meaning(&g, "TK"), "transformative kiln");
+}
+
+#[tokio::test]
 async fn the_glossary_says_where_a_meaning_is_from_and_a_person_s_counts_first() {
     let pages = [
         "The precessing vortex core (PVC) shapes the flame. We solve it with LES on a mesh.",

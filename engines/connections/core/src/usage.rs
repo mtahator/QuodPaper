@@ -173,6 +173,11 @@ pub(crate) fn says(sentence: &str, role: ParagraphRole, cites: bool) -> Says {
         .iter()
         .any(|v| words.iter().any(|w| w == v));
     let told_here = of_the_work(role) || role == ParagraphRole::Abstract;
+    // Written down as a formula where the work is told ("the optimal control u of problem (3) is
+    // u = …"), it is what the paper works with.
+    if of_the_work(role) && !cites && sentence.contains(" = ") {
+        return Says::Done;
+    }
     if passive && has(DOING) && told_here && (!cites || role == ParagraphRole::Method) {
         return Says::Done;
     }
@@ -278,6 +283,16 @@ mod tests {
             (
                 "Kriging gives the best linear estimate.",
                 Method,
+                Says::Nothing,
+            ),
+            (
+                "The kriging estimate of the field (4) is z = k q + r.",
+                Results,
+                Says::Done,
+            ),
+            (
+                "The kriging estimate of a field is z = k q + r.",
+                Introduction,
                 Says::Nothing,
             ),
         ] {

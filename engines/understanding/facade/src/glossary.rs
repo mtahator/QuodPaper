@@ -33,8 +33,8 @@ impl Understanding {
             .filter_map(|e| {
                 let (page, y) = pages.place_byte(e.at)?;
                 Some(GlossaryEntry {
-                    term: e.term,
-                    meaning: e.meaning,
+                    term: e.term.replace('\u{ad}', ""),
+                    meaning: e.meaning.replace('\u{ad}', ""),
                     kind: match e.kind {
                         Kind::Abbreviation => GlossaryKind::Abbreviation,
                         Kind::Term => GlossaryKind::Term,
@@ -110,6 +110,13 @@ fn add_meanings(entries: &mut Vec<GlossaryEntry>, known: Vec<Meaning>, pages: &P
             MeaningFrom::Cues => GlossaryFrom::Cues,
         };
         if from != GlossaryFrom::Person && defined.contains(&key(&m.short)) {
+            // The same definition, read from the passages: there the words broken at the end of a
+            // line are whole.
+            if from == GlossaryFrom::Paper {
+                for e in entries.iter_mut().filter(|e| same(e)) {
+                    e.meaning.clone_from(&m.long);
+                }
+            }
             continue;
         }
         let (term, page, y) = match own {
