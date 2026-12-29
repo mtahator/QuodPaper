@@ -1,5 +1,113 @@
 # Plan for 0.3.2: wrong and misleading answers
 
+## Where it stands
+
+**Paused on 2026-12-29 by the owner.** Nothing is in `main`, nothing is released, and the version
+number in the files is still 0.3.1.
+
+| Commit on `feature/0.3.2` | What it is | Checked |
+|---|---|---|
+| `275849d0` | All 24 points below, the levels and names of the map, the card for each paper | All checks on GitHub passed (Windows, macOS, Linux, licences; run 52568793407). Windows failed once in `find_results` of `e2e/reader.mjs` and passed when repeated; why was not found |
+| `8e4e9bf6` | 0.3.1 merged in up to `f8f13dbe`. Changes two places in `CHANGELOG.md`, no code | No run of its own. The last commit that is on GitHub |
+| `dde196f9` | Unfinished: the model menu of the chat | See *The model menu of the chat* |
+| `f9fdd64b` | Unfinished: repairs after the check with unseen papers | Not compiled, no test run |
+
+**Done:** the 24 points, within the limits each one names; changelog and release notes as drafts.
+
+**Unfinished:** the last two commits. They are only on the computer they were made on. The changelog
+and the release notes do not mention them.
+
+### Still to check before a release
+
+| What | How | State |
+|---|---|---|
+| The two unfinished commits | `cargo test -p ep-understanding-core -p ep-understanding -p ep-connections-core -p ep-connections`, clippy, then the golden links (`hosts/app/tests/paper_links.rs`): the new rule for a method can add links. For the menu see its section | not done |
+| Everything on the final commit | `gh workflow run ci.yml --ref feature/0.3.2` | not done since `275849d0` |
+| `reader` in the real app on a slow computer | `node e2e/reader.mjs <reader.exe> <scratch> <out>`. `the_place_stays` and `a_pinch_draws_once` failed in several of the runs on one laptop, with the program of 0.3.1 as well; both passed on GitHub | cause not found |
+| Papers not used while building | See *Check with unseen papers* | done once, in part |
+| A real model or service | Connect one to a small public library, say first how many tokens it takes, then look at: links it refuses, answers of the table and their quotes, names of topics, cards of papers, tokens used against the number shown | not done; only recorded and made-up models were used |
+| A real embedding model | Open the map of a library whose topics are known and compare the groups | not done; the groups were measured on made-up sets |
+| A real library of about 200 papers | Time to prepare it, and the map of it, in a release build | not done |
+| Seen on screen | The reason of a refused site in *From the web*; the status item after "later"; the equation card in the light theme | not looked at |
+
+### Known limits
+
+- A few right links and meanings are lost with the wrong ones.
+- In about 5 of 100 equations the PDF itself puts other text between the parts, and a drag takes it along.
+- A font that names a wrong letter is not repaired. Meanings from a bad scan can be wrong.
+- About 1 in 100 words joined at the end of a line loses a hyphen it should have.
+- A critique that does not say so in its title, and has no reply, is not found.
+- Some publishers' sites refuse programs. That is not got round.
+
+### Order of steps
+
+1. Merge what is new in `main` (0.3.1 as released) into `feature/0.3.2`.
+2. Compile and test `f9fdd64b`; look at the golden links by eye before taking new ones over.
+3. Finish the model menu.
+4. Run the 12 papers again and compare with the numbers below.
+5. Try a real model on a few public papers, with the owner's yes to the cost.
+6. Push, run everything on GitHub, look at the pictures.
+7. Bring the changelog, the release notes and `docs/project-map.md` up to date.
+8. With the owner's yes: raise the version, merge, release.
+
+## The model menu of the chat
+
+**What the owner saw (0.3.1):** with a wide chat panel the model button is at the right of the
+composer, but its menu opens at the far left, like a window of its own.
+
+**What the owner wants:** a real dropdown that belongs to the button, right above the name of the model.
+
+**Cause (confirmed):** the menu was placed from the left edge of the whole composer (`left: 0` in
+`chat.css`), not from its button.
+
+**Design:** the menu stands 3 px above the button, in line with its right edge; only Send is to the
+right of it, so it grows to the left. It is as wide as the names need and never wider than the
+composer. The button shows that it is open. A press beside it closes it, and Escape gives the focus
+back to the button. The menu of Facts, Understanding and Quick read was in line with its button
+already; it now opens above it, and its button shows that it is open.
+
+**What the unfinished commit has:** all of this, and the check
+`a_menu_of_the_composer_stands_on_its_button` in `e2e/model-states.mjs`: wide and narrow panel, light
+and dark, text at 100 and 150 percent. An earlier state passed that suite on Windows (22 checks), and
+its pictures were looked at. They showed one more fault: with text at 150 percent in a wide panel the
+row is too tight, and the model button is pushed under Send. For this the two widths at which words
+give way to icons were changed from pixels to `rem`, and the check now also asks that no button of the
+row covers another.
+
+**What is missing:** that last change was never built, run or looked at. Then run `model-states`,
+`chat` and `service`, look at the pictures `states-menu-*` and `states-ways-*`, and check it on macOS
+(GitHub does that). In a narrow panel with text at 150 percent the line under a name ("This
+computer …") is cut; the names are not. After that, name the check in `docs/project-map.md` and add a
+line to the changelog and to §17.19 of `docs/design/design-language.md`.
+
+## Check with unseen papers
+
+12 open papers from arXiv, three each from medicine and biology, economics, computer science and
+earth science, taken by a fixed rule before anything was seen of them. The owner allowed this
+download. They are in the git-ignored folder `target/fresh` and must not go into the repository; the
+helpers are in `target/bench` (`fresh_run.py`), also ignored. Run on 2026-12-29 without a model,
+against the program from before the last fixes; looked through once, by eye:
+
+| What | Before | At `275849d0` |
+|---|---|---|
+| Hidden hyphens in the passages | 766 | 0 |
+| Words still broken ("exam- ple") | 7 | 5 |
+| Meanings of abbreviations | not counted | 64, two of them wrong or cut short |
+| Links | 2 | 1 |
+
+What it showed:
+
+- **A right link was lost.** Two papers solve an optimal control problem. One of them says so only by
+  writing the result down as a formula, and the rule "used, not only named" did not count that.
+- **The glossary reads the text of the pages, not the passages:** words kept their hidden hyphens, and
+  one meaning began in the middle of a word.
+- **Meanings of symbols in the glossary** are often a piece of a sentence ("same", "corresponding").
+
+`f9fdd64b` has a first repair for each of the three, not compiled and not tested. Since the rules were
+changed after looking at these papers, they are no longer unseen for them.
+
+Not looked at with these papers: dragging over equations, the groups of the map, the table, captions.
+
 A user of the app listed 24 problems. This file says for each one why it happened, what changes, which
 test holds it, and how far it is. A cause is **confirmed** only when a failing test or a
 reproduction showed it; before that it is *read from the code*.
