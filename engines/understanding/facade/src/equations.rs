@@ -74,8 +74,7 @@ impl Pages {
         self.parts
             .iter()
             .find(|(_, p)| p.page == rect.page)
-            .and_then(|(s, p)| Some(s + span(p, rect)?.0))
-            .unwrap_or(0)
+            .map_or(0, |(s, p)| s + span(p, rect).map_or(0, |at| at.0))
     }
 }
 

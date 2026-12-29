@@ -554,6 +554,7 @@ mod tests {
             quote: String::new(),
             at: 0,
             said: true,
+            listed: false,
         }
     }
 

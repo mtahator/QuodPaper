@@ -29,6 +29,8 @@ pub struct Definition {
     pub at: usize,
     /// It is said ("ρ is the density"), not only named ("the density ρ").
     pub said: bool,
+    /// It stands in a list of symbols, which holds for the whole paper.
+    pub listed: bool,
 }
 
 /// A symbol as it is printed: a letter with marks, and a subscript close to it.
@@ -74,6 +76,129 @@ const NO_MEANING: [&str; 34] = [
     "in",
 ];
 
+/// What a symbol can be without this saying what it stands for ("L is continuous", "Ω is a closed
+/// …"): a property is no meaning.
+const PROPERTY: [&str; 34] = [
+    "continuous",
+    "bounded",
+    "unbounded",
+    "closed",
+    "open",
+    "convex",
+    "smooth",
+    "coercive",
+    "finite",
+    "infinite",
+    "zero",
+    "nonzero",
+    "non-zero",
+    "non-negative",
+    "nonnegative",
+    "constant",
+    "independent",
+    "dependent",
+    "linear",
+    "nonlinear",
+    "symmetric",
+    "invertible",
+    "differentiable",
+    "periodic",
+    "odd",
+    "even",
+    "high",
+    "low",
+    "related",
+    "similar",
+    "available",
+    "required",
+    "likely",
+    "always",
+];
+
+/// Words a name does not end with: what follows is no longer "the velocity u".
+const GOES_ON: [&str; 16] = [
+    "that", "by", "of", "at", "with", "to", "in", "for", "from", "on", "most", "than", "as",
+    "both", "each", "all",
+];
+
+/// How far after an equation the text still explains it, and how near a name has to stand
+/// (characters).
+const AFTER: usize = 1500;
+const BESIDE: usize = 600;
+
+/// Signs between two sides or terms: a symbol after one is a part of a formula, not what the
+/// sentence is about ("u ∈ K is a solution"), and words with one are no longer a meaning.
+fn relation(c: char) -> bool {
+    matches!(
+        c,
+        '=' | '\u{2208}'
+            | '\u{2264}'
+            | '\u{2265}'
+            | '<'
+            | '>'
+            | '\u{2248}'
+            | '\u{2200}'
+            | '\u{2203}'
+            | '\u{2282}'
+            | '\u{2286}'
+            | '\u{2192}'
+            | '\u{221d}'
+            | '+'
+            | '\u{2202}'
+            | '\u{2207}'
+            | '\u{2211}'
+            | '\u{222b}'
+            | '|'
+            | '{'
+            | '\u{2212}'
+            | '\u{2225}'
+    )
+}
+
+/// Where the words of a meaning end and a formula begins: "the source term S = a + b" is "the
+/// source term". None when it is a formula from its first word on.
+fn words_of(meaning: &str) -> Option<&str> {
+    let first = meaning.split_whitespace().next()?;
+    let name = first.split('(').next().unwrap_or(first).to_lowercase();
+    if latex::FUNCTIONS.contains(&name.trim_end_matches(char::is_numeric))
+        || first.find('(').is_some_and(|i| i > 0)
+    {
+        return None;
+    }
+    let Some(at) = meaning.find(relation) else {
+        return Some(meaning);
+    };
+    // The symbol before the sign belongs to the formula.
+    let words = meaning[..at].trim_end();
+    let cut = words.rfind(char::is_whitespace).unwrap_or(0);
+    Some(words[..cut].trim_end()).filter(|w| !w.is_empty())
+}
+
+/// Whether it only says how something is.
+fn property(meaning: &str) -> bool {
+    let mut words = meaning
+        .split(|c: char| c.is_whitespace() || c == '(')
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
+        .filter(|w| !w.is_empty())
+        .peekable();
+    let article = words
+        .next_if(|w| matches!(w.as_str(), "a" | "an" | "the"))
+        .is_some();
+    let Some(first) = words.next() else {
+        return true;
+    };
+    let is = PROPERTY.contains(&first.as_str());
+    // "a constant" is all there is to say, "constant pressure" is not.
+    if article {
+        is && first != "constant" && (words.peek().is_none() || meaning.contains('('))
+    } else {
+        is && (first != "constant" || words.peek().is_none())
+    }
+}
+
 /// A letter of the mathematical alphabets.
 fn math(c: char) -> bool {
     ('\u{1d400}'..='\u{1d7ff}').contains(&c)
@@ -100,7 +225,7 @@ impl Norm {
         while i < chars.len() {
             let c = chars[i];
             // A word cut at the end of a line.
-            if c == '-' && i > 0 && chars[i - 1].is_lowercase() {
+            if matches!(c, '-' | '\u{ad}') && i > 0 && chars[i - 1].is_lowercase() {
                 let mut k = i + 1;
                 while chars.get(k).is_some_and(|c| c.is_whitespace()) {
                     k += 1;
@@ -117,6 +242,7 @@ impl Norm {
                 '\u{2d9}' => push('\u{307}', i, &mut out),
                 '\u{af}' | '\u{2c9}' => push('\u{304}', i, &mut out),
                 '\u{2dc}' => push('\u{303}', i, &mut out),
+                '\u{ad}' => {}
                 '\n' => push('\n', i, &mut out),
                 c if c.is_whitespace() => push(' ', i, &mut out),
                 c => {
@@ -174,8 +300,8 @@ impl Norm {
 
 /// One line: white space collapsed, words cut at line ends joined.
 fn join(raw: &str) -> String {
-    static CUT: LazyLock<Regex> = LazyLock::new(|| crate::re(r"(\p{Ll})-\s*\n\s*(\p{Ll})"));
-    squash(&CUT.replace_all(raw, "$1$2"))
+    static CUT: LazyLock<Regex> = LazyLock::new(|| crate::re(r"(\p{Ll})[-\x{ad}]\s*\n\s*(\p{Ll})"));
+    squash(&CUT.replace_all(raw, "$1$2").replace('\u{ad}', ""))
 }
 
 /// Short words that look like a symbol.
@@ -302,21 +428,24 @@ impl Found<'_> {
         let s = (self.n.begin_of(s.0), s.1);
         let printed = self.n.printed(s.0, s.1);
         let meaning = self.n.printed(m.0, m.1);
-        let meaning = meaning.trim_matches([' ', ',', ';', ':']).to_string();
+        let Some(meaning) = words_of(meaning.trim_matches([' ', ',', ';', ':'])) else {
+            return;
+        };
+        let meaning = meaning.to_string();
         let letters = meaning.chars().filter(|c| c.is_alphabetic()).count();
         // A formula is no meaning: words are printed in ordinary letters.
         let word = meaning
             .split(|c: char| !c.is_alphabetic() || math(c))
             .any(|w| w.chars().count() > 2);
         let first = meaning.split(' ').next().unwrap_or("").to_lowercase();
-        if letters < 3 || !word || NO_MEANING.contains(&first.as_str()) {
+        if letters < 3 || !word || NO_MEANING.contains(&first.as_str()) || property(&meaning) {
             return;
         }
         let key = latex::key(&printed);
         if key.is_empty() {
             return;
         }
-        let unit = units::in_meaning(&meaning).or_else(|| unit_after(&self.n.text, m.1));
+        let unit = units::in_meaning(&meaning).or_else(|| unit_after(&self.n.text, m.1.max(s.1)));
         self.out.push(Definition {
             key,
             accent: self.n.text[s.0..s.1]
@@ -328,6 +457,7 @@ impl Found<'_> {
             quote: sentence(self.n, s.0, m.1),
             at: self.n.from.get(s.0).copied().unwrap_or(0),
             said,
+            listed: false,
         });
     }
 }
@@ -354,11 +484,6 @@ pub fn definitions(text: &str) -> Vec<Definition> {
     static ITEM: LazyLock<Regex> = LazyLock::new(|| {
         crate::re(&format!(
             r"(?m)(?:^|[,;]\s*|where\s+)(?P<s>{S})\s*(?:[:=]|\s[\u{{2013}}\u{{2014}}-])\s+(?P<m>[a-z][a-z-]{{2,}})"
-        ))
-    });
-    static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-        crate::re(&format!(
-            r"\b(?:the|a|an|of|and|with)\s+(?P<m>(?:[a-z-]+\s+){{0,3}}[a-z-]{{4,}})\s+(?P<s>{S})(?P<e>[,.;:)\]]|\s+(?:is|are|and|at|in|of|for|as|to|with|from|by|can|was)\b|\s+\()"
         ))
     });
     let n = Norm::new(text);
@@ -397,6 +522,10 @@ pub fn definitions(text: &str) -> Vec<Definition> {
         if taken.iter().any(|(a, b)| s.start() < *b && s.end() > *a) {
             continue;
         }
+        // "u ∈ K is a solution": the sentence is about u.
+        if t[..s.start()].trim_end().ends_with(relation) {
+            continue;
+        }
         let begin = c.name("a").map_or(m.start(), |a| a.start());
         // "T is large" is no meaning: without an article only after "where", or with a verb of naming.
         let before = t[..s.start()].trim_end().to_lowercase();
@@ -415,7 +544,8 @@ pub fn definitions(text: &str) -> Vec<Definition> {
             let (Some(s), Some(a)) = (k.name("s"), k.name("a")) else {
                 break;
             };
-            if !symbolic(s.as_str()) {
+            // "the data loss A, the physics loss B": names in a list, each before its symbol.
+            if !symbolic(s.as_str()) || s.as_str().ends_with(',') {
                 break;
             }
             let from = end;
@@ -433,17 +563,47 @@ pub fn definitions(text: &str) -> Vec<Definition> {
         }
     }
     listed(&n, &mut f);
-    // "the heat transfer coefficient h,"
-    for c in NAMED.captures_iter(t) {
+    named(&n, &mut f);
+    f.out
+}
+
+/// "the heat transfer coefficient h,": a name right before its symbol.
+fn named(n: &Norm, f: &mut Found<'_>) {
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+        crate::re(&format!(
+            r"\b(?:the|a|an|of|and|with)\s+(?P<m>(?:[a-z-]+\s+){{0,3}}[a-z-]{{4,}})\s+(?P<s>{S})(?P<e>[,.;:)\]]|\s+(?:is|are|and|at|in|of|for|as|to|with|from|by|can|was)\b|\s+\()"
+        ))
+    });
+    for c in NAMED.captures_iter(&n.text) {
         if let (Some(s), Some(m)) = (c.name("s"), c.name("m")) {
             let key = latex::key(s.as_str());
+            let last = m.as_str().split_whitespace().next_back().unwrap_or("");
+            let start = m.start() + name_in(m.as_str());
             // Longer names look like words here.
-            if key.chars().count() <= 3 {
-                f.push((s.start(), s.end()), (m.start(), m.end()), false);
+            if key.chars().count() <= 3 && !GOES_ON.contains(&last) {
+                f.push((s.start(), s.end()), (start, m.end()), false);
             }
         }
     }
-    f.out
+}
+
+/// Where the name begins in words before a symbol: "wall with the power P" names the power.
+fn name_in(words: &str) -> usize {
+    const BEFORE: [&str; 11] = [
+        "and", "with", "by", "that", "is", "are", "from", "at", "for", "on", "to",
+    ];
+    let mut begin = 0;
+    let mut at = 0;
+    for w in words.split_inclusive(char::is_whitespace) {
+        if matches!(w.trim_end(), "the" | "a" | "an") {
+            begin = at;
+        }
+        at += w.len();
+        if BEFORE.contains(&w.trim_end()) {
+            begin = at;
+        }
+    }
+    begin
 }
 
 /// The pieces of "a, b and c", with their places.
@@ -472,6 +632,7 @@ fn listed(n: &Norm, f: &mut Found<'_>) {
         ))
     });
     let t = n.text.as_str();
+    let others = f.out.len();
     for h in HEADING.find_iter(t) {
         let mut at = h.end();
         let mut misses = 0;
@@ -492,6 +653,9 @@ fn listed(n: &Norm, f: &mut Found<'_>) {
             }
         }
     }
+    for d in &mut f.out[others..] {
+        d.listed = true;
+    }
 }
 
 /// Whether a symbol has a star or a prime ("Q*", "x′"): it is another one than without it.
@@ -499,9 +663,10 @@ fn starred(s: &str) -> bool {
     s.contains(['*', '\u{2217}', '\u{2032}', '\'', '\u{2019}', '\u{2020}'])
 }
 
-/// The definition of a symbol: one that is said before one that is only named, then the nearest to
-/// `near`. A mark over the symbol that the text lost is forgiven unless `all` has the same letters
-/// with and without it.
+/// The definition of a symbol for an equation at `near`: beside it one that is said, then one that
+/// is only named, then one that is said farther away; of the same kind the nearest. What stands far
+/// after the equation is about another one, unless it is in a list of symbols. A mark over the
+/// symbol that the text lost is forgiven unless `all` has the same letters with and without it.
 #[must_use]
 pub fn meaning<'a>(
     symbol: &Symbol,
@@ -518,10 +683,26 @@ pub fn meaning<'a>(
             let star = starred(&symbol.shown);
             starred(&d.printed) == star || (star && !twins)
         })
+        .filter(|d| reaches(d, near))
         .min_by_key(|d| {
             let marks = d.accent != symbol.accent || starred(&d.printed) != starred(&symbol.shown);
-            (!d.said, marks, d.at.abs_diff(near))
+            let far = d.at.abs_diff(near) > BESIDE;
+            (far, !d.said, marks, d.at.abs_diff(near))
         })
+}
+
+fn reaches(d: &Definition, near: usize) -> bool {
+    d.listed || d.at <= near.saturating_add(AFTER)
+}
+
+/// An equation without its number: the letter of "(8b)" is no symbol.
+fn unnumbered(equation: &str) -> &str {
+    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+        crate::re(r"\(\s*[A-Z]{0,2}\.?\d{1,3}(?:[.\-]\d{1,3})*\s*[a-z]?\s*\)\s*$")
+    });
+    NUMBER
+        .find(equation)
+        .map_or(equation, |m| &equation[..m.start()])
 }
 
 /// The defined symbols that stand in the printed text of an equation, each once.
@@ -531,10 +712,11 @@ pub fn in_text<'a>(
     definitions: &'a [Definition],
     near: usize,
 ) -> Vec<&'a Definition> {
+    let equation = unnumbered(equation);
     let words = words(equation);
     let spaceless: String = words.concat();
     let mut out: Vec<&Definition> = vec![];
-    for d in definitions.iter().filter(|d| d.said) {
+    for d in definitions.iter().filter(|d| d.said && reaches(d, near)) {
         let one = d.key.chars().count() == 1;
         let stands = words.contains(&d.key)
             || (one
@@ -569,7 +751,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// Whether a meaning somebody else found (a model) stands in the text word for word, in a sentence
-/// that has the symbol; the sentence.
+/// that has the symbol and does not say it of another one; the sentence.
 #[must_use]
 pub fn stands(text: &str, symbol: &Symbol, meaning: &str) -> Option<String> {
     let flat = join(text);
@@ -581,14 +763,38 @@ pub fn stands(text: &str, symbol: &Symbol, meaning: &str) -> Option<String> {
         .into_iter()
         .map(|r| &flat[r])
         .find(|s| {
-            s.contains(&wanted) && {
-                let w = words(s);
-                w.contains(&symbol.key)
-                    || (symbol.key.chars().count() > 1
-                        && w.windows(2).any(|p| p.concat() == symbol.key))
-            }
+            s.contains(&wanted)
+                && {
+                    let w = words(s);
+                    w.contains(&symbol.key)
+                        || (symbol.key.chars().count() > 1
+                            && w.windows(2).any(|p| p.concat() == symbol.key))
+                }
+                && !of_another(s, &symbol.key, &wanted)
         })
         .map(str::to_string)
+}
+
+/// Whether a sentence says `meaning` of other symbols than `key` alone: in "ρ is the density and u
+/// the velocity" the velocity is not ρ.
+fn of_another(sentence: &str, key: &str, meaning: &str) -> bool {
+    let bare = |m: &str| {
+        let m = m.to_lowercase();
+        let cut = ["the ", "a ", "an "].iter().find_map(|a| m.strip_prefix(a));
+        cut.unwrap_or(&m).to_owned()
+    };
+    let wanted = bare(meaning);
+    let mut others = false;
+    for d in definitions(sentence) {
+        let said = bare(&d.meaning);
+        if said.contains(&wanted) || wanted.contains(&said) {
+            if d.key == key {
+                return false;
+            }
+            others = true;
+        }
+    }
+    others
 }
 
 #[cfg(test)]
@@ -710,6 +916,87 @@ mod tests {
         let m = |near: usize| meaning(&s[0], &s, &d, near).unwrap().meaning.clone();
         assert_eq!(m(0), "the temperature");
         assert_eq!(m(t.len()), "the total thickness of it");
+    }
+
+    #[test]
+    fn a_formula_or_a_property_is_no_meaning() {
+        for t in [
+            "where L is continuous and bounded.",
+            "so that a = min(x, 1 - x) + c, and b = diag(p, q).",
+            "The set K is a closed (see below).",
+            "where u \u{2208} K is a solution of the problem.",
+            "Here p and q are related by a law.",
+            "with the facts that a is small.",
+        ] {
+            let f = found(t);
+            assert!(f.is_empty(), "{t}: {f:?}");
+        }
+        has(
+            "where S is the source term S = a + b.",
+            "S",
+            "the source term",
+        );
+        has(
+            "where w is the relax\u{ad}\nation fre\u{ad}quency.",
+            "w",
+            "the relaxation frequency",
+        );
+        has("where C is a constant.", "C", "a constant");
+        has(
+            "where p is the constant pressure of the room.",
+            "p",
+            "the constant pressure of the room",
+        );
+    }
+
+    #[test]
+    fn a_list_of_names_gives_each_its_own_symbol() {
+        let t = "It has three parts: the data loss A, the physics loss B, and the edge loss C.";
+        let d = definitions(t);
+        for (s, m) in [
+            ("A", "data loss"),
+            ("B", "physics loss"),
+            ("C", "the edge loss"),
+        ] {
+            let one = from_latex(s);
+            let of = meaning(&one[0], &one, &d, 0).map(|d| d.meaning.as_str());
+            assert_eq!(of, Some(m), "{s}: {d:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_said_far_after_an_equation_is_about_another_one() {
+        let far = "The flow goes on. ".repeat(100);
+        let t = format!("We heat the wall with the power P. {far}Here P is the pressure.");
+        let d = definitions(&t);
+        let s = from_latex("P");
+        let m = |near: usize| meaning(&s[0], &s, &d, near).map(|d| d.meaning.clone());
+        assert_eq!(m(10).as_deref(), Some("the power"));
+        assert_eq!(m(t.chars().count()).as_deref(), Some("the pressure"));
+        // A list of symbols holds for the whole paper.
+        let t = format!("P = a b {far}\nNomenclature\nP power of the pump (W)\n");
+        let d = definitions(&t);
+        assert_eq!(
+            meaning(&s[0], &s, &d, 0).unwrap().meaning,
+            "power of the pump (W)"
+        );
+    }
+
+    #[test]
+    fn the_number_of_an_equation_is_no_symbol() {
+        let d = definitions("where a is the speed of sound and b the width of the wall.");
+        assert_eq!(in_text("Q = m c (8b)", &d, 0).len(), 0);
+        assert_eq!(in_text("Q = m c (A.1a)", &d, 0).len(), 0);
+        assert_eq!(in_text("Q = m (b)", &d, 0).len(), 1);
+    }
+
+    #[test]
+    fn a_meaning_of_another_symbol_is_not_taken() {
+        let t = "Here k is the thermal conductivity and h the height of the wall.";
+        let s = from_latex("k h");
+        assert!(stands(t, &s[0], "the thermal conductivity").is_some());
+        assert!(stands(t, &s[0], "height of the wall").is_none());
+        assert!(stands(t, &s[1], "height of the wall").is_some());
     }
 
     #[test]

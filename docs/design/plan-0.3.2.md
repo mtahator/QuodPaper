@@ -18,7 +18,7 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 7 | "Not stated" though the paper says it | The model saw only the 12 passages the search put first; nothing said that others hold the name | See *Answers of the table* | `knowledge/facade` `matrix`: `what_the_paper_names_once_is_shown_to_the_model`, `not_stated_is_said_only_of_what_the_paper_does_not_name` | confirmed, fixed |
 | 8 | A quote did not prove its answer | It was only checked to stand in the passage | It names what was asked, or a second quote does | `a_quote_that_does_not_name_the_thing_is_no_proof_alone` | confirmed, fixed |
 | 9 | A vague answer about a method | As 8 | As 8: "only mentioned" is shown with the sentence that mentions it | as 8 | confirmed, fixed |
-| 10 | Wrong meanings of symbols | not known | to come | to come | to do |
+| 10 | Wrong meanings of symbols | A meaning said anywhere in the pages read won over one named beside the equation; formulas ("min(x, 1 − x)") and properties ("is continuous") were taken for meanings; a list of names shifted by one; the letter of "(8b)" was a symbol | See *Meanings of symbols* | `understanding/core` `symbols` | confirmed on public papers, fixed for these causes |
 | 11 | Symbols shown as raw text | not known | to come | to come | to do |
 | 14 | "0 already in your library" | Works were marked when the walk was made, and the walk is kept | Marked each time it is shown, also by the DOI printed in the file; an open walk follows the library | `connections/facade` `a_kept_walk_knows_the_library_of_now` | confirmed, fixed |
 | 15 | A critique was missing | Only the most cited works citing the paper were asked for, and then only the most alike kept | Comments, replies, corrections and retractions are asked for and always kept | `knowledge/adapters/scholar` `notices`; `connections/facade` `a_critique_is_always_kept` | confirmed, fixed |
@@ -142,3 +142,19 @@ The order is: the copy the sources name first, PubMed Central, then other archiv
 number at PubMed Central is known can be added even when no source gives an address of a PDF. When a
 publisher's address is refused and holds a DOI, free copies of that DOI are looked for, if the sources
 may be asked. The reasons are: refused, nothing there, no answer, a page without a PDF.
+
+## Meanings of symbols
+
+A meaning is looked for on the page of the equation, its neighbours and the lists of symbols. Beside
+the equation (600 characters) one that is said ("u is the velocity") comes first, then one that is
+only named ("the velocity u"), then one farther away. What stands more than 1,500 characters after
+the equation is about another one, unless it is in a list of symbols. A meaning is made of words: it
+ends where a formula begins, and a property alone is none. What a model finds is kept only when its
+sentence does not say it of another symbol. No meaning is better than a wrong one: the card says
+"not explained in the paper".
+
+Looked at by eye on the 27 public papers, for 192 lines that look like numbered equations: 114
+symbols had a meaning before, 76 have one now. Almost all of the others were formulas, properties,
+or were said of something else; a few right ones are lost because they stand too far after the
+equation. Still wrong at times: papers read from a bad scan, and one letter used for two things
+within a page.
