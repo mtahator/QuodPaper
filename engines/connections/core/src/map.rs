@@ -19,7 +19,7 @@ use crate::profile::comparable;
 use crate::registry::Registry;
 
 /// The version of the map's rules: a kept map is made anew when it changes.
-pub const MAP_VERSION: u32 = 2;
+pub const MAP_VERSION: u32 = 3;
 
 /// At most this many method and equation marks.
 pub const MAX_MARKS: usize = 16;
@@ -83,12 +83,69 @@ const GENERIC: &[&str] = &[
     "update",
 ];
 
-/// Whether every word of a name is generic (see [`GENERIC`]).
+/// Words for the way any study is done and written up, whatever its subject: a name made of them
+/// and of [`GENERIC`] ones only says what kind of paper it is, or which part of one ("narrative
+/// review", "search strategy", "animal model", "supplementary method").
+const STUDY: &[&str] = &[
+    "animal",
+    "clinical",
+    "descriptive",
+    "experimental",
+    "human",
+    "literature",
+    "mouse",
+    "murine",
+    "narrative",
+    "patient",
+    "protocol",
+    "qualitative",
+    "quantitative",
+    "rat",
+    "review",
+    "search",
+    "strategy",
+    "supplementary",
+    "supplemental",
+    "systematic",
+];
+
+/// Parts of any paper and tasks of any author, whose words alone say more elsewhere.
+const PARTS: &[&str] = &[
+    "data collection",
+    "data curation",
+    "data extraction",
+    "data synthesis",
+    "eligibility criteria",
+    "experimental design",
+    "formal analysis",
+    "funding acquisition",
+    "inclusion criteria",
+    "original draft",
+    "project administration",
+    "quality assessment",
+    "sample collection",
+    "sample preparation",
+    "statistical analysis",
+    "statistical method",
+    "statistical test",
+    "study design",
+    "study selection",
+    "writing original",
+    "writing review",
+];
+
+/// Whether a name tells no method or topic apart: every word of it is [`GENERIC`] or of the way
+/// any study is done ([`STUDY`]), or it is a part of any paper ([`PARTS`]).
 pub(crate) fn generic(name: &str) -> bool {
-    let w = names::words(name);
+    let w: Vec<String> = names::words(name)
+        .iter()
+        .map(|x| names::singular(x))
+        .collect();
     !w.is_empty()
-        && w.iter()
-            .all(|x| GENERIC.contains(&names::singular(x).as_str()))
+        && (w
+            .iter()
+            .all(|x| GENERIC.contains(&x.as_str()) || STUDY.contains(&x.as_str()))
+            || PARTS.contains(&w.join(" ").as_str()))
 }
 
 /// Opening paragraphs read for a paper's topic: at most this many, and this many characters.

@@ -15,7 +15,7 @@ import { bus, onBusEvent } from "../host";
 import { EnhancingCard } from "./Enhancing";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
-import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
+import { RefusedList, SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { project } from "../library";
 import { explain, kindLabel, strength } from "./state";
 import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
@@ -807,6 +807,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
       <Show when={props.edge.shared?.length} fallback={<p class="muted small">{t("connections.shared.none")}</p>}>
         <SharedList shared={props.edge.shared} />
       </Show>
+      <RefusedList edge={props.edge} />
       <h4 class="map-pane-sub">{t("map.why")}</h4>
       <div class="map-why">
         <Show when={!why.loading} fallback={<p class="muted">{t("connections.explaining")}</p>}>

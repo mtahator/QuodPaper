@@ -2,7 +2,7 @@
 // papers use, each paper's own name where they differ, what both cite, the terms of both texts
 // and their closest sections. One list for the map's hover card, the link pane and the side panel.
 
-import type { ConnectionShared, Edge, Relation } from "@quodpaper/bindings";
+import type { ConnectionRefusal, ConnectionShared, Edge, Relation } from "@quodpaper/bindings";
 import { type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show } from "solid-js";
 
@@ -103,4 +103,13 @@ export function SharedList(props: { shared: ConnectionShared[] | undefined; most
       </ul>
     </Show>
   );
+}
+
+/** What a model said against a reason of the link, in one line: which one, whether it still counts, its words. */
+export const refusedLine = (r: ConnectionRefusal): string =>
+  t(r.sure ? "connections.refused.sure" : "connections.refused.doubted", { what: r.name || t("connections.shared.sections"), said: r.said });
+
+/** The reasons a model spoke against, so a person can see why a link is weak or lost one. */
+export function RefusedList(props: { edge: Edge }): JSX.Element {
+  return <For each={props.edge.refused ?? []}>{(r) => <p class="muted small">{refusedLine(r)}</p>}</For>;
 }

@@ -133,3 +133,17 @@ fn a_name_in_the_plural_inside_a_quote_is_still_its_name() {
         0
     );
 }
+
+#[test]
+fn what_any_study_does_is_no_method_of_its_own() {
+    let mut p = profiled();
+    let before = p.mentions.len();
+    p.paragraphs[0].text = "We wrote a narrative review with a wide search strategy.".into();
+    let quote = p.paragraphs[0].text.clone();
+    let said = [
+        said("narrative review", &quote),
+        said("search strategy", &quote),
+    ];
+    assert_eq!(merge(&mut p, &said), 0);
+    assert_eq!(p.mentions.len(), before);
+}

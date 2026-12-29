@@ -9,7 +9,10 @@ use ep_bus::{CommandError, Cx};
 use ep_connections_contract::pack::SectionRole;
 use ep_connections_contract::profile::ParagraphRole;
 use ep_connections_contract::work::{CardOf, CardRequest, ExplainRequest, MethodCard};
-use ep_connections_contract::{Edge, ExplanationDropped, PaperId, errors};
+use ep_connections_contract::{
+    Channel, Edge, EdgeKind, ExplanationDropped, PaperId, Refusal, errors,
+};
+use ep_connections_core::fuse::{self, Refusals};
 use ep_connections_core::ports::Tables;
 use ep_connections_core::{card, explain, own};
 use ep_inference_client::{Ask, PromptAsset};
@@ -93,12 +96,55 @@ struct CardAnswerLine {
 
 #[derive(Deserialize)]
 struct ExplainAnswer {
-    #[serde(default, alias = "shown")]
-    related: bool,
+    #[serde(default)]
+    shown: bool,
+    /// Missing: as `shown`.
+    #[serde(default)]
+    related: Option<bool>,
     #[serde(default, alias = "explanation")]
     sentence: String,
     #[serde(default)]
     quotes: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct CheckAnswer {
+    shown: bool,
+}
+
+/// Memo kind of what the model said against the reasons of links: one entry, by link.
+const REFUSED: &str = "refused";
+
+/// Everything the model said against the reasons of links.
+pub(crate) fn refusals(t: &dyn Tables) -> Result<Refusals, CommandError> {
+    let kept = t.memo(REFUSED, "all").map_err(store_failed)?;
+    Ok(kept
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+/// Keep what was said of one reason of a link: against it, or nothing any more. Whether that
+/// changed anything.
+fn keep_refusal(
+    t: &dyn Tables,
+    id: &str,
+    (channel, quotes): (Channel, &[String; 2]),
+    said: Option<Refusal>,
+) -> Result<bool, CommandError> {
+    let mut all = refusals(t)?;
+    let of = all.entry(id.to_owned()).or_default();
+    let before = of.clone();
+    of.retain(|r| r.channel != channel || r.quotes != *quotes);
+    of.extend(said);
+    if *of == before {
+        return Ok(false);
+    }
+    if of.is_empty() {
+        all.remove(id);
+    }
+    let text = serde_json::to_string(&all).map_err(|e| CommandError::failed("output", e))?;
+    t.put_memo(REFUSED, "all", &text).map_err(store_failed)?;
+    Ok(true)
 }
 
 /// An answer kept for this text and this choice of models; with no model known, the last one.
@@ -395,15 +441,49 @@ impl Connections {
         Ok(c)
     }
 
+    /// Explain a link for a person who waits. When the model speaks against what it rests on, the
+    /// links are made again without that, or with less trust in it; one that left the map is given
+    /// as it was, with what was said.
+    pub(crate) async fn explain(&self, cx: &Cx, i: &ExplainRequest) -> Result<Edge, CommandError> {
+        let (e, changed) = self.explain_one(cx, i, false).await?;
+        if !changed {
+            return Ok(e);
+        }
+        let _one = self.work.lock().await;
+        self.relink(cx).await?;
+        let now = self.tables(cx).await?.edge(&e.id).map_err(store_failed)?;
+        Ok(now.unwrap_or(e))
+    }
+
+    /// Ask once more, in other words, whether a reason holds. An answer that is none leaves it
+    /// doubted.
+    async fn refused_again(
+        &self,
+        cx: &Cx,
+        kind: EdgeKind,
+        (name, quotes): (&str, &[String; 2]),
+        ahead: bool,
+    ) -> Result<bool, CommandError> {
+        let (user, data) = explain::check_prompt(kind, name, quotes);
+        let question = ask("explain_check", user, data, explain::CHECK_SCHEMA)?.background(ahead);
+        match self.model.text(cx, question).await {
+            Ok(r) => Ok(serde_json::from_str::<CheckAnswer>(&r.content).is_ok_and(|a| !a.shown)),
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            Err(_) => Ok(false),
+        }
+    }
+
     /// Check an edge against its quotes and explain it (design §10.4, §16.8). `ahead`: nobody
-    /// waits for it, so what a person asks goes first.
+    /// waits for it, so what a person asks goes first. With it, whether the links are to be made
+    /// again because of what the model said of its reason.
     #[allow(clippy::many_single_char_names)] // i, t, e, s, m: input, tables, edge, section, model
-    pub(crate) async fn explain(
+    #[allow(clippy::too_many_lines)] // one question, its check and what is kept of it
+    pub(crate) async fn explain_one(
         &self,
         cx: &Cx,
         i: &ExplainRequest,
         ahead: bool,
-    ) -> Result<Edge, CommandError> {
+    ) -> Result<(Edge, bool), CommandError> {
         let t = self.tables(cx).await?;
         let mut e = t.edge(&i.id).map_err(store_failed)?.ok_or_else(|| {
             CommandError::failed(errors::NOT_FOUND, format!("no connection {}", i.id))
@@ -427,14 +507,37 @@ impl Connections {
                 }
                 None => e.explanation = (!kept.is_empty()).then_some(kept),
             }
-            return Ok(e);
+            return Ok((e, false));
         }
         let sensitivity = self.model.of_papers(cx, &[e.a, e.b], &[], None).await;
         let _mark = self.model.mark(cx, sensitivity);
         let question = ask("explain", user, data, explain::SCHEMA)?.background(ahead);
         let r = self.model.text(cx, question).await?;
+        let reason = fuse::judged(&e);
+        // Said for or against the reason; `None`: the answer cannot be read.
+        let mut refusal: Option<Option<Refusal>> = None;
         let verdict = match serde_json::from_str::<ExplainAnswer>(&r.content) {
-            Ok(a) => explain::checked(&e, a.related, &a.sentence, &a.quotes),
+            Ok(a) => {
+                let holds = if e.kind == EdgeKind::Related {
+                    a.related.unwrap_or(a.shown)
+                } else {
+                    a.shown
+                } && !explain::denies(&a.sentence);
+                refusal = Some(None);
+                if !holds && let Some((channel, name, quotes)) = &reason {
+                    let sure = self
+                        .refused_again(cx, e.kind, (name, quotes), ahead)
+                        .await?;
+                    refusal = Some(Some(Refusal {
+                        channel: *channel,
+                        name: name.clone(),
+                        quotes: quotes.to_vec(),
+                        said: ep_text::head(&ep_text::squash(&a.sentence), 400).to_owned(),
+                        sure,
+                    }));
+                }
+                explain::checked(&e, holds, &a.sentence, &a.quotes)
+            }
             Err(_) => Err(ExplanationDropped::Unreadable),
         };
         let kept = match verdict {
@@ -466,7 +569,17 @@ impl Connections {
             now.explanation_dropped = e.explanation_dropped;
             self.changing(t.as_ref(), || t.put_edge(&now))?;
         }
-        Ok(e)
+        let changed = match (refusal, &reason) {
+            (Some(said), Some((channel, _, quotes))) => {
+                if let Some(said) = &said {
+                    e.refused.retain(|r| r.quotes != said.quotes);
+                    e.refused.push(said.clone());
+                }
+                keep_refusal(t.as_ref(), &e.id, (*channel, quotes), said)?
+            }
+            _ => false,
+        };
+        Ok((e, changed))
     }
 }
 
@@ -480,9 +593,9 @@ mod tests {
     fn every_prompt_asked_for_is_there_with_the_room_of_its_answer() {
         assert_eq!(
             PROMPTS.all().unwrap().names().collect::<Vec<_>>(),
-            ["card", "explain", "own_methods"]
+            ["card", "explain", "explain_check", "own_methods"]
         );
-        for name in ["card", "explain", "own_methods"] {
+        for name in ["card", "explain", "explain_check", "own_methods"] {
             assert!(PROMPTS.get(name).unwrap().tokens.is_some(), "{name}");
         }
     }

@@ -299,6 +299,26 @@ pub struct Edge {
     /// What the two papers share, the strongest first (design §19).
     #[serde(default)]
     pub shared: Vec<Shared>,
+    /// Reasons a language model spoke against, as long as the papers still say what it read. One it
+    /// is sure about counts no more, unless the app itself proved it; the others count little.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<Refusal>,
+}
+
+/// What a language model said against one reason of a link, bound to the words it read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "ConnectionRefusal")]
+pub struct Refusal {
+    /// The channel that found the reason.
+    pub channel: Channel,
+    /// What the papers were said to share; empty for close sections.
+    pub name: String,
+    /// The two quotes that were read, one of each paper. Others are another reason.
+    pub quotes: Vec<String>,
+    /// The model's own sentence.
+    pub said: String,
+    /// It said so again when it was asked in other words.
+    pub sure: bool,
 }
 
 /// Why an explanation was not kept (design §20.7).

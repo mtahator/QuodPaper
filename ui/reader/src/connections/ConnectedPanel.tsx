@@ -11,7 +11,7 @@ import { For, type JSX, Show, createMemo, createResource, createSignal, onCleanu
 import { onBusEvent } from "../host";
 import { network, openPaper } from "../references/state";
 import { DiscoverView } from "./DiscoverView";
-import { SharedList, whyNoSentence } from "./Shared";
+import { RefusedList, SharedList, whyNoSentence } from "./Shared";
 import { nameSides, shortTitle } from "./view2d";
 import { type Edge, type MethodCard, type MethodSource, type MethodUse, card, explain, kindLabel, method, methods, nearPages, other, profileLibrary, related, strength, titleOf, trace } from "./state";
 import { failureOf, needsModel } from "../shell/engine-call";
@@ -119,6 +119,7 @@ function EdgeRow(props: { edge: Edge; paper: string; onGoTo: (page: number, y: n
         {kindLabel(props.edge.kind)} · {strength(props.edge.confidence)}
       </span>
       <SharedList shared={props.edge.shared} most={open() ? undefined : 3} />
+      <RefusedList edge={props.edge} />
       <Show when={sentence()}>
         {(text) => (
           <p class="connected-sentence">

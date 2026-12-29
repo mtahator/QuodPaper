@@ -8,7 +8,7 @@ use ep_connections_contract::profile::{
     EquationFrom, Mention, PROFILE_VERSION, PaperText, ParagraphRole, Profile, ProfileEquation,
     SourceKey, TextParagraph,
 };
-use ep_text::{abbreviations::right_after, ids, sentences};
+use ep_text::{abbreviations::right_after, ids, sentences, statements};
 
 use crate::names::{self, is_stop, key};
 use crate::signature::{self, Family};
@@ -942,6 +942,7 @@ pub fn mentions(text: &PaperText, known: &KnownNames) -> Vec<Mention> {
     let mut v: Vec<Mention> = by_key
         .into_values()
         .filter(|m| known_keys.contains(&m.key) || sure_shape(m))
+        .filter(|m| !crate::map::generic(&m.name))
         .collect();
     v.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
     v
@@ -1279,17 +1280,29 @@ pub fn bibliography_like(text: &str) -> bool {
     signs >= 2 && signs * 100 >= toks.len() * 6
 }
 
-/// The profile of a paper, without vectors (the facade adds them). Paragraphs that read as a
-/// bibliography are not the paper's text ([`bibliography_like`]).
+/// The paragraphs that are the paper's own text: no bibliography ([`bibliography_like`]), and
+/// nothing a journal prints around it, with a heading of its own or without one
+/// ([`ep_text::statements`]: who wrote which part, funding, where the data are).
+fn own_paragraphs(all: &[TextParagraph]) -> Vec<TextParagraph> {
+    all.iter()
+        .enumerate()
+        .filter(|(_, p)| !bibliography_like(&p.text) && !statements::is_heading(&p.section))
+        .filter_map(
+            |(i, p)| match statements::without(&p.text, 2 * i >= all.len()) {
+                Some(text) if text.is_empty() => None,
+                Some(text) => Some(TextParagraph { text, ..p.clone() }),
+                None => Some(p.clone()),
+            },
+        )
+        .collect()
+}
+
+/// The profile of a paper, without vectors (the facade adds them), of its own text only
+/// ([`own_paragraphs`]).
 #[must_use]
 pub fn profile(text: &PaperText, known: &KnownNames, made_ms: i64) -> Profile {
     let own_text = PaperText {
-        paragraphs: text
-            .paragraphs
-            .iter()
-            .filter(|p| !bibliography_like(&p.text))
-            .cloned()
-            .collect(),
+        paragraphs: own_paragraphs(&text.paragraphs),
         ..text.clone()
     };
     let text = &own_text;

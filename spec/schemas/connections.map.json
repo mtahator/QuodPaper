@@ -148,6 +148,42 @@
         ],
         "type": "object"
       },
+      "ConnectionRefusal": {
+        "description": "What a language model said against one reason of a link, bound to the words it read.",
+        "properties": {
+          "channel": {
+            "$ref": "#/$defs/Channel",
+            "description": "The channel that found the reason."
+          },
+          "name": {
+            "description": "What the papers were said to share; empty for close sections.",
+            "type": "string"
+          },
+          "quotes": {
+            "description": "The two quotes that were read, one of each paper. Others are another reason.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "said": {
+            "description": "The model's own sentence.",
+            "type": "string"
+          },
+          "sure": {
+            "description": "It said so again when it was asked in other words.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "name",
+          "quotes",
+          "said",
+          "sure"
+        ],
+        "type": "object"
+      },
       "ConnectionShared": {
         "description": "One thing two papers share, behind an edge (design §19): a method, an equation, a term of\ntheir texts, their closest sections, or their sources.",
         "properties": {
@@ -290,6 +326,13 @@
           "kind": {
             "$ref": "#/$defs/EdgeKind",
             "description": "The type."
+          },
+          "refused": {
+            "description": "Reasons a language model spoke against, as long as the papers still say what it read. One it\nis sure about counts no more, unless the app itself proved it; the others count little.",
+            "items": {
+              "$ref": "#/$defs/ConnectionRefusal"
+            },
+            "type": "array"
           },
           "shared": {
             "default": [],

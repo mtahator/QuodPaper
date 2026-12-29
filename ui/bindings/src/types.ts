@@ -708,6 +708,20 @@ export type ConnectionEvidence = {
   source: EvidenceSource;
 };
 
+/** What a language model said against one reason of a link, bound to the words it read. */
+export interface ConnectionRefusal {
+  /** The channel that found the reason. */
+  channel: Channel;
+  /** What the papers were said to share; empty for close sections. */
+  name: string;
+  /** The two quotes that were read, one of each paper. Others are another reason. */
+  quotes: string[];
+  /** The model's own sentence. */
+  said: string;
+  /** It said so again when it was asked in other words. */
+  sure: boolean;
+}
+
 /**
  * One thing two papers share, behind an edge (design §19): a method, an equation, a term of
  * their texts, their closest sections, or their sources.
@@ -1206,6 +1220,11 @@ export type Edge = {
   id: string;
   /** The type. */
   kind: EdgeKind;
+  /**
+   * Reasons a language model spoke against, as long as the papers still say what it read. One it
+   * is sure about counts no more, unless the app itself proved it; the others count little.
+   */
+  refused?: ConnectionRefusal[];
   /** What the two papers share, the strongest first (design §19). */
   shared?: ConnectionShared[];
 };

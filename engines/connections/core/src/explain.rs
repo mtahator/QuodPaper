@@ -8,8 +8,61 @@ use crate::card::found;
 
 /// The JSON Schema of the answer. Its fields are filled in the order of their names (the
 /// schema is read into a sorted map): first the sentence, then the quotes it rests on, then
-/// whether they show the connection, so the model judges after it has written (design §20.7).
-pub const SCHEMA: &str = r#"{"type":"object","properties":{"explanation":{"type":"string"},"quotes":{"type":"array","items":{"type":"integer"}},"shown":{"type":"boolean"}},"required":["explanation","quotes","shown"]}"#;
+/// whether they have anything to do with each other and whether they show the connection that was
+/// suggested, so the model judges after it has written (design §20.7).
+pub const SCHEMA: &str = r#"{"type":"object","properties":{"explanation":{"type":"string"},"quotes":{"type":"array","items":{"type":"integer"}},"related":{"type":"boolean"},"shown":{"type":"boolean"}},"required":["explanation","quotes","related","shown"]}"#;
+
+/// The JSON Schema of the answer when a reason is asked about once more: what the quotes say,
+/// then the verdict.
+pub const CHECK_SCHEMA: &str = r#"{"type":"object","properties":{"reason":{"type":"string"},"shown":{"type":"boolean"}},"required":["reason","shown"]}"#;
+
+/// The second question about the reason of a link, in other words and with only its two quotes.
+#[must_use]
+pub fn check_prompt(kind: EdgeKind, name: &str, quotes: &[String; 2]) -> (String, String) {
+    let user = if name.is_empty() {
+        "Are these two passages about the same subject? Answer JSON only.".to_owned()
+    } else {
+        format!(
+            "Does each of the two passages, read alone, speak of \"{name}\" (or a close form of it) \
+             in the same meaning, so that one may say: {}? Answer JSON only.",
+            kind_words(kind)
+        )
+    };
+    let data = format!(
+        "[first paper] {}\n[second paper] {}\n",
+        quotes[0], quotes[1]
+    );
+    (user, data)
+}
+
+/// Whether a sentence that should say how two papers connect says that they do not.
+#[must_use]
+pub fn denies(sentence: &str) -> bool {
+    const NO: &[&str] = &[
+        "not related",
+        "unrelated",
+        "no connection",
+        "no direct connection",
+        "no clear connection",
+        "not connected",
+        "do not connect",
+        "does not connect",
+        "do not share",
+        "does not share",
+        "nothing in common",
+        "are not the same",
+        "is not the same",
+        "different things",
+        "do not show",
+        "does not show",
+        "do not support",
+        "does not support",
+        "no evidence",
+    ];
+    let s = ep_text::squash(&sentence.replace('\u{2019}', "'")).to_lowercase();
+    let s = s.replace("don't", "do not").replace("doesn't", "does not");
+    NO.iter().any(|n| s.contains(n))
+}
 
 /// The type of an edge in words.
 #[must_use]
@@ -174,6 +227,7 @@ mod tests {
             channels: vec![],
             explanation: None,
             explanation_dropped: None,
+            refused: vec![],
             shared: vec![ep_connections_contract::Shared {
                 channel: Channel::Equation,
                 name: "Laplace's equation".into(),
@@ -212,10 +266,31 @@ mod tests {
         // A grammar fills the fields in the order of their names: the sentence, its quotes,
         // then the verdict.
         let at = |k: &str| SCHEMA.find(&format!("\"{k}\":{{")).unwrap();
-        let mut names = vec!["shown", "quotes", "explanation"];
+        let mut names = vec!["shown", "quotes", "related", "explanation"];
         names.sort_unstable();
-        assert_eq!(names, ["explanation", "quotes", "shown"]);
-        assert!(at("explanation") < at("quotes") && at("quotes") < at("shown"));
+        assert_eq!(names, ["explanation", "quotes", "related", "shown"]);
+        assert!(at("explanation") < at("quotes") && at("quotes") < at("related"));
+        assert!(at("related") < at("shown"));
+        assert!(CHECK_SCHEMA.find("reason") < CHECK_SCHEMA.find("shown"));
+    }
+
+    #[test]
+    fn a_sentence_that_denies_the_link_is_heard() {
+        for s in [
+            "Paper A is about rivers and paper B about banks, so they are unrelated.",
+            "The quotes don\u{2019}t show a common method.",
+            "There is no direct connection between the two.",
+            "The two MPCs are not the same: one is a protein, one a controller.",
+        ] {
+            assert!(denies(s), "{s}");
+        }
+        for s in [
+            "Both solve Laplace's equation, though not on the same domain.",
+            "Paper A extends the method of paper B, which has no noise term.",
+            "Both use a filter; neither needs a mesh.",
+        ] {
+            assert!(!denies(s), "{s}");
+        }
     }
 
     #[test]

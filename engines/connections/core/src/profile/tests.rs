@@ -740,3 +740,41 @@ fn an_equation_that_counts_by_a_formula_that_is_not_proven_says_so() {
     assert!(e.is_some_and(|e| e.count == 2 && e.confirmed && !e.edited));
     assert_eq!((p.proven(), p.confirmed()), (1, 1));
 }
+
+#[test]
+fn what_a_journal_prints_around_a_paper_is_not_its_text() {
+    let body = "Sand is moved by rivers in flood. We use the boundary element method for the bed. The boundary element method needs the boundary only.";
+    let t = text(vec![
+        para(0, ParagraphRole::Introduction, "1. Introduction", 1, body),
+        para(1, ParagraphRole::Method, "2. Methods", 2, body),
+        // Statements in one run after the conclusion, with no heading of their own.
+        para(
+            2,
+            ParagraphRole::Conclusion,
+            "3. Conclusions",
+            8,
+            "Rivers carry less sand than before. Author Contributions: Conceptualization, A.B.; methodology, A.B.; formal risk analysis, C.D.; writing—review and editing, C.D. Funding: Paid by the river risk analysis fund.",
+        ),
+        para(
+            3,
+            ParagraphRole::Other,
+            "Funding",
+            8,
+            "The river risk analysis fund paid. The risk analysis fund had no part in the work.",
+        ),
+    ]);
+    let p = profile(&t, &KnownNames::default(), 0);
+    let all: Vec<&str> = p.paragraphs.iter().map(|x| x.text.as_str()).collect();
+    assert_eq!(all, [body, body, "Rivers carry less sand than before."]);
+    assert!(
+        p.mentions
+            .iter()
+            .any(|m| m.key == "boundary element method")
+    );
+    assert!(
+        p.mentions.iter().all(|m| !m.key.contains("risk")),
+        "{:?}",
+        p.mentions
+    );
+    assert!(p.terms.iter().all(|(t, _)| !t.contains("risk")));
+}

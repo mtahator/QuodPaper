@@ -59,6 +59,8 @@ struct World {
     many: bool,
     /// The model says an edge is not shown by its quotes.
     unrelated: bool,
+    /// Asked again in other words, it says that the reason holds.
+    unsure: bool,
     /// The language models in the order they are tried.
     order: Vec<String>,
     /// The papers' text may leave this computer.
@@ -383,6 +385,9 @@ fn engines_over(
                 { "field": "core", "value": "a boundary integral equation", "quote": "turns the problem into a boundary integral" },
                 { "field": "problem", "value": "made up", "quote": "this is not in the section at all" },
             ] })
+        } else if data.starts_with("[first paper]") {
+            let holds = w.lock().unsure;
+            json!({ "reason": "Two passages.", "shown": holds })
         } else if w.lock().unrelated {
             json!({ "explanation": "Not so.", "quotes": [1], "shown": false })
         } else {
@@ -1168,25 +1173,67 @@ async fn a_library_larger_than_one_page_of_papers_is_profiled_whole() {
     );
 }
 
+/// The library profiled, its first link explained: the bus, the link before and after.
+async fn explained(world: &Arc<Mutex<World>>, dir: &std::path::Path) -> (Arc<Bus>, Edge, Edge) {
+    let bus = engine(Arc::clone(world), dir);
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    let before = g.edges[0].clone();
+    let after = call(&bus, cmd::EXPLAIN, json!({ "id": before.id }))
+        .await
+        .unwrap();
+    (bus, before, after)
+}
+
 #[tokio::test]
-async fn making_the_edges_again_keeps_why_an_explanation_was_dropped() {
+async fn a_reason_the_model_doubts_makes_a_weak_link_also_after_the_links_are_made_again() {
     let d = tempfile::tempdir().unwrap();
     let world = Arc::new(Mutex::new(World::default()));
     world.lock().unrelated = true;
-    let bus = engine(world, d.path());
-    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
-    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
-    let said: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
-        .await
-        .unwrap();
+    world.lock().unsure = true;
+    let (bus, before, said) = explained(&world, d.path()).await;
     assert!(said.explanation_dropped.is_some());
+    assert_eq!(said.refused.len(), 1);
+    assert_eq!(said.refused[0].said, "Not so.");
+    assert!(!said.refused[0].sure);
+    assert!(said.confidence <= 0.5 && before.confidence >= said.confidence);
+    let asked = world.lock().asked.len();
     let _: ProfileInfo = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
         .await
         .unwrap();
-    let kept: Edge = call(&bus, cmd::EDGE, json!({ "id": g.edges[0].id }))
-        .await
-        .unwrap();
-    assert_eq!(kept.explanation_dropped, said.explanation_dropped);
+    let edge = json!({ "id": before.id });
+    let kept: Edge = call(&bus, cmd::EDGE, edge.clone()).await.unwrap();
+    assert_eq!(kept, said);
+    let _: Edge = call(&bus, cmd::EXPLAIN, edge).await.unwrap();
+    assert_eq!(world.lock().asked.len(), asked, "nothing is asked twice");
+
+    // Asked anew, the model finds that it holds: the link is as it was.
+    world.lock().unrelated = false;
+    let anew = json!({ "id": before.id, "force": true });
+    let now: Edge = call(&bus, cmd::EXPLAIN, anew).await.unwrap();
+    assert!(now.refused.is_empty() && now.explanation.is_some());
+    assert!((now.confidence - before.confidence).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn a_reason_the_model_refuses_twice_leaves_the_link_and_stays_away() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World::default()));
+    world.lock().unrelated = true;
+    let (bus, before, said) = explained(&world, d.path()).await;
+    assert_eq!(said.refused.len(), 1);
+    assert!(said.refused[0].sure);
+    for _ in 0..2 {
+        let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+        assert!(
+            g.edges.iter().all(|e| e.evidence != before.evidence),
+            "{:?}",
+            g.edges
+        );
+        let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({ "force": true }))
+            .await
+            .unwrap();
+    }
 }
 
 #[tokio::test]

@@ -399,7 +399,7 @@ impl Connections {
             cmd::EXPLAIN,
             "Check a connection against its quotes and explain it in one sentence",
             Permission::create(),
-            |me, cx, i: ExplainRequest| me.explain(cx, &i, false).await
+            |me, cx, i: ExplainRequest| me.explain(cx, &i).await
         );
         reg!(
             cmd::MAP,

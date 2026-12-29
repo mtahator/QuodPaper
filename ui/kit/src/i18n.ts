@@ -349,6 +349,8 @@ const en = {
   "connections.dropped.unknown_quote": "The model's sentence named a quote it was not given.",
   "connections.dropped.made_up_quote": "The model quoted words that are in neither paper.",
   "connections.dropped.unreadable": "The model's answer was cut off or unreadable.",
+  "connections.refused.sure": "Not counted: {what}. The model read both quotes twice and said: {said}",
+  "connections.refused.doubted": "In doubt: {what}. The model read both quotes and said: {said}",
   "connections.open": "Open paper",
   "connections.strong": "Strong",
   "connections.medium": "Likely",

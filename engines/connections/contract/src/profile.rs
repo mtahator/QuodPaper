@@ -10,7 +10,7 @@ use crate::PaperId;
 
 /// The version of the profile rules; a profile of another version is made again. Before 6 a
 /// profile held formulas that were never proven; since 7 it also holds those a model looked at.
-pub const PROFILE_VERSION: u32 = 9;
+pub const PROFILE_VERSION: u32 = 10;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

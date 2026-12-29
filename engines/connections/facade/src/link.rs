@@ -7,10 +7,10 @@ use std::sync::Arc;
 use ep_bus::{CommandError, Cx};
 use ep_connections_contract::profile::Profile;
 use ep_connections_contract::work::{LibraryMap, MapQuery};
-use ep_connections_contract::{Edge, MethodUse, PaperId, events};
+use ep_connections_contract::{Edge, ExplanationDropped, MethodUse, PaperId, events};
 use ep_connections_core::profile;
 use ep_connections_core::registry::Registry;
-use ep_connections_core::{fuse, map};
+use ep_connections_core::{explain, fuse, map};
 use serde_json::json;
 
 use crate::kept::heavy;
@@ -18,6 +18,14 @@ use crate::{Connections, store_failed};
 
 /// Memo kind of the fusion rules the kept edges were made by.
 const FUSED: &str = "fuse";
+
+/// Whether an answer kept from before says that a link does not hold, and the link does not know:
+/// asked before such an answer counted. It is then asked again.
+fn unheard(kept: &Edge, now: &Edge) -> bool {
+    let no = kept.explanation_dropped == Some(ExplanationDropped::NotRelated)
+        || kept.explanation.as_deref().is_some_and(explain::denies);
+    no && now.refused.is_empty() && fuse::judged(now).is_some()
+}
 
 impl Connections {
     /// The registry of the installed packs (kept until a pack or the project changes).
@@ -135,8 +143,9 @@ impl Connections {
     pub(crate) async fn relink(&self, cx: &Cx) -> Result<usize, CommandError> {
         let t = self.tables(cx).await?;
         let (reg, profiles) = self.library_registry(cx).await?;
+        let refused = crate::model::refusals(t.as_ref())?;
         let (reg, profiles, mut edges) = heavy(move || {
-            let edges = fuse::edges(&profiles, &reg);
+            let edges = fuse::edges_but(&profiles, &reg, &refused);
             Ok((reg, profiles, edges))
         })
         .await?;
@@ -150,6 +159,7 @@ impl Connections {
             if let Some(o) = old.get(&e.id)
                 && o.evidence == e.evidence
                 && o.kind == e.kind
+                && !unheard(o, e)
             {
                 e.explanation.clone_from(&o.explanation);
                 e.explanation_dropped = o.explanation_dropped;

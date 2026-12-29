@@ -96,6 +96,7 @@ mod tests {
             channels: vec![],
             explanation: None,
             explanation_dropped: None,
+            refused: vec![],
             shared: Vec::new(),
             evidence: vec![],
         }

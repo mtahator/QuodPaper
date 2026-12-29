@@ -27,6 +27,8 @@ const EXPLAINED: usize = 3;
 const LINKS_EVERY: Duration = Duration::from_secs(5);
 /// How long equations that may be used are gathered before the links are made again with them.
 const PROVEN_EVERY: Duration = Duration::from_secs(10);
+/// How often links are explained and made again in a row, at most.
+const ROUNDS: usize = 4;
 /// Failures in a row after which nothing more is explained ahead.
 const FAILURES: usize = 3;
 
@@ -341,12 +343,28 @@ impl Connections {
     /// computer answers. What is explained is kept.
     pub(crate) async fn explain_ahead(self: Arc<Self>, cx: Cx) {
         let _one = self.explaining.lock().await;
+        // A link whose reason was refused is made again, with another reason or none, and others
+        // take its place among the strongest: they are explained in the next round.
+        for _ in 0..ROUNDS {
+            if !self.explain_round(&cx).await {
+                return;
+            }
+            let _one = self.work.lock().await;
+            if self.relink(&cx).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// One round of [`Self::explain_ahead`]: whether a reason was refused.
+    async fn explain_round(self: &Arc<Self>, cx: &Cx) -> bool {
+        let mut refused = false;
         let Ok(edges) = self
-            .tables(&cx)
+            .tables(cx)
             .await
             .and_then(|t| t.edges().map_err(store_failed))
         else {
-            return;
+            return false;
         };
         let mut waiting = to_explain(edges).into_iter();
         let mut work = JoinSet::new();
@@ -356,21 +374,24 @@ impl Connections {
                 && failed < FAILURES
                 && let Some(e) = waiting.next()
             {
-                if self.at_once(&cx, &[e.a, e.b]).await < 2 {
+                if self.at_once(cx, &[e.a, e.b]).await < 2 {
                     continue;
                 }
-                let (me, own) = (Arc::clone(&self), apart(&cx));
+                let (me, own) = (Arc::clone(self), apart(cx));
                 work.spawn(async move {
                     let i = ExplainRequest {
                         id: e.id,
                         force: false,
                     };
-                    me.explain(&own, &i, true).await.is_ok()
+                    me.explain_one(&own, &i, true).await.map(|(_, no)| no)
                 });
             }
             match work.join_next().await {
-                None => return,
-                Some(Ok(true)) => failed = 0,
+                None => return refused,
+                Some(Ok(Ok(no))) => {
+                    refused |= no;
+                    failed = 0;
+                }
                 Some(_) => failed += 1,
             }
         }

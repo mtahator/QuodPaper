@@ -713,3 +713,190 @@ fn a_link_on_a_formula_that_is_not_proven_says_so() {
     let none = (false, false, false);
     assert_eq!(link(&mut reg, false, false, false).0, Some(none));
 }
+
+/// Three papers of three fields that name one section of theirs alike, and twelve others.
+fn alike_in_a_section(section: &str) -> (Registry, Vec<Profile>) {
+    let m = ParagraphRole::Method;
+    let mut reg = Registry::new();
+    let mut ps: Vec<Profile> = [
+        "Bridges bend under lorries. The steel is tested with the rank reversal method. The rank reversal method orders the loads.",
+        "Wheat grows in dry soil. Rain is changed with the rank reversal method. The rank reversal method orders the fields.",
+        "Loans fail in bad years. Rates are changed with the rank reversal method. The rank reversal method orders the banks.",
+        "Planar graphs are coloured with four colours.",
+        "Old coins are dated by their edges.",
+        "Whales sing at night in winter.",
+        "Glass flows slowly near its melting point.",
+    ]
+    .iter()
+    .zip(1..)
+    .map(|(t, n)| prof(n, &[(m, t)], &[], &reg))
+    .collect();
+    // Enough papers that a method of three of them is rare.
+    ps.extend((8..16).map(|n| prof(n, &[(m, &format!("Village{n} keeps bees{n}."))], &[], &reg)));
+    for p in &mut ps[..3] {
+        p.paragraphs[0].section = section.into();
+    }
+    for p in &ps {
+        for mm in &p.mentions {
+            reg.add_mention(p.paper, mm);
+        }
+    }
+    (reg, ps)
+}
+
+#[test]
+fn a_section_many_papers_have_joins_none_of_them() {
+    let (reg, ps) = alike_in_a_section("2.3. Rank reversal method");
+    assert!(
+        ps[0]
+            .mentions
+            .iter()
+            .any(|m| m.key == "rank reversal method")
+    );
+    assert_eq!(edges(&ps, &reg), vec![]);
+    // The same name where no section is called so stays a reason.
+    let (reg, ps) = alike_in_a_section("2.3. Loads");
+    assert_ne!(edges(&ps, &reg), vec![]);
+}
+
+#[test]
+fn a_paper_read_before_names_of_any_study_were_dropped_joins_nothing_by_them() {
+    let (reg, mut ps) = alike_in_a_section("2.3. Loads");
+    for p in &mut ps {
+        for m in &mut p.mentions {
+            m.name = "search strategy".into();
+            m.key = "search strategy".into();
+        }
+    }
+    let mut again = Registry::new();
+    for p in &ps {
+        for m in &p.mentions {
+            again.add_mention(p.paper, m);
+        }
+    }
+    drop(reg);
+    assert!(
+        edges(&ps, &again).iter().all(
+            |e| e.shared.is_empty() && !e.channels.iter().any(|w| w.channel == Channel::Method)
+        )
+    );
+}
+
+/// What a model said against the reason an edge rests on.
+#[test]
+fn a_known_method_joins_papers_though_its_name_begins_with_a_plain_word() {
+    let of = |name: &str| {
+        let first = format!("Wakes behind towers are computed by {name}. The {name} runs long.");
+        let second =
+            format!("Smoke in tunnels is followed by {name}. The {name} needs fine grids.");
+        let (reg, ps) = seeded(&[(1, &first), (2, &second)]);
+        edges(&ps, &reg)
+            .iter()
+            .flat_map(|e| e.shared.iter().map(|s| (s.channel, s.name.to_lowercase())))
+            .any(|(c, n)| c == Channel::Method && n == name)
+    };
+    assert!(of("large eddy simulation"));
+    // Nothing knows this one: it is a plain word before a shape.
+    assert!(!of("large tower simulation"));
+}
+
+fn refusal(e: &Edge, sure: bool) -> Refusals {
+    let (channel, name, quotes) = judged(e).unwrap();
+    let said = Refusal {
+        channel,
+        name,
+        quotes: quotes.to_vec(),
+        said: "They only share the word.".into(),
+        sure,
+    };
+    Refusals::from([(e.id.clone(), vec![said])])
+}
+
+#[test]
+fn a_doubted_reason_is_weak_and_one_refused_twice_is_gone() {
+    let (reg, ps) = alike_in_a_section("2.3. Loads");
+    let before = edges(&ps, &reg);
+    let id = edge_id(paper(1), paper(2));
+    let of = |all: &[Edge]| all.iter().find(|e| e.id == id).cloned();
+    let e = of(&before).unwrap();
+    assert_eq!(e.kind, EdgeKind::SameMethod);
+
+    let doubted = of(&edges_but(&ps, &reg, &refusal(&e, false))).unwrap();
+    assert!(doubted.confidence <= 0.5 && doubted.confidence <= e.confidence);
+    assert_eq!((doubted.kind, &doubted.evidence), (e.kind, &e.evidence));
+    assert_eq!(doubted.refused.len(), 1, "a person can see why");
+
+    let after = edges_but(&ps, &reg, &refusal(&e, true));
+    assert!(of(&after).is_none(), "it had no other reason: {after:?}");
+    assert_eq!(
+        after.len(),
+        before.len() - 1,
+        "the others stay as they were"
+    );
+
+    // The paper reads otherwise now: what was said is not about it.
+    let mut changed = ps.clone();
+    for m in &mut changed[0].mentions {
+        m.quote.push_str(" Twice.");
+    }
+    let again = of(&edges_but(&changed, &reg, &refusal(&e, true))).unwrap();
+    assert_eq!(again.refused, vec![]);
+    assert!((again.confidence - e.confidence).abs() < 1e-9);
+}
+
+#[test]
+fn a_link_with_other_reasons_stays_without_the_refused_one() {
+    let m = ParagraphRole::Method;
+    let mut reg = Registry::new();
+    let refs = ["10.1/a", "10.1/b", "10.1/c", "10.1/d", "10.1/e"];
+    let one =
+        "Bridges bend. We use the rank reversal method. The rank reversal method orders the loads.";
+    let two =
+        "Wheat grows. We use the rank reversal method. The rank reversal method orders the fields.";
+    let ps = vec![
+        prof(1, &[(m, one)], &refs, &reg),
+        prof(2, &[(m, two)], &refs, &reg),
+        prof(3, &[(m, "Whales sing at night in winter.")], &[], &reg),
+        prof(4, &[(m, "Old coins are dated by their edges.")], &[], &reg),
+    ];
+    for p in &ps {
+        for mm in &p.mentions {
+            reg.add_mention(p.paper, mm);
+        }
+    }
+    let e = edges(&ps, &reg).remove(0);
+    assert_eq!(e.kind, EdgeKind::SameMethod);
+    let left = edges_but(&ps, &reg, &refusal(&e, true)).remove(0);
+    assert_eq!(left.kind, EdgeKind::SharedSource);
+    assert!(left.shared.iter().all(|s| s.channel != Channel::Method));
+    assert!(left.channels.iter().all(|c| c.channel != Channel::Method));
+    assert!(judged(&left).is_none(), "sources are counted, not read");
+    // Doubted only: as strong as the sources alone make it.
+    let doubted = edges_but(&ps, &reg, &refusal(&e, false)).remove(0);
+    assert!((doubted.confidence - left.confidence).abs() < 1e-9);
+}
+
+#[test]
+fn an_equation_the_app_proved_is_doubted_never_taken_away() {
+    let mut reg = Registry::new();
+    let mut ps = library(&mut reg);
+    let id = edge_id(paper(1), paper(2));
+    let of =
+        |ps: &[Profile], no: &Refusals| edges_but(ps, &reg, no).into_iter().find(|e| e.id == id);
+    let e = of(&ps, &Refusals::new()).unwrap();
+    assert_eq!(judged(&e).unwrap().0, Channel::Equation);
+    let no = refusal(&e, true);
+    assert!(
+        of(&ps, &no).is_none_or(|x| x.evidence != e.evidence),
+        "equations the texts only name can be taken away"
+    );
+    for p in &mut ps {
+        for q in &mut p.equations {
+            q.from = EquationFrom::Formula;
+        }
+    }
+    let before = of(&ps, &Refusals::new()).unwrap();
+    let after = of(&ps, &refusal(&before, true)).unwrap();
+    assert_eq!(after.evidence, before.evidence);
+    assert!(after.confidence <= 0.5);
+}

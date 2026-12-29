@@ -7,8 +7,8 @@ use ep_connections_contract::profile::{
     EquationFrom, Mention, ParagraphRole, Profile, ProfileEquation,
 };
 use ep_connections_contract::{
-    Channel, ChannelScore, Edge, EdgeKind, Evidence, EvidenceSource, PaperId, Relation, Shared,
-    Side,
+    Channel, ChannelScore, Edge, EdgeKind, Evidence, EvidenceSource, PaperId, Refusal, Relation,
+    Shared, Side,
 };
 
 use crate::names;
@@ -19,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 11;
+pub const FUSE_VERSION: u32 = 12;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -121,9 +121,66 @@ fn meet_in_order<'x, T, K: Ord>(
     })
 }
 
+/// What a language model said against the reasons of links, by the link's id ([`edge_id`]).
+pub type Refusals = BTreeMap<String, Vec<Refusal>>;
+
+/// The most a link counts that rests on a doubted reason: it reads weak.
+const DOUBTED: f64 = 0.5;
+
+/// What was said against the reason these two quotes give, when anything was.
+fn against<'r>(refused: &'r [Refusal], channel: Channel, a: &str, b: &str) -> Option<&'r Refusal> {
+    refused.iter().find(|r| {
+        r.channel == channel
+            && matches!(r.quotes.as_slice(), [x, y] if (x == a && y == b) || (x == b && y == a))
+    })
+}
+
+/// Whether the reason was refused for sure: it counts no more.
+fn set_aside(refused: &[Refusal], channel: Channel, a: &str, b: &str) -> bool {
+    against(refused, channel, a, b).is_some_and(|r| r.sure)
+}
+
+/// A formula the app itself read and proved: a model's word may make it doubted, no more.
+fn proven(e: &ProfileEquation) -> bool {
+    e.from == EquationFrom::Formula && !e.enhanced && !e.edited && !e.confirmed
+}
+
+/// The reason an edge's kind rests on, as a model is asked about it: its channel, what is shared
+/// and the quote of each paper. None for shared sources: they are counted, not read.
+#[must_use]
+pub fn judged(e: &Edge) -> Option<(Channel, String, [String; 2])> {
+    let channel = match e.kind {
+        EdgeKind::SameMethod
+        | EdgeKind::SameMethodOtherNames
+        | EdgeKind::SpecialCase
+        | EdgeKind::CrossFieldAnalogy => Channel::Method,
+        EdgeKind::SameEquation | EdgeKind::MethodAppliedToProblem => Channel::Equation,
+        EdgeKind::Related => Channel::Meaning,
+        EdgeKind::SameProblem | EdgeKind::SharedData | EdgeKind::SharedSource => return None,
+    };
+    let of = |side| e.evidence.iter().filter(move |x| x.side == side);
+    // The equation's quotes come after those of a method.
+    let (a, b) = if channel == Channel::Equation {
+        (of(Side::A).next_back()?, of(Side::B).next_back()?)
+    } else {
+        (of(Side::A).next()?, of(Side::B).next()?)
+    };
+    let name = e
+        .shared
+        .iter()
+        .find(|s| s.channel == channel)
+        .map_or_else(String::new, |s| s.name.clone());
+    Some((channel, name, [a.quote.clone(), b.quote.clone()]))
+}
+
 /// The best equation match of two papers (design §16.7): exact 1, reduction 0.8, family 0.6;
 /// a named equation counts 0.8 of that (on each side).
-fn equation<'a>(a: &Read<'a>, b: &Read<'a>, signatures: &Signatures) -> Option<EquationHit<'a>> {
+fn equation<'a>(
+    a: &Read<'a>,
+    b: &Read<'a>,
+    signatures: &Signatures,
+    refused: &[Refusal],
+) -> Option<EquationHit<'a>> {
     let mut best: Option<EquationHit<'a>> = None;
     for x in &a.equations {
         for y in &b.equations {
@@ -139,6 +196,12 @@ fn equation<'a>(a: &Read<'a>, b: &Read<'a>, signatures: &Signatures) -> Option<E
             // Even as the same equation the two would not beat the best.
             if best.as_ref().is_some_and(|b| weighed(1.0) <= b.score)
                 || !signatures.may_meet(x.signature, y.signature)
+            {
+                continue;
+            }
+            let (ex, ey) = (x.equation, y.equation);
+            if set_aside(refused, Channel::Equation, &ex.quote, &ey.quote)
+                && !(proven(ex) && proven(ey))
             {
                 continue;
             }
@@ -393,8 +456,15 @@ struct Library<'a> {
 
 impl<'a> Library<'a> {
     fn read(profiles: &'a [Profile], reg: &'a Registry) -> Self {
-        let nodes: Vec<BTreeMap<usize, &Mention>> =
+        let mut nodes: Vec<BTreeMap<usize, &Mention>> =
             profiles.iter().map(|p| nodes_of(p, reg)).collect();
+        // What tells no method apart joins no papers, whatever else it is counted for.
+        let parts = parts_of_papers(profiles);
+        for of in &mut nodes {
+            of.retain(|i, m| {
+                tells(reg, *i, &m.name) && (!parts.contains(m.key.as_str()) || known(reg, *i))
+            });
+        }
         let mut df: HashMap<usize, usize> = HashMap::new();
         for i in nodes.iter().flat_map(BTreeMap::keys) {
             *df.entry(*i).or_insert(0) += 1;
@@ -478,6 +548,44 @@ impl<'a> Library<'a> {
     }
 }
 
+/// Names three papers or more, and a fifth of them all, give one of their sections: "search
+/// strategy", "study area".
+fn parts_of_papers(profiles: &[Profile]) -> BTreeSet<String> {
+    let mut of: BTreeMap<String, usize> = BTreeMap::new();
+    for p in profiles {
+        let sections: BTreeSet<String> = p
+            .paragraphs
+            .iter()
+            .flat_map(|x| x.section.split(" · "))
+            .map(|s| names::key(s.trim_start_matches(|c: char| !c.is_alphabetic())))
+            .collect();
+        for s in sections {
+            *of.entry(s).or_default() += 1;
+        }
+    }
+    of.into_iter()
+        .filter(|(k, n)| *n >= 3 && *n * 5 >= profiles.len() && k.contains(' '))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Whether a node is known to be a method by more than its shape: a pack or the names known
+/// without one hold it, or a paper gives it an abbreviation.
+fn known(reg: &Registry, node: usize) -> bool {
+    let n = reg.node(node);
+    n.page.is_some()
+        || !n.shorts.is_empty()
+        || n.names
+            .iter()
+            .any(|x| x.seen_in.as_deref() == Some(crate::seed::SEEN_IN))
+}
+
+/// Whether a name joins papers and is told: [`telling_method`], or a known method whose name only
+/// begins like none ("large eddy simulation", "small-angle scattering").
+fn tells(reg: &Registry, node: usize, name: &str) -> bool {
+    telling_method(name) || (known(reg, node) && !crate::map::generic(name))
+}
+
 /// How rare a node is that `d` of the papers use.
 fn node_idf(d: usize, papers: usize) -> f64 {
     #[allow(clippy::cast_precision_loss)] // paper counts
@@ -514,8 +622,13 @@ fn meets<'a>(methods: &[Uses<'a>], reg: &'a Registry) -> HashMap<usize, Meetings
 
 /// The method channel (design §16.7): shared nodes (or related ones), weighted by how rare the
 /// node is among the papers and how much each paper uses it; in no order.
-fn hits<'a>(a: &Read<'a>, b: &Read<'a>, papers: usize) -> impl Iterator<Item = MethodHit<'a>> {
-    b.methods.iter().flat_map(move |y| {
+fn hits<'a>(
+    a: &Read<'a>,
+    b: &Read<'a>,
+    papers: usize,
+    refused: &[Refusal],
+) -> impl Iterator<Item = MethodHit<'a>> {
+    let all = b.methods.iter().flat_map(move |y| {
         let met = a.meets.get(&y.node).map_or(&[][..], Vec::as_slice);
         met.iter().map(move |&(x, relation, stated)| {
             let x = &a.methods[x];
@@ -528,7 +641,8 @@ fn hits<'a>(a: &Read<'a>, b: &Read<'a>, papers: usize) -> impl Iterator<Item = M
                 stated,
             }
         })
-    })
+    });
+    all.filter(|h| !set_aside(refused, Channel::Method, &h.a.quote, &h.b.quote))
 }
 
 fn method_score(x: &Uses<'_>, y: &Uses<'_>, relation: Relation, papers: usize) -> f64 {
@@ -558,8 +672,13 @@ fn method_score(x: &Uses<'_>, y: &Uses<'_>, relation: Relation, papers: usize) -
 }
 
 /// The [`hits`], the strongest first; among equals the earlier nodes.
-fn methods<'a>(a: &Read<'a>, b: &Read<'a>, papers: usize) -> Vec<MethodHit<'a>> {
-    let mut hits: Vec<_> = hits(a, b, papers).collect();
+fn methods<'a>(
+    a: &Read<'a>,
+    b: &Read<'a>,
+    papers: usize,
+    refused: &[Refusal],
+) -> Vec<MethodHit<'a>> {
+    let mut hits: Vec<_> = hits(a, b, papers, refused).collect();
     hits.sort_by(|x, y| {
         y.score
             .total_cmp(&x.score)
@@ -671,8 +790,8 @@ fn shared_of(
         let node = reg.node(h.nodes.0);
         let two = h.nodes.0 != h.nodes.1;
         let name = shown(&node.name);
-        if !telling_method(&name)
-            || (two && !telling_method(&h.b.name))
+        if !tells(reg, h.nodes.0, &name)
+            || (two && !tells(reg, h.nodes.1, &h.b.name))
             || !seen.insert(names::key(&name))
         {
             continue;
@@ -1080,6 +1199,8 @@ struct Pair {
     sources: f64,
     /// The closest paragraphs, and how close.
     close: Option<(f64, usize, usize)>,
+    /// What a model said against their reasons.
+    refused: Vec<Refusal>,
 }
 
 /// Mean and spread of a paper's scores in one channel, for z-scores.
@@ -1106,10 +1227,41 @@ impl Spread {
     }
 }
 
-/// Edges between the papers (design §16.7): every channel, fused, typed, with evidence.
+/// What was said against these two papers' reasons, as far as both still hold the words it was
+/// said about.
+fn still_refused(a: &Profile, b: &Profile, refused: &Refusals) -> Vec<Refusal> {
+    let holds = |p: &Profile, q: &String| {
+        p.mentions.iter().any(|m| m.quote == *q)
+            || p.equations.iter().any(|e| e.quote == *q)
+            || p.paragraphs.iter().any(|x| x.text == *q)
+    };
+    // Most libraries have none.
+    let said = if refused.is_empty() {
+        None
+    } else {
+        refused.get(&edge_id(a.paper, b.paper))
+    };
+    said.into_iter()
+        .flatten()
+        .filter(|r| match r.quotes.as_slice() {
+            [x, y] => (holds(a, x) && holds(b, y)) || (holds(a, y) && holds(b, x)),
+            _ => false,
+        })
+        .cloned()
+        .collect()
+}
+
+/// [`edges_but`] with nothing said against any.
+#[must_use]
+pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
+    edges_but(profiles, reg, &Refusals::new())
+}
+
+/// Edges between the papers (design §16.7): every channel, fused, typed, with evidence, but for
+/// the reasons a model refused.
 #[must_use]
 #[allow(clippy::too_many_lines)] // one pass that builds the edge and its evidence together
-pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
+pub fn edges_but(profiles: &[Profile], reg: &Registry, refused: &Refusals) -> Vec<Edge> {
     let n = profiles.len();
     let library = Library::read(profiles, reg);
     let papers = &library.papers;
@@ -1122,9 +1274,10 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
     for (i, a) in papers.iter().enumerate() {
         for b in &papers[i + 1..] {
             let close = meaning(a, b);
+            let said = still_refused(a.p, b.p, refused);
             pairs.push(Pair {
-                equation: equation(a, b, &library.signatures).map_or(0.0, |h| h.score),
-                method: hits(a, b, n)
+                equation: equation(a, b, &library.signatures, &said).map_or(0.0, |h| h.score),
+                method: hits(a, b, n, &said)
                     .map(|h| h.score)
                     .max_by(f64::total_cmp)
                     .unwrap_or(0.0),
@@ -1143,6 +1296,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 words: words(a, b, library.rarest),
                 sources: sources(a, b).0,
                 close,
+                refused: said,
             });
         }
     }
@@ -1177,7 +1331,12 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
             let p = &pairs[at(i, j)];
             let mutual = top[i].contains(&j) && top[j].contains(&i);
             let zmean = zm[at(i, j)];
-            let strong_meaning = mutual && zmean >= 1.0;
+            let said = p.refused.as_slice();
+            let unlike = p.close.is_some_and(|(_, of_a, of_b)| {
+                let (one, other) = (&a.paragraphs[of_a].text, &b.paragraphs[of_b].text);
+                set_aside(said, Channel::Meaning, one, other)
+            });
+            let strong_meaning = mutual && zmean >= 1.0 && !unlike;
             let strong = p.equation >= 0.4 || p.method >= 0.3 || p.sources >= 0.4;
             if !strong && !strong_meaning {
                 continue;
@@ -1214,9 +1373,9 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 confirmed: e.confirmed,
                 ..quote(side, paper, e.page, &e.quote)
             };
-            let eq_any = equation(ra, rb, &library.signatures);
+            let eq_any = equation(ra, rb, &library.signatures, said);
             let eq = eq_any.clone().filter(|h| h.score >= 0.4);
-            let hits = methods(ra, rb, n);
+            let hits = methods(ra, rb, n, said);
             let me = hits.first().cloned().filter(|h| h.score >= 0.3);
             // The same equation says more than a method both only name: it decides the kind
             // when it is clearly the stronger of the two.
@@ -1297,8 +1456,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 kind
             };
             if let Some(e) = &eq
-                && kind != EdgeKind::SameEquation
-                && kind != EdgeKind::MethodAppliedToProblem
+                && me.is_some()
             {
                 evidence.push(formula(Side::A, a, e.a));
                 evidence.push(formula(Side::B, b, e.b));
@@ -1308,13 +1466,28 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
             } else {
                 0.0
             };
-            let mut confidence = together(&[
-                (p.equation, 0.95),
-                (p.method, 0.9),
-                (p.sources, 0.75),
-                (meaning_part, 0.6),
-                (if p.words >= 0.3 { p.words } else { 0.0 }, 0.4),
-            ]);
+            let taken = |equation: f64, method: f64| {
+                together(&[
+                    (equation, 0.95),
+                    (method, 0.9),
+                    (p.sources, 0.75),
+                    (meaning_part, 0.6),
+                    (if p.words >= 0.3 { p.words } else { 0.0 }, 0.4),
+                ])
+            };
+            let mut confidence = taken(p.equation, p.method);
+            if !said.is_empty() {
+                // A doubted reason makes no link more than weak: only the others may.
+                let sound = eq_any
+                    .as_ref()
+                    .filter(|h| against(said, Channel::Equation, &h.a.quote, &h.b.quote).is_none());
+                let method = hits
+                    .iter()
+                    .find(|h| against(said, Channel::Method, &h.a.quote, &h.b.quote).is_none())
+                    .map_or(0.0, |h| h.score);
+                let without = taken(sound.map_or(0.0, |h| h.score), method);
+                confidence = confidence.min(without.max(DOUBTED));
+            }
             if kind == EdgeKind::Related {
                 confidence = confidence.min(0.5);
             }
@@ -1340,6 +1513,7 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                     p.close
                         .filter(|_| strong_meaning || kind == EdgeKind::Related),
                 ),
+                refused: p.refused.clone(),
             });
         }
     }

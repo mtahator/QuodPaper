@@ -388,3 +388,45 @@ fn a_name_on_the_map_is_the_name_without_its_bracket() {
     assert_eq!(readable("PINNS (2019)"), "Pinns");
     assert_eq!(readable("Finite element method"), "Finite element method");
 }
+
+#[test]
+fn names_of_any_study_tell_nothing_and_names_of_methods_do() {
+    for n in [
+        "narrative review",
+        "Systematic literature review",
+        "search strategy",
+        "literature search",
+        "animal models",
+        "Supplementary Methods",
+        "experimental procedures",
+        "qualitative study",
+        "statistical analysis",
+        "statistical methods",
+        "inclusion criteria",
+        "study selection",
+        "data curation",
+        "formal analysis",
+        "experimental design",
+    ] {
+        assert!(generic(n), "{n}");
+    }
+    for n in [
+        "design of experiments",
+        "optimal experimental design",
+        "local search",
+        "tabu search",
+        "statistical learning theory",
+        "reinforcement learning",
+        "risk analysis",
+        "formal concept analysis",
+        "thematic analysis",
+        "importance sampling",
+        "feature selection",
+        "survival analysis",
+        "optimal control",
+        "peer review",
+        "grounded theory",
+    ] {
+        assert!(!generic(n), "{n}");
+    }
+}

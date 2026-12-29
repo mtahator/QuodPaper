@@ -85,6 +85,7 @@ pub fn merge(p: &mut Profile, answer: &[Said]) -> usize {
         if !names::holds(&s.name)
             || !holds_name(&s.quote, &s.name)
             || names::content(&key).is_empty()
+            || crate::map::generic(&name)
         {
             continue;
         }
@@ -130,6 +131,10 @@ fn meant(p: &Profile, name: &str) -> Option<String> {
 /// it already, the model's name, place and quote stand, and what code found of it (abbreviation,
 /// cited entries, how often) stays.
 pub(crate) fn take(mentions: &mut Vec<Mention>, mut own: Mention) {
+    // One taken before the rules of today.
+    if crate::map::generic(&own.name) {
+        return;
+    }
     if let Some(at) = mentions.iter().position(|m| m.key == own.key) {
         let found = mentions.remove(at);
         own.short = found.short.or(own.short);

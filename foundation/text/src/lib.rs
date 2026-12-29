@@ -5,7 +5,8 @@
 //! numbers it names ([`numbers`]), when two spellings are the same ([`fold()`]; [`formulas`] for "CO₂"), which work an id
 //! means ([`ids`]), which language it is in ([`language()`]), what a model was really shown ([`evidence`]), and whether what it says of a
 //! table agrees with the cells ([`tables`]), whether a download is a PDF or a page that names one
-//! ([`webpage`]), and what signs broken on their way were ([`repaired()`]).
+//! ([`webpage`]), what signs broken on their way were ([`repaired()`]), and what a journal prints around a paper
+//! that is not its text ([`statements`]).
 //!
 //! Positions are **byte** ranges, so `&text[range]` is always the text found.
 #![deny(missing_docs)]
@@ -24,6 +25,7 @@ pub mod quote;
 pub mod senses;
 mod sentences;
 mod signs;
+pub mod statements;
 pub mod tables;
 pub mod webpage;
 pub mod words;
