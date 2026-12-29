@@ -76,6 +76,7 @@ import Pencil from "lucide-solid/icons/pencil";
 import Cloud from "lucide-solid/icons/cloud";
 import Unplug from "lucide-solid/icons/unplug";
 import House from "lucide-solid/icons/house";
+import KeyRound from "lucide-solid/icons/key-round";
 import Laptop from "lucide-solid/icons/laptop";
 import Globe from "lucide-solid/icons/globe";
 import ArrowUp from "lucide-solid/icons/arrow-up";
@@ -173,6 +174,7 @@ export const ICONS = {
   cloud: Cloud,
   unplug: Unplug,
   house: House,
+  key: KeyRound,
   laptop: Laptop,
   "cloud-off": CloudOff,
   pin: Pin,

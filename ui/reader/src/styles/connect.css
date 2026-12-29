@@ -140,7 +140,11 @@
   background: var(--accent);
   color: var(--accent-fg);
 }
-.connect-services,
+.connect-services {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
 .guide-ways {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -163,6 +167,10 @@
 .connect-service:hover {
   border-color: var(--accent);
   background: var(--bg-hover);
+}
+.connect-services .connect-service > .ep-icon {
+  flex: none;
+  color: var(--fg-muted);
 }
 .connect-service-text {
   display: flex;
@@ -252,6 +260,7 @@
 .connect-more .setup-field {
   margin-top: var(--space-2);
 }
+.connect-form > p,
 .connect-lead,
 .connect-work p,
 .connect-models p,

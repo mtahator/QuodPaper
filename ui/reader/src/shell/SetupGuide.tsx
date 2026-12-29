@@ -94,7 +94,7 @@ function ServiceHelp(): JSX.Element {
         {(h) => (
           <div class="connect-how" role="region" aria-label={titleOf(h)}>
             <ol>
-              <For each={Array.from({ length: h.steps }, (_, i) => i + 1)}>{(n) => <li>{t(`connect.steps.${h.id}.${n}` as MessageKey)}</li>}</For>
+              <For each={Array.from({ length: h.steps }, (_, i) => i + 1)}>{(n) => <li>{t(`connect.steps.${h.text}.${n}` as MessageKey, { name: h.name })}</li>}</For>
             </ol>
             <Show when={h.page}>
               {(page) => (

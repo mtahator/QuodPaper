@@ -20,6 +20,7 @@ await suite("service", async (t) => {
   const has = (sel, ms = 8000) => s.until(`document.querySelector(${JSON.stringify(sel)}) ? true : null`, ms).catch(() => false);
   const click = (sel, text = "") => s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.textContent.includes(${JSON.stringify(text)})); e?.click(); return !!e; })()`);
   const type = (field, text) => s.js(`(() => { const e = document.querySelector('.connect [data-field="${field}"]'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+  const choose = (v, field = "provider") => s.js(`(() => { const e = document.querySelector('.connect [data-field="${field}"]'); e.value = "${v}"; e.dispatchEvent(new Event("change", { bubbles: true })); return e.value === "${v}"; })()`);
   const state = () => s.call("inference.models", null);
   const open = async () => {
     await s.key(",", { ctrl: true });
@@ -36,7 +37,9 @@ await suite("service", async (t) => {
     await open();
     await click(".ai-now button", "Connect a service");
     await has(".connect-service");
-    await click('.connect-service[data-service="compatible"]');
+    await click('.connect-service[data-way="key"]');
+    await has('.connect [data-field="provider"]');
+    await choose("other");
     await has('.connect [data-field="address"]');
     await type("address", `${model.address}/v1`);
     await click(".connect button[type=submit]");

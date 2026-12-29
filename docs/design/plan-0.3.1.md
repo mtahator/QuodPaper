@@ -359,7 +359,7 @@ suggestion for the notes.
 - Added at the end: the first start takes the keys that older versions wrote into the event log out of it. The log is
   written again beside the old one with a new chain, checked to its end, and only then put in its place; damaged logs
   kept aside are done too. When another program has the library open, the app starts as usual, says so and tries again at
-  the next start. The address of *Another service* shows the example `https://api.example.com/v1`.
+  the next start. The link of *Other* (*Another service* then) shows the example `https://api.example.com/v1`.
 - After the first trial by the founder: *Compare* looked like a button and did nothing. It now goes to the equation and
   opens a card with the page and the drawn reading. The marks that cannot be pressed are plain text, also in the card
   and in *Custom* of *Connect a service*. A look by the person proves nothing: *Sure* is unchanged.

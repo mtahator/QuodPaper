@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { HELP, SERVICES, SERVICE_IDS, answersNow, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
+import { HELP, HERE, PROVIDERS, SERVICES, WAYS, answersNow, canStillType, keyPage, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
 
 test("a_refusal_is_said_in_plain_words", () => {
   const cases = {
@@ -42,15 +42,30 @@ test("models_that_answer_come_first_and_one_is_offered", () => {
   assert.equal(modelToStart("openai", list), "gpt-5");
   assert.equal(modelToStart("anthropic", ["claude-opus-9", "claude-sonnet-9"]), "claude-sonnet-9");
   assert.equal(modelToStart("ollama", ["nomic-embed-text", "llama3:8b", "qwen3:4b"]), "llama3:8b");
-  assert.equal(modelToStart("compatible", ["a", "b"]), "", "with several unknown models the person chooses");
-  assert.equal(modelToStart("compatible", ["only"]), "only");
+  assert.equal(modelToStart("other", ["a", "b"]), "", "with several unknown models the person chooses");
+  assert.equal(modelToStart("other", ["only"]), "only");
 });
 
 test("a_server_is_named_by_itself", () => {
-  assert.equal(SERVICES.compatible.address, "", "the example is a hint, never a value");
+  assert.equal(SERVICES.other.address, "", "the example is a hint, never a value");
   assert.equal(nameOf("openai", "https://api.example.com/v1"), "OpenAI");
-  assert.equal(nameOf("compatible", "https://openrouter.ai/api/v1"), "openrouter.ai");
-  assert.equal(kindOf("compatible"), "openai");
+  assert.equal(nameOf("other", "https://llm.example.org/v1"), "llm.example.org");
+  assert.equal(kindOf("other"), "openai");
+  assert.equal(kindOf("anthropic"), "anthropic");
+  for (const s of ["openrouter", "gemini", "deepseek", "groq", "mistral", "lmstudio", "home"]) assert.equal(kindOf(s), "openai", s);
+});
+
+test("the_person_writes_a_link_only_for_other", () => {
+  assert.equal(PROVIDERS[0], "other", "it stands first");
+  assert.equal(keyPage(null), null);
+  for (const s of PROVIDERS.slice(1)) {
+    assert.match(SERVICES[s].address, /^https:\/\//, s);
+    assert.match(keyPage(s) ?? "", /^https:\/\//, s);
+    assert.ok(SERVICES[s].name, s);
+    assert.equal(modelToStart(s, ["a", "b"]), "", `${s}: no model is chosen by accident`);
+  }
+  for (const s of ["other", "home", ...HERE]) assert.equal(keyPage(s), null, s);
+  for (const s of HERE) assert.match(SERVICES[s].address, /^http:\/\/localhost:/, s);
 });
 
 test("settings_say_what_answers_now", () => {
@@ -71,13 +86,14 @@ test("settings_say_what_answers_now", () => {
 
 test("every_step_of_every_service_has_its_text", () => {
   const texts = new Set([...readFileSync(new URL("../../kit/src/i18n.ts", import.meta.url), "utf8").matchAll(/^ {2}"([\w.]+)":/gm)].map((m) => m[1]));
-  for (const s of SERVICE_IDS) {
-    assert.ok(texts.has(`connect.about.${s}`), s);
+  for (const w of WAYS) for (const x of ["way", "about"]) assert.ok(texts.has(`connect.${x}.${w.id}`), `${x} ${w.id}`);
+  for (const s of HERE) assert.ok(texts.has(`connect.ready.${s}`), s);
+  for (const s of [...PROVIDERS, ...HERE, "home"]) {
     assert.ok(HELP.some((h) => h.id === s), `${s}: no help`);
   }
   for (const h of HELP) {
-    for (let n = 1; n <= h.steps; n++) assert.ok(texts.has(`connect.steps.${h.id}.${n}`), `${h.id} ${n}`);
-    assert.ok(!texts.has(`connect.steps.${h.id}.${h.steps + 1}`), `${h.id}: a step that is not shown`);
+    for (let n = 1; n <= h.steps; n++) assert.ok(texts.has(`connect.steps.${h.text}.${n}`), `${h.id} ${n}`);
+    assert.ok(!texts.has(`connect.steps.${h.text}.${h.steps + 1}`), `${h.id}: a step that is not shown`);
     assert.ok(!h.page || h.page.startsWith("https://"), h.id);
   }
   for (const r of ["key", "credit", "busy", "address", "missing", "reach", "network", "home", "overlay", "name", "other"]) assert.ok(texts.has(`connect.why.${r}`), r);

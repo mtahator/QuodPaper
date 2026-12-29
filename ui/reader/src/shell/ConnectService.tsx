@@ -1,4 +1,4 @@
-// Connect a service in three small steps: which one, its key, its model. One part, used by Settings
+// Connect a service in three small steps: which way, its key, its model. One part, used by Settings
 // and by the first-run setup, so both ask the same things in the same words. It only asks: the calls
 // are those of explain.ts, and what the model is then used for is `apply`.
 
@@ -8,7 +8,8 @@ import { For, type JSX, Match, Show, Switch, createEffect, createSignal, on, onC
 
 import { addServer, checkServerModel, chooseModels, languageModels, lookForServers, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
 import { network, setNetwork } from "../references/state";
-import { EXAMPLE_ADDRESS, SERVICES, SERVICE_IDS, type Service, canStillType, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
+import { openExternal } from "../host";
+import { EXAMPLE_ADDRESS, HERE, PROVIDERS, SERVICES, type Service, WAYS, type Way, canStillType, isHere, keyPage, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { HomeHelp, HomePlace, type HomeFields, emptyHome } from "./HomeServer";
 import { USUAL_PORTS, answering, homeName, join, modelName, readPorts, whyNone } from "./home-server";
 import { setGuideOpen } from "./settings-page";
@@ -41,7 +42,11 @@ export function ConnectService(p: {
   onClose?: () => void;
 }): JSX.Element {
   const [stage, setStage] = createSignal<Stage>(p.connected ? "done" : "service");
-  const [service, setService] = createSignal<Service>("openai");
+  const [way, setWay] = createSignal<Way>("key");
+  /** Null until a provider is chosen. */
+  const [service, setService] = createSignal<Service | null>(null);
+  /** *Continue* was pressed without a provider. */
+  const [unchosen, setUnchosen] = createSignal(false);
   const [address, setAddress] = createSignal("");
   const [key, setKey] = createSignal("");
   const [showKey, setShowKey] = createSignal(false);
@@ -53,8 +58,6 @@ export function ConnectService(p: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<Connected | null>(p.connected ?? null);
-  const facts = () => SERVICES[service()];
-  const title = (s: Service): string => SERVICES[s].name || t(s === "home" ? "connect.home" : "connect.other");
   const [home, setHomeAll] = createSignal<HomeFields>(emptyHome());
   const setHome = (h: Partial<HomeFields>): void => void setHomeAll({ ...home(), ...h });
   /** The name of the server that is being connected. */
@@ -77,7 +80,7 @@ export function ConnectService(p: {
 
   let box!: HTMLDivElement;
   // The button that was pressed goes away with its step: the keys go on at the next one's field.
-  createEffect(on(stage, () => (box.querySelector<HTMLElement>(".connect-form > .setup-field input, .home-place input, .connect-key input, .connect-models input:checked, .connect-form [data-field=search], .connect-service, [type=submit], .connect-actions button")?.focus(), box.scrollIntoView({ block: "nearest" })), { defer: true }));
+  createEffect(on(stage, () => (box.querySelector<HTMLElement>(".connect-form > .setup-field :is(input, select), .home-place input, .connect-key input, .connect-models input:checked, .connect-form [data-field=search], .connect-service, [type=submit], .connect-actions button")?.focus(), box.scrollIntoView({ block: "nearest" })), { defer: true }));
 
   const attempt = async (f: () => Promise<void>): Promise<void> => {
     if (busy()) return;
@@ -92,14 +95,22 @@ export function ConnectService(p: {
     }
   };
 
-  const pick = (s: Service): void => {
-    setService(s);
-    setAddress(SERVICES[s].address);
+  const goWay = (w: Way): void => {
+    setWay(w);
     setKey("");
     setShowKey(false);
     setHomeAll(emptyHome());
-    setError(null);
+    pick(w === "key" ? null : w === "home" ? "home" : HERE[0]);
     setStage("key");
+  };
+
+  const pick = (s: Service | null): void => {
+    // A key belongs to one provider: it is never tried at the next one.
+    if (service()) setKey("");
+    setService(s);
+    setAddress(s ? SERVICES[s].address : "");
+    setUnchosen(false);
+    setError(null);
   };
 
   const back = (): void => {
@@ -110,10 +121,17 @@ export function ConnectService(p: {
   };
 
   const canFind = (): boolean =>
-    service() === "home" ? address().trim().length > 0 && home().trusted && (!home().overlay || home().overlayYes) && !home().differ : address().trim().length > 8 && (service() === "ollama" || service() === "compatible" || key().trim().length > 0);
+    // Without a provider the button says what is missing.
+    !service() ? true : service() === "home" ? address().trim().length > 0 && home().trusted && (!home().overlay || home().overlayYes) && !home().differ : address().trim().length > 8 && (isHere(service()) || service() === "other" || key().trim().length > 0);
   /** The key is tried by asking which models it opens. */
-  const find = (): Promise<void> =>
-    attempt(() => (service() === "home" ? findHome() : open({ kind: kindOf(service()), name: nameOf(service(), address().trim()), address: address().trim() })));
+  const find = async (): Promise<void> => {
+    const s = service();
+    if (!s) {
+      setUnchosen(true);
+      return field("provider");
+    }
+    await attempt(() => (s === "home" ? findHome() : open({ kind: kindOf(s), name: nameOf(s, address().trim()), address: address().trim() })));
+  };
 
   const field = (name: string): void => void queueMicrotask(() => box.querySelector<HTMLElement>(`[data-field=${name}]`)?.focus());
 
@@ -178,7 +196,7 @@ export function ConnectService(p: {
     }
     setList(found);
     setSearch("");
-    setModel(modelToStart(service(), found));
+    setModel(start());
     setStage("model");
   };
 
@@ -211,6 +229,8 @@ export function ConnectService(p: {
       p.onConnected?.(now);
     });
 
+  /** The model offered for a start. */
+  const start = (): string => modelToStart(service() ?? "other", list());
   const shown = (): string[] => modelsShown(list(), search());
   const submit = (f: () => Promise<void>) => (e: Event) => {
     e.preventDefault();
@@ -242,12 +262,13 @@ export function ConnectService(p: {
       <Switch>
         <Match when={stage() === "service"}>
           <div class="connect-services">
-            <For each={SERVICE_IDS}>
-              {(s) => (
-                <button type="button" class="connect-service" data-service={s} onClick={() => pick(s)}>
+            <For each={WAYS}>
+              {(w) => (
+                <button type="button" class="connect-service" data-way={w.id} onClick={() => goWay(w.id)}>
+                  <Icon name={w.icon} size={18} />
                   <span class="connect-service-text">
-                    <strong>{title(s)}</strong>
-                    <span class="muted">{t(`connect.about.${s}` as MessageKey)}</span>
+                    <strong>{t(`connect.way.${w.id}` as MessageKey)}</strong>
+                    <span class="muted">{t(`connect.about.${w.id}` as MessageKey)}</span>
                   </span>
                   <Icon name="chevron-right" size={16} />
                 </button>
@@ -266,31 +287,54 @@ export function ConnectService(p: {
 
         <Match when={stage() === "key"}>
           <form class="connect-form" onSubmit={submit(find)}>
-            <Show when={service() === "ollama"}>
-              <p>{t("connect.ollama_ready")}</p>
+            <Show when={way() === "key"}>
+              <Field label={t("connect.provider")}>
+                <select class="ep-select" data-field="provider" value={service() ?? ""} aria-invalid={unchosen()} aria-describedby={unchosen() ? "connect-unchosen" : undefined} onChange={(e) => pick(e.currentTarget.value as Service)}>
+                  <option value="" disabled>{t("connect.choose_provider")}</option>
+                  <For each={PROVIDERS}>{(s) => <option value={s}>{SERVICES[s].label || SERVICES[s].name || t("connect.other")}</option>}</For>
+                </select>
+              </Field>
+              <Show when={unchosen()}>
+                <p id="connect-unchosen" class="error" role="alert">{t("connect.unchosen")}</p>
+              </Show>
             </Show>
-            <Show when={service() === "compatible"}>
-              <Field label={t("connect.address")} note={t("connect.address_note")}>
+            <Show when={way() === "here"}>
+              <Field label={t("connect.program")}>
+                <select class="ep-select" data-field="program" value={service() ?? ""} onChange={(e) => pick(e.currentTarget.value as Service)}>
+                  <For each={HERE}>{(s) => <option value={s}>{SERVICES[s].name}</option>}</For>
+                </select>
+              </Field>
+              <p>{t(`connect.ready.${service()}` as MessageKey)}</p>
+            </Show>
+            <Show when={service() === "other"}>
+              <Field label={t("connect.link")} note={t("connect.link_note")}>
                 <input class="ep-input" data-field="address" placeholder={EXAMPLE_ADDRESS} value={address()} spellcheck={false} onInput={(e) => setAddress(e.currentTarget.value)} />
               </Field>
             </Show>
             <Show when={service() === "home"}>
               <HomePlace address={address()} onAddress={setAddress} home={home()} set={setHome} settle={settle} onPick={(x) => void attempt(() => openHome(x))} />
             </Show>
-            <Show when={service() !== "ollama"}>
+            <Show when={way() !== "here"}>
               <div class="connect-key">
-                <Field label={service() === "home" ? t("home.key") : service() === "compatible" ? t("connect.key_optional") : t("connect.key")} note={service() === "home" ? (home().needsKey ? t("home.needs_key", { name: home().needsKey }) : t("home.key_note")) : t("connect.key_note")}>
+                <Field label={service() === "home" ? t("home.key") : service() === "other" ? t("connect.key_optional") : t("connect.key")} note={service() === "home" ? (home().needsKey ? t("home.needs_key", { name: home().needsKey }) : t("home.key_note")) : t("connect.key_note")}>
                   <input class="ep-input" data-field="key" type={showKey() ? "text" : "password"} autocomplete="off" spellcheck={false} value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
                 </Field>
                 <Button variant="quiet" icon={showKey() ? "eye-off" : "eye"} aria-pressed={showKey()} onClick={() => setShowKey(!showKey())}>
                   {showKey() ? t("connect.hide_key") : t("connect.show_key")}
                 </Button>
+                <Show when={keyPage(service())}>
+                  {(page) => (
+                    <Button variant="quiet" icon="external-link" title={page()} data-get-key onClick={() => void openExternal(page())}>
+                      {t("connect.get_key")}
+                    </Button>
+                  )}
+                </Show>
               </div>
             </Show>
             <Show when={service() === "home"}>
               <HomeHelp onKey={(k) => (setKey(k), setShowKey(true))} />
             </Show>
-            <Show when={service() !== "compatible" && service() !== "home"}>
+            <Show when={way() === "here"}>
               <details class="connect-more">
                 <summary>{t("connect.change_address")}</summary>
                 <Field label={t("connect.address")}>
@@ -319,7 +363,7 @@ export function ConnectService(p: {
               when={list().length > 0}
               fallback={
                 <Field label={t("server.model")} note={t("connect.type_note")}>
-                  <input class="ep-input" data-field="model" placeholder={facts().model} spellcheck={false} value={model()} onInput={(e) => setModel(e.currentTarget.value)} />
+                  <input class="ep-input" data-field="model" placeholder={SERVICES[service() ?? "other"].model || SERVICES.other.model} spellcheck={false} value={model()} onInput={(e) => setModel(e.currentTarget.value)} />
                 </Field>
               }
             >
@@ -339,7 +383,7 @@ export function ConnectService(p: {
                     <label class="connect-model">
                       <input type="radio" name="connect-model" value={m} checked={model() === m} onChange={() => setModel(m)} />
                       <span title={m}>{modelName(m)}</span>
-                      <Show when={m === modelToStart(service(), list())}>
+                      <Show when={m === start()}>
                         <span class="connect-tag">{t("connect.start_with")}</span>
                       </Show>
                     </label>

@@ -59,6 +59,9 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Bold or upright letters, a line under a letter, spaces and stops no longer make or break a link by an equation.
 
 ### AI
+- *Connect a service* begins with three choices: *Custom key*, *This computer* and *Home server*. *Custom key* has a list
+  of providers: OpenRouter, OpenAI, Anthropic, Google Gemini, DeepSeek, Groq and Mistral, with their addresses filled in
+  and **Get a key** beside the field. *Other* takes the link of any other one.
 - *Connect a service* now does everything with one press, equations too, or *Custom*: each kind of work has a switch, a
   line that says what it does and how much it uses. Services you connected earlier keep your choices.
 - Each paper has a limit of tokens, 100,000 at first. Work in the background stops there, and before you go on

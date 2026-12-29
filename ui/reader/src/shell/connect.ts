@@ -6,43 +6,74 @@ import type { LlmModels, LlmServerKind } from "@quodpaper/bindings";
 
 import { servedNow } from "./where-models.ts";
 
-export type Service = LlmServerKind | "home" | "compatible";
+/** The providers of *Custom key* whose address is known, and `other`: the person writes its link. */
+export type Provider = "other" | "openrouter" | "openai" | "anthropic" | "gemini" | "deepseek" | "groq" | "mistral";
+/** What a computer of the person runs: on this one, or at home. */
+export type Service = Provider | "ollama" | "lmstudio" | "home";
+/** The three rows of the first page. */
+export type Way = "key" | "here" | "home";
+export const WAYS = [
+  { id: "key", icon: "key" },
+  { id: "here", icon: "laptop" },
+  { id: "home", icon: "house" },
+] as const satisfies readonly { id: Way; icon: string }[];
 
 export interface ServiceFacts {
-  /** The product's own name; empty for *another service*. */
+  /** The product's own name; empty for `other` and for a server at home. */
   name: string;
+  /** What the list of providers calls it, when that is more than the name. */
+  label?: string;
   address: string;
   /** An example of a model name, for the empty field. */
   model: string;
 }
 
 export const SERVICES: Record<Service, ServiceFacts> = {
+  other: { name: "", address: "", model: "model name" },
+  openrouter: { name: "OpenRouter", address: "https://openrouter.ai/api/v1", model: "" },
   openai: { name: "OpenAI", address: "https://api.openai.com/v1", model: "gpt-5" },
-  anthropic: { name: "Anthropic", address: "https://api.anthropic.com", model: "claude-sonnet-5-5" },
+  anthropic: { name: "Anthropic", label: "Anthropic (Claude)", address: "https://api.anthropic.com", model: "claude-sonnet-5-5" },
+  // The engine asks for `/v1` after it; Google answers there as at the address without it.
+  gemini: { name: "Google Gemini", address: "https://generativelanguage.googleapis.com/v1beta/openai", model: "" },
+  deepseek: { name: "DeepSeek", address: "https://api.deepseek.com", model: "" },
+  groq: { name: "Groq", address: "https://api.groq.com/openai/v1", model: "" },
+  mistral: { name: "Mistral", address: "https://api.mistral.ai/v1", model: "" },
   ollama: { name: "Ollama", address: "http://localhost:11434", model: "qwen3:8b" },
+  lmstudio: { name: "LM Studio", address: "http://localhost:1234/v1", model: "" },
   home: { name: "", address: "", model: "" },
-  compatible: { name: "", address: "", model: "model name" },
 };
 
-/** The grey example where the address of another service is written; a hint, never a value. */
+/** The grey example where the link of another provider is written; a hint, never a value. */
 export const EXAMPLE_ADDRESS = "https://api.example.com/v1";
-export const SERVICE_IDS = ["openai", "anthropic", "ollama", "home", "compatible"] as const satisfies readonly Service[];
+/** The list of *Custom key*, in its order; none is chosen beforehand. */
+export const PROVIDERS = ["other", "openrouter", "openai", "anthropic", "gemini", "deepseek", "groq", "mistral"] as const satisfies readonly Provider[];
+/** The programs of *This computer*; the first is chosen. */
+export const HERE = ["ollama", "lmstudio"] as const satisfies readonly Service[];
+/** These run without a key. */
+export const isHere = (s: Service | null): boolean => HERE.some((h) => h === s);
 
-/** What Help shows, all alike: the person chooses. More than the services with a tile, for those behind
- *  *Another service* have their own page and steps too. `steps`: how many `connect.steps.<id>.<n>` texts there are. */
+/** What Help shows, all alike: the person chooses. `page`: where a key is made, or the program is had, from the
+ *  provider's own documentation. `steps`: how many `connect.steps.<text>.<n>` texts there are. */
 export const HELP = [
-  { id: "openai", name: "OpenAI", page: "https://platform.openai.com/api-keys", get: "key", steps: 4 },
-  { id: "anthropic", name: "Anthropic", page: "https://platform.claude.com/settings/keys", get: "key", steps: 4 },
-  { id: "openrouter", name: "OpenRouter", page: "https://openrouter.ai/settings/keys", get: "key", steps: 4 },
-  { id: "ollama", name: "Ollama", page: "https://ollama.com/download", get: "program", steps: 3 },
-  { id: "lmstudio", name: "LM Studio", page: "https://lmstudio.ai/download", get: "program", steps: 3 },
-  { id: "home", name: "", page: null, get: null, steps: 4 },
-  { id: "compatible", name: "", page: null, get: null, steps: 3 },
+  { id: "openrouter", name: "OpenRouter", page: "https://openrouter.ai/keys", get: "key", text: "openrouter", steps: 4 },
+  { id: "openai", name: "OpenAI", page: "https://platform.openai.com/api-keys", get: "key", text: "openai", steps: 4 },
+  { id: "anthropic", name: "Anthropic", page: "https://platform.claude.com/keys/api-keys", get: "key", text: "anthropic", steps: 4 },
+  { id: "gemini", name: "Google Gemini", page: "https://aistudio.google.com/apikey", get: "key", text: "provider", steps: 4 },
+  { id: "deepseek", name: "DeepSeek", page: "https://platform.deepseek.com/api_keys", get: "key", text: "provider", steps: 4 },
+  { id: "groq", name: "Groq", page: "https://console.groq.com/keys", get: "key", text: "provider", steps: 4 },
+  { id: "mistral", name: "Mistral", page: "https://console.mistral.ai/api-keys", get: "key", text: "provider", steps: 4 },
+  { id: "ollama", name: "Ollama", page: "https://ollama.com/download", get: "program", text: "ollama", steps: 3 },
+  { id: "lmstudio", name: "LM Studio", page: "https://lmstudio.ai/download", get: "program", text: "lmstudio", steps: 3 },
+  { id: "home", name: "", page: null, get: null, text: "home", steps: 4 },
+  { id: "other", name: "", page: null, get: null, text: "other", steps: 3 },
 ] as const;
 export type HelpEntry = (typeof HELP)[number];
 
+/** The page of a provider where its key is made. */
+export const keyPage = (s: Service | null): string | null => HELP.find((h) => h.id === s && h.get === "key")?.page ?? null;
+
 /** The engine's kind of a service. */
-export const kindOf = (s: Service): LlmServerKind => (s === "compatible" || s === "home" ? "openai" : s);
+export const kindOf = (s: Service): LlmServerKind => (s === "anthropic" || s === "ollama" ? s : "openai");
 
 /** The name a server gets: the product's, else the host of its address. */
 export const nameOf = (s: Service, address: string): string => SERVICES[s].name || address.replace(/^https?:\/\//, "").split("/")[0] || "Server";
@@ -82,9 +113,9 @@ export function modelsShown(list: readonly string[], search: string): string[] {
 /** The model chosen for a start: a well-known one of the service, or the only one there is. */
 export function modelToStart(s: Service, list: readonly string[]): string {
   const writes = list.filter((m) => !NOT_ANSWERS.test(m));
-  if (list.includes(SERVICES[s].model)) return SERVICES[s].model;
+  if (SERVICES[s].model && list.includes(SERVICES[s].model)) return SERVICES[s].model;
   if (s === "anthropic") return writes.find((m) => m.includes("sonnet")) ?? "";
-  return writes.length === 1 || s === "ollama" ? (writes[0] ?? "") : "";
+  return writes.length === 1 || isHere(s) ? (writes[0] ?? "") : "";
 }
 
 /** What answers in the chat now, for the card at the top of the AI model page. */

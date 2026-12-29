@@ -113,7 +113,7 @@ await suite("home", async (t) => {
     await has(".settings-page:not([hidden]) .ai-now");
     if (!(await click(".ai-now button", "Connect a service"))) await click(".ai-now button", "Connect");
     await has(".connect-service");
-    await click('.connect-service[data-service="home"]');
+    await click('.connect-service[data-way="home"]');
     return has(F("port"));
   };
   const trust = () => s.js(`(() => { const e = document.querySelector('${F("trust")}'); if (!e.checked) e.click(); })()`);

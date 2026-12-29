@@ -19,38 +19,55 @@ Not sure? Take a service you already have an account with.
 Open **Settings** (the gear, or `Ctrl+,`). It opens at **AI model**. Press **Connect a service** and follow three
 steps: the service, its key, its model.
 
+| Choose | For |
+|---|---|
+| **Custom key** | OpenRouter, OpenAI, Anthropic (Claude), Google Gemini, DeepSeek, Groq, Mistral, or *Other* with its link |
+| **This computer** | Ollama or LM Studio, free and without a key |
+| **Home server** | A model on another computer at home |
+
+Under **Custom key**, choose the *Provider*. **Get a key** opens its own key page.
+
+**OpenRouter** (many models with one key)
+
+1. Open <https://openrouter.ai/keys> and sign in, or make an account.
+2. Add a little credit, or choose a model later that has *free* in its name.
+3. Create a key and copy it. It is shown only once.
+4. In QuodPaper choose *Custom key*, then *OpenRouter*, and paste it.
+
 **OpenAI**
 
 1. Open <https://platform.openai.com/api-keys> and sign in, or make an account.
 2. Add a little credit under *Billing*: a key without credit does not answer. A ChatGPT subscription does not count.
 3. Create a new secret key and copy it. It is shown only once.
-4. Paste it in QuodPaper and press **Continue**.
+4. In QuodPaper choose *Custom key*, then *OpenAI*, and paste it.
 
 **Anthropic**
 
-1. Open <https://platform.claude.com/settings/keys> and sign in, or make an account.
+1. Open <https://platform.claude.com/keys/api-keys> and sign in, or make an account.
 2. Add a little credit under *Billing*: a key without credit does not answer. A Claude subscription does not count.
-3. Create a key and copy it. It begins with `sk-ant-` and is shown only once.
-4. Paste it in QuodPaper and press **Continue**.
+3. Create a key and copy it. If it asks for a scope, choose one workspace. It begins with `sk-ant-` and is shown only once.
+4. In QuodPaper choose *Custom key*, then *Anthropic*, and paste it.
 
-**OpenRouter** (many models with one key)
+**Google Gemini, DeepSeek, Groq, Mistral**
 
-1. Open <https://openrouter.ai/settings/keys> and sign in, or make an account.
-2. Add a little credit, or choose a model later that has *free* in its name.
-3. Create a key and copy it. It is shown only once.
-4. In QuodPaper choose *Another service*, write the address `https://openrouter.ai/api/v1` and paste the key.
+1. Open the key page of the provider and sign in, or make an account: <https://aistudio.google.com/apikey>,
+   <https://platform.deepseek.com/api_keys>, <https://console.groq.com/keys> or <https://console.mistral.ai/api-keys>.
+2. Look there whether the models you want need credit.
+3. Create a key and copy it. Some services show it only once.
+4. In QuodPaper choose *Custom key*, then the provider, and paste it.
 
 **Ollama** (free, on your own computer)
 
 1. Get it from <https://ollama.com/download>, install it and start it.
 2. In a terminal, run `ollama pull qwen3:8b`. This downloads a model of about 5 GB.
-3. Press **Continue** in QuodPaper. No key is needed.
+3. In QuodPaper choose *This computer* and press **Continue**. No key is needed.
 
 **LM Studio** (free, on your own computer)
 
 1. Get it from <https://lmstudio.ai/download>, install it and download a model in it.
 2. Start its server on the *Developer* page.
-3. In QuodPaper choose *Another service* and write the address `http://localhost:1234/v1`. No key is needed.
+3. In QuodPaper choose *This computer*, then *LM Studio*. No key is needed. If you set one in LM Studio, choose *Custom
+   key*, then *Other*, and write `http://localhost:1234/v1`.
 
 **Home server** (free, on another computer at home)
 
@@ -71,11 +88,11 @@ steps: the service, its key, its model.
 
 Do this only in your own network, and never make the server reachable from the internet.
 
-**Another service** (vLLM, a university server)
+**Other** (vLLM, a university server)
 
 1. Look for *API* on its website, or ask who runs the server.
 2. Copy its API address. It looks like `https://api.example.com/v1` and often ends in `/v1`. Make a key there, if it needs one.
-3. In QuodPaper choose *Another service* and paste both.
+3. In QuodPaper choose *Custom key*, then *Other*, and paste both.
 
 Then choose a model from the list and press **Connect**. QuodPaper asks one test question. When it
 says *Connected*, open a paper and ask something in **Chat**.
@@ -116,4 +133,4 @@ that suits it. The download goes on while you read.
 - **API**: the way one program talks to another. Here: how QuodPaper asks the service.
 - **API key**: a long password for programs.
 - **Model**: the AI that writes the answer. Larger ones answer better, cost more and are slower.
-- **Address**: where the service listens. For OpenAI, Anthropic and Ollama it is already filled in.
+- **Address**: where the service listens. For the providers in the list it is already filled in.
