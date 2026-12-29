@@ -605,10 +605,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   let drag: { from: LetterPlace; x: number; y: number; moved: boolean } | null = null;
   const onDrag = (e: MouseEvent): void => {
     if (!drag) return;
-    if (e.buttons === 0) return void (drag = null);
     drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3;
     if (drag.moved) [drag.x, drag.y] = [e.clientX, e.clientY];
   };
+  // Let go outside the pages, or in another window: after what the pages do with it.
+  const endDrag = (): void => void window.setTimeout(() => (drag = null), 0);
   const fitDrag = (): void => {
     if (!drag?.moved) return;
     const to = letterAt(scroller, (p) => texts[p], lay().scale, drag.x, drag.y);
@@ -643,10 +644,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
     };
     document.addEventListener("selectionchange", onSel);
     document.addEventListener("mousemove", onDrag);
+    document.addEventListener("mouseup", endDrag);
+    window.addEventListener("blur", endDrag);
     onCleanup(() => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", onSel);
       document.removeEventListener("mousemove", onDrag);
+      document.removeEventListener("mouseup", endDrag);
+      window.removeEventListener("blur", endDrag);
     });
   });
 
