@@ -11,8 +11,8 @@ use ep_connections_contract::profile::{
 use ep_connections_core::profile::{self, same_embedder};
 use ep_document_contract::{EquationCheck, KnownEquation, KnownEquations, PageCitations};
 use ep_inference_contract::{Embedded, Embedder};
-use ep_knowledge_contract::{Meaning, Passage, PassageVectors, ReferenceEntry};
-use ep_text::meanings::long_key;
+use ep_knowledge_contract::{Meaning, MeaningFrom, Passage, PassageVectors, ReferenceEntry};
+use ep_text::meanings::{long_key, plain_to_all};
 use ep_types::BlobRef;
 use ep_workspace_contract::Paper;
 use serde_json::json;
@@ -436,8 +436,9 @@ impl Connections {
         Ok(true)
     }
 
-    /// What the abbreviations of a paper stand for in it: those with one meaning. None when
-    /// Knowledge could not tell.
+    /// What the abbreviations of a paper stand for in it: those with one meaning, said by the paper
+    /// or a person, or the only one there is. What only the words around one tell is a guess: it
+    /// names no method and makes no link. None when Knowledge could not tell.
     pub(crate) async fn meanings(&self, cx: &Cx, paper: PaperId) -> Option<Vec<(String, String)>> {
         let all: Vec<Meaning> = self
             .call(
@@ -455,6 +456,7 @@ impl Connections {
         let mut of: Vec<(String, String)> = all
             .iter()
             .filter(one)
+            .filter(|m| m.from != MeaningFrom::Cues || plain_to_all(&m.short))
             .map(|m| (m.short.clone(), m.long.clone()))
             .collect();
         of.dedup_by(|a, b| a.0 == b.0);

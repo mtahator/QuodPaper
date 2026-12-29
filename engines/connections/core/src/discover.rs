@@ -517,19 +517,21 @@ fn known_names() -> &'static [(String, usize, String)] {
 }
 
 /// The abbreviations of a work's title and abstract with what they stand for in it: what is
-/// known of the whole paper, else what the title and abstract tell. One that nothing tells
-/// clearly is not there: no name is better than a wrong one.
+/// known of the whole paper, else what the title and abstract say. One that only the words around
+/// it tell is not there: no name is better than a wrong one.
 fn stand_for(w: &Walked, text: &str) -> Vec<(String, String)> {
     use ep_text::abbreviations::{all, key};
-    use ep_text::meanings::{of_text, only};
+    use ep_text::meanings::{Told, of_text, only, plain_to_all};
     let told = of_text(text, text, &[]);
     all(text, usize::MAX)
         .into_iter()
         .filter_map(|short| {
             let paper = w.meanings.iter().find(|(s, _)| key(s) == key(&short));
-            let long = paper
-                .map(|(_, long)| long.clone())
-                .or_else(|| only(&short, &told).map(|m| m.long.clone()))?;
+            let long = paper.map(|(_, long)| long.clone()).or_else(|| {
+                only(&short, &told)
+                    .filter(|m| m.told == Told::Text || plain_to_all(&short))
+                    .map(|m| m.long.clone())
+            })?;
             Some((short, long))
         })
         .collect()

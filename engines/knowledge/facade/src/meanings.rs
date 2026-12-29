@@ -10,7 +10,7 @@ use ep_knowledge_contract::{
     Meaning, MeaningFrom, MeaningsRequest, PaperId, Passage, Role, SetMeaning, errors,
 };
 use ep_text::abbreviations::{all, definable, faithful, key};
-use ep_text::meanings::{self, Told, long_key, which_written_in, written_in};
+use ep_text::meanings::{self, Told, long_key, plain_to_all, which_written_in, written_in};
 use ep_workspace_contract::PaperDigest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,7 +19,7 @@ use super::Knowledge;
 use super::passages::Store;
 
 /// Raised when they are found in another way: kept ones are then found again.
-pub(crate) const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 2;
 /// Characters of a paper's beginning taken as its title and abstract.
 const HEADING: usize = 1500;
 /// Most characters of what a person may say.
@@ -407,7 +407,13 @@ impl Knowledge {
                     } else {
                         "In this paper".to_string()
                     };
-                    lines.push(format!("{whose}, {short} means {}{place}.", m.long));
+                    // A guess is told as one.
+                    let means = if m.from == MeaningFrom::Cues && !plain_to_all(short) {
+                        "may mean"
+                    } else {
+                        "means"
+                    };
+                    lines.push(format!("{whose}, {short} {means} {}{place}.", m.long));
                 }
             }
         }

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::abbreviations::{self, Definition, definable, key};
-use crate::senses::{SENSES, Sense};
+use crate::senses::{LOOSE, SENSES, Sense};
 
 /// Bytes looked at on each side of the abbreviation.
 const NEAR: usize = 160;
@@ -40,6 +40,14 @@ pub struct Meaning {
     pub told: Told,
     /// Where the text says it, else where the abbreviation first stands (byte).
     pub at: usize,
+}
+
+/// Whether an abbreviation means one thing only in papers, so that nothing has to tell it
+/// ("LSTM"). The others need the paper's own words: what the words around them tell is a guess.
+#[must_use]
+pub fn plain_to_all(short: &str) -> bool {
+    let mut of = senses(short);
+    of.next().is_some_and(|s| s.cues.is_empty()) && of.next().is_none()
 }
 
 /// The meanings of the list an abbreviation can have.
@@ -106,7 +114,8 @@ fn of_functions(text: &str, at: usize, short: &str) -> bool {
     })
 }
 
-/// The meaning of the list the words of a text tell, when one is clearly ahead.
+/// The meaning of the list the words of a text tell, when one is clearly ahead and a word of its
+/// own stands near the abbreviation or in the heading, not only words every field uses ([`LOOSE`]).
 /// `heading` is its title and abstract, or its beginning.
 fn by_cues(short: &str, text: &str, places: &[usize], heading: &str) -> Option<&'static Sense> {
     let of: Vec<&'static Sense> = senses(short).collect();
@@ -125,30 +134,34 @@ fn by_cues(short: &str, text: &str, places: &[usize], heading: &str) -> Option<&
         .collect();
     let (heading, all) = (plain(heading), plain(text));
     let maths = places.iter().any(|&at| of_functions(text, at, short));
-    let mut scored: Vec<(u32, &'static Sense)> = of
+    let mut scored: Vec<(u32, bool, &'static Sense)> = of
         .into_iter()
         .map(|s| {
-            let (mut points, mut far) = (0, 0);
+            let (mut points, mut far, mut own) = (0, 0, false);
             for cue in s.cues {
+                let loose = LOOSE.contains(cue);
                 let cue = &long_key(cue);
                 if stands(&near, cue) {
                     points += WEIGHTS.0;
+                    own |= !loose;
                 } else if stands(&heading, cue) {
                     points += WEIGHTS.1;
+                    own |= !loose;
                 } else if stands(&all, cue) {
                     far += WEIGHTS.2;
                 }
             }
             if maths && s.field == "mathematics" {
                 points += 2 * ENOUGH;
+                own = true;
             }
-            (points + far.min(FAR_MOST), s)
+            (points + far.min(FAR_MOST), own, s)
         })
         .collect();
-    scored.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
-    let (best, sense) = *scored.first()?;
-    let second = scored.get(1).map_or(0, |(p, _)| *p);
-    (best >= ENOUGH && best >= AHEAD * second).then_some(sense)
+    scored.sort_by_key(|(p, _, _)| std::cmp::Reverse(*p));
+    let (best, own, sense) = *scored.first()?;
+    let second = scored.get(1).map_or(0, |(p, _, _)| *p);
+    (own && best >= ENOUGH && best >= AHEAD * second).then_some(sense)
 }
 
 /// What the abbreviations of a text stand for, each meaning once. An abbreviation has two only
@@ -375,6 +388,58 @@ mod tests {
         for (short, text, want) in cases {
             assert_eq!(long(short, text).as_deref(), *want, "{short}: {text}");
         }
+    }
+
+    /// The right meaning may not be on the list: words of every field do not choose one that is.
+    #[test]
+    fn everyday_words_do_not_choose_a_meaning() {
+        for (short, text) in [
+            (
+                "POD",
+                "Enzymes: POD (nmole). Leaf extracts on a fresh weight basis; flow of nitrogen; the mode \
+                 of action; decomposition of peroxide; an orthogonal design.",
+            ),
+            (
+                "PCA",
+                "PCA, a phenolic of the root: each component of the data and its clustering.",
+            ),
+            ("GP", "GP of the population: health data and practice."),
+            ("SEM", "Values are the mean and SEM of the surface area."),
+            ("EM", "EM of the resolution and the wave."),
+            ("ROM", "ROM of the joint storage and memory of a patient."),
+            ("SOC", "SOC of the cell and the organic crop."),
+            (
+                "PIV",
+                "PIV infection: the flow and velocity of a measurement.",
+            ),
+            ("LCA", "LCA of the environmental emission inventory."),
+        ] {
+            assert_eq!(long(short, text), None, "{short}: {text}");
+        }
+        assert_eq!(
+            long(
+                "POD",
+                "POD of the flow: the snapshots of a turbulent wake give each mode."
+            )
+            .as_deref(),
+            Some("proper orthogonal decomposition")
+        );
+    }
+
+    #[test]
+    fn every_meaning_with_cues_has_words_of_its_own() {
+        for s in SENSES.iter().filter(|s| !s.cues.is_empty()) {
+            let own = s.cues.iter().filter(|c| !LOOSE.contains(c)).count();
+            assert!(own >= 1, "{} {}", s.short, s.long);
+        }
+        for w in LOOSE {
+            assert!(
+                SENSES.iter().any(|s| s.cues.contains(w)),
+                "{w} is no cue of the list"
+            );
+        }
+        assert!(plain_to_all("LSTM") && plain_to_all("PINNs"));
+        assert!(!plain_to_all("POD") && !plain_to_all("QQQ"));
     }
 
     #[test]

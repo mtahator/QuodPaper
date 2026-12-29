@@ -90,7 +90,12 @@ pub fn definitions(text: &str) -> Vec<Definition> {
         // "precessing vortex core (PVC)", "(PVCs)", "(PVC, see below)".
         if let Some(end) = inside.find([')', ']', ',', ';'])
             && let Some(short) = definable(&inside[..end])
-            && let Some(long) = words_for(&short, before)
+            && let Some(long) = {
+                let listed = in_a_list(&inside[end..]);
+                words_for(&short, before)
+                    .filter(|w| !listed || fit(&short, w) == Some((0, 0)))
+                    .or_else(|| one_word(&short, before).filter(|_| !listed))
+            }
         {
             out.push(Definition {
                 short,
@@ -203,6 +208,12 @@ pub fn right_after(rest: &str, name: &str) -> Option<String> {
         return None;
     }
     let name = crate::fold(name);
+    // Of a name of several words the letters are its words', not any that stand in it.
+    if name.split_whitespace().count() > 1
+        && fit(&short, &name).is_none_or(|(m, i)| m > 1 || (m == 1 && i > 1))
+    {
+        return None;
+    }
     let mut left = name.chars().filter(|c| c.is_alphanumeric()).peekable();
     let mut letters = short
         .chars()
@@ -436,9 +447,115 @@ fn spelled(short: &[char], capitals: usize, text: &str) -> Option<String> {
     }
     (words >= 2
         && words <= most
+        && tight(short, &squashed)
         && (2 * first >= short.len().min(capitals.max(2)) || first == all)
         && squashed.len() > short.len() + 2)
         .then_some(squashed)
+}
+
+/// Words that give a name no letter of their own.
+const SMALL: &[&str] = &[
+    "a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to",
+    "via", "with",
+];
+
+/// Whether what follows an abbreviation in a bracket is another one: "(CAT, SOD, `GPx`)".
+fn in_a_list(rest: &str) -> bool {
+    rest.strip_prefix([',', ';']).is_some_and(|r| {
+        let next = r.split([',', ';', ')', ']']).next().unwrap_or_default();
+        definable(next).is_some_and(|n| n.chars().filter(|c| c.is_uppercase()).count() >= 2)
+    })
+}
+
+/// How well letters fit the words they are said to stand for, the first at the beginning of the
+/// first: how many words that count give no letter, and how many letters stand inside a word.
+/// The best way to put them, words before letters. None when they do not fit at all.
+fn fit(abbr: &str, words: &str) -> Option<(usize, usize)> {
+    let short: Vec<char> = abbr
+        .chars()
+        .map(formulas::figure)
+        .filter(|c| c.is_alphabetic())
+        .flat_map(char::to_lowercase)
+        .collect();
+    fit_letters(&short, words)
+}
+
+fn fit_letters(short: &[char], words: &str) -> Option<(usize, usize)> {
+    let words = words.to_lowercase();
+    // For each number of letters placed: the least (words without a letter, letters inside).
+    let mut best: Vec<Option<(usize, usize)>> = vec![None; short.len() + 1];
+    best[0] = Some((0, 0));
+    // The parts of "X-ray" are one word here: it is told when one of them is.
+    for (nth, word) in words.split_whitespace().enumerate() {
+        let counts = nth == 0
+            || (!SMALL.contains(&word.trim_matches(|c: char| !c.is_alphanumeric()))
+                && word.chars().filter(|c| c.is_alphabetic()).count() > 1);
+        // With a letter of this word placed, and without one.
+        let mut with: Vec<Option<(usize, usize)>> = vec![None; short.len() + 1];
+        let mut before = ' ';
+        for c in word.chars() {
+            for n in (0..short.len()).rev() {
+                if short[n] != c {
+                    continue;
+                }
+                let inside = usize::from(before.is_alphanumeric());
+                let from = [best[n], with[n]].into_iter().flatten().min();
+                if let Some((missed, inner)) = from
+                    && (n > 0 || (nth == 0 && inside == 0))
+                {
+                    let now = (missed, inner + inside);
+                    with[n + 1] = Some(with[n + 1].map_or(now, |w| w.min(now)));
+                }
+            }
+            before = c;
+        }
+        for (b, w) in best.iter_mut().zip(with) {
+            let without = b.map(|(m, i)| (m + usize::from(counts), i));
+            *b = [without, w].into_iter().flatten().min();
+        }
+    }
+    best[short.len()]
+}
+
+/// Whether the words are what the letters stand for, and do not just hold them: every word that
+/// counts gives a letter, or nearly all letters begin a word ("Fourier transform infrared
+/// spectroscopy", FTIR). Of a list each word gives one, and none is an abbreviation itself.
+fn tight(short: &[char], words: &str) -> bool {
+    let letters: Vec<char> = short
+        .iter()
+        .copied()
+        .filter(|c| c.is_alphabetic())
+        .collect();
+    let Some((missed, inner)) = fit_letters(&letters, words) else {
+        return false;
+    };
+    if words.contains([',', '/']) {
+        return (missed, inner) == (0, 0)
+            && !words
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| abbreviation(w).is_some());
+    }
+    match missed {
+        0 => true,
+        1 => 4 * inner <= letters.len(),
+        _ => inner == 0 && 3 * missed <= letters.len(),
+    }
+}
+
+/// One long word that holds all the letters, right before the bracket: "peroxidase (POD)".
+fn one_word(abbr: &str, before: &str) -> Option<String> {
+    let word = before
+        .trim_end()
+        .rsplit(|c: char| !c.is_alphanumeric())
+        .next()?;
+    let letters = abbr.chars().filter(|c| c.is_uppercase()).count();
+    (letters == abbr.chars().count()
+        && letters >= 2
+        && word.chars().count() >= 7.max(3 * letters - 1)
+        && !word.ends_with("ly")
+        && word.chars().skip(1).all(char::is_lowercase)
+        && fit(abbr, word).is_some())
+    .then(|| word.to_string())
 }
 
 /// The best written of the same words: a line that ends in "physics-" gives "physicsinformed" at one
@@ -739,6 +856,90 @@ mod tests {
             assert_eq!(key(a), key(b));
         }
         assert_ne!(key("LES"), key("LE"));
+    }
+
+    #[test]
+    fn a_list_and_words_that_only_hold_the_letters_define_nothing() {
+        for text in [
+            "Changes in antioxidant biomarkers (CAT, SOD, GPx) were seen.",
+            "Changes in antioxidant biomarkers (CAT) were seen.",
+            "Changes in activity (CAT, SOD) were seen.",
+            "We measured GST, CAT, SOD, glutathione (GSH) here.",
+            "The rate of loans, taxes and interest (RTI) rose.",
+            "A set of filters, pumps and tanks (SPT) is used.",
+        ] {
+            assert_eq!(found(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_list_whose_every_word_gives_its_letter_defines() {
+        for (text, long) in [
+            (
+                "The strengths, weaknesses, opportunities and threats (SWOT) are listed.",
+                "strengths, weaknesses, opportunities and threats",
+            ),
+            (
+                "Data are Findable, Accessible, Interoperable and Reusable (FAIR).",
+                "Findable, Accessible, Interoperable and Reusable",
+            ),
+            (
+                "the activity of superoxide dismutase (SOD, EC 1.15.1.1) rose",
+                "superoxide dismutase",
+            ),
+        ] {
+            assert_eq!(
+                found(text).first().map(|d| d.1.as_str()),
+                Some(long),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_with_a_word_that_gives_no_letter_stay_found() {
+        for (short, long) in [
+            ("CMIP6", "Coupled Model Intercomparison Project Phase 6"),
+            ("RCT", "randomized controlled clinical trial"),
+            ("FTIR", "Fourier transform infrared spectroscopy"),
+            ("XPS", "X-ray photoelectron spectroscopy"),
+            ("EDS", "energy-dispersive X-ray spectroscopy"),
+            ("DNA", "deoxyribonucleic acid"),
+            ("ELISA", "enzyme-linked immunosorbent assay"),
+            (
+                "STROBE",
+                "Strengthening the Reporting of Observational Studies in Epidemiology",
+            ),
+            (
+                "PRISMA",
+                "Preferred Reporting Items for Systematic Reviews and Meta-Analyses",
+            ),
+            ("GDP", "gross domestic product"),
+        ] {
+            let text = format!("with {long} ({short}) as before");
+            assert_eq!(found(&text), [(short.to_string(), long.to_string())]);
+        }
+    }
+
+    #[test]
+    fn one_word_can_hold_all_the_letters() {
+        for (short, long) in [
+            ("POD", "peroxidase"),
+            ("CAT", "catalase"),
+            ("MDA", "malondialdehyde"),
+            ("PV", "photovoltaics"),
+        ] {
+            let text = format!("the activity of {long} ({short}) rose");
+            assert_eq!(found(&text), [(short.to_string(), long.to_string())]);
+        }
+        for text in [
+            "it rose significantly (SG) there",
+            "a protein (PRT) there",
+            "the temperature (TPR, CAT, SOD) there",
+            "a photograph (PH2) there",
+        ] {
+            assert_eq!(found(text), [], "{text}");
+        }
     }
 
     #[test]

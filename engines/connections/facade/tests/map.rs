@@ -377,6 +377,8 @@ struct World {
     embedded: Vec<String>,
     /// What the abbreviation "MM" stands for in every paper; none: Knowledge cannot tell.
     meaning: Option<String>,
+    /// That is only a guess from the words around it.
+    guessed: bool,
     /// Happens at this many more lists of the library.
     meanwhile: Option<(usize, Meanwhile)>,
 }
@@ -477,9 +479,12 @@ fn on_a_bus(world: &Arc<Mutex<World>>, engine: Arc<Connections>) -> (Arc<Bus>, A
     });
     let w = Arc::clone(world);
     reg(&bus, "knowledge.meanings", move |_| {
-        let long = w.lock().meaning.clone();
+        let (long, from) = {
+            let w = w.lock();
+            (w.meaning.clone(), if w.guessed { "cues" } else { "person" })
+        };
         let long = long.ok_or_else(|| CommandError::failed("not_indexed", "none"))?;
-        Ok(json!([{ "short": "MM", "long": long, "from": "person", "page": 1 }]))
+        Ok(json!([{ "short": "MM", "long": long, "from": from, "page": 1 }]))
     });
     let w = Arc::clone(world);
     reg(&bus, "inference.embedder", move |_| {
@@ -765,6 +770,13 @@ async fn a_paper_read_anew_makes_a_new_map() {
     world.lock().meaning = Some("spectral method".into());
     assert_eq!(again().await, (6, 1), "the meaning corrected");
     assert_eq!(again().await, (0, 0));
+    world.lock().guessed = true;
+    assert_eq!(again().await, (6, 1), "a guess is no meaning");
+    assert_eq!(again().await, (0, 0));
+    for p in tables.profiles().unwrap() {
+        assert_eq!(p.meanings, [], "a guess names no method");
+        assert!(!p.mentions.iter().any(|m| m.key == "spectral method"));
+    }
 }
 
 #[tokio::test]

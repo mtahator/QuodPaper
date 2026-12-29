@@ -677,7 +677,7 @@ fn an_abbreviation_is_a_method_only_when_the_work_tells_it() {
     };
     let control = titled(
         "MPC of a building",
-        "The controller of the plant solves an optimal control problem over a receding horizon; MPC keeps the constraints of the actuator.",
+        "Model predictive control (MPC) keeps the constraints of the actuator.",
     );
     assert!(
         methods(&control)
@@ -693,6 +693,11 @@ fn an_abbreviation_is_a_method_only_when_the_work_tells_it() {
             "Secure multi-party computation (MPC) lets parties compute on secret shares.",
         ),
         titled("A note on MPC", ""),
+        // Only the words around it speak for one meaning: a guess, and no label by itself.
+        titled(
+            "MPC of a building",
+            "MPC keeps the actuator of the plant in its limits.",
+        ),
     ] {
         assert!(methods(&other).is_empty(), "{:?}", methods(&other));
     }
