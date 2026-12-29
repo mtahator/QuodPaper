@@ -187,7 +187,7 @@ async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
     let arxiv = "10.48550/arxiv.1706.03762";
     let pdf = std::fs::read(root().join(common::REPORT)).unwrap();
     let stored = "10.1000/stored.1";
-    let another = std::fs::read(root().join(PAPER)).unwrap();
+    let another = std::fs::read(root().join("fixtures/documents/brochure.pdf")).unwrap();
     let page = r#"<html><meta name="citation_pdf_url" content="/paper.pdf"></html>"#;
     l.knowledge.use_scholar(
         Arc::new(Web(vec![

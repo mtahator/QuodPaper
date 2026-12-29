@@ -78,3 +78,23 @@ test("a place is told in the shown word, without its soft hyphen", () => {
   assert.equal(inWord(page([]), 0), null);
   assert.equal(caretAt(page([]), 1, 1), null);
 });
+
+// Two columns: an equation of short pieces at the left, a line of text at the same height at the right.
+test("an empty place in an equation of one column is not in the other column", () => {
+  const two = page([
+    [0, 0, "the text of the left column ab"],
+    [20, 40, "min"],
+    [60, 30, "a+b"],
+    [60, 50, "c+d"],
+    [270, 62, "(5)"],
+    [0, 100, "the text goes on at the left ab"],
+    [320, 0, "the text of the right column a"],
+    [320, 40, "and more of it at the right ab"],
+    [320, 80, "and more of it at the right cd"],
+  ]);
+  const right = two.lines[6].start;
+  for (const [x, y] of [[250, 45], [290, 40], [300, 48], [200, 36]]) {
+    const at = caretAt(two, x, y);
+    assert.ok(at >= two.lines[1].start && at < two.lines[5].start && at < right, `${x},${y} is at ${at}`);
+  }
+});

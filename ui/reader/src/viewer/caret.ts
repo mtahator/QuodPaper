@@ -14,13 +14,33 @@ interface Reach {
   x1: number;
 }
 
+/** How many lines before and after a short one are looked at for the width of its column. */
+const NEAR = 40;
+
+/** The sides of the column a line is in: those of the widest line around it that spans it, before or
+ *  after it in the text, whichever is narrower, so a title over both columns does not count. */
+function columnOf(pt: PageText, i: number): [number, number] {
+  const own = pt.lines[i]?.rect ?? { x0: 0, x1: 0 };
+  const widest = (step: number): [number, number] | null => {
+    let [x0, x1] = [own.x0, own.x1];
+    for (let k = 1; k <= NEAR; k++) {
+      const r = pt.lines[i + k * step]?.rect;
+      if (!r) break;
+      if (r.x0 <= x0 + 1 && r.x1 >= x1 - 1) [x0, x1] = [r.x0, r.x1];
+    }
+    return x1 - x0 > own.x1 - own.x0 + 2 ? [x0, x1] : null;
+  };
+  const [a, b] = [widest(-1), widest(1)];
+  return (a && b ? (a[1] - a[0] < b[1] - b[0] ? a : b) : (a ?? b)) ?? [own.x0, own.x1];
+}
+
 const reaches = new WeakMap<object, Reach[]>();
 
 function reachesOf(pt: PageText): Reach[] {
   let all = reaches.get(pt);
   if (all) return all;
   all = pt.lines.map((line, i) => {
-    let { x0, x1 } = line.rect;
+    let [x0, x1] = columnOf(pt, i);
     for (const near of [pt.lines[i - 1], pt.lines[i + 1]]) {
       if (!near) continue;
       const high = line.rect.y1 - line.rect.y0;
