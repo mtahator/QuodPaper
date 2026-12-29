@@ -276,3 +276,72 @@ pub async fn stopped(l: &Lib, command: &str, mut i: Value, at_once: bool) -> Val
     );
     c
 }
+
+/// A made-up document as a PDF: a page for each text, its paragraphs apart.
+pub fn made_up_pdf(pages: &[Vec<String>]) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        String::new(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let mut kids = String::new();
+    for paragraphs in pages {
+        let mut draw = String::from("BT /F1 10 Tf 12 TL 60 780 Td\n");
+        for p in paragraphs {
+            let mut line = String::new();
+            for w in p.split(' ') {
+                if line.len() + w.len() > 88 {
+                    writeln!(draw, "({line}) Tj T*").unwrap();
+                    line.clear();
+                }
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(w);
+            }
+            writeln!(draw, "({line}) Tj T* T*").unwrap();
+        }
+        draw.push_str("ET");
+        let n = objects.len() + 1;
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {} 0 R \
+             /Resources << /Font << /F1 3 0 R >> >> >>",
+            n + 1
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{draw}\nendstream",
+            draw.len()
+        ));
+        write!(kids, "{n} 0 R ").unwrap();
+    }
+    objects[1] = format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len());
+    let mut out = String::from("%PDF-1.4\n");
+    let mut at = vec![];
+    for (n, o) in objects.iter().enumerate() {
+        at.push(out.len());
+        write!(out, "{} 0 obj\n{o}\nendobj\n", n + 1).unwrap();
+    }
+    let xref = out.len();
+    write!(out, "xref\n0 {}\n0000000000 65535 f \n", at.len() + 1).unwrap();
+    for a in &at {
+        writeln!(out, "{a:010} 00000 n ").unwrap();
+    }
+    write!(
+        out,
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        at.len() + 1
+    )
+    .unwrap();
+    out.into_bytes()
+}
+
+impl Lib {
+    /// Add a made-up document.
+    pub async fn add_made_up(&mut self, name: &str, pages: &[Vec<String>]) {
+        let file = self.dir.path().join(name);
+        std::fs::write(&file, made_up_pdf(pages)).unwrap();
+        let v = self.ok("workspace.add_file", json!({ "path": file })).await;
+        self.ids.push(v["paper"]["id"].as_str().unwrap().to_owned());
+    }
+}

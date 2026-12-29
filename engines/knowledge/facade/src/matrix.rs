@@ -5,9 +5,10 @@
 use ep_bus::{CommandError, Cx};
 use ep_inference_client::Said;
 use ep_knowledge_contract::{
-    CellStatus, KeptCell, MatrixCell, MatrixCellRequest, MatrixKept, MatrixKeptRequest, MatrixKind,
-    PassageHit, PassageSearch, Scope, errors,
+    CellQuote, CellStatus, KeptCell, MatrixCell, MatrixCellRequest, MatrixKept, MatrixKeptRequest,
+    MatrixKind, MeaningsRequest, Passage, PassageSearch, Role, Scope, errors,
 };
+use ep_knowledge_core::named::{self, Name};
 use ep_knowledge_core::squash;
 use ep_types::PaperId;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ const KEPT: usize = 400;
 const PASSAGES: usize = 6;
 /// Looks at a paper before a cell is *Not stated*: the second is at the next passages.
 const LOOKS: usize = 2;
+/// Looks when more passages of the text may hold the answer than the search found.
+const MOST_LOOKS: usize = 3;
 /// Characters of one passage shown.
 const SHOWN: usize = 1_600;
 
@@ -109,7 +112,65 @@ fn not_stated(paper: PaperId, model: String) -> MatrixCell {
         quote: None,
         page: None,
         quads: vec![],
+        names: None,
         model,
+    }
+}
+
+/// A question about one paper.
+struct Asked {
+    question: String,
+    /// What it asks about by name.
+    names: Vec<Name>,
+}
+
+/// What a look at some passages gave.
+struct Looked {
+    cell: MatrixCell,
+    /// The model had an answer, but nothing it gave proves it.
+    claimed: bool,
+}
+
+/// The passages to show, the best first: those a search found and those whose words may hold the
+/// answer in turn, each once.
+fn in_turn(found: Vec<Passage>, may: &[&Passage]) -> Vec<Passage> {
+    let mut out: Vec<Passage> = vec![];
+    let mut found = found.into_iter();
+    let mut may = may.iter();
+    loop {
+        let (a, b) = (found.next(), may.next().map(|p| (*p).clone()));
+        if a.is_none() && b.is_none() {
+            return out;
+        }
+        for p in [a, b].into_iter().flatten() {
+            if !out.iter().any(|x| x.n == p.n) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+/// The part of a passage that is shown: all of it, or what stands around the thing asked about.
+fn shown(text: &str, names: &[Name]) -> String {
+    let from = if text.chars().count() <= SHOWN {
+        0
+    } else {
+        named::sentence(names, text)
+            .and_then(|s| text.find(s))
+            .map_or(0, |at| {
+                let before = text[..at].chars().count();
+                before.saturating_sub(SHOWN / 2)
+            })
+    };
+    squash(&text.chars().skip(from).take(SHOWN).collect::<String>())
+}
+
+/// Words of a passage, and where it is.
+fn from_passage(p: &Passage, words: &str) -> CellQuote {
+    CellQuote {
+        quote: squash(words),
+        page: p.pages[0],
+        quads: p.quads.clone(),
     }
 }
 
@@ -150,15 +211,66 @@ impl Knowledge {
             )
             .await?
             .hits;
+        let known: Vec<(String, String)> = self
+            .meanings(
+                cx,
+                MeaningsRequest {
+                    paper: Some(i.paper),
+                    ..MeaningsRequest::default()
+                },
+            )
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| (m.short, m.long))
+            .collect();
+        let question = Asked {
+            names: named::names(&asked, &known),
+            question: asked.clone(),
+        };
+        // The whole text is looked through too: a search ranks low what is named once in passing.
+        let all = self.passages_of(cx, i.paper).await?;
+        let all: Vec<&Passage> = all.iter().filter(|p| p.role != Role::References).collect();
+        let texts: Vec<&str> = all.iter().map(|p| p.text.as_str()).collect();
+        let may: Vec<&Passage> = named::places(&asked, &question.names, &texts)
+            .into_iter()
+            .map(|at| all[at])
+            .collect();
+        let mut show = in_turn(hits.into_iter().map(|h| h.passage).collect(), &may);
+        if show.is_empty() {
+            // No word of the question is in the paper, which may say it in other words.
+            show = all.iter().take(PASSAGES).map(|p| (*p).clone()).collect();
+        }
+        let of_may = |p: &Passage| may.iter().any(|m| m.n == p.n);
         let mut cell = not_stated(i.paper, String::new());
-        for some in hits.chunks(PASSAGES).take(LOOKS) {
-            cell = self.look(cx, i.paper, &asked, some).await?;
+        let mut claimed = false;
+        let mut read = 0;
+        for (n, some) in show.chunks(PASSAGES).take(MOST_LOOKS).enumerate() {
+            if n >= LOOKS && !some.iter().any(of_may) {
+                break;
+            }
+            let looked = self.look(cx, i.paper, &question, some).await?;
+            read += some.len();
+            claimed |= looked.claimed;
+            // An answer without a proof stands until one with a proof comes.
+            if looked.cell.status != CellStatus::NotStated || cell.status == CellStatus::NotStated {
+                cell = looked.cell;
+            }
             if cell.status == CellStatus::Stated {
                 break;
             }
         }
-        // Nothing was asked when no passage was found: there is nothing to keep.
-        if !hits.is_empty() {
+        if cell.status != CellStatus::Stated {
+            cell.names = may
+                .iter()
+                .find_map(|p| Some(from_passage(p, named::sentence(&question.names, &p.text)?)));
+            let unread = show.iter().skip(read).any(of_may);
+            if claimed || unread || cell.names.is_some() {
+                cell.status = CellStatus::Unproven;
+            }
+        }
+        // Nothing was asked of a paper without text: there is nothing to keep.
+        if !show.is_empty() {
             let made = Made {
                 question: asked,
                 model: if model.is_empty() {
@@ -260,63 +372,98 @@ impl Knowledge {
         &self,
         cx: &Cx,
         paper: PaperId,
-        asked: &str,
-        hits: &[PassageHit],
-    ) -> Result<MatrixCell, CommandError> {
-        let data = hits
+        asked: &Asked,
+        shown_now: &[Passage],
+    ) -> Result<Looked, CommandError> {
+        let data = shown_now
             .iter()
             .enumerate()
-            .map(|(n, h)| {
-                let text: String = h.passage.text.chars().take(SHOWN).collect();
+            .map(|(n, p)| {
                 format!(
                     "[{}] (page {}) {}",
                     n + 1,
-                    h.passage.pages[0],
-                    squash(&text)
+                    p.pages[0],
+                    shown(&p.text, &asked.names)
                 )
             })
             .collect::<Vec<_>>()
             .join("\n\n");
+        let most = shown_now.len();
         let schema = json!({
             "type": "object",
             "properties": {
                 "stated": { "type": "boolean" },
                 "value": { "type": "string", "maxLength": 200 },
-                "passage": { "type": "integer", "minimum": 0, "maximum": hits.len() },
-                "quote": { "type": "string", "maxLength": 400 }
+                "passage": { "type": "integer", "minimum": 0, "maximum": most },
+                "quote": { "type": "string", "maxLength": 400 },
+                "names_passage": { "type": "integer", "minimum": 0, "maximum": most },
+                "names": { "type": "string", "maxLength": 400 }
             },
             "required": ["stated", "value", "passage", "quote"],
             "additionalProperties": false
         });
-        let told = ask("matrix.cell", format!("Question: {asked}"), schema)?;
+        let question = format!("Question: {}", asked.question);
+        let told = ask("matrix.cell", question, schema)?;
         let Said { value: said, model } = self.model.json::<Value>(cx, told.data(data)).await?;
-        let stated = said["stated"].as_bool().unwrap_or(false);
         let value = squash(said["value"].as_str().unwrap_or_default());
-        let quote = squash(said["quote"].as_str().unwrap_or_default());
-        let hit = said["passage"]
-            .as_u64()
-            .and_then(|n| usize::try_from(n).ok())
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|n| hits.get(n));
-        match hit {
-            Some(h)
-                if stated
-                    && !value.is_empty()
-                    && stands_in(&h.passage.text, &quote)
-                    && ep_text::numbers::missing(&value, &h.passage.text).is_empty() =>
-            {
-                Ok(MatrixCell {
-                    paper,
-                    status: CellStatus::Stated,
-                    value: Some(value),
-                    quote: Some(quote),
-                    page: Some(h.passage.pages[0]),
-                    quads: h.passage.quads.clone(),
-                    model,
-                })
-            }
-            _ => Ok(not_stated(paper, model)),
+        if !said["stated"].as_bool().unwrap_or(false) || value.is_empty() {
+            return Ok(Looked {
+                cell: not_stated(paper, model),
+                claimed: false,
+            });
         }
+        // The words of a passage, when they are its words.
+        let quoted = |words: &str, passage: &str| {
+            let quote = squash(said[words].as_str().unwrap_or_default());
+            let at = usize::try_from(said[passage].as_u64()?).ok()?;
+            let p = shown_now.get(at.checked_sub(1)?)?;
+            stands_in(&p.text, &quote).then_some((quote, p))
+        };
+        let names_it = |text: &str| named::named(&asked.names, text) > 0;
+        let nothing = Looked {
+            cell: not_stated(paper, model.clone()),
+            claimed: true,
+        };
+        let Some((quote, p)) = quoted("quote", "passage") else {
+            return Ok(nothing);
+        };
+        // A quote that does not name what was asked about needs the words that do: those the model
+        // gives, or a sentence beside the quote.
+        let names = if asked.names.is_empty() || names_it(&quote) {
+            None
+        } else {
+            quoted("names", "names_passage")
+                .filter(|(q, _)| names_it(q))
+                .map(|(quote, p)| from_passage(p, &quote))
+                .or_else(|| {
+                    Some(from_passage(
+                        p,
+                        named::beside(&asked.names, &p.text, &quote)?,
+                    ))
+                })
+        };
+        let beside = names.as_ref().map_or("", |n| n.quote.as_str());
+        if !ep_text::numbers::missing(&value, &format!("{} {beside}", p.text)).is_empty() {
+            return Ok(nothing);
+        }
+        let proven = asked.names.is_empty() || names.is_some() || names_it(&quote);
+        Ok(Looked {
+            cell: MatrixCell {
+                paper,
+                status: if proven {
+                    CellStatus::Stated
+                } else {
+                    CellStatus::Unproven
+                },
+                value: Some(value),
+                quote: Some(quote),
+                page: Some(p.pages[0]),
+                quads: p.quads.clone(),
+                names,
+                model,
+            },
+            claimed: true,
+        })
     }
 }
 

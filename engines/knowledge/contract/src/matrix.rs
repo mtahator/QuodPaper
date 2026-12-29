@@ -85,8 +85,24 @@ pub struct MatrixKept {
 pub enum CellStatus {
     /// Said in the paper; `value` and `quote` are filled.
     Stated,
-    /// Not found in the paper (or the answer's quote did not stand in it).
+    /// Something may be there: the paper names what was asked about (`names`) and no answer was
+    /// found, an answer came that its quote does not prove (`value`), or not every passage that may
+    /// answer was read.
+    Unproven,
+    /// Not found in the paper, which does not name it either.
     NotStated,
+}
+
+/// Words of the paper, and where they stand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CellQuote {
+    /// The words, exactly as printed.
+    pub quote: String,
+    /// 1-based page.
+    pub page: u32,
+    /// Where the passage holding them is.
+    #[serde(default)]
+    pub quads: Vec<PageQuad>,
 }
 
 /// Output of `knowledge.matrix_cell`.
@@ -96,7 +112,7 @@ pub struct MatrixCell {
     pub paper: PaperId,
     /// Stated or not.
     pub status: CellStatus,
-    /// The answer, short.
+    /// The answer, short. Only [`CellStatus::Stated`] is one the paper's words prove.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     /// The words of the paper it rests on, exactly as printed.
@@ -108,6 +124,9 @@ pub struct MatrixCell {
     /// Where the passage holding the quote is.
     #[serde(default)]
     pub quads: Vec<PageQuad>,
+    /// Where the paper names what was asked about, when `quote` does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<CellQuote>,
     /// The model that answered (empty when no passage was found).
     #[serde(default)]
     pub model: String,

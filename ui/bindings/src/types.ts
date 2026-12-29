@@ -344,6 +344,16 @@ export type Cell = {
   value?: number | null;
 };
 
+/** Words of the paper, and where they stand. */
+export interface CellQuote {
+  /** 1-based page. */
+  page: number;
+  /** Where the passage holding them is. */
+  quads?: PageQuad[];
+  /** The words, exactly as printed. */
+  quote: string;
+}
+
 /** A cell of the table that was used. */
 export interface CellRef {
   /** Column, 0-based. */
@@ -362,7 +372,7 @@ export interface CellRef {
 export type CellRole = "answer" | "used";
 
 /** Whether the paper says it. */
-export type CellStatus = "stated" | "not_stated";
+export type CellStatus = "stated" | "unproven" | "not_stated";
 
 /** A candidate finder (design §10.1). */
 export type Channel = "equation" | "method" | "meaning" | "abstract" | "words" | "quantities" | "data" | "sources";
@@ -3102,6 +3112,8 @@ export type MathWordsRequest = {
 export type MatrixCell = {
   /** The model that answered (empty when no passage was found). */
   model?: string;
+  /** Where the paper names what was asked about, when `quote` does not. */
+  names?: CellQuote | null;
   /** 1-based page of the quote. */
   page?: number | null;
   /** The paper. */
@@ -3112,7 +3124,7 @@ export type MatrixCell = {
   quote?: string | null;
   /** Stated or not. */
   status: CellStatus;
-  /** The answer, short. */
+  /** The answer, short. Only [`CellStatus::Stated`] is one the paper's words prove. */
   value?: string | null;
 };
 

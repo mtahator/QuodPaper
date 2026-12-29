@@ -11,7 +11,7 @@ import { For, type JSX, type Setter, Show, createEffect, createSignal, on, onCle
 
 import { canExplain } from "../assistant/explain";
 import { bus, cancelCall } from "../host";
-import { type Cell, type Column, type MatrixKind, PRESETS, type Todo, type Went, cellKey, fillAll, matrixTable, missing } from "../intel/matrix";
+import { type Cell, type Column, type MatrixKind, PRESETS, type Todo, type Went, cellKey, fillAll, matrixTable, missing, unproven } from "../intel/matrix";
 import { exportTable } from "../intel/table-export";
 import { titleOf } from "../library";
 import { failureOf, needsModel } from "./engine-call";
@@ -119,7 +119,7 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
       await fillAll(missing(ids(), cols, cells()), atOnce(), (one) => make(one));
     });
   const again = (one: Todo): void => void run(() => make(one, true));
-  const words = { paper: t("matrix.paper"), notStated: t("matrix.not_stated"), page: (n: number) => t("explain.page_chip", { n }) };
+  const words = { paper: t("matrix.paper"), say: t, page: (n: number) => t("explain.page_chip", { n }) };
   const table = (): ReturnType<typeof matrixTable> =>
     matrixTable(
       props.papers.map((p) => ({ id: p.id, title: titleOf(p) })),
@@ -228,15 +228,26 @@ export function MatrixSheet(props: { papers: Paper[]; onClose: () => void; onOpe
                             <Show when={!broken() && cell()} fallback={<Show when={!broken()}><span class="muted">…</span></Show>}>
                               {(x) => (
                                 <>
-                                <Show when={x().status === "stated"} fallback={<span class="muted">{t("matrix.not_stated")}</span>}>
-                                  <span>{x().value}</span>
-                                  <Show when={x().page}>
-                                    {(pg) => (
-                                      <PlaceChip page={pg()} onClick={() => (props.onClose(), props.onOpenAt(p, pg(), 0))} />
-                                    )}
-                                  </Show>
-                                  <q class="methods-quote">{x().quote}</q>
+                                <Show when={x().status !== "stated"}>
+                                  <span class="muted">{t(unproven(x()))} </span>
                                 </Show>
+                                <Show when={x().value}>
+                                  <span>{x().value}</span>
+                                </Show>
+                                <For each={[x().quote ? { quote: x().quote, page: x().page } : null, x().names ?? null]}>
+                                  {(q) => (
+                                    <Show when={q}>
+                                      {(q) => (
+                                        <>
+                                          <Show when={q().page}>
+                                            {(pg) => <PlaceChip page={pg()} onClick={() => (props.onClose(), props.onOpenAt(p, pg(), 0))} />}
+                                          </Show>
+                                          <q class="methods-quote">{q().quote}</q>
+                                        </>
+                                      )}
+                                    </Show>
+                                  )}
+                                </For>
                                 <IconButton size="sm" class="matrix-again" icon="refresh" label={t("matrix.make_again")} disabled={filling() || !canExplain("reading")} onClick={() => again({ paper: p.id, column: c })} />
                                 </>
                               )}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cellKey, fillAll, matrixTable, missing } from "../src/intel/matrix.ts";
+import { cellKey, cellText, fillAll, matrixTable, missing, unproven } from "../src/intel/matrix.ts";
 import { exportTable } from "../src/intel/table-export.ts";
 
 test("the matrix exports as CSV and Markdown, with Not stated and pages", () => {
@@ -19,7 +19,7 @@ test("the matrix exports as CSV and Markdown, with Not stated and pages", () => 
     { column: datasets, name: "Datasets" },
     { column: metrics, name: "Metrics" },
   ];
-  const t = matrixTable(papers, columns, cells, { paper: "Paper", notStated: "Not stated", page: (n) => `p. ${n}` });
+  const t = matrixTable(papers, columns, cells, { paper: "Paper", say: (k) => ({ "matrix.not_stated": "Not stated", "matrix.unproven": "Not proven:", "matrix.named": "Named, no answer." })[k], page: (n) => `p. ${n}` });
   assert.equal(exportTable(t, "csv"), 'Paper,Datasets,Metrics\r\n"Wood, carbon",ImageNet (p. 4),Not stated\r\nSteel,CIFAR-10 | 100,');
   const md = exportTable(t, "markdown").split("\n");
   assert.equal(md[0], "| Paper | Datasets | Metrics |");
@@ -64,4 +64,19 @@ test("filling_stops_when_told_and_when_nothing_answers", async () => {
   asked = 0;
   assert.equal(await fillAll(eight, 1, async () => ((asked += 1), "failed")), false);
   assert.equal(asked, 4);
+});
+
+test("a cell without a proven answer says what is known", () => {
+  const names = { quote: "Once compared by XRD.", page: 7 };
+  const cells = {
+    none: { status: "not_stated" },
+    named: { status: "unproven", names },
+    value: { status: "unproven", value: "only mentioned", quote: "No new data.", page: 9, names },
+    lost: { status: "unproven" },
+  };
+  assert.deepEqual(Object.values(cells).map(unproven), ["matrix.not_stated", "matrix.named", "matrix.unproven", "matrix.no_proof"]);
+  const text = (c) => cellText(c, (k) => k.slice(7), (n) => `p. ${n}`);
+  assert.equal(text(cells.named), "named (p. 7)");
+  assert.equal(text(cells.value), "unproven only mentioned (p. 9)");
+  assert.equal(text({ status: "stated", value: "used", page: 3 }), "used (p. 3)");
 });

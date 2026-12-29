@@ -105,6 +105,34 @@
   },
   "output": {
     "$defs": {
+      "CellQuote": {
+        "description": "Words of the paper, and where they stand.",
+        "properties": {
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quads": {
+            "default": [],
+            "description": "Where the passage holding them is.",
+            "items": {
+              "$ref": "#/$defs/PageQuad"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "description": "The words, exactly as printed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "page"
+        ],
+        "type": "object"
+      },
       "CellStatus": {
         "description": "Whether the paper says it.",
         "oneOf": [
@@ -114,8 +142,13 @@
             "type": "string"
           },
           {
+            "const": "unproven",
+            "description": "Something may be there: the paper names what was asked about (`names`) and no answer was\nfound, an answer came that its quote does not prove (`value`), or not every passage that may\nanswer was read.",
+            "type": "string"
+          },
+          {
             "const": "not_stated",
-            "description": "Not found in the paper (or the answer's quote did not stand in it).",
+            "description": "Not found in the paper, which does not name it either.",
             "type": "string"
           }
         ]
@@ -147,6 +180,17 @@
             "default": "",
             "description": "The model that answered (empty when no passage was found).",
             "type": "string"
+          },
+          "names": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CellQuote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the paper names what was asked about, when `quote` does not."
           },
           "page": {
             "description": "1-based page of the quote.",
@@ -181,7 +225,7 @@
             "description": "Stated or not."
           },
           "value": {
-            "description": "The answer, short.",
+            "description": "The answer, short. Only [`CellStatus::Stated`] is one the paper's words prove.",
             "type": [
               "string",
               "null"

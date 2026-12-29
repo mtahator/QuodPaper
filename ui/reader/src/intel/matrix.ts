@@ -11,10 +11,19 @@ export interface Column {
 }
 
 export interface Cell {
-  status: "stated" | "not_stated";
+  status: "stated" | "unproven" | "not_stated";
   value?: string | null;
   quote?: string | null;
   page?: number | null;
+  /** Where the paper names what was asked about, when the quote does not. */
+  names?: { quote: string; page: number } | null;
+}
+
+/** What is said of a cell without a proven answer. */
+export function unproven(c: Cell): "matrix.not_stated" | "matrix.unproven" | "matrix.named" | "matrix.no_proof" {
+  if (c.status === "not_stated") return "matrix.not_stated";
+  if (c.value) return "matrix.unproven";
+  return c.names ? "matrix.named" : "matrix.no_proof";
 }
 
 /** Preset column sets. */
@@ -65,11 +74,12 @@ export async function fillAll(todo: Todo[], atOnce: number, fill: (t: Todo) => P
   return !stopped;
 }
 
-/** A cell as text in an export: the value and where it stands, or "Not stated". */
-export function cellText(c: Cell | undefined, notStated: string, page: (n: number) => string): string {
+/** A cell as text in an export: the value and where it stands, or that there is no proven one. */
+export function cellText(c: Cell | undefined, say: (k: ReturnType<typeof unproven>) => string, page: (n: number) => string): string {
   if (!c) return "";
-  if (c.status !== "stated" || !c.value) return notStated;
-  return c.page ? `${c.value} (${page(c.page)})` : c.value;
+  const at = c.page ?? c.names?.page;
+  const text = c.status === "stated" ? (c.value ?? "") : [say(unproven(c)), c.value].filter(Boolean).join(" ");
+  return at ? `${text} (${page(at)})` : text;
 }
 
 /** The matrix as a table: a header row, then one row per paper. */
@@ -77,13 +87,13 @@ export function matrixTable(
   papers: { id: string; title: string }[],
   columns: { column: Column; name: string }[],
   cells: ReadonlyMap<string, Cell>,
-  words: { paper: string; notStated: string; page: (n: number) => string },
+  words: { paper: string; say: (k: ReturnType<typeof unproven>) => string; page: (n: number) => string },
 ): ExportTable {
   return {
     header_rows: 1,
     rows: [
       [{ text: words.paper }, ...columns.map((c) => ({ text: c.name }))],
-      ...papers.map((p) => [{ text: p.title }, ...columns.map((c) => ({ text: cellText(cells.get(cellKey(p.id, c.column)), words.notStated, words.page) }))]),
+      ...papers.map((p) => [{ text: p.title }, ...columns.map((c) => ({ text: cellText(cells.get(cellKey(p.id, c.column)), words.say, words.page) }))]),
     ],
   };
 }

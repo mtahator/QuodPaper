@@ -199,7 +199,7 @@ await suite("find", async (t) => {
       check("making_summaries_can_be_stopped", gone === true);
 
       // The cross-paper matrix (plan C9) on three papers: every filled cell has a quote that stands
-      // in its paper; the rest say Not stated. The summary sheet is closed first: it covers the list.
+      // in its paper; the rest say that there is none. The summary sheet is closed first: it covers the list.
       await click(withText(".ep-dialog-actions button", "Close"));
       await s.until(`document.querySelector(".summary-sheet") ? null : true`, 4000);
       await sleep(300);
@@ -220,7 +220,7 @@ await suite("find", async (t) => {
         const out = [];
         for (const td of document.querySelectorAll(".matrix-table td.matrix-cell")) {
           const status = td.dataset.status;
-          if (status !== "stated") { out.push({ status }); continue; }
+          if (!td.querySelector("q")) { out.push({ status }); continue; }
           const quote = td.querySelector("q")?.textContent ?? "";
           const page = Number((td.querySelector(".loc-chip")?.textContent ?? "").replace(/\\D/g, ""));
           const row = td.parentElement.querySelector("th").dataset.paper;
@@ -231,7 +231,7 @@ await suite("find", async (t) => {
         }
         return out;
       })()`);
-      check("matrix_cells_rest_on_quotes", filled === true && cells.length === 6 && cells.every((c) => c.status === "not_stated" || c.stands), { cells });
+      check("matrix_cells_rest_on_quotes", filled === true && cells.length === 6 && cells.every((c) => c.quote === undefined ? c.status !== "stated" : c.stands), { cells });
     });
   }
 });

@@ -15,20 +15,20 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 4, 13 | A link stayed, even "Strong", though its explanation denied it | The model was told to refuse only when the quotes are about different things, and a refusal dropped the sentence, not the reason | The model judges the kind of link; see *Refused reasons* | `connections/core` `a_doubted_reason_is_weak_and_one_refused_twice_is_gone`, `an_equation_the_app_proved_is_doubted_never_taken_away`; `connections/facade` `a_reason_the_model_refuses_twice_leaves_the_link_and_stays_away` | confirmed, fixed; a link that lost its last reason leaves the map without a trace a person can see |
 | 5, 12 | Papers joined by general words | Names found by their shape pass with any words before the head | See *General words* | `connections/core` `a_section_many_papers_have_joins_none_of_them`, `a_known_method_joins_papers_though_its_name_begins_with_a_plain_word` | confirmed, fixed |
 | 6 | Author roles shared | Back matter was read as text of the paper | See *General words* | `ep-text` tests of `statements`; `connections/core` `profile` tests | confirmed, fixed |
-| 7 | "Not stated" though the paper says it | Only the best 12 passages are read, cut short | Look in the whole text before saying so | to come | to do |
-| 8 | A quote did not prove its answer | Only checked to stand in the passage | It must name what was asked | to come | to do |
-| 9 | A vague answer about a method | As 8 | As 8 | to come | to do |
+| 7 | "Not stated" though the paper says it | The model saw only the 12 passages the search put first; nothing said that others hold the name | See *Answers of the table* | `knowledge/facade` `matrix`: `what_the_paper_names_once_is_shown_to_the_model`, `not_stated_is_said_only_of_what_the_paper_does_not_name` | confirmed, fixed |
+| 8 | A quote did not prove its answer | It was only checked to stand in the passage | It names what was asked, or a second quote does | `a_quote_that_does_not_name_the_thing_is_no_proof_alone` | confirmed, fixed |
+| 9 | A vague answer about a method | As 8 | As 8: "only mentioned" is shown with the sentence that mentions it | as 8 | confirmed, fixed |
 | 10 | Wrong meanings of symbols | not known | to come | to come | to do |
 | 11 | Symbols shown as raw text | not known | to come | to come | to do |
 | 14 | "0 already in your library" | not known | to come | to come | to do |
 | 15 | A critique was missing | not known | to come | to come | to do |
 | 16 | Open papers were not downloaded | not known | to come | to come | to do |
-| 17 | Two long papers slow in the table | Measure first | to come | to come | to do |
+| 17 | Two long papers slow in the table | The app itself needs 0.1–0.6 s for a cell; the rest is the model reading | Nothing to repair in the app; a cell now reads further only while there is no proven answer | measured, see *Answers of the table* | measured; a fast service was not tried |
 | 18 | Numbers with a remark skipped | Said to be fixed in 0.3.1 | Confirm only | to come | to do |
 | 19 | "100" found "1000" | not known | to come | to come | to do |
 | 20 | Dragging over an equation | not known | to come | to come | to do |
 | 21 | Damaged text in quotes | not known | to come | to come | to do |
-| 22 | One topic for a large library | not known | to come | to come | to do |
+| 22 | One topic for a large library | Papers were joined one after the other, so words and references all of them share made a chain | See *Groups of the map* | `connections/core` `groups` tests | confirmed, fixed |
 | 23 | 8 minutes to prepare | Measure first | to come | to come | to do |
 | 24 | The AI service was used unasked | not known | to come | to come | to do |
 
@@ -54,6 +54,41 @@ says two things apart: what the quotes say, and whether they show this *kind* of
 - A name that many papers give one of their sections joins none of them, unless it is a known method.
 - A known method counts though its name begins with a plain word ("large eddy simulation").
 
+## Answers of the table
+
+- The names in a question (exact words, abbreviations and what they stand for) are looked up in the
+  whole paper. Passages that hold them are read in turn with the best of the search, in up to three
+  looks, until an answer is proven.
+- An answer is proven when its quote stands in the paper and names what was asked, or a second quote,
+  the same sentence or the one beside it, does.
+- Three things are told apart: a proven answer; **not proven** (something may be there: a value
+  without a proof, or only the place where the thing is named); **not stated** (the paper was read
+  and does not name it).
+- Measured on 27 public papers: of 155 names that stand in one or two passages, the best 12 passages
+  held 118; now all 155 are in the first look.
+
+## Groups of the map
+
+Papers are grouped by the meaning of their abstracts (without an embedding model: title and opening),
+with the links as a second voice.
+
+- What all vectors of a library share is taken out first, so a library on one subject still falls
+  into parts. References most papers cite count little.
+- One tree is built from all papers; groups are cut from it. A paper that fits nowhere stays outside.
+- Neighbour graphs with communities were tried on the same made-up libraries. The tree was as good or
+  better on clear sets (200 papers: 0.99 against 0.91; 22 papers of six topics: 1.00 against 0.78),
+  and leaves fewer papers out; on very vague sets the graph was better (0.89 against 0.80).
+- Before and after, agreement with the true parts (adjusted Rand): 200 papers in 8 parts 0.00 → 1.00,
+  105 in 4 parts 0.00 → 1.00, 56 in 5 parts 0.00 → 1.00, 22 in 6 topics 1.00 → 1.00.
+  All of these are made-up sets; a real library with a real embedding model was not measured.
+- Names come from the words that set a group apart from its neighbours.
+
+## Levels of the map
+
+Broad, Medium and Detailed are three cuts of the one tree, so each group lies inside one of the level
+above. The number of groups comes from the papers. A level that shows nothing new is left out, and a
+small library has no control. Papers keep their places; only clouds and names change.
+
 ## Not in this version
 
-Levels of the map, zooming into groups and other views: not decided.
+Grouping by other angles (method, material, time).
