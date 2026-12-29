@@ -390,6 +390,11 @@
   font-style: italic;
 }
 
+/* A drawn symbol has its own upright and slanted letters. */
+.explain-symbols .rt-math {
+  font-style: normal;
+}
+
 .explain-seen {
   margin-top: var(--space-2);
   padding: var(--space-2);

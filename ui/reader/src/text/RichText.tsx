@@ -22,14 +22,15 @@ export interface RichTextProps {
   class?: string;
 }
 
-
-function Formula(p: { latex: string; display: boolean }): JSX.Element {
+/** A formula; `plain` stands there until it is drawn, and when a part of it cannot be. */
+export function Formula(p: { latex: string; display: boolean; plain?: string }): JSX.Element {
   const d = createMemo(() => {
     arrived();
-    return drawing(p.latex, p.display);
+    const f = drawing(p.latex, p.display);
+    return p.plain !== undefined && f?.unknown.length ? undefined : f;
   });
   return (
-    <Show when={d()} fallback={<code class="rt-math-raw">{p.display ? `$$${p.latex}$$` : `$${p.latex}$`}</code>}>
+    <Show when={d()} fallback={p.plain ?? <code class="rt-math-raw">{p.display ? `$$${p.latex}$$` : `$${p.latex}$`}</code>}>
       {(f) => (
         <span
           class="rt-math"

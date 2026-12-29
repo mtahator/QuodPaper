@@ -5,7 +5,7 @@
 
 import type { Basis, Evidence, ExplainDepth, ExplainStatus, UnitsCheck } from "@quodpaper/bindings";
 import { Button, Card, Dialog, IconButton, t, dismissable, place } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, onCleanup, onMount, on } from "solid-js";
+import { For, Index, type JSX, Show, createEffect, createSignal, onCleanup, onMount, on } from "solid-js";
 
 import { quoteToNotes } from "../notes/state";
 import { canLook, closeExplain, explainAgain, explainCard, explainRunning, isSelection, languageModels, lookAt, lookQuestion, stopExplain } from "./explain";
@@ -13,7 +13,9 @@ import { needsModel } from "../shell/engine-call";
 import { NoModel, why } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
+import { Formula } from "../text/RichText";
 import { copyText } from "../text/copy";
+import { type Named, latexOf, symbolRuns } from "../text/symbols";
 
 const W = 420;
 /** Height kept free for the card when choosing a side. */
@@ -53,6 +55,19 @@ function units(u: UnitsCheck): string {
   if (u.result === "inconsistent") return t("explain.units.inconsistent", { left: u.sides[0] ?? "", right: u.sides[1] ?? "" });
   if (u.unread) return t("explain.units.unread");
   return u.missing.length > 0 ? t("explain.units.unknown", { symbols: u.missing.join(", ") }) : "";
+}
+
+/** A sentence with the symbols in it drawn as in the paper. */
+function WithSymbols(p: { text: string; symbols: readonly Named[] }): JSX.Element {
+  return (
+    <Index each={symbolRuns(p.text, p.symbols)}>
+      {(r) => (
+        <Show when={r().latex} fallback={r().text}>
+          {(latex) => <Formula latex={latex()} display={false} plain={r().text} />}
+        </Show>
+      )}
+    </Index>
+  );
 }
 
 export function ExplainHost(props: { paper: string; goTo: (page: number, y: number) => void }): JSX.Element {
@@ -166,7 +181,11 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                       <For each={s().symbols}>
                         {(y) => (
                           <tr>
-                            <td>{y.shown}</td>
+                            <td>
+                              <Show when={latexOf(y)} fallback={y.shown}>
+                                {(latex) => <Formula latex={latex()} display={false} plain={y.shown} />}
+                              </Show>
+                            </td>
                             <td classList={{ muted: !y.meaning }}>{y.meaning ?? t("explain.not_explained")}</td>
                             <td>{y.unit ?? ""}</td>
                             <td>
@@ -183,7 +202,9 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                   </table>
                 </Show>
                 <Show when={s().text}>
-                  <p class="explain-text">{s().text}</p>
+                  <p class="explain-text">
+                    <WithSymbols text={s().text} symbols={s().symbols} />
+                  </p>
                 </Show>
                 <Show when={nothing()}>
                   <p class="explain-text">{nothing()}</p>
@@ -199,7 +220,11 @@ export function ExplainHost(props: { paper: string; goTo: (page: number, y: numb
                 <Show when={done() && s().about?.units}>
                   {(u) => (
                     <Show when={units(u())}>
-                      <p class="explain-status" data-units={u().result}>{units(u())}</p>
+                      <p class="explain-status" data-units={u().result}>
+                        <span>
+                          <WithSymbols text={units(u())} symbols={s().symbols} />
+                        </span>
+                      </p>
                     </Show>
                   )}
                 </Show>
