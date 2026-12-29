@@ -472,6 +472,21 @@
           }
         ]
       },
+      "LevelName": {
+        "description": "How finely the papers of a map are grouped.",
+        "oneOf": [
+          {
+            "const": "medium",
+            "description": "The groups of the broad level, cut once more.",
+            "type": "string"
+          },
+          {
+            "const": "detailed",
+            "description": "The finest groups.",
+            "type": "string"
+          }
+        ]
+      },
       "MapField": {
         "description": "A field of the map: a cloud of papers about the same thing, named by what they share.",
         "properties": {
@@ -506,6 +521,15 @@
             "description": "Its radius.",
             "format": "float",
             "type": "number"
+          },
+          "within": {
+            "description": "The field of the level before it lies in (an index there); none on the broad level.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -514,6 +538,27 @@
           "papers",
           "centre",
           "radius"
+        ],
+        "type": "object"
+      },
+      "MapLevel": {
+        "description": "A level of groups finer than the broad one. Every field lies wholly inside one of the level\nbefore, and one that has no parts is there as it is.",
+        "properties": {
+          "fields": {
+            "description": "Its fields.",
+            "items": {
+              "$ref": "#/$defs/MapField"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/$defs/LevelName",
+            "description": "Which level."
+          }
+        },
+        "required": [
+          "name",
+          "fields"
         ],
         "type": "object"
       },
@@ -751,9 +796,17 @@
         "type": "integer"
       },
       "fields": {
-        "description": "The fields (clouds).",
+        "description": "The fields (clouds) of the broad level.",
         "items": {
           "$ref": "#/$defs/MapField"
+        },
+        "type": "array"
+      },
+      "finer": {
+        "default": [],
+        "description": "The finer levels that differ from it, the finest last; none in a library with nothing to\ndivide.",
+        "items": {
+          "$ref": "#/$defs/MapLevel"
         },
         "type": "array"
       },

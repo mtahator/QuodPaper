@@ -7,7 +7,8 @@ use ep_connections_contract::Relation;
 use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, TopicKind, WorkKind};
 
 use crate::map::{
-    fields_cut, fields_of, generic, len, phrases, place, place_flat, readable, shared_phrases, sub,
+    Shared, fields_cut, fields_of, generic, len, phrases, place, place_flat, readable,
+    shared_phrases, sub,
 };
 use crate::names;
 use crate::profile::{arxiv_key, doi_key};
@@ -164,11 +165,12 @@ fn title_pair(group: &[usize], words: &[BTreeSet<String>]) -> String {
 /// the two words its titles share most; else none, and the reader names it by one of its works.
 fn cluster_names(gs: &[Vec<usize>], works: &[Walked]) -> Vec<String> {
     let texts = texts_of(works);
+    let all: Vec<usize> = (0..works.len()).collect();
     let titles: Vec<BTreeSet<String>> = works.iter().map(|w| title_words(&w.title)).collect();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     gs.iter()
         .map(|g| {
-            let name = shared_phrases(g, &texts)
+            let name = shared_phrases(g, &all, &texts, Shared::Most)
                 .into_iter()
                 .map(|(_, s)| readable(&s))
                 .find(|s| !taken.contains(&s.to_lowercase()))
@@ -773,6 +775,7 @@ pub fn work_phrases(works: &[Walked]) -> Vec<Vec<String>> {
 #[must_use]
 pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<About>> {
     let texts = texts_of(works);
+    let all: Vec<usize> = (0..works.len()).collect();
     let named = concepts(works);
     let mut df: HashMap<&str, usize> = HashMap::new();
     for cs in &named {
@@ -800,7 +803,7 @@ pub fn link_topics(works: &[Walked], pairs: &[(usize, usize)]) -> Vec<Option<Abo
             // neural" and "informed neural network").
             // A phrase of two words or more first; without one, the two most telling long
             // words both use ("Buildings · Control"), as one word alone tells little.
-            let shared: Vec<(String, String)> = shared_phrases(&[a, b], &texts)
+            let shared: Vec<(String, String)> = shared_phrases(&[a, b], &all, &texts, Shared::Most)
                 .into_iter()
                 .map(|(_, s)| (topic_key(&s), s))
                 .filter(|(k, _)| !k.is_empty() && !says_nothing(k))

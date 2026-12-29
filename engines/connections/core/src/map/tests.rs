@@ -430,3 +430,295 @@ fn names_of_any_study_tell_nothing_and_names_of_methods_do() {
         assert!(!generic(n), "{n}");
     }
 }
+
+/// Numbers that look random and are the same each time.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self, below: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from((self.0 >> 33) % below as u64).unwrap()
+    }
+
+    fn near(&mut self) -> f32 {
+        self.next(2001) as f32 / 1000.0 - 1.0
+    }
+}
+
+/// A made-up word, the same for the same number, in the letters of its kind.
+fn coined(kind: usize, n: usize) -> String {
+    const A: [&str; 10] = [
+        "bar", "cel", "dor", "fen", "gul", "hom", "jat", "kir", "lom", "mur",
+    ];
+    const B: [&str; 10] = ["ab", "en", "ic", "ol", "um", "ar", "et", "in", "ov", "uk"];
+    format!(
+        "{}{}{}{}",
+        A[kind % 10],
+        B[n % 10],
+        A[(n / 10 + kind / 10) % 10],
+        "ent"
+    )
+}
+
+/// A library on one subject: every paper has the subject's words, those of its own part of it
+/// (`sizes` papers each) and some of a pool all parts draw from; the last `odd` ones are about
+/// something else. With each paper's part.
+///
+/// With `inner`, the papers of a part are again of so many kinds, in turn, each with words and a
+/// direction of its own: a paper's kind is its place among the papers of its part, modulo that.
+fn one_subject(
+    sizes: &[usize],
+    odd: usize,
+    inner: usize,
+    seed: u64,
+) -> (Vec<Profile>, Vec<Option<usize>>) {
+    let mut dice = Dice(seed);
+    let reg = Registry::new();
+    let mut part: Vec<Option<usize>> = Vec::new();
+    for (k, n) in sizes.iter().enumerate() {
+        part.extend(std::iter::repeat_n(Some(k), *n));
+    }
+    part.extend(std::iter::repeat_n(None, odd));
+    // Mixed, as a library is.
+    for i in (1..part.len()).rev() {
+        part.swap(i, dice.next(i + 1));
+    }
+    let mut ps = Vec::new();
+    let kinds = kinds(&part, inner);
+    for (i, k) in part.iter().enumerate() {
+        let mut words: Vec<String> = Vec::new();
+        let mut title: Vec<String> = Vec::new();
+        if let Some(k) = k {
+            for s in 0..5 {
+                words.push(coined(90, s));
+            }
+            title.push(coined(90, 0));
+            title.push(coined(*k, dice.next(4)));
+            title.push(coined(*k, 4 + dice.next(8)));
+            for _ in 0..9 {
+                words.push(coined(*k, dice.next(12)));
+            }
+            if let Some(kind) = kinds[i] {
+                for _ in 0..7 {
+                    words.push(coined(20 + k * inner + kind, dice.next(9)));
+                }
+            }
+            // Something of a neighbouring part.
+            for _ in 0..2 {
+                words.push(coined((*k + 1) % sizes.len(), dice.next(12)));
+            }
+        } else {
+            for w in 0..8 {
+                words.push(coined(60 + i, w));
+            }
+            title.push(coined(60 + i, 1));
+        }
+        for _ in 0..14 {
+            words.push(coined(50 + dice.next(3), dice.next(40)));
+        }
+        for j in (1..words.len()).rev() {
+            words.swap(j, dice.next(j + 1));
+        }
+        let mut p = written(
+            i as u128 + 1,
+            &title.join(" of "),
+            &words.join(" "),
+            "Nothing.",
+            &reg,
+        );
+        // One model's vectors for one subject: nearly one direction, a little of the part in it.
+        let mut v = vec![0.0f32; 48];
+        v[0] = if k.is_some() { 1.0 } else { 0.7 };
+        v[1 + k.unwrap_or(20 + i % 20)] = if k.is_some() { 0.22 } else { 0.6 };
+        if let (Some(k), Some(kind)) = (k, kinds[i]) {
+            v[1 + sizes.len() + (k * inner + kind) % (47 - sizes.len())] += 0.18;
+        }
+        for x in &mut v {
+            *x += 0.03 * dice.near();
+        }
+        let l = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        p.vectors = vec![v.into_iter().map(|x| x / l).collect()];
+        ps.push(p);
+    }
+    (ps, part)
+}
+
+/// The kind of each paper inside its part, in turn; none without kinds.
+fn kinds(part: &[Option<usize>], inner: usize) -> Vec<Option<usize>> {
+    (0..part.len())
+        .map(|i| {
+            let before = part[..i].iter().filter(|p| **p == part[i]).count();
+            (inner > 0 && part[i].is_some()).then(|| before % inner)
+        })
+        .collect()
+}
+
+/// Links by references most of them share: any two papers of one subject.
+fn by_references(ps: &[Profile], part: &[Option<usize>], seed: u64) -> Vec<Edge> {
+    let mut dice = Dice(seed);
+    let mut out = Vec::new();
+    for i in 0..ps.len() {
+        for j in i + 1..ps.len() {
+            if part[i].is_some() && part[j].is_some() && dice.next(100) < 12 {
+                out.push(Edge {
+                    id: fuse::edge_id(ps[i].paper, ps[j].paper),
+                    a: ps[i].paper,
+                    b: ps[j].paper,
+                    kind: ep_connections_contract::EdgeKind::SharedSource,
+                    confidence: 0.4 + dice.next(35) as f64 / 100.0,
+                    channels: vec![],
+                    explanation: None,
+                    explanation_dropped: None,
+                    evidence: vec![],
+                    shared: vec![],
+                    refused: vec![],
+                });
+            }
+        }
+    }
+    out
+}
+
+/// How well groups match the parts: the adjusted Rand index over the papers of a part, those in
+/// no group each alone (1: the same, 0: by chance).
+fn agreement(m: &LibraryMap, part: &[Option<usize>]) -> f64 {
+    let of: Vec<Option<usize>> = m.papers.iter().map(|p| p.field).collect();
+    alike(&of, part)
+}
+
+/// The groups of papers by a level's fields.
+fn of_level(fields: &[MapField], n: usize) -> Vec<Option<usize>> {
+    (0..n)
+        .map(|i| fields.iter().position(|f| f.papers.contains(&i)))
+        .collect()
+}
+
+fn alike(of: &[Option<usize>], part: &[Option<usize>]) -> f64 {
+    let label = |i: usize| of[i].unwrap_or(10_000 + i);
+    let (mut both, mut a, mut b, mut all) = (0.0, 0.0, 0.0, 0.0);
+    for i in 0..part.len() {
+        for j in i + 1..part.len() {
+            if part[i].is_none() || part[j].is_none() {
+                continue;
+            }
+            let (x, y) = (label(i) == label(j), part[i] == part[j]);
+            all += 1.0;
+            a += f64::from(u8::from(x));
+            b += f64::from(u8::from(y));
+            both += f64::from(u8::from(x && y));
+        }
+    }
+    let chance = a * b / all;
+    (both - chance) / (f64::midpoint(a, b) - chance)
+}
+
+const PARTS_OF_200: &[usize] = &[45, 36, 30, 24, 20, 15, 12, 10];
+
+/// Every finer field lies wholly inside the one it says it does.
+fn nested(m: &LibraryMap) {
+    let mut above = &m.fields;
+    for l in &m.finer {
+        assert_ne!(&l.fields, above, "a level that changes nothing");
+        for f in &l.fields {
+            let within = &above[f.within.unwrap()].papers;
+            assert!(f.papers.iter().all(|p| within.contains(p)), "{f:?}");
+        }
+        above = &l.fields;
+    }
+}
+
+/// Names a person can tell apart: none empty, none twice on one level.
+fn named(fields: &[MapField]) {
+    let names: BTreeSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names.len(), fields.len(), "{fields:?}");
+    assert!(!names.contains("—"), "{names:?}");
+}
+
+#[test]
+fn a_large_library_on_one_subject_falls_into_its_parts_and_they_into_theirs() {
+    let (ps, part) = one_subject(PARTS_OF_200, 8, 3, 2);
+    // Most of the links are only references most papers share: they hide no part.
+    let links = by_references(&ps, &part, 2);
+    let m = library_map(&ps, &ps, &Registry::new(), &links);
+    assert!((6..=12).contains(&m.fields.len()), "{}", m.fields.len());
+    assert!(agreement(&m, &part) > 0.95, "{}", agreement(&m, &part));
+    let largest = m.fields.iter().map(|f| f.papers.len()).max().unwrap();
+    assert!(largest < 50, "one group holds {largest}");
+    let odd_in = (0..ps.len()).filter(|&i| part[i].is_none() && m.papers[i].field.is_some());
+    assert!(
+        odd_in.count() <= 2,
+        "papers on something else stay in no group"
+    );
+    let fine: Vec<Option<usize>> = (part.iter().zip(kinds(&part, 3)))
+        .map(|(p, k)| Some(p.as_ref()? * 10 + k?))
+        .collect();
+    assert_eq!(m.finer.len(), 2);
+    for l in &m.finer {
+        let got = alike(&of_level(&l.fields, ps.len()), &fine);
+        assert!(got > 0.9, "{:?}: {got}", l.name);
+        named(&l.fields);
+    }
+    named(&m.fields);
+    nested(&m);
+}
+
+#[test]
+fn smaller_libraries_fall_into_their_parts_too() {
+    for (sizes, odd, seed) in [
+        (&[14, 12, 10, 9, 8][..], 3, 4),
+        (&[5, 4, 4, 3, 3, 3], 0, 5),
+        (&[5, 4, 4, 3, 3, 3], 0, 6),
+        (&[3, 3, 3], 0, 7),
+        (&[3, 3], 0, 7),
+    ] {
+        let (ps, part) = one_subject(sizes, odd, 0, seed);
+        let m = library_map(&ps, &ps, &Registry::new(), &[]);
+        assert!(
+            agreement(&m, &part) > 0.95,
+            "{sizes:?}: {}",
+            agreement(&m, &part)
+        );
+        named(&m.fields);
+        nested(&m);
+    }
+}
+
+#[test]
+fn papers_on_one_topic_are_not_divided_for_the_sake_of_it() {
+    for (n, seed) in [(60, 8), (30, 9), (12, 10), (6, 11)] {
+        let (ps, _) = one_subject(&[n], 0, 0, seed);
+        let m = library_map(&ps, &ps, &Registry::new(), &[]);
+        assert_eq!(m.fields.len(), 0, "{n} papers: {:?}", m.fields);
+        assert_eq!(m.finer, []);
+    }
+}
+
+#[test]
+fn a_few_new_papers_leave_the_groups_and_their_names_as_they_were() {
+    let (ps, _) = one_subject(&[22, 19, 16, 14, 12], 4, 0, 12);
+    let before = library_map(&ps[..ps.len() - 5], &ps, &Registry::new(), &[]);
+    let after = library_map(&ps, &ps, &Registry::new(), &[]);
+    let of = |m: &LibraryMap| -> Vec<Option<usize>> {
+        m.papers[..ps.len() - 5].iter().map(|p| p.field).collect()
+    };
+    let same = alike(&of(&after), &of(&before));
+    assert!(same > 0.95, "{same}");
+    // The name may change a word when two tell as much; it stays the same topic's name.
+    let words = |f: &MapField| -> BTreeSet<String> {
+        let words = f.name.split([' ', '·']).filter(|w| !w.is_empty());
+        words.map(str::to_lowercase).collect()
+    };
+    for f in before.fields.iter().filter(|f| f.papers.len() > 4) {
+        let most = |g: &&MapField| g.papers.iter().filter(|i| f.papers.contains(i)).count();
+        let now = after.fields.iter().max_by_key(most).unwrap();
+        assert!(
+            !words(f).is_disjoint(&words(now)),
+            "{} became {}",
+            f.name,
+            now.name
+        );
+    }
+}

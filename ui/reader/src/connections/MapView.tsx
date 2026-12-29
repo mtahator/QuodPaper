@@ -9,16 +9,17 @@
 import type { Edge, EdgeKind, LibraryMap, MapMark, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import { AS_TEXT, Button, Icon, IconButton, Segmented, kept, oneOf, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
 import { EnhancingCard } from "./Enhancing";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
+import { type Level, type ShownMap, type Topic, type TopicAt, levelShown, levelsOf, mapAt, reopened, topicAt } from "./levels";
 import { pick, toSegment } from "./scene";
 import { RefusedList, SharedList, sharedBrief, whyNoSentence } from "./Shared";
 import { project } from "../library";
 import { explain, kindLabel, strength } from "./state";
-import { FITTED, type Pt, hull, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
+import { FITTED, type Pt, hull, inShape, keptChoice, nameSides, placeLabels, shortTitle, strongEdges } from "./view2d";
 import { failureOf, needsModel } from "../shell/engine-call";
 import { canExplain } from "../assistant/explain";
 import { NoModel, why } from "../shell/NoModel";
@@ -36,14 +37,12 @@ export const KIND_COLOUR: Record<EdgeKind, string> = {
   shared_source: "#8a8f98",
   related: "#8a8f98",
 };
-/** Topic hues, one per field in order; far apart so neighbouring topics differ. */
-export const FIELD_HUES = [212, 150, 32, 280, 350, 190, 60, 0, 250, 110];
-const hueOf = (field: number): number => FIELD_HUES[field % FIELD_HUES.length] ?? 212;
 
 type Picked = { kind: "paper"; index: number } | { kind: "edge"; index: number } | { kind: "mark"; index: number } | { kind: "field"; index: number } | null;
 type Links = "strong" | "all";
 
 const MODE = kept<Mode>("ep.map-mode", "flat", oneOf(["flat", "depth"]), AS_TEXT);
+const LEVEL = kept<Level>("ep.map-level", "broad", oneOf(["broad", "medium", "detailed"]), AS_TEXT);
 const LINKS = kept<Links>("ep.map-links", "strong", oneOf(["strong", "all"]), AS_TEXT);
 
 /** "1 paper" or "3 papers". */
@@ -58,7 +57,20 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     ([papers, all]) => bus("connections.map", all ? {} : { papers }),
   );
   // The last map that was made stays while a new one is made, and when that fails.
-  const map = createMemo<LibraryMap | undefined>((last) => (made.error ? last : (made.latest ?? last)));
+  const whole = createMemo<LibraryMap | undefined>((last) => (made.error ? last : (made.latest ?? last)));
+  // The topics shown: those of the level chosen, and of one that is opened, its parts.
+  const [level, setLevelSignal] = createSignal<Level>(LEVEL.read());
+  const [opened, setOpened] = createSignal<readonly TopicAt[]>([]);
+  const map = createMemo<ShownMap | undefined>(() => {
+    const m = whole();
+    return m && mapAt(m, levelShown(m, level()), opened());
+  });
+  /** The topic opened last: the pane tells of it while its parts are shown. */
+  const openTopic = createMemo((): Topic | null => {
+    const m = whole();
+    const at = opened().at(-1);
+    return m && at ? topicAt(m, at) : null;
+  });
   // Every paper of the library, for titles and opening (the map may outlive the list shown).
   const [library] = createResource(project, () =>
     bus("workspace.list_papers", { limit: 1000, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" }),
@@ -161,9 +173,38 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       matches();
     },
     pickAt: (index) => ({ kind: "paper", index }),
-    escape: true,
+    // A click on a topic's shape is a click on the topic.
+    onPick: (p, at) => setPicked(p ?? (at ? topicUnder(at) : null)),
+    onEscape: () => back(),
   });
-  const { hover, picked, setPicked, focusIndex } = graph;
+  const { hover, picked, focusIndex } = graph;
+  /** Choose a thing. A topic with parts is opened: its parts take its place. */
+  const setPicked = (p: Picked): void => {
+    const f = p?.kind === "field" ? map()?.fields[p.index] : undefined;
+    if (f?.parts) {
+      setOpened((o) => [...o, f.at]);
+      graph.setHover(null);
+      graph.setPicked(null);
+    } else graph.setPicked(p);
+  };
+  /** One step back: from what is chosen, then from the topic opened last. */
+  const back = (): void => {
+    if (!picked()) setOpened((o) => o.slice(0, -1));
+    graph.setHover(null);
+    graph.setPicked(null);
+  };
+  const setLevel = (l: Level): void => {
+    // A topic is another one at another level; what else is chosen stays.
+    if (picked()?.kind === "field") graph.setPicked(null);
+    graph.setHover(null);
+    setOpened([]);
+    setLevelSignal(l);
+    LEVEL.write(l);
+  };
+  const levels = createMemo(() => {
+    const m = whole();
+    return m ? levelsOf(m) : [];
+  });
   /** The paper the drawing is about: picked, else under the pointer. */
   const focusPaper = (): number | null => {
     const s = picked() ?? hover();
@@ -173,7 +214,8 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   const lit = createMemo((): ReadonlySet<number> | null => {
     const m = map();
     const s = picked() ?? hover();
-    if (!m || !s) return matches().size ? matches() : null;
+    if (!m) return null;
+    if (!s) return matches().size ? matches() : openTopic() ? new Set(openTopic()?.papers) : null;
     if (s.kind === "paper") {
       const id = m.papers[s.index]?.paper;
       const out = new Set([s.index]);
@@ -195,6 +237,8 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   let box!: HTMLElement;
   let legend: HTMLDivElement | undefined;
   let hits: { id: string; x: number; y: number; r: number; z: number }[] = [];
+  /** The shapes of the topics as drawn. */
+  let areas: { index: number; ring: Pt[]; pad: number }[] = [];
   let segments: { index: number; a: Pt; b: Pt }[] = [];
   const regions = document.createElement("canvas");
 
@@ -215,6 +259,11 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     const depth = mode() === "depth";
     const fade = (z: number): number => (depth ? Math.max(0.4, Math.min(1, 0.7 + z * 0.35)) : 1);
 
+    // A topic beside the one opened stands back.
+    const within = openTopic();
+    const parts = new Set(within?.papers);
+    const aside = (f: Topic): boolean => !!within && !f.papers.some((i) => parts.has(i));
+
     // Topics: each a soft shape around its papers, drawn once and laid over at low strength.
     if (regions.width !== canvas.width || regions.height !== canvas.height) {
       regions.width = canvas.width;
@@ -222,15 +271,17 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     }
     const rctx = regions.getContext("2d");
     const pad = depth ? 26 : 30;
+    areas = [];
     if (rctx) {
       rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       rctx.clearRect(0, 0, w, h);
       m.fields.forEach((f, fi) => {
         const ring = hull(f.papers.map((i) => pts[i]).filter((p): p is (typeof pts)[number] => !!p));
         if (!ring.length) return;
+        areas.push({ index: fi, ring, pad });
         const chosen = sel?.kind === "field" && sel.index === fi;
-        rctx.fillStyle = rctx.strokeStyle = `hsl(${hueOf(fi)}, ${c.dark ? 55 : 70}%, ${c.dark ? 45 : 60}%)`;
-        rctx.globalAlpha = chosen ? 1 : sel?.kind === "field" ? 0.45 : 0.8;
+        rctx.fillStyle = rctx.strokeStyle = `hsl(${f.hue}, ${c.dark ? 55 : 70}%, ${(c.dark ? 45 : 60) + f.tone * 8}%)`;
+        rctx.globalAlpha = chosen ? 1 : sel?.kind === "field" || aside(f) ? 0.45 : 0.8;
         rctx.lineJoin = "round";
         rctx.lineCap = "round";
         rctx.lineWidth = pad * 2;
@@ -318,13 +369,13 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       if (!p) continue;
       const deg = degree().get(p.paper) ?? 0;
       const rad = (5 + Math.min(4, deg * 0.5)) * (depth ? q.scale : 1);
-      const field = p.field ?? null;
+      const field = m.fields[p.field ?? -1];
       const isOn = (picked()?.kind === "paper" && picked()?.index === i) || (hover()?.kind === "paper" && hover()?.index === i) || (focusIndex() === i && graph.focused());
       const dim = on !== null && !on.has(i);
       hits.push({ id: `p${i}`, x: q.x, y: q.y, r: rad, z: q.z });
       dots.push({ x: q.x, y: q.y, r: rad + 2 });
       ctx.globalAlpha = (dim ? 0.3 : 1) * fade(q.z);
-      ctx.fillStyle = field === null ? (c.dark ? "hsl(220, 8%, 55%)" : "hsl(220, 8%, 62%)") : `hsl(${hueOf(field)}, ${c.dark ? 60 : 65}%, ${c.dark ? 58 : 48}%)`;
+      ctx.fillStyle = field ? `hsl(${field.hue}, ${c.dark ? 60 : 65}%, ${(c.dark ? 58 : 48) + field.tone * 10}%)` : c.dark ? "hsl(220, 8%, 55%)" : "hsl(220, 8%, 62%)";
       ctx.beginPath();
       ctx.arc(q.x, q.y, rad, 0, Math.PI * 2);
       ctx.fill();
@@ -344,12 +395,15 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     // Names: topics first, then the papers most wanted, each only where it covers nothing.
     const blocked = legend ? [legendRect(legend, canvas)] : [];
     ctx.font = "600 12.5px system-ui, sans-serif";
-    const topicWishes = m.fields.map((f, fi) => {
+    // Many names are shorter, the largest topics' first, and one with no room is left out.
+    const many = m.fields.length > 12;
+    const bySize = m.fields.map((f, fi) => ({ f, fi })).sort((a, b) => Number(aside(a.f)) - Number(aside(b.f)) || b.f.papers.length - a.f.papers.length);
+    const topicWishes = bySize.map(({ f, fi }) => {
       const ps = f.papers.map((i) => pts[i]).filter((p): p is (typeof pts)[number] => !!p);
       const top = Math.min(...ps.map((p) => p.y));
       const cx = ps.reduce((s, p) => s + p.x, 0) / Math.max(1, ps.length);
-      const text = f.name;
-      return { id: `f${fi}`, text, x: cx, y: top - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: !depth, above: true };
+      const text = shortTitle(f.name, many ? 30 : 48);
+      return { id: `f${fi}`, text, x: cx, y: top - pad + 6, r: 0, w: ctx.measureText(text).width, h: 16, must: !depth && !many, above: true };
     });
     const placedTopics = placeLabels(topicWishes, dots, w, h, blocked);
     ctx.font = "500 11.5px system-ui, sans-serif";
@@ -392,8 +446,10 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     ctx.font = "650 12.5px system-ui, sans-serif";
     for (const l of placedTopics) {
       const fi = Number(l.id.slice(1));
-      ctx.fillStyle = `hsl(${hueOf(fi)}, ${c.dark ? 65 : 60}%, ${c.dark ? 72 : 36}%)`;
-      ctx.globalAlpha = sel?.kind === "field" && sel.index !== fi ? 0.45 : 1;
+      const f = m.fields[fi];
+      if (!f) continue;
+      ctx.fillStyle = `hsl(${f.hue}, ${c.dark ? 65 : 60}%, ${c.dark ? 72 : 36}%)`;
+      ctx.globalAlpha = (sel?.kind === "field" && sel.index !== fi) || aside(f) ? 0.45 : 1;
       halo(ctx, c.bg, texts.get(l.id) ?? "", l.x, l.y + 1);
       hits.push({ id: l.id, x: l.x + l.w / 2, y: l.y + l.h / 2, r: Math.max(l.w, l.h) / 2, z: -1 });
     }
@@ -403,18 +459,31 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
 
   // A new map starts fitted, with nothing chosen. The same papers with more of them read keep the
   // view and the choice.
-  let last: { ids: string; map: LibraryMap } | null = null;
+  let last: { ids: string; whole: LibraryMap; shown: ShownMap } | null = null;
+  createEffect(
+    on(whole, (w) => {
+      const ids = props.ids.join(" ");
+      if (w && last && last.ids === ids && last.whole.papers.length > 0) {
+        const was = last.shown;
+        // The topics opened are found again by their papers, or closed.
+        const path = opened();
+        const again = path.map((at) => reopened(last?.whole ?? w, w, at));
+        const lost = again.findIndex((at) => at === null);
+        setOpened((lost < 0 ? again : again.slice(0, lost)).filter((at): at is TopicAt => at !== null));
+        const now = untrack(map);
+        if (now) graph.setPicked((p) => p && keptChoice(was, now, p));
+      } else {
+        graph.setView(FITTED);
+        setOpened([]);
+        graph.setPicked(null);
+      }
+      const shown = untrack(map);
+      last = w && shown ? { ids, whole: w, shown } : null;
+    }),
+  );
   createEffect(() => {
-    const m = map();
-    const ids = props.ids.join(" ");
-    if (m && last && last.ids === ids && last.map.papers.length > 0) {
-      const was = last.map;
-      setPicked((p) => p && keptChoice(was, m, p));
-    } else {
-      graph.setView(FITTED);
-      setPicked(null);
-    }
-    last = m ? { ids, map: m } : null;
+    const shown = map();
+    if (last && shown) last.shown = shown;
   });
 
   const under = (x: number, y: number): Picked => {
@@ -429,6 +498,12 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
       if (d < 5 && (!best || d < best.d)) best = { d, index: s.index };
     }
     return best ? { kind: "edge", index: best.index } : null;
+  };
+  /** The topic whose shape is at a point; the smallest, when they overlap. */
+  const topicUnder = (at: Pt): Picked => {
+    const size = (i: number): number => map()?.fields[i]?.papers.length ?? 0;
+    const index = areas.filter((a) => inShape(at, a.ring, a.pad)).sort((a, b) => size(a.index) - size(b.index))[0]?.index;
+    return index === undefined ? null : { kind: "field", index };
   };
   const toggleKind = (k: EdgeKind): void => {
     setHidden((h) => (h.has(k) ? new Set([...h].filter((x) => x !== k)) : new Set([...h, k])));
@@ -462,6 +537,13 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
     return [props.scope, count(m.papers.length, "map.n_papers_one", "map.n_papers"), count(m.edges.length, "map.n_links_one", "map.n_links"), ...topics, ...anew].join(" · ");
   };
 
+  /** Where the way back from the topic opened last leads. */
+  const backTo = (): string => {
+    const m = whole();
+    const above = opened().at(-2);
+    return (m && above && topicAt(m, above)?.name) || t("map.overview");
+  };
+
   return (
     <section class="map-view" aria-label={t("map.title")} ref={box}>
       <header class="map-head">
@@ -475,6 +557,9 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
             <span class="muted small" aria-live="polite">
               {t("map.found", { n: matches().size })}
             </span>
+          </Show>
+          <Show when={levels().length > 1}>
+            <Segmented label={t("map.level")} value={levels()[levelShown(whole() as LibraryMap, level())] ?? "broad"} onChange={setLevel} options={levels().map((l) => ({ value: l, label: t(`map.level_${l}`) }))} />
           </Show>
           <Segmented label={t("map.links")} value={links()} onChange={setLinks} options={[{ value: "strong", label: t("map.links_strong") }, { value: "all", label: t("map.links_all") }]} />
           <Segmented label={t("map.view")} value={mode()} onChange={setMode} options={[{ value: "flat", label: t("map.flat") }, { value: "depth", label: t("map.depth") }]} />
@@ -558,14 +643,20 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
               <Show
                 when={picked()}
                 keyed
-                fallback={<Overview map={m()} short={short} onPick={setPicked} />}
+                fallback={
+                  <Show when={openTopic()} keyed fallback={<Overview map={m()} short={short} onPick={setPicked} />}>
+                    {(f) => (
+                      <div class="map-pane-body">
+                        <BackButton label={backTo()} onClick={back} />
+                        <FieldPane field={f} map={m()} short={short} onPick={setPicked} />
+                      </div>
+                    )}
+                  </Show>
+                }
               >
                 {(p) => (
                   <div class="map-pane-body">
-                    <button type="button" class="map-back" onClick={() => setPicked(null)}>
-                      <Icon name="arrow-left" size={14} />
-                      {t("map.overview")}
-                    </button>
+                    <BackButton label={openTopic()?.name ?? t("map.overview")} onClick={back} />
                     <Show when={p.kind === "paper"}>
                       <PaperPane index={p.index} map={m()} title={title} short={short} onPick={setPicked} onOpen={open} />
                     </Show>
@@ -575,8 +666,8 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
                     <Show when={p.kind === "mark" && m().marks[p.index]}>
                       {(k) => <MarkPane mark={k()} map={m()} short={short} onPick={setPicked} onOpen={open} />}
                     </Show>
-                    <Show when={p.kind === "field"}>
-                      <FieldPane index={p.index} map={m()} short={short} onPick={setPicked} />
+                    <Show when={p.kind === "field" && m().fields[p.index]}>
+                      {(f) => <FieldPane field={f()} map={m()} short={short} onPick={setPicked} />}
                     </Show>
                   </div>
                 )}
@@ -612,12 +703,27 @@ function namedBy(by: string): string {
   return t("map.named_terms");
 }
 
-function Swatch(props: { field: number | null | undefined }): JSX.Element {
-  return <span class="map-swatch round" style={{ background: props.field === null || props.field === undefined ? "var(--fg-muted)" : `hsl(${hueOf(props.field)}, 65%, 50%)` }} />;
+/** The colour of a topic; grey for papers in none. */
+function Swatch(props: { of: Topic | null | undefined }): JSX.Element {
+  return <span class="map-swatch round" style={{ background: props.of ? `hsl(${props.of.hue}, 65%, ${50 + props.of.tone * 10}%)` : "var(--fg-muted)" }} />;
+}
+
+/** The way back, with the keyboard on it when it was on what the pane showed before. */
+function BackButton(props: { label: string; onClick: () => void }): JSX.Element {
+  let button!: HTMLButtonElement;
+  onMount(() => {
+    if (document.activeElement === document.body) button.focus({ preventScroll: true });
+  });
+  return (
+    <button type="button" class="map-back" ref={button} onClick={() => props.onClick()}>
+      <Icon name="arrow-left" size={14} />
+      {props.label}
+    </button>
+  );
 }
 
 /** The pane with nothing chosen: the topics with their papers, and what papers share. */
-function Overview(props: { map: LibraryMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void }): JSX.Element {
+function Overview(props: { map: ShownMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void }): JSX.Element {
   const loose = (): number[] => props.map.papers.flatMap((p, i) => (p.field === undefined || p.field === null ? [i] : []));
   const topicsOf = (k: MapMark): number => new Set(k.uses.map((u) => props.map.papers[u.paper]?.field ?? `p${u.paper}`)).size;
   return (
@@ -634,7 +740,7 @@ function Overview(props: { map: LibraryMap; short: (id: string, max?: number) =>
             {(f, fi) => (
               <li>
                 <button type="button" class="map-topic" onClick={() => props.onPick({ kind: "field", index: fi() })}>
-                  <Swatch field={fi()} />
+                  <Swatch of={f} />
                   <span class="map-topic-name">{f.name}</span>
                   <span class="muted small">{f.papers.length}</span>
                 </button>
@@ -715,7 +821,7 @@ function EdgeRow(props: { edge: Edge; from: string; short: (id: string, max?: nu
   );
 }
 
-function PaperPane(props: { index: number; map: LibraryMap; title: (id: string) => string; short: (id: string, max?: number) => string; onPick: (p: Picked) => void; onOpen: (id: string) => void }): JSX.Element {
+function PaperPane(props: { index: number; map: ShownMap; title: (id: string) => string; short: (id: string, max?: number) => string; onPick: (p: Picked) => void; onOpen: (id: string) => void }): JSX.Element {
   const p = (): LibraryMap["papers"][number] | undefined => props.map.papers[props.index];
   const id = (): string => p()?.paper ?? "";
   const edges = (): { e: Edge; i: number }[] =>
@@ -729,7 +835,7 @@ function PaperPane(props: { index: number; map: LibraryMap; title: (id: string) 
       <h3 class="map-pane-title">{props.title(id())}</h3>
       <Show when={p()?.field !== undefined && p()?.field !== null}>
         <button type="button" class="map-chip" onClick={() => props.onPick({ kind: "field", index: p()?.field ?? 0 })}>
-          <Swatch field={p()?.field} />
+          <Swatch of={props.map.fields[p()?.field ?? -1]} />
           {props.map.fields[p()?.field ?? 0]?.name}
         </button>
       </Show>
@@ -849,7 +955,7 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
   );
 }
 
-function MarkPane(props: { mark: MapMark; map: LibraryMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void; onOpen: (id: string) => void }): JSX.Element {
+function MarkPane(props: { mark: MapMark; map: ShownMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void; onOpen: (id: string) => void }): JSX.Element {
   const others = (): string[] => props.mark.names.filter((n) => n !== props.mark.name);
   return (
     <>
@@ -865,7 +971,7 @@ function MarkPane(props: { mark: MapMark; map: LibraryMap; short: (id: string, m
           {(u) => (
             <li>
               <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "paper", index: u.paper })}>
-                <Swatch field={props.map.papers[u.paper]?.field} />
+                <Swatch of={props.map.fields[props.map.papers[u.paper]?.field ?? -1]} />
                 <span class="map-link-text">
                   <strong>{props.short(props.map.papers[u.paper]?.paper ?? "", 60)}</strong>
                   <span class="muted small"> · {t("map.page", { n: u.page })}</span>
@@ -880,9 +986,10 @@ function MarkPane(props: { mark: MapMark; map: LibraryMap; short: (id: string, m
   );
 }
 
-function FieldPane(props: { index: number; map: LibraryMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void }): JSX.Element {
-  const f = (): LibraryMap["fields"][number] | undefined => props.map.fields[props.index];
-  const inside = (): ReadonlySet<number> => new Set(f()?.papers ?? []);
+function FieldPane(props: { field: Topic; map: ShownMap; short: (id: string, max?: number) => string; onPick: (p: Picked) => void }): JSX.Element {
+  const inside = createMemo((): ReadonlySet<number> => new Set(props.field.papers));
+  /** Its parts, while it is opened. */
+  const parts = (): { f: Topic; i: number }[] => props.map.fields.map((f, i) => ({ f, i })).filter(({ f }) => f.at.level > props.field.at.level && f.papers.every((p) => inside().has(p)));
   const at = createMemo(() => new Map(props.map.papers.map((p, i) => [p.paper, i])));
   const fieldOf = (id: string): number | null => props.map.papers[at().get(id) ?? -1]?.field ?? null;
   const within = (): { e: Edge; i: number }[] =>
@@ -904,92 +1011,106 @@ function FieldPane(props: { index: number; map: LibraryMap; short: (id: string, 
   };
   const shared = (): { k: MapMark; i: number }[] => props.map.marks.map((k, i) => ({ k, i })).filter(({ k }) => k.uses.filter((u) => inside().has(u.paper)).length >= 2);
   return (
-    <Show when={f()}>
-      {(field) => (
-        <>
-          <p class="map-box-kind">
-            <Swatch field={props.index} />
-            {t("map.topic")}
-          </p>
-          <h3 class="map-pane-title">{field().name}</h3>
-          <p class="muted small">{namedBy(field().named_by)}</p>
-          <h4 class="map-pane-sub">
-            {t("map.topic_papers")} <span class="muted">{field().papers.length}</span>
-          </h4>
-          <ul class="map-box-list">
-            <For each={field().papers}>
-              {(i) => (
-                <li>
-                  <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "paper", index: i })}>
-                    <Icon name="file-text" size={14} />
-                    <span class="map-link-text">{props.short(props.map.papers[i]?.paper ?? "", 70)}</span>
+    <>
+      <p class="map-box-kind">
+        <Swatch of={props.field} />
+        {t("map.topic")}
+      </p>
+      <h3 class="map-pane-title">{props.field.name}</h3>
+      <p class="muted small">{namedBy(props.field.named_by)}</p>
+      <Show when={parts().length}>
+        <h4 class="map-pane-sub">
+          {t("map.topic_parts")} <span class="muted">{parts().length}</span>
+        </h4>
+        <ul class="map-topics">
+          <For each={parts()}>
+            {({ f, i }) => (
+              <li>
+                <button type="button" class="map-topic" onClick={() => props.onPick({ kind: "field", index: i })}>
+                  <Swatch of={f} />
+                  <span class="map-topic-name">{f.name}</span>
+                  <span class="muted small">{f.papers.length}</span>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <h4 class="map-pane-sub">
+        {t("map.topic_papers")} <span class="muted">{props.field.papers.length}</span>
+      </h4>
+      <ul class="map-box-list">
+        <For each={props.field.papers}>
+          {(i) => (
+            <li>
+              <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "paper", index: i })}>
+                <Icon name="file-text" size={14} />
+                <span class="map-link-text">{props.short(props.map.papers[i]?.paper ?? "", 70)}</span>
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={shared().length}>
+        <h4 class="map-pane-sub">{t("map.topic_shared")}</h4>
+        <ul class="map-box-list">
+          <For each={shared()}>
+            {({ k, i }) => (
+              <li>
+                <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "mark", index: i })}>
+                  <span class="map-diamond" style={{ background: k.kind === "equation" ? KIND_COLOUR.same_equation : KIND_COLOUR.same_method }} />
+                  <span class="map-link-text">{k.name}</span>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={within().length}>
+        <h4 class="map-pane-sub">{t("map.topic_links")}</h4>
+        <ul class="map-box-list">
+          <For each={within()}>
+            {({ e, i }) => (
+              <li>
+                <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "edge", index: i })}>
+                  <span class="map-swatch" classList={{ dashed: e.kind === "related" }} style={{ background: KIND_COLOUR[e.kind] }} />
+                  <span class="map-link-text">
+                    {props.short(e.a, 30)} ↔ {props.short(e.b, 30)}
+                    <span class="muted small"> · {kindLabel(e.kind)}</span>
+                  </span>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={outward().length}>
+        <h4 class="map-pane-sub">{t("map.topic_out")}</h4>
+        <ul class="map-box-list">
+          <For each={outward()}>
+            {(o) => (
+              <li>
+                <Show
+                  when={o.field !== null}
+                  fallback={
+                    <span class="map-box-link static">
+                      <Swatch of={null} />
+                      <span class="map-link-text">{t("map.loose")}</span>
+                      <span class="muted small">{o.n}</span>
+                    </span>
+                  }
+                >
+                  <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "field", index: o.field ?? 0 })}>
+                    <Swatch of={props.map.fields[o.field ?? -1]} />
+                    <span class="map-link-text">{props.map.fields[o.field ?? 0]?.name}</span>
+                    <span class="muted small">{o.n}</span>
                   </button>
-                </li>
-              )}
-            </For>
-          </ul>
-          <Show when={shared().length}>
-            <h4 class="map-pane-sub">{t("map.topic_shared")}</h4>
-            <ul class="map-box-list">
-              <For each={shared()}>
-                {({ k, i }) => (
-                  <li>
-                    <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "mark", index: i })}>
-                      <span class="map-diamond" style={{ background: k.kind === "equation" ? KIND_COLOUR.same_equation : KIND_COLOUR.same_method }} />
-                      <span class="map-link-text">{k.name}</span>
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-          <Show when={within().length}>
-            <h4 class="map-pane-sub">{t("map.topic_links")}</h4>
-            <ul class="map-box-list">
-              <For each={within()}>
-                {({ e, i }) => (
-                  <li>
-                    <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "edge", index: i })}>
-                      <span class="map-swatch" classList={{ dashed: e.kind === "related" }} style={{ background: KIND_COLOUR[e.kind] }} />
-                      <span class="map-link-text">
-                        {props.short(e.a, 30)} ↔ {props.short(e.b, 30)}
-                        <span class="muted small"> · {kindLabel(e.kind)}</span>
-                      </span>
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-          <Show when={outward().length}>
-            <h4 class="map-pane-sub">{t("map.topic_out")}</h4>
-            <ul class="map-box-list">
-              <For each={outward()}>
-                {(o) => (
-                  <li>
-                    <Show
-                      when={o.field !== null}
-                      fallback={
-                        <span class="map-box-link static">
-                          <Swatch field={null} />
-                          <span class="map-link-text">{t("map.loose")}</span>
-                          <span class="muted small">{o.n}</span>
-                        </span>
-                      }
-                    >
-                      <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "field", index: o.field ?? 0 })}>
-                        <Swatch field={o.field} />
-                        <span class="map-link-text">{props.map.fields[o.field ?? 0]?.name}</span>
-                        <span class="muted small">{o.n}</span>
-                      </button>
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-        </>
-      )}
-    </Show>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </>
   );
 }

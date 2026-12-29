@@ -240,10 +240,33 @@ pub struct MapField {
     pub named_by: String,
     /// Its papers (indexes into `papers`).
     pub papers: Vec<usize>,
+    /// The field of the level before it lies in (an index there); none on the broad level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<usize>,
     /// Its centre.
     pub centre: [f32; 3],
     /// Its radius.
     pub radius: f32,
+}
+
+/// How finely the papers of a map are grouped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LevelName {
+    /// The groups of the broad level, cut once more.
+    Medium,
+    /// The finest groups.
+    Detailed,
+}
+
+/// A level of groups finer than the broad one. Every field lies wholly inside one of the level
+/// before, and one that has no parts is there as it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MapLevel {
+    /// Which level.
+    pub name: LevelName,
+    /// Its fields.
+    pub fields: Vec<MapField>,
 }
 
 /// What a mark on the map stands for.
@@ -293,8 +316,12 @@ pub struct LibraryMap {
     pub papers: Vec<MapPaper>,
     /// The edges between them, strongest first.
     pub edges: Vec<crate::Edge>,
-    /// The fields (clouds).
+    /// The fields (clouds) of the broad level.
     pub fields: Vec<MapField>,
+    /// The finer levels that differ from it, the finest last; none in a library with nothing to
+    /// divide.
+    #[serde(default)]
+    pub finer: Vec<MapLevel>,
     /// Shared methods and equations.
     pub marks: Vec<MapMark>,
     /// Papers asked for that are in the library and not profiled yet.

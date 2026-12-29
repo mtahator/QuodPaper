@@ -2095,6 +2095,9 @@ export interface KnownEquations {
   equations: KnownEquation[];
 }
 
+/** How finely the papers of a map are grouped. */
+export type LevelName = "medium" | "detailed";
+
 /** Input of `publishing.export_library`. */
 export type LibraryExport = {
   /** The folder to write into (made when missing). */
@@ -2127,8 +2130,13 @@ export interface LibraryMap {
   edited?: number;
   /** Display formulas read by a model and not proven: used too. */
   enhanced?: number;
-  /** The fields (clouds). */
+  /** The fields (clouds) of the broad level. */
   fields: MapField[];
+  /**
+   * The finer levels that differ from it, the finest last; none in a library with nothing to
+   * divide.
+   */
+  finer?: MapLevel[];
   /** Display formulas left out: the app's own reading that is not proven, and what cannot be drawn. */
   left_out?: number;
   /** Shared methods and equations. */
@@ -2909,7 +2917,7 @@ export interface LookedUp {
 }
 
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */
-export interface MapField {
+export type MapField = {
   /** Its centre. */
   centre: number[];
   /** Its name. */
@@ -2923,6 +2931,19 @@ export interface MapField {
   papers: number[];
   /** Its radius. */
   radius: number;
+  /** The field of the level before it lies in (an index there); none on the broad level. */
+  within?: number | null;
+};
+
+/**
+ * A level of groups finer than the broad one. Every field lies wholly inside one of the level
+ * before, and one that has no parts is there as it is.
+ */
+export interface MapLevel {
+  /** Its fields. */
+  fields: MapField[];
+  /** Which level. */
+  name: LevelName;
 }
 
 /** A method or an equation that papers of the map share. */

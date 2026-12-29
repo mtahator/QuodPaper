@@ -39,8 +39,10 @@ export interface GraphViewOptions<P> {
   watch: () => void;
   /** The thing Enter picks, by its place in `spots`. */
   pickAt: (index: number) => P;
-  /** Esc on the canvas lets go of what is picked. */
-  escape?: boolean;
+  /** Something, or nothing, was picked with the pointer or Enter; without it, it is just picked. */
+  onPick?: (p: P | null, at?: Pt) => void;
+  /** Esc on the canvas. */
+  onEscape?: () => void;
   /** The pointer moved over nothing being dragged, or left. */
   onPoint?: (at: Pt, over: P | null) => void;
   onLeave?: () => void;
@@ -153,6 +155,10 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
     return out;
   };
 
+  const choose = (p: P | null, at?: Pt): void => {
+    if (o.onPick) o.onPick(p, at);
+    else setPicked(() => p);
+  };
   const local = (e: MouseEvent): Pt => {
     const r = canvas?.getBoundingClientRect();
     return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
@@ -209,7 +215,7 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
       cursor("grab");
       if (was && !was.moved) {
         const p = local(e);
-        setPicked(() => o.under(p.x, p.y));
+        choose(o.under(p.x, p.y), p);
       }
     },
     onPointerCancel: (): void => {
@@ -233,8 +239,8 @@ export function createGraphView<P>(o: GraphViewOptions<P>) {
       const at = order.indexOf(focusIndex());
       if (e.key === "ArrowRight" || e.key === "ArrowDown") setFocusIndex(order[(at + 1) % n] ?? 0);
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp") setFocusIndex(order[(at - 1 + n) % n] ?? 0);
-      else if (e.key === "Enter") setPicked(() => o.pickAt(focusIndex()));
-      else if (e.key === "Escape" && o.escape) setPicked(null);
+      else if (e.key === "Enter") choose(o.pickAt(focusIndex()));
+      else if (e.key === "Escape" && o.onEscape) o.onEscape();
       else if (e.key === "+" || e.key === "=") zoomBy(1.25);
       else if (e.key === "-") zoomBy(0.8);
       else if (e.key === "0") fitView();

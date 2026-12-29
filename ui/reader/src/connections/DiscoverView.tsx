@@ -19,7 +19,7 @@ import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { createCall, type Failure } from "../shell/engine-call";
 import { byline, fetchCopy, openPaper } from "../references/state";
 import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, workLabel, workRadius } from "./discoverLook";
-import { FIELD_HUES } from "./MapView";
+import { FIELD_HUES } from "./levels";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
 import { relationWords } from "./Shared";

@@ -25,6 +25,7 @@ pub mod explain;
 pub mod fake;
 pub mod fuse;
 pub mod graph;
+mod groups;
 pub mod ladder;
 pub mod map;
 pub mod names;

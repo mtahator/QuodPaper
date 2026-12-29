@@ -3,6 +3,8 @@
 // the person; names placed so none covers another; only the strongest links drawn until a paper
 // is pointed at. Pure, so it is tested without a window.
 
+import { toSegment } from "./scene.ts";
+
 export interface Pt {
   x: number;
   y: number;
@@ -119,6 +121,18 @@ export function hull(points: readonly Pt[]): Pt[] {
     upper.push(p);
   }
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** Is a point in the shape drawn round a hull, `pad` pixels wider on each side? */
+export function inShape(at: Pt, ring: readonly Pt[], pad: number): boolean {
+  let inside = false;
+  let near = Infinity;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length] ?? a;
+    if (a.y > at.y !== b.y > at.y && at.x < ((b.x - a.x) * (at.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    near = Math.min(near, toSegment(at.x, at.y, a, b));
+  });
+  return inside || near <= pad;
 }
 
 /** A title cut at a word to at most `max` characters, with "…" when cut. */

@@ -9,11 +9,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ep_connections_contract::profile::Profile;
-use ep_connections_contract::work::{LibraryMap, MapField, MapMark, MapPaper, MarkKind, MarkUse};
-use ep_connections_contract::{Edge, PaperId};
+use ep_connections_contract::profile::{ParagraphRole, Profile};
+use ep_connections_contract::work::{
+    LevelName, LibraryMap, MapField, MapLevel, MapMark, MapPaper, MarkKind, MarkUse,
+};
+use ep_connections_contract::{Edge, EdgeKind, PaperId};
 
 use crate::fuse;
+use crate::groups;
 use crate::names::{self, is_stop};
 use crate::profile::comparable;
 use crate::registry::Registry;
@@ -29,6 +32,9 @@ const MOST_GROUPS: usize = 40;
 
 /// A cut whose mean silhouette is not above this has no fields: the papers form no groups.
 const LEAST_SILHOUETTE: f64 = 0.02;
+
+/// How much nearer papers of one finer group are placed, for each level it is a group of.
+const NEARER: f64 = 0.85;
 
 /// Words that tell no method or topic apart: a name made of them only ("training process",
 /// "baseline model", "network model") is no mark and names no field.
@@ -190,7 +196,6 @@ fn count_words(text: &str, weight: f64, into: &mut BTreeMap<String, f64>) {
 /// apart by a full stop so no phrase runs across two.
 #[must_use]
 pub fn opening_text(p: &Profile) -> String {
-    use ep_connections_contract::profile::ParagraphRole;
     let of = |role: ParagraphRole| -> Vec<&str> {
         p.paragraphs
             .iter()
@@ -235,50 +240,58 @@ fn topic_words(p: &Profile) -> BTreeMap<String, f64> {
     c
 }
 
-/// TF–IDF vectors (unit length) of the papers' topic words, over the words two papers or more
-/// share: empty for a paper that shares none, `None` for one with no words to read.
-fn topic_vectors(profiles: &[Profile]) -> Vec<Option<BTreeMap<String, f64>>> {
-    let counts: Vec<BTreeMap<String, f64>> = profiles.iter().map(topic_words).collect();
-    let mut df: BTreeMap<&str, usize> = BTreeMap::new();
-    for c in &counts {
-        for k in c.keys() {
-            *df.entry(k.as_str()).or_default() += 1;
-        }
-    }
-    #[allow(clippy::cast_precision_loss)] // paper counts
-    let n = profiles.len() as f64;
-    counts
-        .iter()
-        .map(|c| {
-            if c.is_empty() {
-                return None;
-            }
-            let v: BTreeMap<String, f64> = c
-                .iter()
-                .filter_map(|(k, x)| {
-                    let d = df.get(k.as_str()).copied().unwrap_or(0);
-                    #[allow(clippy::cast_precision_loss)] // paper counts
-                    let idf = ((1.0 + n) / (1.0 + d as f64)).ln();
-                    (d >= 2 && idf > 0.0).then(|| (k.clone(), (1.0 + x.ln().max(0.0)) * idf))
-                })
-                .collect();
-            let l = v.values().map(|x| x * x).sum::<f64>().sqrt();
-            Some(if l > 1e-12 {
-                v.into_iter().map(|(k, x)| (k, x / l)).collect()
-            } else {
-                BTreeMap::new()
-            })
-        })
-        .collect()
+/// The paragraphs of a paper's opening ([`opening_text`]) that have a vector.
+fn opening_vectors(p: &Profile) -> Vec<usize> {
+    let of = |role: Option<ParagraphRole>| -> Vec<usize> {
+        p.paragraphs
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| role.is_none_or(|r| x.role == r))
+            .map(|(i, _)| i)
+            .take(OPENING)
+            .collect()
+    };
+    [
+        Some(ParagraphRole::Abstract),
+        Some(ParagraphRole::Introduction),
+        None,
+    ]
+    .into_iter()
+    .map(of)
+    .find(|v| !v.is_empty())
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|&i| p.vectors.get(i).is_some_and(|v| !v.is_empty()))
+    .collect()
 }
 
-/// The cosine of two unit word vectors.
-fn word_cosine(a: &BTreeMap<String, f64>, b: &BTreeMap<String, f64>) -> f64 {
-    let (small, large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    small
+/// What the papers are grouped by: the words of their titles and openings, the meaning of those
+/// same openings, and their links. References two papers share say what they read, not what they
+/// are about: links of these alone do not count. The meaning counts when one model read nearly
+/// all of them; some with and some without one would part by that.
+fn about(profiles: &[Profile], links: HashMap<(usize, usize), f64>) -> groups::About {
+    let vectors: Vec<Option<Vec<f64>>> = profiles
         .iter()
-        .filter_map(|(k, x)| large.get(k).map(|y| x * y))
-        .sum()
+        .map(|p| mean_of(p, &opening_vectors(p)).or_else(|| meaning_vector(p)))
+        .collect();
+    let alike = |a: &Profile| {
+        (profiles.iter().zip(&vectors))
+            .filter(|(b, v)| v.is_some() && comparable(a, b))
+            .count()
+    };
+    let model = (profiles.iter().zip(&vectors))
+        .filter(|(_, v)| v.is_some())
+        .map(|(p, _)| (alike(p), p))
+        .reduce(|x, y| if y.0 > x.0 { y } else { x })
+        .filter(|(n, _)| n * 10 >= profiles.len() * 9)
+        .map(|(_, p)| p);
+    groups::About {
+        words: profiles.iter().map(topic_words).collect(),
+        meaning: (profiles.iter().zip(vectors))
+            .map(|(p, v)| v.filter(|_| model.is_some_and(|m| comparable(m, p))))
+            .collect(),
+        links,
+    }
 }
 
 /// A paper's meaning vector: the unit mean of its telling paragraphs.
@@ -298,74 +311,6 @@ pub(crate) fn mean_of(p: &Profile, idx: &[usize]) -> Option<Vec<f64>> {
     }
     let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
     (n > 1e-12).then(|| v.into_iter().map(|x| x / n).collect())
-}
-
-fn cosine(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-fn median(mut v: Vec<f64>) -> f64 {
-    if v.is_empty() {
-        return 1.0;
-    }
-    v.sort_by(f64::total_cmp);
-    v[v.len() / 2]
-}
-
-/// Distances between the papers (0–1): how unlike the words they are about are and how unlike
-/// their meaning is, half each when both are known (design §20.8: words alone set a paper on
-/// the method it uses beside the papers on its problem); shorter by a strong connection; for
-/// a pair with neither, from the median by their connections.
-#[allow(clippy::needless_range_loop)] // a symmetric matrix, filled by index
-fn distances(
-    profiles: &[Profile],
-    topics: &[Option<BTreeMap<String, f64>>],
-    strength: &HashMap<(usize, usize), f64>,
-) -> Vec<Vec<f64>> {
-    let n = profiles.len();
-    let vecs: Vec<Option<Vec<f64>>> = profiles.iter().map(meaning_vector).collect();
-    let mut d = vec![vec![0.0; n]; n];
-    let mut known = Vec::new();
-    for i in 0..n {
-        for j in i + 1..n {
-            let words = match (&topics[i], &topics[j]) {
-                (Some(a), Some(b)) => Some((1.0 - word_cosine(a, b)).clamp(0.0, 1.0)),
-                _ => None,
-            };
-            let meaning = match (&vecs[i], &vecs[j]) {
-                (Some(a), Some(b)) if comparable(&profiles[i], &profiles[j]) => {
-                    // Vectors of one model are seldom far apart: spread them over 0–1.
-                    Some(((1.0 - cosine(a, b)) * 4.0).clamp(0.0, 1.0))
-                }
-                _ => None,
-            };
-            let x = match (words, meaning) {
-                (Some(w), Some(m)) => f64::midpoint(w, m),
-                (Some(x), None) | (None, Some(x)) => x,
-                (None, None) => {
-                    d[i][j] = f64::NAN;
-                    continue;
-                }
-            };
-            let s = strength.get(&(i, j)).copied().unwrap_or(0.0);
-            let x = x * 0.5f64.mul_add(-s, 1.0);
-            d[i][j] = x;
-            d[j][i] = x;
-            known.push(x);
-        }
-    }
-    let mid = median(known);
-    for i in 0..n {
-        for j in i + 1..n {
-            if d[i][j].is_nan() {
-                let s = strength.get(&(i, j)).copied().unwrap_or(0.0);
-                let x = mid * 0.6f64.mul_add(-s, 1.0);
-                d[i][j] = x;
-                d[j][i] = x;
-            }
-        }
-    }
-    d
 }
 
 /// Classical multidimensional scaling into three dimensions (power iteration with deflation).
@@ -637,51 +582,6 @@ pub(crate) fn place(d: &[Vec<f64>], strength: &HashMap<(usize, usize), f64>) -> 
         .collect()
 }
 
-/// The mean silhouette of a cut: for each paper in a group of two or more, how much nearer it
-/// is to its own group than to the next (−1 to 1); a paper alone counts 0.
-#[allow(clippy::many_single_char_names)] // the letters of the method
-fn silhouette(d: &[Vec<f64>], parts: &[Vec<usize>]) -> f64 {
-    let n = d.len();
-    if n == 0 {
-        return 0.0;
-    }
-    let mut group = vec![0usize; n];
-    for (g, p) in parts.iter().enumerate() {
-        for &i in p {
-            group[i] = g;
-        }
-    }
-    #[allow(clippy::cast_precision_loss)] // group sizes
-    let mean = |i: usize, p: &[usize], skip: bool| -> f64 {
-        let k = p.len() - usize::from(skip);
-        if k == 0 {
-            return 0.0;
-        }
-        p.iter().filter(|&&j| j != i).map(|&j| d[i][j]).sum::<f64>() / k as f64
-    };
-    let mut total = 0.0;
-    for i in 0..n {
-        let own = &parts[group[i]];
-        if own.len() < 2 {
-            continue;
-        }
-        let a = mean(i, own, true);
-        let b = parts
-            .iter()
-            .enumerate()
-            .filter(|(g, _)| *g != group[i])
-            .map(|(_, p)| mean(i, p, false))
-            .fold(f64::INFINITY, f64::min);
-        let m = a.max(b);
-        if m > 1e-12 && b.is_finite() {
-            total += (b - a) / m;
-        }
-    }
-    #[allow(clippy::cast_precision_loss)] // paper count
-    let s = total / n as f64;
-    s
-}
-
 /// The fields of papers at distances `d`: average-link groups (Lance–Williams), cut where the
 /// mean silhouette is best, between two groups and one fewer than the papers; on a tie the finer
 /// cut. Groups are in the order of their first paper; papers alone are groups of one. With no
@@ -700,49 +600,16 @@ pub(crate) fn fields_cut(d: &[Vec<f64>], least: usize) -> Vec<Vec<usize>> {
     if n < 3 {
         return alone();
     }
-    let mut groups: Vec<Vec<usize>> = alone();
-    let mut gd: Vec<Vec<f64>> = d.to_vec();
-    let mut live = vec![true; n];
     let mut best: Option<(f64, Vec<Vec<usize>>)> = None;
-    let mut k = n;
-    while k > 2 {
-        let mut near: Option<(f64, usize, usize)> = None;
-        for a in 0..n {
-            if !live[a] {
-                continue;
-            }
-            for b in a + 1..n {
-                if live[b] && near.is_none_or(|(x, _, _)| gd[a][b] < x) {
-                    near = Some((gd[a][b], a, b));
-                }
-            }
+    groups::for_each_cut(d, |parts| {
+        if parts.len() > MOST_GROUPS || parts.iter().filter(|p| p.len() >= least).count() < 2 {
+            return;
         }
-        let Some((_, a, b)) = near else { break };
-        let (na, nb) = (groups[a].len() as f64, groups[b].len() as f64);
-        for c in 0..n {
-            if live[c] && c != a && c != b {
-                let x = na.mul_add(gd[a][c], nb * gd[b][c]) / (na + nb);
-                gd[a][c] = x;
-                gd[c][a] = x;
-            }
+        let s = groups::silhouette(d, parts);
+        if best.as_ref().is_none_or(|(x, _)| s > x + 1e-9) {
+            best = Some((s, parts.to_vec()));
         }
-        let moved = std::mem::take(&mut groups[b]);
-        groups[a].extend(moved);
-        groups[a].sort_unstable();
-        live[b] = false;
-        k -= 1;
-        if k <= MOST_GROUPS {
-            let parts: Vec<Vec<usize>> = (0..n)
-                .filter(|&g| live[g])
-                .map(|g| groups[g].clone())
-                .collect();
-            let big = parts.iter().filter(|p| p.len() >= least).count();
-            let s = silhouette(d, &parts);
-            if big >= 2 && best.as_ref().is_none_or(|(x, _)| s > x + 1e-9) {
-                best = Some((s, parts));
-            }
-        }
-    }
+    });
     match best {
         Some((s, mut parts)) if s > LEAST_SILHOUETTE => {
             parts.sort_by_key(|p| p.first().copied().unwrap_or(usize::MAX));
@@ -863,21 +730,33 @@ pub(crate) fn phrases(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// The phrases of `texts` (one per paper) that more than half of the papers `members` share and
-/// few others, best first: `(score, as written)`, the score the share inside less the share
+/// How many papers of a group share a phrase that names it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shared {
+    /// More than half of them.
+    Most,
+    /// A fifth of them and at least three, more than twice as often as the others do: for a group
+    /// so large or so wide that no phrase is in most of its papers.
+    Some,
+}
+
+/// The phrases of `texts` (one per paper) that the papers `members` share and few others of
+/// `among` do, best first: `(score, as written)`, the score the share inside less the share
 /// outside, a phrase of two words weighing 1.3 times a word, of three 1.5 times. Generic phrases
 /// are out.
 #[allow(clippy::cast_precision_loss)] // paper counts
 pub(crate) fn shared_phrases(
     members: &[usize],
+    among: &[usize],
     texts: &[BTreeMap<String, String>],
+    by: Shared,
 ) -> Vec<(f64, String)> {
     let inside: BTreeSet<usize> = members.iter().copied().collect();
     let share = |count: usize, of: usize| count as f64 / of.max(1) as f64;
-    let outside = texts.len() - members.len();
+    let outside = among.len().saturating_sub(members.len());
     let mut count: BTreeMap<&str, (usize, usize, Option<&str>)> = BTreeMap::new();
-    for (i, t) in texts.iter().enumerate() {
-        for (k, s) in t {
+    for &i in among {
+        for (k, s) in &texts[i] {
             let e = count.entry(k.as_str()).or_default();
             if inside.contains(&i) {
                 e.0 += 1;
@@ -889,15 +768,20 @@ pub(crate) fn shared_phrases(
     }
     let mut ranked: Vec<(f64, String)> = count
         .into_iter()
-        .filter(|(k, (a, _, _))| share(*a, members.len()) > 0.5 && !generic(k))
+        .filter(|(k, _)| !generic(k))
         .filter_map(|(k, (a, b, s))| {
             let weight = match k.matches(' ').count() {
                 0 => 1.0,
                 1 => 1.3,
                 _ => 1.5,
             };
-            let score = (share(a, members.len()) - share(b, outside)) * weight;
-            (score > 0.25).then(|| (score, s.unwrap_or(k).to_owned()))
+            let (own, others) = (share(a, members.len()), share(b, outside));
+            let score = (own - others) * weight;
+            let names = match by {
+                Shared::Most => own > 0.5 && score > 0.25,
+                Shared::Some => a >= 3 && own >= 0.2 && own > 2.0 * others,
+            };
+            names.then(|| (score, s.unwrap_or(k).to_owned()))
         })
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
@@ -905,10 +789,11 @@ pub(crate) fn shared_phrases(
 }
 
 /// The methods that could name a field, best first: `(name, presented)` for each method more
-/// than half of its papers use and few others, not generic and not `taken`. A method its papers
+/// than half of its papers use and few others of `among`, not generic and not `taken`. A method its papers
 /// present (in a title or an opening) ranks higher the more of them do.
 fn field_methods(
     members: &[usize],
+    among: &[usize],
     profiles: &[Profile],
     uses: &[BTreeMap<String, ep_connections_contract::MethodUse>],
     reg: &Registry,
@@ -917,10 +802,10 @@ fn field_methods(
     let inside: BTreeSet<usize> = members.iter().copied().collect();
     #[allow(clippy::cast_precision_loss)] // paper counts
     let share = |count: usize, of: usize| count as f64 / of.max(1) as f64;
-    let outside = profiles.len() - members.len();
+    let outside = among.len().saturating_sub(members.len());
     let mut count: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for (i, u) in uses.iter().enumerate() {
-        for id in u.keys() {
+    for &i in among {
+        for id in uses[i].keys() {
             let e = count.entry(id.as_str()).or_default();
             if inside.contains(&i) {
                 e.0 += 1;
@@ -959,20 +844,48 @@ fn field_methods(
         .collect()
 }
 
+/// The phrases of the papers' titles, and those of their titles and openings.
+struct Texts {
+    titles: Vec<BTreeMap<String, String>>,
+    openings: Vec<BTreeMap<String, String>>,
+}
+
+impl Texts {
+    fn of(profiles: &[Profile]) -> Self {
+        let title = |p: &Profile| phrases(p.title.as_deref().unwrap_or(""));
+        Self {
+            titles: profiles.iter().map(title).collect(),
+            openings: profiles
+                .iter()
+                .map(|p| {
+                    let mut m = phrases(&opening_text(p));
+                    for (k, v) in title(p) {
+                        m.entry(k).or_insert(v);
+                    }
+                    m
+                })
+                .collect(),
+        }
+    }
+}
+
 /// The name of a field, and what gave it (design §17.5): a method its papers present (`method`),
 /// else an equation family two of its papers or more give (`equation`), else the words most of
 /// their titles share (`title`), else a method they use though none presents it (`method`), else
-/// the two-word phrases most of their openings share (`terms`). A name an earlier field took
+/// the two-word phrases most of their openings share, else some of them (`terms`). What names it
+/// sets it apart from the other papers of `among`, the group it lies in. A name another field took
 /// (`taken`, lower case) is passed over.
 fn field_name(
     members: &[usize],
+    among: &[usize],
     profiles: &[Profile],
+    texts: &Texts,
     uses: &[BTreeMap<String, ep_connections_contract::MethodUse>],
     reg: &Registry,
     taken: &BTreeSet<String>,
 ) -> (String, String) {
     let free = |name: &str| !taken.contains(&readable(name).to_lowercase());
-    let methods = field_methods(members, profiles, uses, reg, taken);
+    let methods = field_methods(members, among, profiles, uses, reg, taken);
     let method = |presented: bool| {
         methods
             .iter()
@@ -982,23 +895,31 @@ fn field_name(
     if let Some(named) = method(true) {
         return named;
     }
-    // An equation family that at least two of its papers give.
-    let mut fam: BTreeMap<String, usize> = BTreeMap::new();
-    for &i in members {
+    // An equation family two of its papers or more give, a third of them, and few others.
+    let mut fam: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for &i in among {
         for f in families(&profiles[i]).into_keys() {
-            *fam.entry(f).or_default() += 1;
+            let e = fam.entry(f).or_default();
+            if members.contains(&i) {
+                e.0 += 1;
+            } else {
+                e.1 += 1;
+            }
         }
     }
-    let mut fams: Vec<(String, usize)> = fam.into_iter().filter(|(_, c)| *c >= 2).collect();
+    let others = among.len().saturating_sub(members.len());
+    let mut fams: Vec<(String, usize)> = fam
+        .into_iter()
+        .filter(|(_, (a, b))| {
+            *a >= 2 && a * 3 >= members.len() && a * others > 2 * b * members.len() || others == 0
+        })
+        .map(|(f, (a, _))| (f, a))
+        .collect();
     fams.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     if let Some((f, _)) = fams.into_iter().find(|(f, _)| free(&family_title(f))) {
         return (family_title(&f), "equation".into());
     }
-    let titles: Vec<BTreeMap<String, String>> = profiles
-        .iter()
-        .map(|p| phrases(p.title.as_deref().unwrap_or("")))
-        .collect();
-    if let Some((_, name)) = shared_phrases(members, &titles)
+    if let Some((_, name)) = shared_phrases(members, among, &texts.titles, Shared::Most)
         .into_iter()
         .find(|(_, n)| free(n))
     {
@@ -1007,36 +928,120 @@ fn field_name(
     if let Some(named) = method(false) {
         return named;
     }
-    let openings: Vec<BTreeMap<String, String>> = profiles
-        .iter()
-        .map(|p| {
-            let mut m = phrases(&opening_text(p));
-            for (k, v) in phrases(p.title.as_deref().unwrap_or("")) {
-                m.entry(k).or_insert(v);
-            }
-            m
-        })
-        .collect();
     // Two-word phrases only: a word alone from a text is as often a verb as a topic. Two of
     // them, the second not part of the first.
-    let mut name = String::new();
-    for (_, n) in shared_phrases(members, &openings)
-        .iter()
-        .filter(|(_, n)| n.contains(' ') && free(n))
-        .take(4)
-    {
-        let low = n.to_lowercase();
-        if name.is_empty() {
-            name = readable(n);
-        } else if !name.to_lowercase().contains(&low) && !low.contains(&name.to_lowercase()) {
-            name = format!("{name} · {}", readable(n));
-            break;
+    let two = |phrases: Vec<(f64, String)>| {
+        let mut name = String::new();
+        for (_, n) in phrases
+            .iter()
+            .filter(|(_, n)| n.contains(' ') && free(n))
+            .take(4)
+        {
+            let low = n.to_lowercase();
+            if name.is_empty() {
+                name = readable(n);
+            } else if !name.to_lowercase().contains(&low) && !low.contains(&name.to_lowercase()) {
+                name = format!("{name} · {}", readable(n));
+                break;
+            }
         }
-    }
+        name
+    };
+    let of = |texts, by| two(shared_phrases(members, among, texts, by));
+    let name = [
+        (&texts.openings, Shared::Most),
+        (&texts.titles, Shared::Some),
+        (&texts.openings, Shared::Some),
+    ]
+    .into_iter()
+    .map(|(texts, by)| of(texts, by))
+    .find(|n| !n.is_empty() && free(n))
+    .or_else(|| {
+        // No phrase at all: the two most telling words are more than nothing.
+        [
+            (&texts.titles, Shared::Some),
+            (&texts.openings, Shared::Most),
+            (&texts.openings, Shared::Some),
+        ]
+        .into_iter()
+        .map(|(texts, by)| {
+            let words: Vec<String> = shared_phrases(members, among, texts, by)
+                .into_iter()
+                .filter(|(_, n)| !n.contains(' ') && n.chars().count() > 4)
+                .take(2)
+                .map(|(_, n)| readable(&n))
+                .collect();
+            words.join(" · ")
+        })
+        .find(|n| !n.is_empty() && free(n))
+    })
+    .unwrap_or_default();
     (
         if name.is_empty() { "—".into() } else { name },
         "terms".into(),
     )
+}
+
+/// The groups of every level as fields, named and with their place. A group is named by what sets
+/// it apart from the others of the group it lies in; no two fields that differ have one name.
+fn name_levels(
+    levels: &[Vec<groups::Group>],
+    profiles: &[Profile],
+    uses: &[BTreeMap<String, ep_connections_contract::MethodUse>],
+    reg: &Registry,
+    placed: &[[f64; 3]],
+) -> Vec<Vec<MapField>> {
+    let all: Vec<usize> = (0..profiles.len()).collect();
+    let texts = Texts::of(profiles);
+    let mut taken = BTreeSet::new();
+    let mut out: Vec<Vec<MapField>> = Vec::new();
+    for level in levels {
+        let fields = level
+            .iter()
+            .map(|g| {
+                let above = out.last().and_then(|fields: &Vec<MapField>| {
+                    let at = fields.iter().position(|f| f.papers.contains(&g[0]))?;
+                    Some((at, &fields[at]))
+                });
+                // The same group as a level before: the same name.
+                let same = above.filter(|(_, f)| f.papers == *g);
+                let (name, named_by) = if let Some((_, f)) = same {
+                    (f.name.clone(), f.named_by.clone())
+                } else {
+                    let among = above.map_or(all.as_slice(), |(_, f)| f.papers.as_slice());
+                    field_name(g, among, profiles, &texts, uses, reg, &taken)
+                };
+                taken.insert(name.to_lowercase());
+                let (centre, radius) = cloud(g, placed);
+                MapField {
+                    name,
+                    named_by,
+                    papers: g.clone(),
+                    within: above.map(|(at, _)| at),
+                    centre,
+                    radius,
+                }
+            })
+            .collect();
+        out.push(fields);
+    }
+    out
+}
+
+/// The centre and the radius of the cloud around these papers.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // places and sizes
+fn cloud(papers: &[usize], placed: &[[f64; 3]]) -> ([f32; 3], f32) {
+    let mut c = [0.0; 3];
+    for &i in papers {
+        for (c, x) in c.iter_mut().zip(placed[i]) {
+            *c += x / papers.len() as f64;
+        }
+    }
+    let far = papers
+        .iter()
+        .map(|&i| len(sub(placed[i], c)))
+        .fold(0.0f64, f64::max);
+    (c.map(|x| x as f32), (far + 0.12) as f32)
 }
 
 /// The map of `profiles` (the papers asked for, profiled), with `all` the library's profiles
@@ -1066,44 +1071,48 @@ pub fn library_map(
         let s = strength.entry(k).or_insert(0.0);
         *s = s.max(e.confidence);
     }
-    let topics = topic_vectors(profiles);
-    let d = distances(profiles, &topics, &strength);
+    let mut telling = HashMap::new();
+    for e in kept.iter().filter(|e| e.kind != EdgeKind::SharedSource) {
+        let (i, j) = (at[&e.a], at[&e.b]);
+        let s: &mut f64 = telling.entry((i.min(j), i.max(j))).or_default();
+        *s = s.max(e.confidence);
+    }
+    let about = about(profiles, telling);
+    let levels = about.levels();
+    let mut d = about.distances(&(0..profiles.len()).collect::<Vec<_>>());
+    // Papers of one finer group stand nearer, so that it is one place on the map: the places are
+    // the same at every level.
+    for g in levels.iter().skip(1).flatten() {
+        for &i in g {
+            for &j in g {
+                d[i][j] *= NEARER;
+            }
+        }
+    }
     let placed = place(&d, &strength);
     let f32s = |p: [f64; 3]| [p[0] as f32, p[1] as f32, p[2] as f32];
 
-    // Fields.
+    // Fields: the broad level, and the finer ones inside it.
     let uses = node_uses(profiles, reg);
+    let mut named = name_levels(&levels, profiles, &uses, reg, &placed);
     let mut field_of = vec![None; profiles.len()];
-    let mut fields = Vec::new();
-    let mut taken = BTreeSet::new();
-    for g in fields_of(&d).into_iter().filter(|g| g.len() >= 2) {
-        let (name, named_by) = field_name(&g, profiles, &uses, reg, &taken);
-        taken.insert(name.to_lowercase());
-        #[allow(clippy::cast_precision_loss)] // group sizes
-        let mut c = [0.0; 3];
-        for &i in &g {
-            for k in 0..3 {
-                #[allow(clippy::cast_precision_loss)] // group sizes
-                let share = 1.0 / g.len() as f64;
-                c[k] += placed[i][k] * share;
-            }
+    let fields = if named.is_empty() {
+        Vec::new()
+    } else {
+        named.remove(0)
+    };
+    for (n, f) in fields.iter().enumerate() {
+        for &i in &f.papers {
+            field_of[i] = Some(n);
         }
-        let radius = g
-            .iter()
-            .map(|&i| len(sub(placed[i], c)))
-            .fold(0.0f64, f64::max)
-            + 0.12;
-        for &i in &g {
-            field_of[i] = Some(fields.len());
-        }
-        fields.push(MapField {
-            name,
-            named_by,
-            papers: g,
-            centre: f32s(c),
-            radius: radius as f32,
-        });
     }
+    let finer = named
+        .into_iter()
+        .rev()
+        .zip([LevelName::Detailed, LevelName::Medium])
+        .map(|(fields, name)| MapLevel { name, fields })
+        .rev()
+        .collect();
 
     let flat = place_flat(&d, &field_of);
 
@@ -1283,11 +1292,12 @@ pub fn library_map(
                 at: f32s(placed[i]),
                 field: field_of[i],
                 flat: [flat[i][0] as f32, flat[i][1] as f32],
-                placed_by_meaning: topics[i].is_some() || !p.vectors.is_empty(),
+                placed_by_meaning: !about.words[i].is_empty() || !p.vectors.is_empty(),
             })
             .collect(),
         edges: kept,
         fields,
+        finer,
         marks,
         not_profiled: Vec::new(),
         proven: profiles.iter().map(Profile::proven).sum(),
