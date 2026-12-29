@@ -581,6 +581,14 @@ pub struct Equation {
     /// The person picked one of the two.
     #[serde(default)]
     pub picked: bool,
+    /// Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+    /// the PDF agree (ADR-019).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub likely: bool,
+    /// A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+    /// asks only that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_looked: bool,
     /// The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
@@ -619,6 +627,14 @@ pub struct KnownEquation {
     /// A model changed the reading, neither is proven, and the person has not picked one.
     #[serde(default)]
     pub to_pick: bool,
+    /// Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+    /// the PDF agree (ADR-019).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub likely: bool,
+    /// A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+    /// asks only that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_looked: bool,
     /// Its box may not hold one whole equation (`DocObject::doubtful`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub doubtful: bool,
@@ -651,8 +667,6 @@ pub enum EquationDoubt {
     Signs,
     /// The same signs, and some stand elsewhere.
     Places,
-    /// A font whose name does not tell bold, italic or script.
-    Font,
     /// Bold, italic, script … differ.
     Style,
     /// The drawn letters look different from the printed ones.

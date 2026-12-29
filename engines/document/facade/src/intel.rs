@@ -1147,6 +1147,8 @@ impl Document {
                     object: o.id,
                     read,
                     to_pick: k.to_pick(),
+                    likely: k.is_likely(),
+                    half_looked: k.half_looked(),
                     latex: k.latex,
                     check: k.check,
                     looked_by: k.looked_by,
@@ -1589,6 +1591,7 @@ impl Document {
         let text = layout::clean_math_text(&core::text_in(pt, &object.rect));
         let known = known.unwrap_or_default();
         let confirmed = self.is_confirmed(file, &object, Some(&known));
+        let (likely, half_looked) = (known.is_likely(), known.half_looked());
         let latex = known.latex;
         let note = latex.is_none().then(|| {
                 if self.formula_id().is_some() {
@@ -1610,6 +1613,8 @@ impl Document {
             looked_by: known.looked_by,
             other: known.other,
             picked: known.picked,
+            likely,
+            half_looked,
             edited: known.edited,
             confirmed,
         })

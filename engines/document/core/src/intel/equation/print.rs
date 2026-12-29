@@ -57,6 +57,7 @@ pub fn printed(geom: &PageGeom, set: &Setting, rect: &PageRect) -> Vec<Printed> 
             },
             size: c.size,
             font: c.font.clone(),
+            rect: Some(b),
         });
     }
     out

@@ -57,6 +57,23 @@ The rule now knows the fonts of newtx. The documents of both sets were set in th
 
 At first 3 of the 2,666 passed: `f(t)` read as `t(f)`, and *b* and *h* in each other's place, tried twice. These letters are too much alike in Times and in KaTeX's font for the picture to tell. The first of them did not need the new fonts, so versions before this could make the mistake too. The rule now compares the order of the letters and digits with the order in which the PDF writes them. No right LaTeX lost its *Sure* by this.
 
+## Fonts nobody knows
+
+Since 2026-12-29 a letter in an unknown font is left out of the comparison of styles (ADR-019, point 13). The sets were tried again, and once more with every font given a name the app does not know. Before, none of those could be *Sure*.
+
+| | Set 1 | Set 2 | Set 3 (newtx) |
+|---|---|---|---|
+| right and *Sure*, real names | 79 of 90 | 58 of 68 | 105 of 155 |
+| faults called *Sure*, real names | 1 of 1,603 | 0 of 1,170 | 0 of 2,666 |
+| right and *Sure*, unknown names | 76 of 90 | 57 of 68 | 61 of 88 |
+| faults called *Sure*, unknown names | 272 of 1,603 | 224 of 1,170 | 14 of 1,560 |
+
+Every fault that passed is one of style: bold, slant, script or blackboard letters. The one with real names is a bold letter in Georgia, a font the app does not know. No other kind passed: signs, levels, order, places and accents are compared as before.
+
+## *Likely right*: what is checked without a model
+
+92 right printed equations in Computer Modern and newtx, and 436 faults. The characters of the PDF accept 87 of the right ones; the other five are in newtx and have a dot above a letter. They refuse 369 of the faults, among them the two that a model had passed (the reach of a root and an exponent), in both fonts and in both directions. The questions to the model are only for the other 67. After this count the check became stricter for formulas with fewer than five letters; it was not counted again.
+
 ## Why right readings were not *Sure* (set 1)
 
 | Cause | Before | After |

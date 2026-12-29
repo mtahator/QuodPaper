@@ -74,6 +74,8 @@ pub struct Corrected {
     pub latex: String,
     /// How it ended.
     pub end: End,
+    /// The last look at the print and this LaTeX, drawn, found no difference.
+    pub same: bool,
 }
 
 const COPY: &str = "The printed picture is the only truth. You are a copyist, not an author: never improve, complete, simplify or repair the formula, even when it looks like a printing mistake (an unpaired bracket, a strange index, a small letter where a capital is usual). ";
@@ -137,6 +139,11 @@ fn edits(s: &str) -> Vec<(String, String)> {
         .map(|c| (c[1].trim().to_string(), c[2].trim().to_string()))
         .filter(|(a, b)| a != b)
         .collect()
+}
+
+/// Nothing to change, in as many words.
+fn says_same(s: &str) -> bool {
+    s.trim().trim_matches(['.', '`', '*', '"']) == "SAME"
 }
 
 fn letter(c: Option<char>) -> bool {
@@ -453,7 +460,23 @@ struct State {
     levels: Vec<(char, [i32; 3], [i32; 3])>,
 }
 
-impl Desk<'_> {
+impl<'a> Desk<'a> {
+    fn new(print: &'a Print, by: &'a (dyn Drawer + Sync), seer: &'a dyn Seer) -> Self {
+        let crop = trim(&print.picture, 6);
+        let sent = if crop.width < 1000 {
+            scaled(&crop, 1.4)
+        } else {
+            crop.clone()
+        };
+        Desk {
+            print,
+            whole: Part::Picture(at_most(&sent, WIDE)),
+            crop,
+            by,
+            seer,
+        }
+    }
+
     fn state(&self, latex: &str) -> Option<State> {
         let drawn = self.by.draw(latex)?;
         let m = &drawn.signs;
@@ -673,20 +696,7 @@ pub fn correct(
     by: &(dyn Drawer + Sync),
     seer: &dyn Seer,
 ) -> Result<Corrected, String> {
-    let crop = trim(&print.picture, 6);
-    let sent = if crop.width < 1000 {
-        scaled(&crop, 1.4)
-    } else {
-        crop.clone()
-    };
-    let desk = Desk {
-        print,
-        whole: Part::Picture(at_most(&sent, WIDE)),
-        crop,
-        by,
-        seer,
-    };
-    let desk = &desk;
+    let desk = &Desk::new(print, by, seer);
     let pdf_accents = printed_accents(&print.text);
     let system = fix();
     std::thread::scope(|threads| {
@@ -718,6 +728,8 @@ pub fn correct(
             job = Some(read_alone());
         }
         let mut end = End::Limit;
+        // The LaTeX the model last called the same as the print.
+        let mut same: Option<String> = None;
         // The second reader's LaTeX, and its signs when it can be drawn.
         let mut second = String::new();
         let mut witness: Option<String> = None;
@@ -786,7 +798,9 @@ pub fn correct(
                 parts.push(text(std::mem::take(&mut note)));
             }
             parts.push(text(format!("Our LaTeX:\n{cur}")));
-            let wanted = edits(&ask(seer, &system, &parts)?);
+            let said = ask(seer, &system, &parts)?;
+            let wanted = edits(&said);
+            same = says_same(&said).then(|| cur.clone());
             if let Some(j) = job.take() {
                 second = done(j)?;
                 if by.signs(&second).is_some() {
@@ -952,8 +966,35 @@ pub fn correct(
                 end = End::SecondReader;
             }
         }
-        Ok(Corrected { latex: cur, end })
+        Ok(Corrected {
+            same: same.as_ref() == Some(&cur),
+            latex: cur,
+            end,
+        })
     })
+}
+
+/// Look once more at the print and at LaTeX that was corrected and not looked at since: does the
+/// model see no difference?
+///
+/// # Errors
+/// The model could not be asked.
+pub fn looked_again(
+    print: &Print,
+    latex: &str,
+    by: &(dyn Drawer + Sync),
+    seer: &dyn Seer,
+) -> Result<bool, String> {
+    let desk = Desk::new(print, by, seer);
+    let Some(s) = desk.state(latex) else {
+        return Ok(false);
+    };
+    let mut parts = desk.pictures(&s);
+    if s.good {
+        parts.extend(desk.counted(&s));
+    }
+    parts.push(text(format!("Our LaTeX:\n{latex}")));
+    Ok(says_same(&ask(seer, &fix(), &parts)?))
 }
 
 #[cfg(test)]
@@ -1008,6 +1049,7 @@ mod tests {
                 sign,
                 size: 10.0,
                 font: "CMMI10".into(),
+                rect: None,
             })
             .collect();
         Print::new(bars(chars.len()), chars)

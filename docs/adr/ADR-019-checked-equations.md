@@ -21,7 +21,7 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
    without its partner is a fault, short formulas can be proven, and the parts of `=`, *j* and small fractions are cut
    better. Measured in `spikes/s9-equation-boxes/RESULTS.md`.
 5. **"Sure" needs everything.** The user sees *Sure* or *Not proven*. In doubt it is always the second:
-   - a scan, hidden text or an unknown font;
+   - a scan or hidden text;
    - no window (command line, MCP), or a window that does not answer in time;
    - a reading that was cut off;
    - an equation whose box may hold only a part of it, or whose picture has ink of something else at its edge.
@@ -37,8 +37,17 @@ The last two need **the LaTeX drawn as a picture**, in letters like those of the
 8. **A person may correct the LaTeX by hand.** That a person wrote it is no proof: the same rule judges it. Connections use it also when it is not *Sure*, and say so (founder, 2026-12-28; ADR-020, point 8): the person compared it with the page. The rule judges a tidied form, so the proof counts only when what was written is drawn the same. It is kept in the project beside the readings and found again by its place on the page. No later reading and no model changes it, and the person can go back to the app's reading at any time.
 9. **A person may confirm an equation** (founder, 2026-12-28). A tick in the card says that the page and the reading are the same. It is the person's word and never a proof: `check` stays as it was, the counts stay apart, and the two ticks differ in colour and in what they say (green *Confirmed by you*, blue *Sure*). The green one is shown when both hold. The tick belongs to exactly the LaTeX that was on screen: it goes when that LaTeX is edited, changed for the other reading, or read differently, and does not come back by itself. No model changes a confirmed equation. Connections use it as one that was edited. Only the window can set it: there is no tool of an assistant for it.
 10. **The app says why** an equation is not proven, in one plain phrase kept with the verdict (`Equation.why`). A verdict from before this has none.
-11. **Fonts that hold several alphabets are judged by character.** `txmia` and `txsym` of the newtx and txfonts families hold upright Greek, Fraktur and blackboard letters in one font. The font's own table says which letter is which; what it does not settle stays unknown, and so not proven.
+11. **Fonts that hold several alphabets are judged by character.** `txmia` and `txsym` of the newtx and txfonts families hold upright Greek, Fraktur and blackboard letters in one font. The font's own table says which letter is which; what it does not settle stays unknown.
 12. **The order of the letters counts** (2026-12-28). Two letters of much the same shape in each other's place (*b* and *h*) can pass the picture. The PDF writes the letters in an order; the LaTeX must give the same one, with what is above a sign before or after what is below it. If not, the equation is not proven.
+13. **An unknown font does not keep an equation from being *Sure*** (founder, 2026-12-28). There are thousands of fonts, and a list of their names is never complete. A letter whose style the font does not tell is left out of the comparison of styles; the others are compared as before, and so is everything else. The price: in an unknown font a bold letter and a plain one are not told apart.
+14. **"Likely right" stands between the two** (founder, 2026-12-28), for an equation a model has looked at. It is earned only when all three hold:
+    - *Enhance* ended without a difference: the last look at the page and our drawing found them the same. A corrected LaTeX is looked at once more;
+    - a separate, fresh question, with the page above our drawing in **one** picture and the whole formula at one size, finds no difference;
+    - the characters of the PDF agree: signs, levels, accents, order, and what stands under each root (`likely.rs`). Without a text layer, or when the box may not hold one whole equation, there is no such mark.
+
+    It is not *Sure*: `check` stays as it was, it is counted apart, and connections still say *read by a model, not proven*. Its tick is pale and has no ring, so that not only the colour tells it apart; the reader's green tick goes over it. It belongs to exactly the LaTeX it was earned for. The extra question is asked only within *Enhance* on a press, under the same consent and limit; if the limit does not allow it, the correction is kept without the mark. *Enhance* that starts by itself never asks it.
+
+    Measured on 18 made-up equations in two fonts: none of 54 simple faults got the mark, and 2 of 56 faults of structure did, one in the reach of a root and one in an exponent; the free check of the characters now stops both. 17 of the 18 right ones got it. The two questions must stay separate: alone, the comparison let 10 of the 56 pass and the correction 4.
 
 ## Alternatives considered
 Measured on 110 right LaTeX texts of equations that were not used for tuning:

@@ -24,7 +24,10 @@ await suite("enhance-paper", async (t) => {
 
   // What it says about an equation of the paper: the same, or a change that nothing proves.
   let changes = false;
-  const model = await standInModel({ answer: readsRight((ours) => (changes ? `${ours}+q` : ours)) });
+  // To "are the two the same?": yes only where the test says so.
+  let agrees = false;
+  const reads = readsRight((ours) => (changes ? `${ours}+q` : ours));
+  const model = await standInModel({ answer: (a) => (a.system.startsWith("You compare two pictures") ? JSON.stringify({ differences: agrees ? [] : ["A has x, B has y"], same: agrees }) : reads(a)) });
   const shown = () => model.asked.filter((a) => a.body?.messages?.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "image_url")));
   const s = await t.launch({ args: [t.paper("arxiv-1909.13129v1.pdf")], data, webview: t.dir("enhance-paper-webview") });
   const click = (sel, text = "") => s.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.textContent.includes(${JSON.stringify(text)}) && !x.disabled); e?.click(); return !!e; })()`);
@@ -440,6 +443,8 @@ await suite("enhance-paper", async (t) => {
     model.waits = 0;
     // The rest by a model that made mistakes: a press is enough. Closing the panel does not lose the work.
     const nowWeak = (await tryWeak()).fit;
+    check("no_mark_where_the_comparison_finds_a_difference", !(await known()).some((k) => k.likely));
+    agrees = true;
     await bar("made mistakes", 20000);
     await click(".enhance-bar button", "Enhance");
     await bar("Enhancing", 10000);
@@ -450,13 +455,44 @@ await suite("enhance-paper", async (t) => {
     await panel();
     await when(`document.querySelector(".enhance-bar") ? true : null`, 10000);
 
+    // ---- Likely right: a model looked twice, and the characters of the PDF agree ----------------------
+    const likely = (await known()).filter((k) => k.likely);
+    if (likely.length > 0) {
+      const id = likely[0].object;
+      const count = await bar(`${likely.length} likely right`, 10000);
+      const at = `(() => { const e = document.querySelector('.equation-side [data-mark="likely"]'); const probe = document.createElement("i"); document.body.append(probe); const v = (t) => { probe.style.color = "var(--" + t + ")"; return getComputedStyle(probe).color; }; const r = { colour: getComputedStyle(e).color, likely: v("likely"), proven: v("proven"), success: v("success"), name: e.getAttribute("aria-label"), ring: !!e.querySelector("circle"), others: [...document.querySelectorAll('.equation-side [data-mark="sure"]')].every((x) => x.querySelector("circle")) }; probe.remove(); return r; })()`;
+      const looks = {};
+      for (const theme of ["Dark", "Night", "Sepia", "High contrast", "Light"]) {
+        if (!(await s.theme(theme))) throw new Error(`no theme ${theme}`);
+        await s.js(`${item(id)}.scrollIntoView({ block: "center" })`);
+        await sleep(500);
+        looks[theme] = await s.js(at);
+        await s.shot(`enhance-paper-likely-${theme.toLowerCase().replace(" ", "-")}.png`);
+      }
+      check("likely_right_has_a_mark_of_its_own_in_every_theme", !!count && Object.values(looks).every((c) => c.colour === c.likely && new Set([c.likely, c.proven, c.success]).size === 3 && !c.ring && c.others && /^Likely right: a model and the characters of the PDF agree/.test(c.name)), { count, looks });
+      const seen = await compare(id);
+      await s.shot("enhance-paper-likely-card.png");
+      const line = await ticked();
+      await s.click(`document.querySelector('.peek [aria-label="Copy LaTeX"]')`);
+      const said = await when(`document.querySelector(".ep-toast")?.textContent.trim() ?? null`, 8000);
+      const mark = () => s.js(`${item(id)}.dataset.mark`);
+      await s.click(tick);
+      await when(`${item(id)}.dataset.mark === "confirmed" ? true : null`, 10000);
+      const over = [await mark(), (await ticked()).line];
+      await s.click(tick);
+      await when(`${item(id)}.dataset.mark === "likely" ? true : null`, 10000);
+      check("it_is_no_proof_and_no_warning_and_the_tick_goes_over_it", good(seen) && /^Likely right/.test(line.line ?? "") && line.mark === "likely" && /LaTeX copied/.test(said ?? "") && !/proven|mistake/.test(said) && over[0] === "confirmed" && /^Confirmed by you/.test(over[1]) && (await mark()) === "likely" && likely.every((k) => k.check !== "sure"), { line, said, over });
+      await s.press("Escape", "Escape", 27);
+    }
+    check("some_are_likely_right", likely.length > 0, { likely: likely.length, of: open.length });
+
     // ---- narrow ---------------------------------------------------------------------------------
     const narrow = await s.js(`(() => { const p = document.querySelector(".side-panel"); p.style.width = "200px"; p.style.maxWidth = "200px"; const w = p.getBoundingClientRect().right; return [...p.querySelectorAll(".enhance-bar *, .equation-side *")].filter((e) => e.getBoundingClientRect().right > w + 1).map((e) => e.className || e.tagName); })()`);
     await s.shot("enhance-paper-6-narrow.png");
     check("a_narrow_panel_cuts_nothing_off", narrow.length === 0, { narrow });
 
     // ---- looked at already, and a message without a button -----------------------------------------
-    await card(open[1].object);
+    await card(open.find((k) => !likely.some((x) => x.object === k.object)).object);
     await copy();
     const done = await toast("checked it", 8000);
     check("one_a_model_has_seen_offers_nothing_more", /stand-in checked it, but it is not proven/.test(done?.text ?? "") && done.button === null, { done });

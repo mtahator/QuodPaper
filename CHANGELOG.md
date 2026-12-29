@@ -28,10 +28,13 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - When a model changes the LaTeX and it is still not proven, you see *Before* and *After* and choose.
 - The model is tried first on four made-up equations. One that makes mistakes or is too slow never starts by itself.
   You can still press *Enhance all* or enhance one equation with it; a warning stands beside the button.
-- *Not proven* says why in a few plain words: a font the app does not know, letters that look different from the page,
-  a scan, a sign that differs.
-- The letters of the *newtx* and *txfonts* families are known, so an equation with Δ or Ω in them is no longer held
-  back by the name of its font.
+- **Likely right**, a pale tick between *Not proven* and *Sure*: a model found no difference in two separate looks, and
+  the characters of the PDF agree. It is counted apart, copying says nothing more, and your own tick goes over it.
+  *Enhance* asks one or two short questions more for it; the number of tokens it names includes them.
+- *Not proven* says why in a few plain words: letters that look different from the page, a scan, a sign that differs.
+- A font the app does not know no longer keeps an equation from being *Sure*. In such a font a bold letter and a plain
+  one are not told apart.
+- The letters of the *newtx* and *txfonts* families are known, also Δ and Ω.
 - Two letters that look much alike and stand in each other's place, such as *b* and *h*, are now noticed. Such a wrong
   reading could be called *Sure* before.
 - A service that was connected before 0.3.1 is offered for equations, and asked about before the first use. *Connect AI*

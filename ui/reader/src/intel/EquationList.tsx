@@ -9,14 +9,14 @@ import { equationsNow, languageModels, tryEquationModel } from "../assistant/exp
 import { openSettings } from "../shell/settings-page";
 import { tokens } from "../shell/where-models";
 import { answerEnhance, endOf, enhance, equationsOpen, knownOf, learnEquations, looker, looksWeak, looksWell, runOf, setEquationsOpen, stopEnhance } from "./enhance";
-import { canEnhance, type Mark, markOf, tally, TOKENS_EACH } from "./enhance-plan";
+import { canEnhance, type Mark, markOf, tally } from "./enhance-plan";
 import { copyLatex } from "./copy-latex";
 import { equationMenu } from "./equation-menu";
 import { ObjectPicture } from "./ObjectPicture";
 import { modelReady } from "./state";
 
-/** All but *Sure* open the card. The two ticks differ in colour and in what they say. */
-const ICON: Record<Mark, IconName> = { confirmed: "circle-check", sure: "circle-check", compare: "circle-alert", pick: "columns-2", edited: "pencil", unread: "circle" };
+/** All but *Sure* open the card. The ticks differ in colour and in what they say; *Likely right* has no ring. */
+const ICON: Record<Mark, IconName> = { confirmed: "circle-check", sure: "circle-check", likely: "check", compare: "circle-alert", pick: "columns-2", edited: "pencil", unread: "circle" };
 
 export function EquationList(props: { paper: Paper; list: DocObject[]; onGoTo: (page: number, y: number) => void; onShow: (o: DocObject, edit: boolean) => void }): JSX.Element {
   createEffect(
@@ -110,6 +110,11 @@ function EnhanceBar(props: { paper: Paper }): JSX.Element {
     <Show when={knownOf(file())}>
       <div class="enhance-bar">
         <span class="enhance-count">{t("enhance.proven", { n: sum().proven, all: sum().all })}</span>
+        <Show when={sum().likely > 0}>
+          <span class="muted small" data-tip={t("intel.latex_likely_tip")}>
+            {t("enhance.likely", { n: sum().likely })}
+          </span>
+        </Show>
         <Show when={sum().toPick > 0}>
           <span class="muted small">{t("enhance.to_pick", { n: sum().toPick })}</span>
         </Show>
@@ -128,7 +133,7 @@ function EnhanceBar(props: { paper: Paper }): JSX.Element {
                 }
               >
                 <div class="enhance-ask">
-                  <p>{looker()?.server.on_this_computer ? t("enhance.consent_here", { n: r.of, model: looker()?.model ?? "" }) : t("enhance.consent", { n: r.of, server: looker()?.server.name ?? "", tokens: tokens(r.of * TOKENS_EACH) })}</p>
+                  <p>{looker()?.server.on_this_computer ? t("enhance.consent_here", { n: r.of, model: looker()?.model ?? "" }) : t("enhance.consent", { n: r.of, server: looker()?.server.name ?? "", tokens: tokens(r.tokens ?? 0) })}</p>
                   <Show when={looker()?.offered}>
                     <p>{t("enhance.consent_first", { model: looker()?.model ?? "" })}</p>
                   </Show>

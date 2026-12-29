@@ -460,6 +460,11 @@
   color: var(--proven);
 }
 
+/* The word stays readable; only the tick is pale. */
+.state-mark[data-mark="likely"] .ep-icon {
+  color: var(--likely);
+}
+
 .state-mark[data-mark="confirmed"] {
   color: var(--success);
 }
@@ -500,6 +505,11 @@
 
 .equation-side [data-mark="sure"] {
   color: var(--proven);
+}
+
+.equation-side [data-mark="likely"],
+.equation-side [data-mark="likely"]:hover:not(:disabled) {
+  color: var(--likely);
 }
 
 .equation-side [data-mark="confirmed"],

@@ -88,6 +88,10 @@
             "description": "The person wrote its LaTeX: no model is asked about it.",
             "type": "boolean"
           },
+          "half_looked": {
+            "description": "A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`\nasks only that.",
+            "type": "boolean"
+          },
           "latex": {
             "default": null,
             "description": "Its LaTeX, if the reading came to its end.",
@@ -95,6 +99,10 @@
               "string",
               "null"
             ]
+          },
+          "likely": {
+            "description": "Not proven, but likely right: a model saw no difference, asked twice, and the characters of\nthe PDF agree (ADR-019).",
+            "type": "boolean"
           },
           "looked_by": {
             "default": null,

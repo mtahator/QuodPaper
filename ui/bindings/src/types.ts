@@ -1327,10 +1327,20 @@ export type Equation = {
   corrected?: boolean;
   /** The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is. */
   edited?: boolean;
+  /**
+   * A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+   * asks only that.
+   */
+  half_looked?: boolean;
   /** The equation as a PNG. */
   image: BlobRef;
   /** LaTeX from the formula model, when it is available and the conversion succeeded. */
   latex?: string | null;
+  /**
+   * Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+   * the PDF agree (ADR-019).
+   */
+  likely?: boolean;
   /** The picture model that compared the LaTeX with the page, if one did. */
   looked_by?: string | null;
   /** Why there is no LaTeX. */
@@ -1356,7 +1366,7 @@ export type Equation = {
 export type EquationCheck = "sure" | "compare";
 
 /** Why the LaTeX of an equation is not proven, as far as a person can use it. */
-export type EquationDoubt = "scan" | "undrawn" | "few" | "signs" | "places" | "font" | "style" | "looks" | "part";
+export type EquationDoubt = "scan" | "undrawn" | "few" | "signs" | "places" | "style" | "looks" | "part";
 
 /** Whether a picture model is fit for correcting equations. */
 export type EquationFit = "suitable" | "mistakes" | "slow";
@@ -2017,8 +2027,18 @@ export type KnownEquation = {
   doubtful?: boolean;
   /** The person wrote its LaTeX: no model is asked about it. */
   edited?: boolean;
+  /**
+   * A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+   * asks only that.
+   */
+  half_looked?: boolean;
   /** Its LaTeX, if the reading came to its end. */
   latex?: string | null;
+  /**
+   * Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+   * the PDF agree (ADR-019).
+   */
+  likely?: boolean;
   /** The picture model that looked at it: it is not asked again. */
   looked_by?: string | null;
   /** How often the text of the paper refers to it. */

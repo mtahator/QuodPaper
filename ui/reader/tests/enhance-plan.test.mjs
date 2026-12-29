@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canEnhance, enhanceAll, markOf, tally } from "../src/intel/enhance-plan.ts";
+import { canEnhance, enhanceAll, markOf, tally, tokensFor } from "../src/intel/enhance-plan.ts";
 
 const eq = (object, more = {}) => ({ object, page: 1, read: true, latex: "x", check: "compare", looked_by: null, mentions: 0, to_pick: false, ...more });
 
@@ -15,7 +15,7 @@ function paper(known, { yes = true, fails = () => null, stopAt = null } = {}) {
       Object.assign(known.find((x) => x.object === k.object), { read: true, check: k.object.startsWith("easy") ? "sure" : "compare" });
     },
     known: async () => known.map((k) => ({ ...k })),
-    ask: async (n) => (did.asked.push(n), yes),
+    ask: async (which) => (did.asked.push(which.length), yes),
     look: async (k) => {
       const e = fails(k.object);
       if (e) throw e;
@@ -61,6 +61,26 @@ test("what a person confirmed is never sent, and its mark comes before the app's
   const p = paper([mine, eq("b")]);
   await enhanceAll(p.steps);
   assert.deepEqual([p.did.asked, p.did.looked], [[1], ["b"]]);
+});
+
+test("likely right is counted apart, and is no proof", () => {
+  const likely = eq("a", { looked_by: "m", likely: true, to_pick: true });
+  assert.equal(markOf(likely), "likely");
+  assert.equal(markOf({ ...likely, confirmed: true }), "confirmed", "the reader's tick goes over it");
+  assert.equal(markOf({ ...likely, check: "sure" }), "sure");
+  assert.equal(canEnhance(likely), false);
+  const s = tally([likely, eq("b", { check: "sure" }), eq("c")]);
+  assert.deepEqual([s.proven, s.likely, s.toPick, s.open.length], [1, 1, 0, 1]);
+});
+
+test("one that a model did not look at to the end is asked about again, for less", async () => {
+  const half = eq("half", { looked_by: "m", half_looked: true });
+  assert.equal(canEnhance(half), true);
+  assert.equal(canEnhance({ ...half, edited: true }), false);
+  assert.equal(tokensFor([half, eq("b")]), 4_500 + 15_700);
+  const p = paper([half, eq("done", { looked_by: "m" })]);
+  await enhanceAll(p.steps);
+  assert.deepEqual([p.did.asked, p.did.looked], [[1], ["half"]]);
 });
 
 test("what was never read is read first, and only the rest is asked about", async () => {

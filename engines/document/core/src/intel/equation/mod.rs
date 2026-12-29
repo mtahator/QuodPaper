@@ -9,6 +9,7 @@
 pub mod correct;
 pub mod diff;
 pub mod levels;
+pub mod likely;
 pub mod order;
 pub mod parts;
 pub mod pixels;

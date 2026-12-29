@@ -350,6 +350,8 @@ mod tests {
             looked_by: by.map(Into::into),
             mentions,
             to_pick: false,
+            likely: false,
+            half_looked: false,
             doubtful: false,
             edited: false,
             confirmed: false,

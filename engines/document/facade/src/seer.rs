@@ -12,7 +12,7 @@ use ep_document_contract::{
     CorrectEquation, DocObject, Equation, EquationCheck, EquationTrial, PickEquation, intel_errors,
 };
 use ep_document_core::intel::equation::correct::{Part, Seer, correct};
-use ep_document_core::intel::equation::{Drawer, judge, shape::strict};
+use ep_document_core::intel::equation::{Drawer, Print, judge, likely, shape::strict};
 use ep_document_core::intel::formula::Gray;
 use ep_types::Hash;
 use futures::future::BoxFuture;
@@ -139,6 +139,15 @@ impl Seer for Asked<'_> {
     }
 }
 
+/// Why there is no answer, as the person is told.
+fn no_answer(why: String, board: &Drawing<'_>, asked: Asked<'_>) -> CommandError {
+    match asked.wrong.into_inner() {
+        Some(e) => e,
+        None if !board.answered() => silent(),
+        None => CommandError::failed(intel_errors::NO_ANSWER, why),
+    }
+}
+
 impl Document {
     /// Use this model to correct equations (the host's choice; none by default).
     pub fn use_picture_model(&self, model: Arc<dyn PictureModel>) {
@@ -175,7 +184,9 @@ impl Document {
             let known = me.read_equation(&i.file, &path, &o)?;
             let open = known.as_ref().is_none_or(|k| {
                 // What the person wrote is theirs: it is neither sent nor changed.
-                !k.edited && k.check != EquationCheck::Sure && k.looked_by.is_none()
+                !k.edited
+                    && k.check != EquationCheck::Sure
+                    && (k.looked_by.is_none() || !i.by_itself && k.half_looked())
             }) && !me.is_confirmed(&i.file, &o, known.as_ref());
             let known = if open {
                 let first = known.and_then(|k| k.latex).unwrap_or_default();
@@ -204,7 +215,8 @@ impl Document {
         self.one_at_a_time(file, o, |key| {
             // Someone else may have asked for the same one meanwhile.
             let before = self.known_equation(file, o);
-            if let Some(k) = before.as_ref().filter(|k| k.looked_by.is_some()) {
+            let looked = before.as_ref().filter(|k| k.looked_by.is_some());
+            if let Some(k) = looked.filter(|k| i.by_itself || !k.half_looked()) {
                 return Ok(k.clone());
             }
             let cut = self.cut_equation(file, path, o)?;
@@ -221,18 +233,29 @@ impl Document {
                 answers: AtomicUsize::new(0),
                 wrong: Mutex::new(None),
             };
+            if let Some(k) = looked {
+                // An earlier build did not note how its look ended, so that is asked once more.
+                let mut k = k.clone();
+                return match Self::settle(
+                    &mut k,
+                    (&print, o.doubtful || cut.open),
+                    false,
+                    &board,
+                    &asked,
+                ) {
+                    Ok(()) => {
+                        self.keep_equation(file, o, key, &k);
+                        Ok(k)
+                    }
+                    Err(why) => Err(no_answer(why, &board, asked)),
+                };
+            }
             let done = correct(&print, &first, &board, &asked);
             // Nothing is changed or kept when a question had no answer.
             let done = match done {
                 Ok(d) if board.answered() => d,
                 Ok(_) => return Err(silent()),
-                Err(why) => {
-                    return Err(match asked.wrong.into_inner() {
-                        Some(e) => e,
-                        None if !board.answered() => silent(),
-                        None => CommandError::failed(intel_errors::NO_ANSWER, why),
-                    });
-                }
+                Err(why) => return Err(no_answer(why, &board, asked)),
             };
             tracing::info!(end = ?done.end, "a picture model looked at an equation");
             // The person confirmed it meanwhile: it stays as it is.
@@ -256,7 +279,7 @@ impl Document {
             let other = (corrected && !verdict.sure() && was.is_some()).then(|| first.clone());
             let latex = if keep { first } else { verdict.latex.clone() };
             let (check, why) = found(&verdict, o.doubtful || cut.open);
-            let known = Known {
+            let mut known = Known {
                 latex: Some(latex).filter(|l| !l.trim().is_empty()),
                 check,
                 why,
@@ -265,11 +288,47 @@ impl Document {
                 other,
                 picked: false,
                 undrawn: now.is_none() && was.is_none(),
-                edited: false,
+                ..Known::default()
             };
+            // Kept first: what comes now can fail, as at the limit of the paper, and then there is
+            // only no mark.
+            self.keep_quietly(key, &known);
+            if !i.by_itself && known.half_looked() {
+                let same = done.same && !keep && now == board.signs(&done.latex);
+                let ended = Self::settle(
+                    &mut known,
+                    (&print, o.doubtful || cut.open),
+                    same,
+                    &board,
+                    &asked,
+                );
+                if let Err(e) = ended {
+                    tracing::info!(error = %e, "not asked whether it is likely right");
+                }
+            }
             self.keep_equation(file, o, key, &known);
             Ok(known)
         })
+    }
+
+    /// Ask what *likely right* needs beyond the correction, and note the answer. `same`: the
+    /// correction ended with no difference between the print and this LaTeX.
+    fn settle(
+        k: &mut Known,
+        (print, part): (&Print, bool),
+        same: bool,
+        board: &Drawing<'_>,
+        asked: &Asked<'_>,
+    ) -> Result<(), String> {
+        let latex = k.latex.clone().unwrap_or_default();
+        // A box that may hold only a part of the formula tells nothing about the rest.
+        let earned = !part && likely::earned(print, &latex, same, board, asked)?;
+        if !board.answered() {
+            return Err("the window does not draw".into());
+        }
+        k.settled = true;
+        k.likely = earned.then_some(latex);
+        Ok(())
     }
 
     /// `document.pick_equation`: which of the two readings of an equation is used.

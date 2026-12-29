@@ -1,5 +1,5 @@
 //! Letter styles: what the font names of the PDF say, and what our LaTeX says. A font that is not
-//! known says nothing, and then nothing is proven.
+//! known says nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -40,7 +40,7 @@ pub enum Style {
     Mono,
     /// A letter that exists in one style only (ℓ, ℏ).
     Own,
-    /// Not known: nothing can be proven with it.
+    /// Not known.
     Unknown,
 }
 
@@ -328,23 +328,22 @@ pub fn ours(m: &Node, latex: &str) -> Styles {
     out
 }
 
-/// Letters whose styles are not the same, or not known; and whether one is not known.
+/// Whether a letter stands in another style than the printed one. A printed letter in a font that
+/// is not known says nothing and is left out: bold and plain are not told apart there. Where it is
+/// our LaTeX that does not tell (both script alphabets at once), nothing is proven.
 #[must_use]
-pub fn off(print: &Styles, ours: &Styles) -> (Vec<char>, bool) {
-    let mut unknown = false;
+pub fn off(print: &Styles, ours: &Styles) -> bool {
     let none = Vec::new();
     let letters: BTreeSet<char> = print.keys().chain(ours.keys()).copied().collect();
-    let off = letters
-        .into_iter()
-        .filter(|c| {
-            let a = print.get(c).unwrap_or(&none);
-            let b = ours.get(c).unwrap_or(&none);
-            let no = a.contains(&Unknown) || b.contains(&Unknown);
-            unknown |= no;
-            no || a != b
-        })
-        .collect();
-    (off, unknown)
+    letters.into_iter().any(|c| {
+        let a = print.get(&c).unwrap_or(&none);
+        let b = ours.get(&c).unwrap_or(&none);
+        if a.contains(&Unknown) {
+            a.len() == b.len() && a.iter().zip(b).any(|(a, b)| *a != Unknown && a != b)
+        } else {
+            b.contains(&Unknown) || a != b
+        }
+    })
 }
 
 /// Letters of which the PDF holds the other shape (ε and ϵ, θ and ϑ …).
@@ -457,6 +456,17 @@ mod tests {
         // Signs have no style, whatever font they are from.
         assert!(printed([('=', "txmiaX"), ('+', "Foo")]).is_empty());
         assert!(tall("txbexs") && tall("ntxexmods") && !tall("txmiaX"));
+    }
+
+    #[test]
+    fn a_letter_of_an_unknown_font_is_left_out() {
+        let of = |v: &[Style]| Styles::from([('a', v.to_vec())]);
+        assert!(!off(&of(&[Unknown]), &of(&[Bold])));
+        assert!(!off(&of(&[Unknown, Bold]), &of(&[Italic, Bold])));
+        assert!(off(&of(&[Unknown, Bold]), &of(&[Italic, Italic])));
+        assert!(off(&of(&[Italic]), &of(&[Bold])));
+        // Our own LaTeX leaves it open: not proven.
+        assert!(off(&of(&[Script]), &of(&[Unknown])));
     }
 
     #[test]

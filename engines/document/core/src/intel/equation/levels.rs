@@ -11,6 +11,17 @@ pub type Levels = BTreeMap<char, [i32; 3]>;
 /// The levels by the sizes in the PDF; nothing when there are too few characters to tell.
 #[must_use]
 pub fn printed(chars: &[(char, f32)]) -> Option<Levels> {
+    of_at_least(5, chars)
+}
+
+/// The same for a formula of any length. With few signs the line itself can be taken wrongly, so
+/// this may only take something away, never prove it.
+#[must_use]
+pub fn printed_short(chars: &[(char, f32)]) -> Option<Levels> {
+    of_at_least(1, chars)
+}
+
+fn of_at_least(few: usize, chars: &[(char, f32)]) -> Option<Levels> {
     let mut one = Vec::new();
     for (c, z) in chars.iter().filter(|c| c.0.is_alphanumeric()) {
         let p = plain(&c.to_string());
@@ -19,7 +30,7 @@ pub fn printed(chars: &[(char, f32)]) -> Option<Levels> {
             one.push((c, f64::from(*z)));
         }
     }
-    if one.len() < 5 {
+    if one.len() < few {
         return None;
     }
     let mut sizes: BTreeMap<i64, usize> = BTreeMap::new();

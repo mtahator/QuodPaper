@@ -9,7 +9,8 @@ use super::signs::plain;
 use super::style::tall;
 use super::tree::Node;
 
-fn letters(s: &str) -> impl Iterator<Item = char> {
+/// The letters and digits of a text.
+pub(super) fn letters(s: &str) -> impl Iterator<Item = char> + use<> {
     // Sums and products are signs in one place and letters in the other.
     let keep = |c: &char| c.is_alphanumeric() && !"ΣΠ".contains(*c);
     plain(s)

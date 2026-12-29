@@ -260,14 +260,15 @@ function SymbolPeek(props: { p: Extract<Peek, { kind: "symbol" }>; paper: string
 }
 
 /** Whether the LaTeX is proven to be what is printed, or is to be compared with the picture. */
-function EquationMark(props: { check?: EquationCheck | undefined; why?: EquationDoubt | null | undefined; confirmed?: boolean | undefined; edited?: boolean | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
+function EquationMark(props: { check?: EquationCheck | undefined; likely?: boolean | undefined; why?: EquationDoubt | null | undefined; confirmed?: boolean | undefined; edited?: boolean | undefined; corrected?: boolean | undefined; by?: string | null | undefined }): JSX.Element {
   const sure = (): boolean => props.check === "sure";
-  const mark = (): "confirmed" | "sure" | "open" => (props.confirmed ? "confirmed" : sure() ? "sure" : "open");
-  const says = (): string => (props.confirmed ? t("confirm.by_you") : sure() ? t("intel.latex_sure") : props.why ? t("intel.latex_doubt", { why: t(`doubt.${props.why}` as MessageKey) }) : t("intel.latex_not_proven"));
+  const mark = (): "confirmed" | "sure" | "likely" | "open" => (props.confirmed ? "confirmed" : sure() ? "sure" : props.likely ? "likely" : "open");
+  const tip = (): MessageKey => (props.confirmed ? "confirm.tip" : sure() ? "intel.latex_sure_tip" : props.likely ? "intel.latex_likely_tip" : props.edited ? "edit.not_proven_tip" : "intel.latex_not_proven_tip");
+  const says = (): string => (props.confirmed ? t("confirm.by_you") : sure() ? t("intel.latex_sure") : props.likely ? t("intel.latex_likely") : props.why ? t("intel.latex_doubt", { why: t(`doubt.${props.why}` as MessageKey) }) : t("intel.latex_not_proven"));
   return (
     <p class="equation-mark">
-      <span class="state-mark" data-mark={mark()} data-tip={t(props.confirmed ? "confirm.tip" : sure() ? "intel.latex_sure_tip" : props.edited ? "edit.not_proven_tip" : "intel.latex_not_proven_tip")}>
-        <Icon name={mark() !== "open" ? "circle-check" : props.edited ? "pencil" : "circle-alert"} size={14} /> {says()}
+      <span class="state-mark" data-mark={mark()} data-tip={t(tip())}>
+        <Icon name={mark() === "likely" ? "check" : mark() !== "open" ? "circle-check" : props.edited ? "pencil" : "circle-alert"} size={14} /> {says()}
       </span>
       <Show when={props.edited}>
         <span class="muted small edited-mark">{t("edit.by_you")}</span>
@@ -434,7 +435,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
             {(r) => (
               <>
                 <Show when={object()?.kind === "equation" && eq()?.latex && eq()?.check !== "sure" && !eq()?.other && !eq()?.edited && !eq()?.confirmed && !editing()}>
-                  <CompareLine looked={!!eq()?.looked_by} />
+                  <CompareLine looked={!!eq()?.looked_by && !eq()?.half_looked} />
                 </Show>
                 <Show when={object()?.kind === "equation"} fallback={<img class="peek-image" ref={image} src={picture(r())} alt={title()} />}>
                   <figure class="compared">
@@ -476,7 +477,7 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                                         <figcaption class="muted small">{t("compare.read")}</figcaption>
                                         <AsRead latex={l()} scale={enlarged(r().rect)} />
                                       </figure>
-                                      <EquationMark check={eq()?.check} why={eq()?.why} confirmed={eq()?.confirmed} edited={eq()?.edited} corrected={eq()?.corrected} by={eq()?.looked_by} />
+                                      <EquationMark check={eq()?.check} likely={eq()?.likely} why={eq()?.why} confirmed={eq()?.confirmed} edited={eq()?.edited} corrected={eq()?.corrected} by={eq()?.looked_by} />
                                       <pre class="latex" aria-label={t("intel.latex")}>
                                         {l()}
                                       </pre>
@@ -485,13 +486,13 @@ function RegionPeek(props: { p: Exclude<Peek, { kind: "citation" } | { kind: "lo
                                 >
                                   {(e) => <PickReading file={props.p.file} equation={e()} scale={enlarged(r().rect)} onDone={(e: Equation) => setEq(e)} />}
                                 </Show>
-                                <Show when={eq()?.other && eq()?.check !== "sure" && eq()?.confirmed}>
-                                  <EquationMark confirmed by={eq()?.looked_by} corrected={eq()?.corrected} />
+                                <Show when={eq()?.other && eq()?.check !== "sure" && (eq()?.confirmed || eq()?.likely)}>
+                                  <EquationMark confirmed={eq()?.confirmed} likely={eq()?.likely} by={eq()?.looked_by} corrected={eq()?.corrected} />
                                 </Show>
                               </>
                             )}
                           </Show>
-                          <Show when={eq()?.check !== "sure" && !eq()?.looked_by && !eq()?.edited && !eq()?.confirmed && object()}>
+                          <Show when={eq()?.check !== "sure" && (!eq()?.looked_by || eq()?.half_looked) && !eq()?.edited && !eq()?.confirmed && object()}>
                             {(o) => <CheckWithModel file={props.p.file} paper={props.paper} object={o()} onDone={(e: Equation) => setEq(e)} />}
                           </Show>
                           <Show when={eq()}>

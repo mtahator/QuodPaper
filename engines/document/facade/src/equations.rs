@@ -23,9 +23,9 @@ use crate::{Document, backend_err};
 /// Version of the cut-out, the lines and the reading.
 const READING_IMPL: &str = "reading-2";
 /// Version of the rule and of the choice among readings.
-pub(crate) const RULE_IMPL: &str = "rule-3";
-/// The one before: what a model made of an equation then is judged again and not asked again.
-const RULE_BEFORE: &str = "rule-2";
+pub(crate) const RULE_IMPL: &str = "rule-4";
+/// Those before: what a model made of an equation then is judged again and not asked again.
+const RULES_BEFORE: [&str; 2] = ["rule-3", "rule-2"];
 /// Sizes the picture is read at, as shares of 288 dots per inch, the best one first. Of 308
 /// equations 0.55 read 130 right and 1 read 90; one of the two was right for 150.
 const SIZES: [f64; 2] = [0.55, 1.0];
@@ -39,7 +39,7 @@ pub(crate) struct Known {
     /// Whether it is proven.
     pub(crate) check: EquationCheck,
     /// Why it is not proven.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "doubt")]
     pub(crate) why: Option<EquationDoubt>,
     /// A picture model corrected it.
     pub(crate) corrected: bool,
@@ -54,6 +54,12 @@ pub(crate) struct Known {
     /// A model looked at it or the person wrote it, and it is not known to be drawn.
     #[serde(default)]
     pub(crate) undrawn: bool,
+    /// What *likely right* asks beyond the correction was asked, or need not be.
+    #[serde(default)]
+    pub(crate) settled: bool,
+    /// The LaTeX that was found likely right: a model and the characters of the PDF agree.
+    #[serde(default)]
+    pub(crate) likely: Option<String>,
     /// The person wrote the LaTeX (`edits.rs`); never kept with the readings.
     #[serde(skip)]
     pub(crate) edited: bool,
@@ -64,6 +70,28 @@ impl Known {
     pub(crate) fn to_pick(&self) -> bool {
         self.other.is_some() && !self.picked
     }
+
+    /// Not proven, and a model and the characters of the PDF agree on this LaTeX.
+    pub(crate) fn is_likely(&self) -> bool {
+        self.check != EquationCheck::Sure && self.likely.is_some() && self.likely == self.latex
+    }
+
+    /// A model looked at it, and what *likely right* asks beyond that is still to be asked.
+    pub(crate) fn half_looked(&self) -> bool {
+        self.looked_by.is_some()
+            && !self.settled
+            && !self.edited
+            && !self.undrawn
+            && self.check != EquationCheck::Sure
+    }
+}
+
+/// A reason of an earlier version that is none any more counts as none.
+pub(crate) fn doubt<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<EquationDoubt>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 /// Whether a reading is proven and, if not, why.
@@ -80,7 +108,6 @@ pub(crate) fn found(v: &Verdict, part: bool) -> Found {
         Why::NoMeasure => EquationDoubt::Few,
         Why::Points | Why::Letters | Why::OtherSigns | Why::SmallSigns => EquationDoubt::Signs,
         Why::Places | Why::Partner | Why::Elsewhere | Why::ChangedOver => EquationDoubt::Places,
-        Why::NoStyle => EquationDoubt::Font,
         Why::Styles => EquationDoubt::Style,
         Why::Shapes | Why::Looks | Why::Twin => EquationDoubt::Looks,
     };
@@ -91,6 +118,9 @@ pub(crate) fn found(v: &Verdict, part: bool) -> Found {
 pub(crate) struct Cut {
     picture: Gray,
     line: u32,
+    /// Points of the picture to a point of the page, and where the picture begins.
+    scale: f32,
+    from: (f32, f32),
     /// The part of the page it shows.
     rect: ep_types::PageRect,
     /// A part of the formula may be outside: then nothing is proven.
@@ -152,13 +182,15 @@ impl Document {
         serde_json::from_value(v).ok()
     }
 
-    /// What a picture model made of an equation under the rule before: its LaTeX is judged again,
+    /// What a picture model made of an equation under a rule before: its LaTeX is judged again,
     /// so nothing that was paid for is lost.
     fn looked_at_before(&self, file: &BlobRef, o: &DocObject, model: &str) -> Option<Known> {
         let (_, index) = self.renders.as_ref()?;
-        let v = index.get(&key_under(RULE_BEFORE, file, o, model))?;
-        let k: Known = serde_json::from_value(v).ok()?;
-        (k.looked_by.is_some() && k.latex.is_some()).then_some(k)
+        RULES_BEFORE.iter().find_map(|rule| {
+            let v = index.get(&key_under(rule, file, o, model))?;
+            let k: Known = serde_json::from_value(v).ok()?;
+            (k.looked_by.is_some() && k.latex.is_some()).then_some(k)
+        })
     }
 
     /// Whether nothing is left to do for an equation: its check is done or, where nothing can be
@@ -227,6 +259,8 @@ impl Document {
         let whose = |y: f32| self.someone_s(file, path, &a, o, &r, y);
         let mut open = above && !whose(r.y0 - pad) || below && !whose(r.y1 + pad);
         let gray = gray.rows(from, to);
+        #[allow(clippy::cast_precision_loss)]
+        let start = (px(r.x0 - pad) as f32, (px(r.y0 - pad) + from) as f32);
         open |= formula::over_the_edge(&gray);
         #[allow(clippy::cast_precision_loss)]
         {
@@ -249,6 +283,8 @@ impl Document {
         Ok(Cut {
             picture,
             line,
+            scale: s,
+            from: start,
             rect: r,
             open,
         })
@@ -309,7 +345,10 @@ impl Document {
         } else {
             printed(&geom, &set, &around)
         };
-        Ok(Print::new(cut.picture.clone(), chars))
+        let ((x, y), s) = (cut.from, cut.scale);
+        let place =
+            |r: &ep_types::PageRect| [r.x0 * s - x, r.y0 * s - y, r.x1 * s - x, r.y1 * s - y];
+        Ok(Print::new(cut.picture.clone(), chars).placed(place))
     }
 
     /// An equation as LaTeX, and whether that is proven: what the person wrote, else the app's own
@@ -365,10 +404,15 @@ impl Document {
     }
 
     pub(crate) fn keep_equation(&self, file: &BlobRef, o: &DocObject, key: &Hash, known: &Known) {
+        self.keep_quietly(key, known);
+        self.tell_equation(file, o, known, false);
+    }
+
+    /// Keep it without a word: more is still to come of the same work.
+    pub(crate) fn keep_quietly(&self, key: &Hash, known: &Known) {
         if let Some((_, index)) = self.renders.as_ref() {
             let _ = index.put(key, &json!(known));
         }
-        self.tell_equation(file, o, known, false);
     }
 
     /// Say what is known of an equation now; `by_hand`: because a person changed it.
@@ -713,6 +757,14 @@ mod tests {
             &self,
             consent: bool,
         ) -> Result<ep_document_contract::Equation, CommandError> {
+            self.ask(consent, false).await
+        }
+
+        async fn ask(
+            &self,
+            consent: bool,
+            by_itself: bool,
+        ) -> Result<ep_document_contract::Equation, CommandError> {
             let object = ep_document_contract::ObjectRef {
                 page: 1,
                 id: self.object.id.clone(),
@@ -721,7 +773,7 @@ mod tests {
                 file: self.blob.clone(),
                 object,
                 consent,
-                by_itself: false,
+                by_itself,
             };
             self.doc
                 .clone()
@@ -852,6 +904,18 @@ mod tests {
             height: print.picture.height,
             data: base64::engine::general_purpose::STANDARD.encode(&print.picture.data),
         };
+        // The same signs in another picture: a bar where the letters are.
+        let blank = {
+            let g = &print.picture;
+            let (w, h) = (g.width as usize, g.height as usize);
+            let mut data = vec![255u8; w * h];
+            data[w * (h / 2)..w * (h / 2 + 2)].fill(0);
+            ep_document_contract::DrawnPicture {
+                width: g.width,
+                height: g.height,
+                data: base64::engine::general_purpose::STANDARD.encode(&data),
+            }
+        };
         let mut sub = d.bus.events().subscribe(intel_events::DRAW_FORMULA);
         let doc = d.doc.clone();
         std::thread::spawn(move || {
@@ -860,13 +924,17 @@ mod tests {
                 .unwrap();
             while let Recv::Event(e) = rt.block_on(sub.recv()) {
                 let mathml = match e.data["latex"].as_str() {
-                    Some("right") => Some(right.clone()),
+                    Some("right" | "alike") => Some(right.clone()),
                     Some("wrong") => Some(wrong.clone()),
                     _ => None,
                 };
+                let shown = match e.data["latex"].as_str() {
+                    Some("alike") => &blank,
+                    _ => &picture,
+                };
                 doc.board.answer(FormulaDrawn {
                     id: e.data["id"].as_u64(),
-                    picture: mathml.as_ref().map(|_| picture.clone()),
+                    picture: mathml.as_ref().map(|_| shown.clone()),
                     mathml,
                     failed: false,
                 });
@@ -1069,7 +1137,7 @@ mod tests {
         let asked = d.with_eyes(Ok("```latex\nwrong\n```"));
         window_that_draws_the_page(&d);
         let model = d.doc.formula_id().unwrap_or("none").to_owned();
-        let key = key_under(RULE_BEFORE, &d.blob, &d.object, &model);
+        let key = key_under(RULES_BEFORE[0], &d.blob, &d.object, &model);
         let k = Known {
             latex: Some("right".into()),
             corrected: true,
@@ -1083,5 +1151,143 @@ mod tests {
         assert_eq!((now.looked_by.as_deref(), now.other), (Some("m"), None));
         d.correct(true).await.unwrap();
         assert_eq!(asked.load(SeqCst), 0);
+    }
+    /// A picture model that has an answer for each kind of question.
+    struct Looks {
+        /// To the correction.
+        first: &'static str,
+        /// To the comparison; an error stands for the limit of the paper.
+        whole: Mutex<Result<&'static str, ()>>,
+        asked: Mutex<Vec<&'static str>>,
+    }
+    impl crate::PictureModel for Looks {
+        fn who<'a>(
+            &'a self,
+            _: &'a Cx,
+            _: Option<&'a Hash>,
+        ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
+            Box::pin(async { Ok("eyes".into()) })
+        }
+        fn ask<'a>(
+            &'a self,
+            _: &'a Cx,
+            _: Option<&'a Hash>,
+            _: bool,
+            system: &'a str,
+            q: Vec<crate::Shown>,
+        ) -> futures::future::BoxFuture<'a, Result<String, CommandError>> {
+            let (kind, said) = if system.starts_with("You compare two pictures") {
+                assert!(matches!(&q[..], [crate::Shown::Png(_)]), "one picture");
+                ("whole", *self.whole.lock())
+            } else if system.starts_with("You are a proofreader") {
+                ("first", Ok(self.first))
+            } else {
+                ("copy", Ok("```latex\nalike\n```"))
+            };
+            self.asked.lock().push(kind);
+            Box::pin(async move {
+                said.map(str::to_owned)
+                    .map_err(|()| CommandError::failed("paper_limit", "no more"))
+            })
+        }
+        fn tried(&self, _: &ep_document_contract::EquationTrial) -> Result<(), CommandError> {
+            Ok(())
+        }
+    }
+    impl Looks {
+        fn given(&self, kind: &str) -> usize {
+            self.asked.lock().iter().filter(|k| **k == kind).count()
+        }
+    }
+
+    const SAME: &str = r#"{"differences": [], "same": true}"#;
+
+    /// A desk whose equation has the signs of the page and another picture, so that it is not
+    /// proven; `known`: what an earlier build kept.
+    fn alike(first: &'static str, whole: Result<&'static str, ()>) -> Option<(Desk, Arc<Looks>)> {
+        let mut d = desk(true)?;
+        d.with_eyes(Err(()));
+        let eyes = Arc::new(Looks {
+            first,
+            whole: Mutex::new(whole),
+            asked: Mutex::default(),
+        });
+        d.doc.use_picture_model(eyes.clone());
+        window_that_draws_the_page(&d);
+        let model = d.doc.formula_id().unwrap_or("none").to_owned();
+        let key = known_key(&d.blob, &d.object, &model);
+        let k = Known {
+            latex: Some("alike".into()),
+            ..Known::default()
+        };
+        d.doc.keep_equation(&d.blob, &d.object, &key, &k);
+        Some((d, eyes))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn likely_right_takes_two_looks_and_the_characters_of_the_page() {
+        let Some((d, eyes)) = alike("SAME", Ok(SAME)) else {
+            return;
+        };
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.likely, e.half_looked), (true, false));
+        assert_eq!(e.check, EquationCheck::Compare, "it is no proof");
+        assert_eq!(eyes.given("whole"), 1);
+        d.correct(true).await.unwrap();
+        assert_eq!(eyes.given("whole"), 1, "it costs once");
+        // Another LaTeX has not earned it.
+        assert!(!d.write(Some("wrong")).await.likely);
+
+        // The comparison names a difference.
+        let no = r#"{"differences": ["A has 2, B has 3"], "same": false}"#;
+        let (d, _) = alike("SAME", Ok(no)).unwrap();
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.likely, e.half_looked), (false, false));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn at_the_limit_there_is_no_mark_and_the_correction_is_kept() {
+        let Some((d, eyes)) = alike("SAME", Err(())) else {
+            return;
+        };
+        let e = d.correct(true).await.unwrap();
+        assert_eq!(e.looked_by.as_deref(), Some("eyes"));
+        assert_eq!((e.likely, e.half_looked), (false, true));
+        // Asked for again, with room for it: one look and the comparison, and no correction.
+        *eyes.whole.lock() = Ok(SAME);
+        eyes.asked.lock().clear();
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.likely, e.half_looked), (true, false));
+        assert_eq!(*eyes.asked.lock(), ["first", "whole"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_an_older_build_looked_at_is_asked_only_what_is_missing_and_only_on_a_press() {
+        let Some((d, eyes)) = alike("SAME", Ok(SAME)) else {
+            return;
+        };
+        let model = d.doc.formula_id().unwrap_or("none").to_owned();
+        let key = known_key(&d.blob, &d.object, &model);
+        let old =
+            json!({ "latex": "alike", "check": "compare", "corrected": false, "looked_by": "m" });
+        let old: Known = serde_json::from_value(old).unwrap();
+        d.doc.keep_equation(&d.blob, &d.object, &key, &old);
+        assert!(d.read().half_looked());
+        d.ask(true, true).await.unwrap();
+        assert!(eyes.asked.lock().is_empty(), "not by itself");
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.likely, e.looked_by.as_deref()), (true, Some("m")));
+        assert_eq!(*eyes.asked.lock(), ["first", "whole"]);
+
+        // Other signs than the page has: nothing is asked for it.
+        let old = Known {
+            latex: Some("wrong".into()),
+            ..old
+        };
+        d.doc.keep_equation(&d.blob, &d.object, &key, &old);
+        eyes.asked.lock().clear();
+        let e = d.correct(true).await.unwrap();
+        assert_eq!((e.likely, e.half_looked), (false, false));
+        assert!(eyes.asked.lock().is_empty());
     }
 }

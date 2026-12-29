@@ -11,7 +11,7 @@ import { equationsNow, languageModels, takeOffered } from "../assistant/explain"
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
 import { equationModel } from "../shell/where-models";
-import { enhanceAll } from "./enhance-plan";
+import { enhanceAll, tokensFor } from "./enhance-plan";
 import { peek } from "./state";
 
 /** The model that would look: the chosen one, or the one that is offered. Null when there is none. */
@@ -100,6 +100,8 @@ export interface Run {
   step: "reading" | "asking" | "trying" | "looking";
   done: number;
   of: number;
+  /** What is asked for: about how many tokens. */
+  tokens?: number;
 }
 const [runs, setRuns] = createStore<Record<string, Run | undefined>>({});
 const [ends, setEnds] = createStore<Record<string, string | undefined>>({});
@@ -128,7 +130,7 @@ async function knownNow(file: BlobRef, which: readonly Which[]): Promise<KnownEq
       const k = listed.get(object);
       if (k) return k;
       const e = await bus("document.equation", { file, object: { page, id: object } });
-      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, edited: e.edited ?? false, confirmed: e.confirmed ?? false, mentions: 0 };
+      return { object, page, read: true, latex: e.latex ?? null, check: e.check ?? "compare", looked_by: e.looked_by ?? null, to_pick: false, likely: e.likely ?? false, half_looked: e.half_looked ?? false, edited: e.edited ?? false, confirmed: e.confirmed ?? false, mentions: 0 };
     }),
   );
 }
@@ -156,14 +158,15 @@ export async function enhance(paper: string, file: BlobRef, which: readonly Whic
     return await enhanceAll({
       read: (k) => calling((id) => bus("document.equation", { file, object: { page: k.page, id: k.object } }, { id })).then(() => undefined),
       known: () => knownNow(file, which),
-      ask: async (n) => {
+      ask: async (open) => {
+        const n = open.length;
         if (!looker()) return false;
         if (await keptHere(paper)) throw new Error(KEPT);
         const first = !!looker()?.offered;
         if (hasAgreed(paper) && !first) return true;
         // A question nobody sees would hold up the paper.
         if (from === "card" && !peek()) return false;
-        say({ step: "asking", done: 0, of: n });
+        say({ step: "asking", done: 0, of: n, tokens: tokensFor(open) });
         const yes = await new Promise<boolean>((ok) => (w.answer = ok));
         w.answer = null;
         if (!yes) return false;

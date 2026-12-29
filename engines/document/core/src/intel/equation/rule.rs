@@ -1,6 +1,8 @@
 //! May a reading be called sure? Decided without a language model: the signs must be the PDF's own,
 //! and every part must stand where the print has it.
 
+use ep_types::PageRect;
+
 use super::super::formula::Gray;
 use super::levels;
 use super::order;
@@ -40,6 +42,8 @@ pub struct Printed {
     pub size: f32,
     /// The name of its font.
     pub font: String,
+    /// Its box on the page.
+    pub rect: Option<PageRect>,
 }
 
 /// Why a reading is not sure; [`Why::Same`] when it is.
@@ -63,8 +67,6 @@ pub enum Why {
     OtherSigns,
     /// Commas, bars, arrows differ.
     SmallSigns,
-    /// A font whose name does not tell its style.
-    NoStyle,
     /// Bold, script, italic … differ.
     Styles,
     /// The other shape of a letter (ε and ϵ).
@@ -112,7 +114,9 @@ pub struct Print {
     pub(super) levels: Option<levels::Levels>,
     styles: style::Styles,
     order: Vec<char>,
-    look: Look,
+    pub(super) look: Look,
+    /// Where the characters stand in the picture, without the pieces of tall signs.
+    pub(super) boxes: Vec<(char, [f32; 4])>,
 }
 
 impl Print {
@@ -123,6 +127,7 @@ impl Print {
         let sized: Vec<(char, f32)> = chars.iter().map(|c| (c.sign, c.size)).collect();
         Self {
             look: look(&picture),
+            boxes: Vec::new(),
             signs: Text::new(&text),
             levels: levels::printed(&sized),
             styles: style::printed(chars.iter().map(|c| (c.sign, c.font.as_str()))),
@@ -131,6 +136,18 @@ impl Print {
             chars,
             text,
         }
+    }
+
+    /// Say where the characters stand: `place` gives the box of the page in points of the picture.
+    #[must_use]
+    pub fn placed(mut self, place: impl Fn(&PageRect) -> [f32; 4]) -> Self {
+        self.boxes = self
+            .chars
+            .iter()
+            .filter(|c| c.sign == '√' || !style::tall(&c.font))
+            .filter_map(|c| Some((c.sign, place(c.rect.as_ref()?))))
+            .collect();
+        self
     }
 
     /// How far the signs of a drawing are from those of the PDF: letters, accents and levels.
@@ -203,13 +220,14 @@ fn why(print: &Print, latex: &str, drawn: &Drawn, by: &dyn Drawer) -> Why {
     if print.chars.is_empty() {
         return Why::NoText;
     }
-    signs_differ(print, latex, &drawn.signs)
+    signs_differ(print, &drawn.signs)
+        .or_else(|| styles_differ(print, latex, &drawn.signs))
         .or_else(|| picture_differs(print, latex, drawn, by))
         .unwrap_or(Why::Same)
 }
 
-/// The signs, their levels and their styles against the PDF.
-fn signs_differ(print: &Print, latex: &str, m: &Node) -> Option<Why> {
+/// The signs, their order and their levels against the PDF.
+pub(super) fn signs_differ(print: &Print, m: &Node) -> Option<Why> {
     if !print.signs.good(m) {
         return Some(Why::NoMeasure);
     }
@@ -248,11 +266,15 @@ fn signs_differ(print: &Print, latex: &str, m: &Node) -> Option<Why> {
     {
         return Some(Why::SmallSigns);
     }
-    let (off, unknown) = style::off(&print.styles, &style::ours(m, latex));
-    if !off.is_empty() {
-        return Some(if unknown { Why::NoStyle } else { Why::Styles });
+    None
+}
+
+/// The styles and shapes of the letters against the PDF.
+fn styles_differ(print: &Print, latex: &str, m: &Node) -> Option<Why> {
+    if style::off(&print.styles, &style::ours(m, latex)) {
+        return Some(Why::Styles);
     }
-    style::shapes_off(&print.text, &ours).then_some(Why::Shapes)
+    style::shapes_off(&print.text, &shown(m)).then_some(Why::Shapes)
 }
 
 /// The parts of the drawing against the parts of the print.
@@ -378,6 +400,7 @@ mod tests {
                 sign,
                 size: 10.0,
                 font: font.into(),
+                rect: None,
             })
             .collect::<Vec<_>>();
         Print::new(bars(chars.len()), chars)
@@ -418,6 +441,7 @@ mod tests {
                 sign,
                 size: 10.0,
                 font: font.into(),
+                rect: None,
             };
             let chars = vec![
                 sign('Δ', font_of_delta),
@@ -433,16 +457,19 @@ mod tests {
             judge(&Print::new(bars(7), chars), "Δ q = ∑ k x b", &Few).why
         };
         assert_eq!(of("ABCDEF+txmiaX"), Why::Same);
-        // An upright letter is not taken for a slanted one, nor an unknown font for a known.
+        // An upright letter is not taken for a slanted one; a font nobody knows says nothing.
         assert_eq!(of("ABCDEF+NewTXMI"), Why::Styles);
-        assert_eq!(of("ABCDEF+txmiaY"), Why::NoStyle);
+        assert_eq!(of("ABCDEF+txmiaY"), Why::Same);
     }
 
     #[test]
-    fn a_scan_or_an_unknown_font_is_never_sure() {
+    fn a_scan_is_never_sure_and_an_unknown_font_may_be() {
         let scan = Print::new(bars(8), Vec::new());
         assert_eq!(judge(&scan, "a b c d e f g h", &Few).why, Why::NoText);
         let p = print("abcdefgh", "T3Font_1");
-        assert_eq!(judge(&p, "a b c d e f g h", &Few).why, Why::NoStyle);
+        assert_eq!(judge(&p, "a b c d e f g h", &Few).why, Why::Same);
+        // The other checks stay.
+        assert_eq!(judge(&p, "a b c d e f h g", &Few).why, Why::ChangedOver);
+        assert_eq!(judge(&p, "a b c d e f g k", &Few).why, Why::Letters);
     }
 }

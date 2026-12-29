@@ -18,6 +18,12 @@ test("nor is there more to say of one the reader confirmed", () => {
   for (const is of ["none", "suitable", "mistakes"]) assert.deepEqual(says({ ...open, confirmed: true, edited: true }, is), ["intel.copied_latex", null]);
 });
 
+test("nor of one that is likely right", () => {
+  for (const is of ["none", "suitable", "mistakes"]) assert.deepEqual(says({ ...open, looked_by: "m", likely: true }, is), ["intel.copied_latex", null]);
+  assert.deepEqual(saysAfterEnhance("a", { check: "compare", latex: "a", other: null, likely: true }), { key: "copied.likely_now", button: null });
+  assert.deepEqual(saysAfterEnhance("a", { check: "compare", latex: "b", other: "a", likely: true }), { key: "copied.likely_better", button: "copy" });
+});
+
 test("an unproven one says so, and offers what can be done", () => {
   assert.deepEqual(says(open, "suitable"), ["copied.not_proven", "enhance"]);
   assert.deepEqual(says(open, "unknown"), ["copied.not_proven", "enhance"]);

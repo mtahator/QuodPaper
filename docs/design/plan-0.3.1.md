@@ -287,6 +287,11 @@ nothing by itself with it.
 or is too slow as well, with a warning beside it and *Choose another*. It works on a press only, after the same
 question; connections never start such a model. *Not proven* in the card says why.
 
+**Likely right, added on 2026-12-29 (founder).** A mark between *Not proven* and *Sure* for an equation a model has
+looked at: ADR-019, point 14, says how it is earned. A press asks a comparison of about 2,400 tokens and sometimes a
+second look; the question before the start counts 15,700 for an equation and 4,500 for one a model has looked at
+already. The automatic work behind the connections asks none of this and keeps its 11,200.
+
 **Done on 2026-12-27** with a stand-in model (`e2e/enhance-paper.mjs`). The offline paper is covered by a test of the
 engine and not end to end, because the stand-in runs on this computer.
 

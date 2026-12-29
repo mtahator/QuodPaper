@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::corrections::Kind;
 use crate::drawing::Drawing;
-use crate::equations::{Found, Known, RULE_IMPL, found};
+use crate::equations::{Found, Known, RULE_IMPL, doubt, found};
 use crate::{Document, blocking};
 
 /// Longest LaTeX that is kept.
@@ -30,7 +30,7 @@ pub(crate) struct Edit {
     latex: String,
     check: EquationCheck,
     /// Why it is not proven.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "doubt")]
     why: Option<EquationDoubt>,
     /// The version of the rule that judged it; none: it is still to be judged.
     #[serde(default)]

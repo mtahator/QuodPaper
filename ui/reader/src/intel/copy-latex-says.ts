@@ -15,8 +15,8 @@ export interface Said {
   button: After | null;
 }
 
-export function saysAfterCopy(e: Pick<Equation, "check" | "looked_by" | "edited" | "confirmed">, model: EquationState): Said {
-  if (e.check === "sure" || e.confirmed) return { key: "intel.copied_latex", args: {}, button: null };
+export function saysAfterCopy(e: Pick<Equation, "check" | "looked_by" | "edited" | "confirmed" | "likely">, model: EquationState): Said {
+  if (e.check === "sure" || e.confirmed || e.likely) return { key: "intel.copied_latex", args: {}, button: null };
   if (e.edited) return { key: "copied.edited", args: {}, button: null };
   if (e.looked_by) return { key: "copied.looked", args: { model: e.looked_by }, button: null };
   if (model.is === "none") return { key: "copied.no_model", args: {}, button: "connect" };
@@ -26,7 +26,8 @@ export function saysAfterCopy(e: Pick<Equation, "check" | "looked_by" | "edited"
 }
 
 /** What a look at the copied equation brought; the clipboard is left as it is. */
-export function saysAfterEnhance(copied: string, e: Pick<Equation, "check" | "latex" | "other">): { key: MessageKey; button: "copy" | "compare" | null } {
+export function saysAfterEnhance(copied: string, e: Pick<Equation, "check" | "latex" | "other" | "likely">): { key: MessageKey; button: "copy" | "compare" | null } {
   if (e.check === "sure") return e.latex === copied ? { key: "copied.proven_now", button: null } : { key: "copied.better", button: "copy" };
+  if (e.likely) return e.latex === copied ? { key: "copied.likely_now", button: null } : { key: "copied.likely_better", button: "copy" };
   return e.other ? { key: "copied.changed", button: "compare" } : { key: "copied.still_not", button: null };
 }
