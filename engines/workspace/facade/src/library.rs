@@ -13,7 +13,7 @@ use ep_workspace_contract::{
     CreateCollection, ListPapers, Paper, PaperInput, PaperSort, ReadingState, ReadingStats,
     RecordReading, RenameCollection, SaveReadingState, SetTags, TagCount, ViewMode, errors,
 };
-use ep_workspace_core::{MAX_READING_REPORT_S, clean_name, clean_tags, like_patterns};
+use ep_workspace_core::{MAX_READING_REPORT_S, clean_name, clean_tags, glob_patterns};
 use serde_json::json;
 
 use super::{PAPER_SELECT, Workspace, row_to_paper, sql_err};
@@ -99,8 +99,8 @@ impl Workspace {
             sql.push_str(" AND p.id IN (SELECT paper FROM paper_tag WHERE tag = ? COLLATE NOCASE)");
             args.push(t.to_string());
         }
-        for pat in like_patterns(i.query.as_deref().unwrap_or_default()) {
-            sql.push_str(" AND lower(coalesce(p.title, '') || ' ' || p.authors || ' ' || coalesce(p.doi, '') || ' ' || p.original_name) LIKE ? ESCAPE '!'");
+        for pat in glob_patterns(i.query.as_deref().unwrap_or_default()) {
+            sql.push_str(" AND lower(' ' || coalesce(p.title, '') || ' ' || p.authors || ' ' || coalesce(p.doi, '') || ' ' || p.original_name || ' ') GLOB ?");
             args.push(pat);
         }
         sql.push_str(match i.sort {

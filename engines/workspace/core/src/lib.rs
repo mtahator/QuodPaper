@@ -263,21 +263,32 @@ pub fn clean_tags(tags: &[String]) -> Vec<String> {
     out
 }
 
-/// Words of a library search, lowercase, as SQL `LIKE` patterns (`%word%`). `%`, `_` and `!` in
-/// the words are escaped with `!`, so queries use `LIKE ? ESCAPE '!'`.
+/// Words of a library search, lowercase, as SQL `GLOB` patterns, for a text with a space at each
+/// end. A word may stand within another one, but a number is a whole one: "100" is not in "1000".
 #[must_use]
-pub fn like_patterns(query: &str) -> Vec<String> {
+pub fn glob_patterns(query: &str) -> Vec<String> {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
     query
         .split_whitespace()
         .take(8)
         .map(|w| {
-            format!(
-                "%{}%",
-                w.to_lowercase()
-                    .replace('!', "!!")
-                    .replace('%', "!%")
-                    .replace('_', "!_")
-            )
+            let w = w.to_lowercase();
+            let mut p = String::from("*");
+            if digit(w.chars().next()) {
+                p.push_str("[^0-9]");
+            }
+            for c in w.chars() {
+                if matches!(c, '*' | '?' | '[') {
+                    p.extend(['[', c, ']']);
+                } else {
+                    p.push(c);
+                }
+            }
+            if digit(w.chars().next_back()) {
+                p.push_str("[^0-9]");
+            }
+            p.push('*');
+            p
         })
         .collect()
 }
@@ -356,7 +367,16 @@ mod library_tests {
     }
 
     #[test]
-    fn like_patterns_escape() {
-        assert_eq!(like_patterns("Neural 100%_x"), ["%neural%", "%100!%!_x%"]);
+    fn a_word_is_looked_for_as_it_stands_and_a_number_whole() {
+        assert_eq!(
+            glob_patterns("Neural 100%_x a[1]*? 2020 pm2.5"),
+            [
+                "*neural*",
+                "*[^0-9]100%_x*",
+                "*a[[]1][*][?]*",
+                "*[^0-9]2020[^0-9]*",
+                "*pm2.5[^0-9]*"
+            ]
+        );
     }
 }

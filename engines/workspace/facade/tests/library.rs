@@ -62,6 +62,45 @@ async fn add(e: &Env, dir: &Path, name: &str, title: &str, authors: &[&str]) -> 
 }
 
 #[tokio::test]
+async fn a_number_is_found_as_a_whole_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = env(dir.path());
+    let _: ProjectInfo = call(&e.bus, "workspace.open_default_library", json!(null))
+        .await
+        .unwrap();
+    for (name, title) in [
+        ("a.pdf", "Bridges under 100 tonnes"),
+        ("b.pdf", "Bridges under 1000 tonnes"),
+        ("c.pdf", "PM2.5 in 2019"),
+        ("d.pdf", "A [draft] of 12.5 *stars*"),
+    ] {
+        add(&e, dir.path(), name, title, &["Ada Example"]).await;
+    }
+    for (query, titles) in [
+        ("100", vec!["Bridges under 100 tonnes"]),
+        ("1000 bridge", vec!["Bridges under 1000 tonnes"]),
+        ("201", vec![]),
+        ("pm2.5", vec!["PM2.5 in 2019"]),
+        ("2.5", vec!["PM2.5 in 2019"]),
+        ("[draft] *stars*", vec!["A [draft] of 12.5 *stars*"]),
+        (
+            "under",
+            vec!["Bridges under 100 tonnes", "Bridges under 1000 tonnes"],
+        ),
+    ] {
+        let found: Vec<Paper> = call(
+            &e.bus,
+            "workspace.list_papers",
+            json!({ "query": query, "sort": "title" }),
+        )
+        .await
+        .unwrap();
+        let found: Vec<_> = found.iter().filter_map(|p| p.title.as_deref()).collect();
+        assert_eq!(found, titles, "{query}");
+    }
+}
+
+#[tokio::test]
 async fn collections_tags_and_search() {
     let d = tempfile::tempdir().unwrap();
     let e = env(d.path());
