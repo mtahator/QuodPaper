@@ -4,6 +4,7 @@
 //! `server:<id>`. The router sends a request to a server only when the switch says so and its text
 //! may leave this computer: a `local_only` request stays on the local model.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -11,8 +12,8 @@ use crate::network::{RequestPurpose, report_request};
 use ep_bus::{CommandError, Cx};
 use ep_inference_contract::{
     AddServer, ChangeServer, CheckServerModel, EQUATIONS_CHECK, LlmRequest, LookForServers,
-    LookedAt, Message, ModelCheck, PortSeen, PortState, Runs, Sensitivity, Server, ServerKind,
-    ServerModels, ServerRef, SetServerModels, errors,
+    LookedAt, Message, ModelCheck, ModelKind, PortSeen, PortState, Runs, Sensitivity, Server,
+    ServerKind, ServerModels, ServerRef, SetServerModels, errors, events,
 };
 use ep_inference_core::{InferenceBackend, prepare};
 use ep_inference_remote::http::{Client, OTHER_NETWORK, Sent};
@@ -21,20 +22,21 @@ use ep_inference_remote::{
     place::{self, Place},
 };
 
+use serde_json::json;
+
 use super::Inference;
+use crate::faults;
+use crate::modes::{self, Files, Goes};
 
 /// Builds the backend of a server model (tests put a stand-in here).
 pub type ServerBackends = Arc<dyn Fn(&Server, &str) -> Arc<dyn InferenceBackend> + Send + Sync>;
-
-/// Kinds of work that go to a server in *Hybrid* unless the person chose otherwise.
-const SERVED_IN_HYBRID: [&str; 2] = ["chat", "reading"];
 
 /// Correcting equations: pictures of a paper go to a model that sees. It has no default, so it runs
 /// only where the person sent it, and it is no work for the local model.
 pub(crate) const EQUATIONS: &str = "equations";
 
 /// Every kind of work with a default, as Settings shows them.
-const KINDS: [&str; 8] = [
+pub(crate) const KINDS: [&str; 8] = [
     "chat",
     "reading",
     "explain",
@@ -175,6 +177,7 @@ impl Inference {
     /// settings it takes. What was found is kept and used for every request.
     pub(crate) async fn check_server_model(
         &self,
+        cx: &Cx,
         i: &CheckServerModel,
     ) -> Result<Server, CommandError> {
         let s = self.server(&i.id)?;
@@ -199,12 +202,10 @@ impl Inference {
             (found, r.leaves_out, context)
         };
         let check = ModelCheck {
-            ok: found.is_ok(),
             leaves_out,
-            error: found.err(),
             ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
             context,
-            equations: s.checks.get(&i.model).and_then(|c| c.equations.clone()),
+            ..faults::found(s.checks.get(&i.model), found.err(), cx.clock.now_ms())
         };
         self.change(|c| {
             if let Some(s) = c.servers.iter_mut().find(|s| s.id == i.id)
@@ -213,52 +214,82 @@ impl Inference {
                 s.checks.insert(i.model.clone(), check);
             }
         })?;
+        self.publish(events::MODELS_CHANGED, json!({}), cx);
         self.server(&i.id)
     }
 
-    /// The server model this kind of work goes to now, `<server id>/<model>`; `None`: the local one.
-    pub(crate) fn route(&self, kind: &str) -> Option<String> {
-        let c = self.choices.read();
-        let first = || {
-            // A model that failed its check is not chosen by itself.
-            let good = |s: &Server, m: &String| s.checks.get(m).is_none_or(|c| c.ok);
-            c.servers.iter().find_map(|s| {
-                let m = s.models.iter().find(|m| good(s, m))?;
-                Some(format!("{}/{m}", s.id))
-            })
-        };
-        let route = c.routes.get(kind).cloned();
-        let chosen = |r: Option<String>| r.filter(|r| r != "local");
-        match c.runs {
-            Runs::Local => None,
-            _ if kind == EQUATIONS => chosen(route),
-            Runs::Api => chosen(route).or_else(first),
-            Runs::Hybrid => {
-                route.or_else(|| SERVED_IN_HYBRID.contains(&kind).then(first).flatten())
-            }
-        }
-        .filter(|to| {
-            to.split_once('/')
-                .is_some_and(|(id, _)| c.servers.iter().any(|s| s.id == id))
-        })
+    /// Where this kind of work goes now.
+    pub(crate) fn route(&self, kind: &str) -> Goes {
+        let files = self.files();
+        modes::goes(&self.choices.read(), kind, files.as_ref())
     }
 
-    /// Where a request goes now, as [`Self::route`]; text that must stay here has no server.
-    pub(crate) fn goes_to(&self, req: &LlmRequest) -> Option<String> {
-        let to = self.route(kind_of(&req.task))?;
-        let here = || {
+    /// The models on this computer; none when the folders were not searched yet.
+    pub(crate) fn files(&self) -> Option<Files> {
+        if self.fixed.is_some() {
+            return None;
+        }
+        let c = self.catalog.read().clone()?;
+        // As they are shown: those of the order, then the others.
+        let mut ids: Vec<String> = self.order(&c).into_iter().map(|m| m.id).collect();
+        let first = ids.first().cloned();
+        let hidden = self.choices.read().hidden.clone();
+        for m in c.models.iter().filter(|m| m.kind == ModelKind::Chat) {
+            if !ids.contains(&m.id) && !hidden.contains(&m.id) {
+                ids.push(m.id.clone());
+            }
+        }
+        Some(Files { ids, first })
+    }
+
+    /// Where every kind of work goes now, as Settings shows it.
+    pub(crate) fn routes_now(&self) -> BTreeMap<String, String> {
+        KINDS
+            .iter()
+            .chain([&EQUATIONS])
+            .filter_map(|k| Some(((*k).to_owned(), self.route(k).written()?)))
+            .collect()
+    }
+
+    /// Where a request goes now, as [`Self::route`]; text that must stay here goes to no other
+    /// computer.
+    pub(crate) fn goes_to(&self, req: &LlmRequest) -> Goes {
+        let kind = kind_of(&req.task);
+        let to = match &req.model {
+            Some(to) => Goes::read(to),
+            None => self.route(kind),
+        };
+        if req.sensitivity != Sensitivity::LocalOnly {
+            return to;
+        }
+        let here = |to: &str| {
             let c = self.choices.read();
             c.servers
                 .iter()
                 .any(|s| s.on_this_computer && to.starts_with(&format!("{}/", s.id)))
         };
-        (req.sensitivity != Sensitivity::LocalOnly || here()).then_some(to)
+        match to {
+            Goes::Server(to) if here(&to) => Goes::Server(to),
+            Goes::Server(_) if req.model.is_some() => {
+                self.chat_here(here).unwrap_or(Goes::Here(None))
+            }
+            // No model is ticked: the chat asks nobody.
+            Goes::Nowhere if kind == modes::CHAT => Goes::Nowhere,
+            Goes::Server(_) | Goes::Nowhere => Goes::Here(None),
+            to => to,
+        }
     }
 
-    /// Does any kind of work go to the local model? If none does, it is not kept loaded; text that
-    /// must stay here starts it when it is needed.
+    /// The model on this computer to keep loaded: the chat's, else that of the first kind of work
+    /// that has one. Nothing when no kind of work goes to a local model; text that must stay here
+    /// starts one when it is needed.
+    pub(crate) fn local_wanted(&self) -> Option<Goes> {
+        let mut routes = KINDS.iter().map(|k| self.route(k));
+        routes.find(|to| matches!(to, Goes::Here(_)))
+    }
+
     pub(crate) fn local_has_work(&self) -> bool {
-        KINDS.iter().any(|k| self.route(k).is_none())
+        self.local_wanted().is_some()
     }
 
     /// The server model that answers this request, when `to` (see [`Self::goes_to`]) names one;
@@ -278,8 +309,9 @@ impl Inference {
             return None;
         }
         let runs = match c.runs {
-            Runs::Api => "API only",
-            _ => "hybrid",
+            Runs::Api => "API",
+            Runs::Hybrid => "hybrid",
+            Runs::Local => "local",
         };
         Some((
             backend,
@@ -411,8 +443,48 @@ impl Inference {
         })
     }
 
-    pub(crate) async fn change_server(&self, i: &ChangeServer) -> Result<Server, CommandError> {
+    /// The model of the server that a new key is tried with, and what came of it: nothing is kept
+    /// of a key that the server does not take.
+    async fn try_key(
+        &self,
+        cx: &Cx,
+        s: &Server,
+        key: &str,
+        networks: Vec<String>,
+    ) -> Result<Option<(String, ModelCheck)>, CommandError> {
+        let failed = |why| refused(errors::SERVER_FAILED, why);
+        let good = |m: &&String| s.checks.get(*m).is_some_and(|c| c.ok || c.worked);
+        let model = s.models.iter().find(good).or(s.models.first());
+        let mut target = self.target(s);
+        target.key = Some(key.to_owned());
+        target.trusted.extend(networks);
+        let Some(model) = model else {
+            let list = list_models(&self.client(), &target).await;
+            return list.map(|_| None).map_err(failed);
+        };
+        let mut r = self.remote(s, model);
+        r.target = target;
+        r.check().await.map_err(failed)?;
+        let was = s.checks.get(model);
+        let check = ModelCheck {
+            leaves_out: r.leaves_out,
+            ..faults::found(was, None, cx.clock.now_ms())
+        };
+        Ok(Some((model.clone(), check)))
+    }
+
+    pub(crate) async fn change_server(
+        &self,
+        cx: &Cx,
+        i: &ChangeServer,
+    ) -> Result<Server, CommandError> {
         let s = self.server(&i.id)?;
+        let name = i.name.as_deref().map(str::trim);
+        if name == Some("") {
+            return Err(CommandError::InvalidInput {
+                message: "give the server a name".into(),
+            });
+        }
         let address = match &i.address {
             Some(a) => check_address(a).map_err(bad_address)?,
             None => s.address.clone(),
@@ -420,10 +492,10 @@ impl Inference {
         check_secure(&address).map_err(bad_address)?;
         let new_key = i.key.as_deref().map(str::trim);
         let moves = goes(&address) != goes(&s.address);
-        if moves && s.has_key && new_key.is_none() && !i.key_goes_too {
+        if moves && s.has_key && new_key.is_none() {
             return Err(CommandError::failed(
                 errors::KEY_MOVES,
-                "the key of this server would go to another place",
+                "the key was given for another address; type the key for this one",
             ));
         }
         // Another port of the same computer is in the same network: the yes given holds.
@@ -433,6 +505,17 @@ impl Inference {
         } else {
             None
         };
+        let mut tried = None;
+        if let Some(k) = new_key.filter(|k| !k.is_empty()) {
+            let there = Server {
+                on_this_computer: on_this_computer(&address),
+                at_home: at_home(&address),
+                address: address.clone(),
+                ..s.clone()
+            };
+            let now = network.iter().cloned().collect();
+            tried = self.try_key(cx, &there, k, now).await?;
+        }
         let mut key_until_closed = s.key_until_closed;
         match new_key {
             Some("") => {
@@ -462,6 +545,18 @@ impl Inference {
                 kept.address = address;
                 kept.has_key = new_key.map_or(kept.has_key, |k| !k.is_empty());
                 kept.key_until_closed = key_until_closed;
+                if let Some(n) = name {
+                    n.clone_into(&mut kept.name);
+                }
+                // What was found at the other address, or with the other key, is no longer known.
+                if moves || new_key.is_some() {
+                    for c in kept.checks.values_mut().filter(|c| moves || !c.ok) {
+                        (c.ok, c.error, c.again_at) = (false, None, None);
+                    }
+                }
+                if let Some((model, check)) = tried {
+                    kept.checks.insert(model, check);
+                }
             }
         })?;
         self.server(&i.id)
@@ -474,7 +569,7 @@ impl Inference {
             let before = c.servers.len();
             c.servers.retain(|s| s.id != i.id);
             found = c.servers.len() != before;
-            c.routes.retain(|_, r| !r.starts_with(&prefix));
+            c.keep_models(|m| !m.starts_with(&prefix));
             c.networks.remove(&i.id);
         })?;
         if !found {
@@ -520,9 +615,9 @@ impl Inference {
                 s.models.clone_from(&models);
                 s.checks.retain(|m, _| models.contains(m));
             }
-            // A route to a model no longer offered goes back to its default.
-            c.routes.retain(|_, r| {
-                r.strip_prefix(&prefix)
+            // A model no longer offered does no work, in any mode.
+            c.keep_models(|to| {
+                to.strip_prefix(&prefix)
                     .is_none_or(|m| models.iter().any(|x| x == m))
             });
         })?;

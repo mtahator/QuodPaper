@@ -134,7 +134,8 @@ impl Connections {
     async fn models_asked(&self, cx: &Cx) -> Option<String> {
         let m: Models = self.call(cx, "inference.models", json!(null)).await.ok()?;
         let first = m.order.first();
-        let server = (m.runs != Runs::Local).then(|| {
+        let chosen = m.routes.get("digest").filter(|to| *to != "local");
+        let server = (m.runs != Runs::Local || chosen.is_some()).then(|| {
             let offered = m
                 .servers
                 .iter()

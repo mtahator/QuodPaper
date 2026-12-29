@@ -9,7 +9,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { standInModel } from "./lib/model.mjs";
 import { sleep, suite } from "./lib.mjs";
 
 await suite("models", async (t) => {
@@ -90,23 +89,23 @@ await suite("models", async (t) => {
     await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
     const onThis = await s.js(TEXTS);
     await s.press("Escape", "Escape", 27);
-    const model = await standInModel();
-    try {
-      const server = await model.use(s);
+    {
+      // Nothing is asked of it: the page only says that it was not tested yet.
+      const { id: server } = await s.call("inference.add_server", { kind: "openai", name: "Example", address: "https://api.example.com/v1" });
+      await s.call("inference.set_server_models", { id: server, models: ["example-model"] });
+      await s.call("inference.choose", { runs: "api" });
       await s.js(`location.reload()`);
       await sleep(1500);
       await s.until(`document.querySelector(".topbar") ? true : null`, 20000);
       await settings(s);
       await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
-      const onServer = await s.until(`(() => { const x = ${TEXTS}; return /every task goes to a server/.test(x.gpu) ? x : null; })()`, 8000);
+      const onServer = await s.until(`(() => { const x = ${TEXTS}; return /every task goes to a service/.test(x.gpu) ? x : null; })()`, 8000);
       await s.shot("models-on-a-server.png");
-      check("texts_name_the_model_in_use", onThis.warning === true && !/every task goes to a server/.test(onThis.gpu) && onServer?.warning === false, { onThis, onServer });
+      check("texts_name_the_model_in_use", onThis.warning === true && !/every task goes to a service/.test(onThis.gpu) && onServer?.warning === false, { onThis, onServer });
       await s.call("inference.remove_server", { id: server });
       await s.call("inference.choose", { runs: "local" });
       await s.press("Escape", "Escape", 27);
       await settings(s);
-    } finally {
-      model.close();
     }
     await s.js(`[...document.querySelectorAll(".llm button")].find((b) => b.textContent.trim() === "Forget").click()`);
     const gone = await s.until(`document.querySelectorAll(".llm .model-row").length === 0 && !document.querySelector(".llm-searching") ? true : null`, 8000);

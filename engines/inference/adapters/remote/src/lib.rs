@@ -157,6 +157,15 @@ fn said(status: u16, text: &str) -> String {
     format!("HTTP {status}: {message}")
 }
 
+const WAIT: &str = " (asks to wait ";
+
+/// The seconds a service asked to wait, in the words of its refusal.
+#[must_use]
+pub fn asked_to_wait(why: &str) -> Option<u64> {
+    let (_, n) = why.rsplit_once(WAIT)?;
+    n.strip_suffix(" s)")?.parse().ok()
+}
+
 /// The setting an error is about, when the answer can do without it.
 fn refused_setting(said: &str, sent: &Value) -> Option<&'static str> {
     let said = said
@@ -739,11 +748,14 @@ impl Remote {
                     Err(_) => {}
                 }
             };
-            let status = res.status;
+            let (status, wait) = (res.status, res.wait);
             if status == 200 {
                 return Ok(res);
             }
-            let why = said(status, &res.text().await);
+            let mut why = said(status, &res.text().await);
+            if let Some(n) = wait.filter(|_| matches!(status, 429 | 503 | 529)) {
+                why = format!("{why}{WAIT}{n} s)");
+            }
             match waits.next() {
                 // A gateway may hide a refused setting behind such a status: waiting does not help.
                 Some(w)

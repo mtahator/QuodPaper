@@ -12,6 +12,7 @@ import { openExternal } from "../host";
 import { EXAMPLE_ADDRESS, HERE, PROVIDERS, SERVICES, type Service, WAYS, type Way, canStillType, isHere, keyPage, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "./connect";
 import { HomeHelp, HomePlace, type HomeFields, emptyHome } from "./HomeServer";
 import { USUAL_PORTS, answering, homeName, join, modelName, readPorts, whyNone } from "./home-server";
+import { Tile } from "./ModelState";
 import { setGuideOpen } from "./settings-page";
 import { PaperLimit, SendsPictures, WorkRows } from "./Work";
 import { EQUATIONS, LIMITS, ROUTED } from "./where-models";
@@ -38,10 +39,18 @@ export function ConnectService(p: {
   apply: (server: string, model: string, kinds: string[] | null) => Promise<unknown>;
   connected?: Connected | null;
   onConnected?: (c: Connected) => void;
+  /** Only these ways; without it all but the download. */
+  ways?: readonly Way[];
+  /** The page of *Download a model*, when that is one of the ways. */
+  download?: JSX.Element;
+  /** Where a model for this computer is had; without it *This computer* does not offer that. */
+  onDownload?: () => void;
+  /** The page around it has a *Back* of its own: it is told what that does now, and none is shown here. */
+  onBack?: (back: (() => void) | null) => void;
   /** Leave it: shown as *Cancel*, and as *Done* at the end. */
   onClose?: () => void;
 }): JSX.Element {
-  const [stage, setStage] = createSignal<Stage>(p.connected ? "done" : "service");
+  const [stage, setStage] = createSignal<Stage>(p.connected ? "done" : p.ways?.join() === "key" ? "key" : "service");
   const [way, setWay] = createSignal<Way>("key");
   /** Null until a provider is chosen. */
   const [service, setService] = createSignal<Service | null>(null);
@@ -100,7 +109,7 @@ export function ConnectService(p: {
     setKey("");
     setShowKey(false);
     setHomeAll(emptyHome());
-    pick(w === "key" ? null : w === "home" ? "home" : HERE[0]);
+    pick(w === "key" || w === "download" ? null : w === "home" ? "home" : HERE[0]);
     setStage("key");
   };
 
@@ -119,6 +128,22 @@ export function ConnectService(p: {
     void drop();
     setStage("key");
   };
+
+  /** One page back within these steps; none on the first one. */
+  const backNow = (): (() => void) | null => {
+    if (stage() === "service" || stage() === "done" || busy()) return null;
+    if (stage() === "key" && single()) return service() ? () => pick(null) : null;
+    return back;
+  };
+  createEffect(() => p.onBack?.(backNow()));
+  onCleanup(() => p.onBack?.(null));
+  const BackButton = (): JSX.Element => (
+    <Show when={!p.onBack && (backNow() ?? busy())}>
+      <Button icon="arrow-left" disabled={busy()} onClick={() => backNow()?.()}>
+        {t("setup.back")}
+      </Button>
+    </Show>
+  );
 
   const canFind = (): boolean =>
     // Without a provider the button says what is missing.
@@ -210,7 +235,7 @@ export function ConnectService(p: {
       const c = await checkServerModel(id, m);
       if (left) return;
       if (!c.ok) {
-        const why = c.error || t("server.light.failed");
+        const why = c.error || t("connect.why.reach");
         // Some servers list their models to everyone and ask for the key only now.
         if (whyNot(why) === "key") {
           await drop();
@@ -219,8 +244,15 @@ export function ConnectService(p: {
         }
         throw new Error(why);
       }
-      await p.apply(id, m, all() ? null : kinds());
+      // It answered and stays, whatever happens to this page meanwhile.
       pending = null;
+      try {
+        await p.apply(id, m, all() ? null : kinds());
+      } catch (e) {
+        pending = id;
+        if (left) void drop();
+        throw e;
+      }
       setUnfinished(null);
       const now = { name: named(), keyForNow };
       setKey("");
@@ -229,6 +261,10 @@ export function ConnectService(p: {
       p.onConnected?.(now);
     });
 
+  const ways = (): readonly (typeof WAYS)[number][] => WAYS.filter((w) => (p.ways ? p.ways.includes(w.id) : w.id !== "download"));
+  /** With a key only: that page is the first one. */
+  const single = (): boolean => p.ways?.join() === "key";
+  const downloading = (): boolean => stage() === "key" && way() === "download";
   /** The model offered for a start. */
   const start = (): string => modelToStart(service() ?? "other", list());
   const shown = (): string[] => modelsShown(list(), search());
@@ -239,7 +275,7 @@ export function ConnectService(p: {
 
   return (
     <div class="connect" data-stage={stage()} ref={box}>
-      <Show when={stage() !== "done"}>
+      <Show when={stage() !== "done" && !downloading()}>
         <ol class="connect-steps">
           <For each={STAGES}>
             {(s, i) => (
@@ -251,7 +287,7 @@ export function ConnectService(p: {
           </For>
         </ol>
       </Show>
-      <Show when={network().air_gapped}>
+      <Show when={network().air_gapped && !downloading()}>
         <div class="connect-note" role="status">
           <Icon name="cloud-off" size={16} />
           <span>{t("connect.air_gapped")}</span>
@@ -262,10 +298,10 @@ export function ConnectService(p: {
       <Switch>
         <Match when={stage() === "service"}>
           <div class="connect-services">
-            <For each={WAYS}>
+            <For each={ways()}>
               {(w) => (
                 <button type="button" class="connect-service" data-way={w.id} onClick={() => goWay(w.id)}>
-                  <Icon name={w.icon} size={18} />
+                  <Tile icon={w.icon} tint={w.id} />
                   <span class="connect-service-text">
                     <strong>{t(`connect.way.${w.id}` as MessageKey)}</strong>
                     <span class="muted">{t(`connect.about.${w.id}` as MessageKey)}</span>
@@ -283,6 +319,10 @@ export function ConnectService(p: {
               <Button onClick={() => p.onClose?.()}>{t("common.cancel")}</Button>
             </Show>
           </div>
+        </Match>
+
+        <Match when={downloading()}>
+          {p.download}
         </Match>
 
         <Match when={stage() === "key"}>
@@ -305,6 +345,14 @@ export function ConnectService(p: {
                 </select>
               </Field>
               <p>{t(`connect.ready.${service()}` as MessageKey)}</p>
+              <Show when={p.onDownload}>
+                <div class="connect-download">
+                  <span>{t("connect.download_note")}</span>
+                  <Button icon="file-down" onClick={() => p.onDownload?.()}>
+                    {t("ai.download")}
+                  </Button>
+                </div>
+              </Show>
             </Show>
             <Show when={service() === "other"}>
               <Field label={t("connect.link")} note={t("connect.link_note")}>
@@ -344,9 +392,7 @@ export function ConnectService(p: {
             </Show>
             <Trouble error={error()} />
             <div class="connect-actions">
-              <Button icon="arrow-left" disabled={busy()} onClick={back}>
-                {t("setup.back")}
-              </Button>
+              <BackButton />
               <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("key")}>
                 {t("guide.open")}
               </Button>
@@ -408,8 +454,7 @@ export function ConnectService(p: {
                 </label>
                 <Show when={!all()}>
                   <WorkRows
-                    to={(k) => (kinds().includes(k) ? model() : null)}
-                    models={[]}
+                    on={(k) => kinds().includes(k)}
                     off={() => t("runs.stays")}
                     onSwitch={(k, on) => setKinds(on ? [...kinds(), k] : kinds().filter((x) => x !== k))}
                   />
@@ -422,9 +467,7 @@ export function ConnectService(p: {
             </Show>
             <Trouble error={error()} />
             <div class="connect-actions">
-              <Button icon="arrow-left" disabled={busy()} onClick={back}>
-                {t("setup.back")}
-              </Button>
+              <BackButton />
               <Button variant="primary" type="submit" disabled={busy() || !model().trim() || (!all() && kinds().length === 0)}>
                 {busy() ? t("connect.testing") : t("connect.connect")}
               </Button>
@@ -476,7 +519,7 @@ export function Trouble(p: { error: string | null }): JSX.Element {
   return (
     <Show when={p.error}>
       {(e) => (
-        <div class="connect-trouble" role="alert">
+        <div class="connect-trouble" role="alert" ref={(el) => requestAnimationFrame(() => el.scrollIntoView({ block: "nearest" }))}>
           <Icon name="circle-alert" size={16} />
           <span>
             <strong>{t(`connect.why.${whyNot(e())}` as MessageKey)}</strong>

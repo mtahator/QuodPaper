@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.18.0";
+pub const VERSION: &str = "0.19.0";
 
 /// Version of the check whether a model is fit for equations: a result of another version is not
 /// used any more.
@@ -137,8 +137,10 @@ pub mod errors {
     pub const OTHER_NETWORK: &str = "other_network";
     /// The address is in an overlay network (Tailscale) or a provider's: a yes of its own is needed.
     pub const OVERLAY_NETWORK: &str = "overlay_network";
-    /// The server's key would go to another place than the one it was given for.
+    /// The server's key would go to another place than the one it was given for: it is asked again.
     pub const KEY_MOVES: &str = "key_moves";
+    /// The model is not ticked for the chat in the mode that is on.
+    pub const NOT_OFFERED: &str = "not_offered";
 }
 
 /// Who says a message.
@@ -255,6 +257,15 @@ pub struct LlmRequest {
     /// Stream the answer as events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// The model of the chat that asks, written as in `Models.chat`; missing: the one chosen last.
+    /// Read for the chat only (also when it reads a paper for a question), and refused when it is
+    /// not ticked there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// One answer of the chat may take several requests: with the same id they keep the model of the
+    /// first one, whatever is unticked in the meantime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 impl LlmRequest {
@@ -273,6 +284,8 @@ impl LlmRequest {
             background: false,
             quick: false,
             stream: None,
+            model: None,
+            call: None,
         }
     }
 }
@@ -424,6 +437,10 @@ pub struct Choose {
     /// Model ids, first choice first; empty: automatic again; missing: as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<Vec<String>>,
+    /// Model files the person took off the list: the whole list of them. Their files stay; they do
+    /// no work in any mode, and are not tried by themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
     /// Load a model when the app starts and keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_ready: Option<bool>,
@@ -433,9 +450,17 @@ pub struct Choose {
     /// Where models run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<Runs>,
-    /// For each kind of work, `local` or `<server id>/<model>` (replaces all routes).
+    /// For each kind of work, `local`, `local/<model id>`, `<server id>/<model>` or `off`: replaces
+    /// the table of the mode that is on (or of `runs`), and of no other. One for `chat` is ticked
+    /// there and is the one chosen last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<BTreeMap<String, String>>,
+    /// The models ticked for the chat in that mode; empty: none, and the chat asks nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<Vec<String>>,
+    /// The model the person chose in the chat: new chats of that mode begin with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_model: Option<String>,
     /// Most tokens a service may use for one paper; 0: no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_limit: Option<u64>,
@@ -445,15 +470,17 @@ pub struct Choose {
     pub enhance: Option<bool>,
 }
 
-/// Where models run (plan 2026-12-12 C3).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Where models run (plan 2026-12-12 C3). Each mode keeps its own choices.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "LlmRuns")]
 pub enum Runs {
-    /// Only on this computer.
+    /// On this computer, or on a server that runs here or at home; never on a service elsewhere.
     #[default]
     Local,
-    /// Every task on a server; the local model is not loaded.
+    /// On services elsewhere; the local model is not loaded.
     Api,
     /// Each kind of work where its route says.
     Hybrid,
@@ -517,6 +544,16 @@ pub struct ModelCheck {
     /// Why it did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// It answered once, or did real work without a check: a later fault is no reason to choose
+    /// another model in its place.
+    #[serde(default)]
+    pub worked: bool,
+    /// When this was found, by a check or by real work (ms since 1970); 0: not known.
+    #[serde(default)]
+    pub at: i64,
+    /// When the service said that it may be asked again (ms since 1970).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again_at: Option<i64>,
     /// How long the answer took.
     #[serde(default)]
     pub ms: u32,
@@ -569,6 +606,12 @@ pub struct AtOnceRequest {
     /// Where its text may go.
     #[serde(default)]
     pub sensitivity: Sensitivity,
+    /// The model of the chat, as in a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_model: Option<String>,
+    /// The answer of the chat it belongs to, as in a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 /// Output of `inference.at_once`.
@@ -584,6 +627,9 @@ pub struct AtOnce {
     /// The model that would answer now, as `LlmResponse.model` names it; empty when there is none.
     #[serde(default)]
     pub model: String,
+    /// The same, written as in `Models.now`; empty when there is none.
+    #[serde(default)]
+    pub route: String,
 }
 
 /// Input of `inference.check_server_model`.
@@ -689,12 +735,13 @@ pub struct ChangeServer {
     /// New address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// New key; empty: no key any more.
+    /// New name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// New key; empty: no key any more. It is tried first: when the server does not take it,
+    /// everything stays as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// The person said yes to sending the kept key to the new address.
-    #[serde(default)]
-    pub key_goes_too: bool,
     /// The person trusts the network this computer is in now.
     #[serde(default)]
     pub trusted: bool,
@@ -786,6 +833,9 @@ pub struct Models {
     pub order: Vec<String>,
     /// The user chose that order (otherwise it is automatic).
     pub own_order: bool,
+    /// Those of `models` that the person took off the list.
+    #[serde(default)]
+    pub hidden: Vec<String>,
     /// A model is loaded when the app starts and stays loaded.
     pub keep_ready: bool,
     /// The graphics card is used (when there is one the runtime can use).
@@ -805,9 +855,17 @@ pub struct Models {
     /// Where models run.
     #[serde(default)]
     pub runs: Runs,
-    /// For each kind of work, `local` or `<server id>/<model>`.
+    /// What was chosen for each kind of work in this mode (see `Choose`).
     #[serde(default)]
     pub routes: BTreeMap<String, String>,
+    /// The models ticked for the chat in this mode, in the order of the cards (services, this
+    /// computer, servers near); `now.chat` is the one a new chat begins with.
+    #[serde(default)]
+    pub chat: Vec<String>,
+    /// Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that
+    /// is missing has no model.
+    #[serde(default)]
+    pub now: BTreeMap<String, String>,
     /// Most tokens a service may use for one paper; 0: no limit.
     #[serde(default)]
     pub paper_limit: u64,

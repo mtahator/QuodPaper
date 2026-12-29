@@ -221,6 +221,13 @@
         "default": "facts",
         "description": "What the answer may stand on: facts in passages only, or the paper as a whole."
       },
+      "model": {
+        "description": "The model that answers, one of `Models.chat` of Inference; missing: the one chosen last. One\nthat is not ticked there is refused (`not_offered`).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "outside": {
         "default": false,
         "description": "The person allows asking trusted outside sources when the papers cannot answer.",
@@ -643,6 +650,13 @@
           "$ref": "#/$defs/Cite"
         },
         "type": "array"
+      },
+      "fault": {
+        "description": "Why the model that was asked gave no answer: its service's own words. Missing when there was no\nmodel to ask.",
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "looked": {
         "description": "Tools used before it was asked.",

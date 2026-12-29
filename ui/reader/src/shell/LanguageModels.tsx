@@ -1,347 +1,154 @@
-// Settings → AI model: what answers now, a service connected in small steps, and, folded away, the
-// models on this computer (order, folders, graphics card) and where each kind of work goes
-// (engines/inference/CONTRACT.md, automatic model search).
+// Settings → AI model (docs/design/plan-0.3.1.md, *The main AI page*): where AI runs, the models of
+// that mode, one model for each kind of work, and, folded away, everything else.
 
-import type { LlmFolder, LlmModel, LlmModels, LlmRuns, LlmServer, LlmStatus } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, onMount } from "solid-js";
+import type { LlmModels, LlmRuns } from "@quodpaper/bindings";
+import { Button, t } from "@quodpaper/kit";
+import { type JSX, Show, createSignal, onMount } from "solid-js";
 
-import { addModelFolder, chooseModels, followRuntime, languageModels, removeModelFolder, runtimeStatus, searchModels } from "../assistant/explain";
+import { chooseModels, followRuntime, languageModels, runtimeStatus, searchModels, useConnected } from "../assistant/explain";
 import { DownloadList } from "../downloads/Downloads";
-import { isIn } from "../downloads/queue";
-import { ownFolder, removeLlm } from "../downloads/state";
-import { pickFolder } from "../host";
-import { Choice } from "./Settings";
-import { ConnectService, Trouble, unfinished } from "./ConnectService";
+import { network, setNetwork } from "../references/state";
+import { ConnectService, unfinished } from "./ConnectService";
+import { GraphicsCard, LocalFiles } from "./LocalFiles";
 import { LocalWarning } from "./LocalWarning";
-import { ServerList, WhereModelsRun } from "./WhereModelsRun";
-import { type Now, answersNow } from "./connect";
+import { createEditing, type Editing, ModeCards, ModelCards, OneModel } from "./Models";
+import { AddServer, ServerList } from "./Servers";
 import { setGuideOpen, setSetupAt } from "./settings-page";
-import { connectedFor, modeOf } from "./where-models";
-
-const size = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+import { LIMITS, localModels, modelsOf } from "./where-models";
+import { PaperLimit, WorkTiles } from "./Work";
 
 /** `onLeave` closes Settings, for what opens in its place. */
 export function LanguageModels(p: { onLeave: () => void }): JSX.Element {
-  const [searching, setSearching] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  /** Run one change; the list shows its result, and the person sees that something happens. */
+  /** Run one change; the page shows its result, and the person sees that something happens. */
   const run = async (f: () => Promise<unknown>): Promise<void> => {
     setError(null);
-    setSearching(true);
+    setBusy(true);
     try {
       await f();
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
-      setSearching(false);
+      setBusy(false);
     }
   };
   onMount(() => void run(searchModels));
-  /** The model whose deletion is asked about. */
-  const [deleting, setDeleting] = createSignal<string | null>(null);
-
-  const all = (): LlmModels | null => languageModels();
-  const chat = (): LlmModel[] => (all()?.models ?? []).filter((m) => m.kind === "chat");
-  const others = (): LlmModel[] => (all()?.models ?? []).filter((m) => m.kind !== "chat");
-  const name = (id: string): string => chat().find((m) => m.id === id)?.name ?? id;
-  const order = (): string[] => (all()?.order ?? []).filter((id) => chat().some((m) => m.id === id));
-  const left = (): LlmModel[] => chat().filter((m) => !order().includes(m.id));
-  const choose = (list: string[]): void => void run(() => chooseModels({ order: list }));
-  const move = (i: number, by: number): void => {
-    const list = [...order()];
-    const [x] = list.splice(i, 1);
-    if (x) list.splice(i + by, 0, x);
-    choose(list);
-  };
-  const place = (i: number): string => (i === 0 ? t("llm.first") : i === 1 ? t("llm.second") : t("llm.next", { n: i + 1 }));
-  const note = (id: string): string => {
-    const m = chat().find((x) => x.id === id);
-    if (!m) return "";
-    const parts = [t("llm.needs", { size: size(m.needs) })];
-    if (m.state === "loaded") parts.push(t("settings.llm_loaded"));
-    else if (m.problem) parts.push(m.problem);
-    return parts.join(" · ");
-  };
   onMount(followRuntime);
 
-  const folderNote = (f: LlmFolder): string => {
-    if (f.missing) return t("llm.folder_missing");
-    const parts = [f.models === 1 ? t("llm.found_one") : t("llm.found", { n: f.models })];
-    if (f.other_formats > 0) parts.push(t("llm.other_formats", { n: f.other_formats }));
-    if (f.partial) parts.push(t("llm.partial"));
-    return parts.join(" · ");
+  /** Without the service that is being connected: it has not answered yet. */
+  const all = (): LlmModels | null => {
+    const m = languageModels();
+    return m && unfinished() ? { ...m, servers: (m.servers ?? []).filter((s) => s.id !== unfinished()) } : m;
   };
-
-  /** A service is being connected: the steps stand in the page until they are done or left. */
-  const [connecting, setConnecting] = createSignal(false);
-  const now = (): Now => answersNow(all());
-  const none = (): boolean => now().is === "none";
-  // With no model there is one thing to do, so its steps are open already.
-  createEffect(() => none() && setConnecting(true));
-  const servers = (): LlmServer[] => all()?.servers ?? [];
-  const connected = (): LlmServer[] => servers().filter((s) => s.id !== unfinished());
   const runs = (): LlmRuns => all()?.runs ?? "local";
-  const useService = (id: string, model: string, kinds: string[] | null): Promise<void> => chooseModels(connectedFor(all(), `${id}/${model}`, kinds));
-  const localLine = (): string => {
-    const n = chat().length;
-    return n === 0 ? t("ai.local_none") : n === 1 ? t("llm.found_one") : t("llm.found", { n });
+  const offered = () => modelsOf(all());
+  const files = () => localModels(all());
+  const choose = (i: Parameters<typeof chooseModels>[0]): void => void run(() => chooseModels(i));
+  const [editing, setEditing] = createEditing();
+  /** From the "!" of a kind of work: the card of its model opens, and the page goes to it. */
+  const mend = (e: Editing): void => void setEditing(e);
+
+  const [adding, setAdding] = createSignal(false);
+  let page!: HTMLElement;
+  const edit = (e: Editing | null): void => {
+    setEditing(e);
+    // The card is gone after *Remove*: the keys go to what is always there.
+    if (!e) queueMicrotask(() => document.activeElement === document.body && page.querySelector<HTMLElement>("[data-add]")?.focus());
+  };
+  const added = (): void => {
+    setAdding(false);
+    page.querySelector<HTMLElement>("[data-add]")?.focus();
+  };
+  const download = (): void => {
+    p.onLeave();
+    setSetupAt("ai");
   };
 
   return (
-    <section class="llm">
-      <Show when={!connecting() || none()}>
-        <NowCard now={now()}>
-          <Show when={!connecting()}>
-            <Button variant={now().is === "server" ? "secondary" : "primary"} onClick={() => setConnecting(true)}>
-              {t("ai.connect")}
-            </Button>
-          </Show>
-          <Button onClick={() => (p.onLeave(), setSetupAt("ai"))}>
-            {t("ai.download")}
-          </Button>
-          <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("all")}>
-            {t("guide.open")}
-          </Button>
-        </NowCard>
-      </Show>
-      <Show when={connecting()}>
-        <div class="ai-connect">
-          <h3>{t("ai.connect")}</h3>
-          <ConnectService
-            askWork
-            apply={useService}
-            onClose={none() ? undefined : () => setConnecting(false)}
-          />
-        </div>
-      </Show>
-      <Show when={error()}>
-        <p class="error" role="alert">{error()}</p>
-      </Show>
-      <Show when={runs() !== "api" && all()?.runtime.backend === "none"}>
-        <p class="error">{t("settings.llm_no_runtime")}</p>
-      </Show>
-      <DownloadList title />
-      <Show when={connected().length > 0}>
-        <ServerList servers={connected()} run={run} busy={searching()} />
-      </Show>
-      <Show when={runs() !== "api" && chat().length > 0}>
-        <LocalWarning />
-      </Show>
+    <section class="llm" ref={page}>
+      <Show
+        when={!adding()}
+        fallback={
+          <div class="ai-connect">
+            <h3>{t("ai.add")}</h3>
+            <ConnectService askWork apply={useConnected} onDownload={download} onClose={added} />
+          </div>
+        }
+      >
+        <ModeCards runs={runs()} disabled={busy()} onPick={(m) => choose({ runs: m })} />
+        <Show when={runs() !== "local" && network().air_gapped}>
+          <p class="muted">{t("chat.model_cut_off")}</p>
+        </Show>
+        <Show when={error()}>
+          <p class="error" role="alert">{error()}</p>
+        </Show>
 
-      <details class="ai-more" data-more="local">
-        <summary>
-          <strong>{t("ai.local")}</strong>
-          <span class="muted">{localLine()}</span>
-        </summary>
-        <div class="ai-more-body">
-          <Show when={chat().length > 0} fallback={<Show when={!searching()}><p class="muted">{t("llm.none")}</p></Show>}>
-            <h4>{t("llm.order")}</h4>
-            <p class="muted">{t("llm.order_note")}</p>
-            <ol class="model-list llm-order">
-              <For each={order()}>
-                {(id, i) => (
-                  <li class="model-row">
-                    <div class="model-text">
-                      <span class="muted">{place(i())}</span>
-                      <strong>{name(id)}</strong>
-                      <span class="muted">{note(id)}</span>
-                    </div>
-                    <div class="row">
-                      <IconButton icon="chevron-up" size="sm" label={t("llm.up", { model: name(id) })} disabled={i() === 0 || searching()} onClick={() => move(i(), -1)} />
-                      <IconButton icon="chevron-down" size="sm" label={t("llm.down", { model: name(id) })} disabled={i() === order().length - 1 || searching()} onClick={() => move(i(), 1)} />
-                      <IconButton icon="x" size="sm" label={t("llm.leave_out", { model: name(id) })} disabled={order().length < 2 || searching()} onClick={() => choose(order().filter((x) => x !== id))} />
-                    </div>
-                  </li>
-                )}
-              </For>
-            </ol>
-            <Show when={left().length > 0}>
-              <Choice label={t("llm.add")} value="" options={[["", t("llm.add_pick")] as const, ...left().map((m) => [m.id, m.name] as const)]} onChange={(id) => id && choose([...order(), id])} />
-            </Show>
-            <Show when={all()?.own_order}>
-              <Button variant="quiet" disabled={searching()} onClick={() => choose([])}>
-                {t("llm.automatic")}
+        <Show when={all()}>
+          <div class="ai-part">
+            <div class="ai-head">
+              <h3>
+                {t("ai.models")} <span class="ai-count">{offered().length}</span>
+              </h3>
+              <Button variant="quiet" icon="circle-help" onClick={() => setGuideOpen("all")}>
+                {t("guide.open")}
               </Button>
+              <Button class="ai-add" data-add icon="plus" variant="primary" onClick={() => setAdding(true)}>
+                {t("ai.add")}
+              </Button>
+            </div>
+            <Show when={runs() === "local" && offered().length > 0}>
+              <OneModel all={all()} disabled={busy()} onChoose={choose} />
             </Show>
-            <Show when={runtimeStatus()?.fallback && runtimeStatus()?.model}>
-              <p class="muted">{t(`llm.fallback.${runtimeStatus()?.fallback ?? "start_failed"}`, { wanted: name(runtimeStatus()?.wanted ?? ""), used: name(runtimeStatus()?.model ?? "") })}</p>
-            </Show>
-            <label class="settings-row">
-              <span>{t("llm.keep_ready")}</span>
-              <input type="checkbox" checked={all()?.keep_ready ?? true} onChange={(e) => void run(() => chooseModels({ keep_ready: e.currentTarget.checked }))} />
-            </label>
-            <h4>{t("llm.models")}</h4>
-            <ul class="model-list">
-              <For each={[...chat(), ...others()]}>
-                {(m) => (
-                  <li class="model-row" classList={{ unusable: m.kind !== "chat" }}>
-                    <Icon name="laptop" size={16} />
-                    <div class="model-text">
-                      <strong>{m.name}</strong>
-                      <span class="muted">{[size(m.size), m.architecture, m.licence].filter(Boolean).join(" · ")}</span>
-                      <span class="muted llm-path">{m.file}</span>
-                      <Show when={m.problem}>
-                        <span class="error">{t("llm.problem", { why: m.problem ?? "" })}</span>
-                      </Show>
-                    </div>
-                    <span class="muted model-state">
-                      {m.kind !== "chat" ? t(`llm.kind.${m.kind}` as MessageKey) : m.state === "loaded" ? t("settings.llm_loaded") : m.recommended ? t("llm.suggested") : t("settings.llm_ready")}
-                    </span>
-                    <Show when={isIn(m.path, ownFolder())}>
-                      <Show
-                        when={deleting() === m.id}
-                        fallback={<IconButton icon="trash" size="sm" label={t("llm.delete", { model: m.name })} disabled={searching()} onClick={() => setDeleting(m.id)} />}
-                      >
-                        <div class="row llm-delete" role="group" aria-label={t("llm.delete", { model: m.name })}>
-                          <span class="muted">{t("llm.delete_note", { size: size(m.size) })}</span>
-                          <Button onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>
-                          <Button variant="danger" disabled={searching()} onClick={() => void run(() => removeLlm(m.path)).then(() => setDeleting(null))}>
-                            {t("common.delete")}
-                          </Button>
-                        </div>
-                      </Show>
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-
-          <h4>{t("llm.folders")}</h4>
-          <ul class="model-list llm-folders">
-            <For each={all()?.folders ?? []}>
-              {(f) => (
-                <li class="model-row">
-                  <Icon name="folder" size={16} />
-                  <div class="model-text">
-                    <span class="llm-path">{f.path}</span>
-                    <span class="muted">{folderNote(f)}</span>
-                  </div>
-                  <Show when={f.own}>
-                    <Button icon="x" disabled={searching()} onClick={() => void run(() => removeModelFolder(f.path))}>
-                      {t("llm.forget_folder")}
-                    </Button>
-                  </Show>
-                </li>
-              )}
-            </For>
-          </ul>
-          <div class="row llm-actions">
-            <Button
-              icon="folder"
-              disabled={searching()}
-              onClick={() =>
-                void run(async () => {
-                  const dir = await pickFolder(t("settings.llm_folder"));
-                  if (dir) await addModelFolder(dir);
-                })
+            <Show
+              when={offered().length > 0}
+              fallback={
+                <div class="ai-empty">
+                  <strong>{t("ai.none")}</strong>
+                  <span class="muted">{t(`ai.none.${runs()}`)}</span>
+                </div>
               }
             >
-              {t("settings.llm_folder")}
-            </Button>
-            <Button variant="quiet" disabled={searching()} onClick={() => void run(searchModels)}>
-              {t("llm.search_again")}
-            </Button>
-            <Show when={searching()}>
-              <span class="muted llm-searching" role="status">
-                <span class="spinner" aria-hidden="true" /> {t("llm.searching")}
-              </span>
+              <ModelCards all={all()} disabled={busy()} onChat={(chat) => choose({ chat })} edit={editing()} onEdit={edit} />
+              <Show when={files().length > 0 && runs() !== "api" && all()?.runtime.backend === "none"}>
+                <p class="error">{t("settings.llm_no_runtime")}</p>
+              </Show>
             </Show>
+            <DownloadList title />
           </div>
-          <GraphicsCard all={all()} status={runtimeStatus()} busy={searching()} onUse={(on) => void run(() => chooseModels({ use_gpu: on }))} />
-        </div>
-      </details>
-      <details class="ai-more" data-more="runs">
-        <summary>
-          <strong>{t("ai.where")}</strong>
-          <span class="muted">{t(`runs.mode.${modeOf(all())}`)}</span>
-        </summary>
-        <div class="ai-more-body">
-          <WhereModelsRun all={all()} run={run} busy={searching()} />
-        </div>
-      </details>
-    </section>
-  );
-}
+          <Show when={offered().length > 0}>
+            <WorkTiles all={all()} disabled={busy()} onChoose={(routes) => choose({ routes })} onMend={mend} />
+          </Show>
+        </Show>
 
-/** What answers now, in one line, with the next thing to do. */
-function NowCard(p: { now: Now; children: JSX.Element }): JSX.Element {
-  const server = () => (p.now.is === "server" ? p.now : null);
-  const dot = (): RunState => {
-    const s = server();
-    if (s) return s.ok === null ? "off" : s.ok ? "ok" : "failed";
-    return p.now.is === "here" ? "ok" : p.now.is === "loading" ? "loading" : "off";
-  };
-  const title = (): string => {
-    const n = p.now;
-    if (n.is === "server") return t(n.ok === false ? "ai.now.failed" : "ai.now.server", { name: n.server });
-    return n.is === "here" ? t("ai.now.here") : n.is === "loading" ? t("llm.searching") : t("ai.now.none");
-  };
-  const text = (): string => {
-    const n = p.now;
-    if (n.is === "server") return t("ai.now.server_text", { model: n.model });
-    return n.is === "here" ? t("ai.now.here_text", { model: n.model }) : n.is === "none" ? t("ai.now.none_text") : "";
-  };
-  return (
-    <div class="ai-now" data-now={p.now.is}>
-      <div class="ai-now-head" role="status">
-        <RunDot state={dot()} />
-        <div class="model-text">
-          <strong>{title()}</strong>
-          <span class="muted">{text()}</span>
-        </div>
-      </div>
-      <Trouble error={server()?.ok === false ? server()?.error || t("server.light.failed") : null} />
-      <div class="ai-now-actions">{p.children}</div>
-    </div>
-  );
-}
-
-/** Where the model runs (design §17.19): the card found, how much of the model is on it, and
- *  the switch that keeps the model on the processor. */
-function GraphicsCard(p: { all: LlmModels | null; status: LlmStatus | null; busy: boolean; onUse: (on: boolean) => void }): JSX.Element {
-  const on = (): boolean => p.all?.use_gpu ?? true;
-  const card = (): string => {
-    const m = p.all?.memory;
-    if (p.all?.runs === "api") return t("gpu.api");
-    if (!on()) return t("gpu.off");
-    if (m) return t("gpu.card", { device: m.device, free: size(m.free), total: size(m.total) });
-    return p.all?.runtime.backend === "cpu" ? t("gpu.none") : t("gpu.unknown");
-  };
-  const running = (): boolean => p.status?.state === "ready" || p.status?.state === "starting";
-  const place = (): { text: string; run: RunState } | null => {
-    const s = p.status;
-    if (!running() || !s?.place) return null;
-    if (s.place === "all") return { text: t("gpu.all"), run: "gpu" };
-    if (s.place === "part") {
-      const free = p.all?.memory?.free;
-      const why = s.need && free !== undefined ? ` ${t("gpu.part_why", { need: size(s.need), free: size(free) })}` : "";
-      return { text: `${t("gpu.part")}${why}`, run: "part" };
-    }
-    return { text: t("gpu.cpu"), run: "cpu" };
-  };
-  return (
-    <div class="gpu-card">
-      <div class="gpu-head">
-        <Icon name="cpu" size={18} />
-        <div class="model-text">
-          <strong>{t("gpu.title")}</strong>
-          <span class="muted">{card()}</span>
-        </div>
-      </div>
-      <Show when={place()} fallback={<p class="muted gpu-place"><RunDot state="off" /><span>{t("gpu.idle")}</span></p>}>
-        {(pl) => (
-          <p class="gpu-place" role="status">
-            <RunDot state={pl().run} />
-            <span>{pl().text}</span>
-          </p>
-        )}
+        <details class="ai-more" data-more="more">
+          <summary>
+            <strong>{t("ai.more")}</strong>
+            <span class="muted">{t("ai.more_note")}</span>
+          </summary>
+          <div class="ai-more-body">
+            <PaperLimit limit={all()?.paper_limit ?? LIMITS.normal} own onChange={(n) => choose({ paper_limit: n })} />
+            <p class="muted">{t("runs.kept_here")}</p>
+            <label class="settings-row">
+              <span>
+                {t("runs.air_gap")}
+                <span class="muted small block">{t("runs.air_gap_note")}</span>
+              </span>
+              <input type="checkbox" checked={network().air_gapped} onChange={(e) => void run(() => setNetwork({ air_gapped: e.currentTarget.checked }))} />
+            </label>
+            <Show when={(all()?.servers ?? []).length > 0}>
+              <ServerList servers={all()?.servers ?? []} run={run} busy={busy()} />
+            </Show>
+            <AddServer run={run} busy={busy()} />
+            <h3>{t("ai.local")}</h3>
+            <Show when={runs() !== "api" && files().length > 0}>
+              <LocalWarning />
+            </Show>
+            <LocalFiles all={all()} run={run} busy={busy()} />
+            <GraphicsCard all={all()} status={runtimeStatus()} busy={busy()} onUse={(on) => choose({ use_gpu: on })} />
+          </div>
+        </details>
       </Show>
-      <label class="settings-row">
-        <span>{t("gpu.use")}</span>
-        <input type="checkbox" checked={on()} disabled={p.busy} onChange={(e) => p.onUse(e.currentTarget.checked)} />
-      </label>
-    </div>
+    </section>
   );
 }

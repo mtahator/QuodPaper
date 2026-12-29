@@ -51,7 +51,10 @@ command palette ("Run setup again"). A large dialog in the current theme: a step
      speed and memory, never about the quality of the answers. *A model of your own* takes an
      https link to one `.gguf` file; it has no known checksum, so it is kept only when it begins
      as a GGUF file does. Models go into the app's models folder, which is then searched.
-   - *Later*: the app works without AI; chat and Explain say how to add one.
+   Since 2026-12-29 the step begins with how AI runs, *API*, *Local* or *Hybrid*, as on the page *AI model*: *API* goes
+   to the key, *Local* offers a download, a program on this computer or a server at home, *Hybrid* asks for both, one
+   after the other. Nothing is downloaded before its button is pressed.
+   - *Not now*: the app works without AI; chat and Explain say how to add one.
 4. **Page understanding.** Checkboxes with sizes: the layout model (figures, tables, equations,
    78 MB, on by default) and equations as LaTeX (optional). OCR for scanned pages (English) is
    already included.
@@ -88,7 +91,8 @@ person who never saw an API (founder request, 2026-12-26). The guide is in the a
 - The setup gives the service every kind of work, equations too, and says that pictures of equations are sent. In Settings
   the person sees and chooses it:
   *Everything* is chosen beforehand only where no other model is set up; else nothing is, so no work moves unasked.
-- *Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
+- A model that does not belong to the current mode changes the mode (`plan-0.3.1.md`, *The main AI page*).
+- *Add a model → This computer → Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
 
 ## Downloads
 

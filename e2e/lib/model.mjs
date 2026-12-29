@@ -97,7 +97,9 @@ export async function standInModel({ answer = () => "This is what the paper says
       if (!added?.id) throw new Error(`the stand-in server was not added: ${JSON.stringify(added)}`);
       await s.call("inference.set_server_models", { id: added.id, models: [MODEL] });
       await s.call("inference.check_server_model", { id: added.id, model: MODEL });
-      await s.call("inference.choose", { runs: "api" });
+      // It runs on this computer, so it belongs to *Local*. Equations are no choice of it.
+      const to = `${added.id}/${MODEL}`;
+      await s.call("inference.choose", { runs: "local", chat: [to], routes: Object.fromEntries(["reading", "explain", "digest", "links", "notes", "sorting", "translate"].map((k) => [k, to])) });
       asked.length = 0;
       return added.id;
     },

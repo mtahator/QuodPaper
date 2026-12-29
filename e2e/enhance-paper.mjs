@@ -344,7 +344,7 @@ await suite("enhance-paper", async (t) => {
     // As 0.3.0 leaves it: every kind of work it knew goes to the service, and no word of equations.
     const older = Object.fromEntries(["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"].map((k) => [k, to]));
     model.asked.length = 0;
-    await s.call("inference.choose", { runs: "api", enhance: false, routes: { ...older, equations: "local" } });
+    await s.call("inference.choose", { runs: "local", enhance: false, routes: { ...older, equations: "off" } });
     await readAgain();
     const off = await bar("not sent to a model", 20000);
     const offButton = await s.js(`!!document.querySelector(".enhance-bar .ep-button") || !!document.querySelector(".equation-enhance")`);

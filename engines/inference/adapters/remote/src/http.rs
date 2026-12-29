@@ -99,6 +99,8 @@ impl Default for Client {
 pub struct Response {
     /// HTTP status.
     pub status: u16,
+    /// Seconds after which it may be asked again, when it says so (`retry-after`).
+    pub wait: Option<u64>,
     body: Incoming,
 }
 
@@ -221,6 +223,10 @@ impl Client {
         };
         Ok(Response {
             status: res.status().as_u16(),
+            wait: res
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok()),
             body: res.into_body(),
         })
     }

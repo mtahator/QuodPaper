@@ -412,9 +412,18 @@ async fn the_port_and_the_key_are_changed_without_connecting_again() {
     let e = change(json!({ "id": id, "address": to })).await;
     assert_eq!(kind_of(e), "key_moves");
     assert!(seen.lock().unwrap().is_empty());
-    let s = change(json!({ "id": id, "address": to, "key_goes_too": true }))
+    // Typed again it goes there; a wrong one, and everything stays as it was.
+    let e = change(json!({ "id": id, "address": to, "key": "wrong" })).await;
+    assert_eq!(kind_of(e), "server_failed");
+    let kept = app.keys.get(&format!("server:{id}")).unwrap();
+    assert_eq!(kept.as_deref(), Some(KEY));
+    assert!(!seen.lock().unwrap().iter().any(|r| r.contains(KEY)));
+    list().await.unwrap();
+    let s = change(json!({ "id": id, "address": to, "key": KEY, "name": "New" }))
         .await
         .unwrap();
+    assert_eq!(s.name, "New");
+    assert!(s.checks["org/model"].ok, "tried with the model itself");
     assert_eq!(
         (s.address.as_str(), &s.models[..]),
         (to.as_str(), &["org/model".to_string()][..])

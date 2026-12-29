@@ -1,15 +1,13 @@
 // The fields of *Home server* in *Connect a service*: the address, its port, the yes to the network,
 // what was found, and how the other computer is set up. The words are read in home-server.ts.
 
-import type { LlmPortSeen, LlmServer } from "@quodpaper/bindings";
-import { Button, Icon, type MessageKey, showToast, t } from "@quodpaper/kit";
+import type { LlmPortSeen } from "@quodpaper/bindings";
+import { Button, Icon, type MessageKey, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createSignal } from "solid-js";
 
-import { changeServer } from "../assistant/explain";
 import { copyText } from "../text/copy";
-import { Field, Trouble } from "./ConnectService";
-import { whyNot } from "./connect";
-import { PROGRAMS, type Wrong, join, modelName, readPorts, splitPort, strongKey } from "./home-server";
+import { Field } from "./ConnectService";
+import { PROGRAMS, type Wrong, modelName, splitPort, strongKey } from "./home-server";
 import { Choice } from "./Settings";
 
 export interface HomeFields {
@@ -143,113 +141,6 @@ export function HomeHelp(p: { onKey: (key: string) => void }): JSX.Element {
         </Show>
       </Show>
       <p class="muted">{t("home.help.safe")}</p>
-    </details>
-  );
-}
-
-/** Another address, port or key for a connected server: its models and their work stay. */
-export function ChangeServer(p: { server: LlmServer }): JSX.Element {
-  const near = (): boolean => !!p.server.at_home || !!p.server.on_this_computer;
-  const at = splitPort(p.server.address);
-  const [address, setAddress] = createSignal(at.address);
-  const [port, setPort] = createSignal(at.port ?? "");
-  const [key, setKey] = createSignal("");
-  const [trusted, setTrusted] = createSignal(false);
-  const [asks, setAsks] = createSignal<string | null>(null);
-  const [overlay, setOverlay] = createSignal(false);
-  const [wrong, setWrong] = createSignal<Wrong | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  /** The address of both fields; null when they do not make one. */
-  const whole = (): string | null => {
-    const j = join(address(), port());
-    const read = readPorts(j.differ ? "x" : j.ports);
-    if ("wrong" in read || read.ports.length > 1) {
-      setWrong("wrong" in read ? read.wrong : "digits");
-      return null;
-    }
-    const m = /^(https?:\/\/)?([^/]*)(.*)$/i.exec(j.address)!;
-    return `${m[1] || "http://"}${m[2]}${read.ports.length > 0 ? `:${read.ports[0]}` : ""}${m[3]}`;
-  };
-  const change = async (more: { key?: string; key_goes_too?: boolean; trusted?: boolean }): Promise<void> => {
-    setWrong(null);
-    setError(null);
-    const to = near() ? whole() : p.server.address;
-    if (to === null) return;
-    setBusy(true);
-    try {
-      await changeServer({ id: p.server.id, address: to, key: key().trim() || undefined, trusted: trusted(), overlay: overlay(), ...more });
-      setAsks(null);
-      setKey("");
-      showToast(t(more.trusted ? "home.trusted" : "home.saved"));
-    } catch (e) {
-      const why = String((e as Error).message ?? e);
-      if (/key of this server would go/.test(why)) setAsks(to);
-      else setError(why);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <details class="connect-more server-change">
-      <summary>{t("home.change")}</summary>
-      <Show when={near()}>
-        <div class="home-place">
-          <Field label={t("connect.address")}>
-            <input class="ep-input" data-field="address" spellcheck={false} value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
-          </Field>
-          <Field label={t("home.port")}>
-            <input class="ep-input" data-field="port" inputmode="numeric" aria-invalid={!!wrong()} value={port()} onInput={(e) => setPort(e.currentTarget.value)} />
-            <Show when={wrong()}>
-              {(w) => (
-                <small class="error" role="alert">
-                  {t(`home.port.${w()}` as MessageKey)}
-                </small>
-              )}
-            </Show>
-          </Field>
-        </div>
-      </Show>
-      <Field label={t("home.new_key")} note={t("home.new_key_note")}>
-        <input class="ep-input" data-field="key" type="password" autocomplete="off" value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
-      </Field>
-      <Show when={p.server.at_home}>
-        <label class="home-trust">
-          <input type="checkbox" data-field="trust" checked={trusted()} onChange={(e) => setTrusted(e.currentTarget.checked)} />
-          <span>{t("home.trust")}</span>
-        </label>
-        <small class="muted">{t("home.trust_note")}</small>
-      </Show>
-      <Show when={error() && whyNot(error()!) === "overlay"}>
-        <label class="home-trust">
-          <input type="checkbox" data-field="overlay" checked={overlay()} onChange={(e) => setOverlay(e.currentTarget.checked)} />
-          <span>{t("home.trust_overlay")}</span>
-        </label>
-      </Show>
-      <Trouble error={error()} />
-      <Show when={asks()}>
-        {(to) => (
-          <div class="connect-note" role="alert">
-            <span>{t("home.key_moves", { address: to() })}</span>
-            <Button onClick={() => void change({ key_goes_too: true })}>{t("home.key_goes")}</Button>
-          </div>
-        )}
-      </Show>
-      <div class="row">
-        <Button disabled={busy()} onClick={() => void change({})}>
-          {t("home.save")}
-        </Button>
-        <Show when={p.server.at_home}>
-          <Button variant="quiet" disabled={busy() || !trusted()} onClick={() => void change({ trusted: true })}>
-            {t("home.trust_now")}
-          </Button>
-        </Show>
-        <Show when={p.server.has_key}>
-          <Button variant="quiet" disabled={busy()} onClick={() => void change({ key: "" })}>
-            {t("home.no_key")}
-          </Button>
-        </Show>
-      </div>
     </details>
   );
 }

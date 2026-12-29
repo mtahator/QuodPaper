@@ -35,7 +35,7 @@ The founder's decisions behind this plan:
 
 - **Proven**: the rule of ADR-019 says *Sure*. The word of a model is never a proof.
 - **Enhance**: a picture model corrects a reading that is not proven, in small edits; the rule judges the result.
-- **Suitable model**: the model chosen under *Where models run → Checking equations* that passed the check of
+- **Suitable model**: the model chosen for *Equations* on the page *AI model* that passed the check of
   phase 1. It may be on a service or on this computer.
 
 | | Proven at once | Not proven, suitable model | Not proven, no suitable model |
@@ -88,7 +88,7 @@ No wrong one is among the proven, so the rule stays as it is. Two results change
   when the model, the service or the version of the check changes, or on *Check again*.
 - The result has three values besides *suitable*: **no model**, **makes mistakes**, **too slow**. A network fault,
   a refused key or no credit is **not** a verdict: nothing is kept and the app says what happened.
-- *Settings → Where models run* shows the result in one line. A model that failed can still be used by hand, with
+- *Settings → AI model → Equations* shows the result in one line. A model that failed can still be used by hand, with
   a warning; it is never used by itself.
 - **Done when** the test server plays a good, a wrong, a slow and a broken model and each gets its own result.
 
@@ -140,7 +140,7 @@ kinds of work are not explained, and nothing counts tokens.
 - The kinds are those of `ROUTED` in `ui/reader/src/shell/where-models.ts`, so a new kind cannot be forgotten: a test
   fails when one has no name, line or measure.
 - What is switched off runs on this computer. When nothing there can do it, the row says that this work is off.
-- The same rows are used in *Settings → Where models run*: one component, not two.
+- The page *AI model* takes the names and lines from the same place (`Work.tsx`).
 
 **A limit for each paper**
 
@@ -173,6 +173,42 @@ understanding of a paper alone.
 
 **Done on 2026-12-27.** One component shows the rows in the setup and in Settings, and a test fails when a kind of work
 has no name, line or measure. Checked with a stand-in service in the real app (`e2e/service.mjs`, `e2e/connect.mjs`).
+
+### The main AI page
+
+Founder, 2026-12-29. It takes the place of *Where models run* and of *Custom* in Settings.
+
+1. Three cards: **API** (services elsewhere), **Local** (this computer and servers at home), **Hybrid** (all). Each mode
+   keeps its own choices.
+2. In *Local* only: *Use one model for all*, because changing between models takes time. It is not there when one model
+   does all work already. Equations go along only when that model may do them; a switched-off task stays off.
+3. **Your models** are cards: in *Hybrid* two columns, *Online* and *Local*; else two of the same kind; one when the
+   window is narrow. A card has the sign of the place, the name, where it runs with what is known of it, the dot of its
+   state, its tick for Chat and a pencil. No brand signs and no prices.
+4. **Add a model** stands above the cards and opens the three ways of connecting. *This computer* also has *Download a
+   model*.
+5. **One model for each other task**: eight tiles, each with a list of this mode's models and *Off*.
+6. **More settings**, closed: the limit of a paper, the models and folders on this computer and their order, the
+   graphics card, servers, and a server by hand.
+
+- The chat takes several models. Its menu shows the ticked ones and nothing else, in the order of the cards. New chats
+  begin with the one chosen last, kept for each mode; when it is gone, with the first ticked one. An open chat keeps its
+  own; when that one is gone, it moves on and one line says so. The engine refuses any other model as well.
+- **State.** Working, key not accepted, not answering, no credit, limit reached, not tested yet: from the last test or the
+  last real answer (`connect.ts`, `whyNot`). A fault of the key or the credit counts for every model of the service.
+  Nothing is tested by opening the page. When a limit ends is said only when the service said so.
+- **A fault is a "!"**, never a long text or a tinted card. Its explanation comes on hover, focus and press and is read
+  aloud; pressing it opens the panel with what helps. The same mark is on the tasks and in the chat.
+- **The panel behind the pencil** changes name, key and address. A kept key is never shown and never sent to a new
+  address. The old key stays until the new one passed the test. Removing asks once and names the work that loses its
+  model.
+- **The setup** uses the same parts: the modes, then the ways to a model; in *Hybrid* first an online one, then one of
+  your own. *Not now* is always there, and nothing is downloaded before the button is pressed.
+- Every kind of work has its own tile, so none had to be grouped and no choice had to be overwritten.
+- A model that does not answer is never replaced by another one.
+- The order under *More settings* counts only where no model was chosen.
+- A newly connected model does not wait in another mode: when it does not belong to the current one, connecting it
+  changes the mode, and the choices of the mode before stay.
 
 ### Phases 1c and 1d. A server at home, and whole equations
 

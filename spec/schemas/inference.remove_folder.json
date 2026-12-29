@@ -319,6 +319,20 @@
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
+          "again_at": {
+            "description": "When the service said that it may be asked again (ms since 1970).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "default": 0,
+            "description": "When this was found, by a check or by real work (ms since 1970); 0: not known.",
+            "format": "int64",
+            "type": "integer"
+          },
           "context": {
             "description": "How many tokens it reads, when its server says so.",
             "format": "uint32",
@@ -363,6 +377,11 @@
           },
           "ok": {
             "description": "It answered.",
+            "type": "boolean"
+          },
+          "worked": {
+            "default": false,
+            "description": "It answered once, or did real work without a check: a later fault is no reason to choose\nanother model in its place.",
             "type": "boolean"
           }
         },
@@ -412,16 +431,16 @@
         ]
       },
       "LlmRuns": {
-        "description": "Where models run (plan 2026-12-12 C3).",
+        "description": "Where models run (plan 2026-12-12 C3). Each mode keeps its own choices.",
         "oneOf": [
           {
             "const": "local",
-            "description": "Only on this computer.",
+            "description": "On this computer, or on a server that runs here or at home; never on a service elsewhere.",
             "type": "string"
           },
           {
             "const": "api",
-            "description": "Every task on a server; the local model is not loaded.",
+            "description": "On services elsewhere; the local model is not loaded.",
             "type": "string"
           },
           {
@@ -557,6 +576,14 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Models and runtime.",
     "properties": {
+      "chat": {
+        "default": [],
+        "description": "The models ticked for the chat in this mode, in the order of the cards (services, this\ncomputer, servers near); `now.chat` is the one a new chat begins with.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "equations": {
         "anyOf": [
           {
@@ -572,6 +599,14 @@
         "description": "The folders searched.",
         "items": {
           "$ref": "#/$defs/LlmFolder"
+        },
+        "type": "array"
+      },
+      "hidden": {
+        "default": [],
+        "description": "Those of `models` that the person took off the list.",
+        "items": {
+          "type": "string"
         },
         "type": "array"
       },
@@ -597,6 +632,14 @@
         },
         "type": "array"
       },
+      "now": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "default": {},
+        "description": "Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that\nis missing has no model.",
+        "type": "object"
+      },
       "order": {
         "description": "Models in the order they are tried.",
         "items": {
@@ -620,7 +663,7 @@
           "type": "string"
         },
         "default": {},
-        "description": "For each kind of work, `local` or `<server id>/<model>`.",
+        "description": "What was chosen for each kind of work in this mode (see `Choose`).",
         "type": "object"
       },
       "runs": {

@@ -18,8 +18,8 @@ pub use ep_inference_contract::Sensitivity;
 use ep_inference_contract::{
     AtOnce, AtOnceRequest, LlmRequest, LlmResponse, Message, Role, Stream, commands, errors, events,
 };
-use marks::Marks;
-pub use marks::{Marked, Reach};
+pub use marks::{Marked, Reach, Voice};
+use marks::{Marks, Voices};
 pub use prompt::{Prompt, PromptAsset, PromptError, Prompts};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -135,6 +135,7 @@ pub struct Correction<'a> {
 pub struct Model {
     link: Link,
     marks: Marks,
+    voices: Voices,
 }
 
 impl Model {
@@ -143,7 +144,7 @@ impl Model {
     pub fn new(link: Link) -> Self {
         Self {
             link,
-            marks: Marks::default(),
+            ..Self::default()
         }
     }
 
@@ -196,6 +197,30 @@ impl Model {
         }
     }
 
+    /// The model of the chat that asks in the call of `cx`: every question of the call goes to it,
+    /// until this is dropped. Without `model`, the one a new chat begins with.
+    ///
+    /// # Errors
+    /// `not_offered`: the model is not ticked for the chat.
+    #[must_use = "the model is forgotten when this is dropped"]
+    pub async fn chat_with(&self, cx: &Cx, model: Option<&str>) -> Result<Voice, CommandError> {
+        let ask = AtOnceRequest {
+            task: "chat.answer".into(),
+            sensitivity: Sensitivity::Any,
+            chat_model: model.map(str::to_owned),
+            call: Some(cx.correlation.to_string()),
+        };
+        let said: Result<AtOnce, _> = self.link.call(cx, commands::AT_ONCE, ask).await;
+        let to = match said {
+            Ok(a) => Some(a.route).filter(|r| !r.is_empty()),
+            Err(CommandError::Failed { kind, message, .. }) if kind == errors::NOT_OFFERED => {
+                return Err(CommandError::failed(errors::NOT_OFFERED, message));
+            }
+            Err(_) => model.map(str::to_owned),
+        };
+        Ok(self.voices.set(cx, to))
+    }
+
     /// How far the text of this call may go.
     #[must_use]
     pub fn sensitivity(&self, cx: &Cx) -> Sensitivity {
@@ -223,9 +248,12 @@ impl Model {
     }
 
     async fn answers_with(&self, cx: &Cx, task: &str) -> Result<AtOnce, CommandError> {
+        let chat_model = self.voices.of(cx);
         let ask = AtOnceRequest {
             task: task.into(),
             sensitivity: self.sensitivity(cx),
+            call: chat_model.is_some().then(|| cx.correlation.to_string()),
+            chat_model,
         };
         self.link.call(cx, commands::AT_ONCE, ask).await
     }
@@ -235,7 +263,9 @@ impl Model {
     /// # Errors
     /// Those of `inference.complete`.
     pub async fn text(&self, cx: &Cx, ask: Ask) -> Result<LlmResponse, CommandError> {
-        let ask = ask.going(self.marks.of(cx));
+        let mut ask = ask.going(self.marks.of(cx));
+        ask.0.model = self.voices.of(cx);
+        ask.0.call = ask.0.model.is_some().then(|| cx.correlation.to_string());
         self.link.call(cx, commands::COMPLETE, ask.0).await
     }
 

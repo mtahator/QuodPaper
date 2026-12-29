@@ -16,7 +16,7 @@ Not sure? Take a service you already have an account with.
 
 ## 2. Connect a service
 
-Open **Settings** (the gear, or `Ctrl+,`). It opens at **AI model**. Press **Connect a service** and follow three
+Open **Settings** (the gear, or `Ctrl+,`). It opens at **AI model**. Press **Add a model** and follow three
 steps: the service, its key, its model.
 
 | Choose | For |
@@ -98,12 +98,28 @@ Then choose a model from the list and press **Connect**. QuodPaper asks one test
 says *Connected*, open a paper and ask something in **Chat**.
 
 The service does **everything** unless you choose *Custom*: there each kind of work has a switch, a line that says what
-it does and how much it uses. What you switch off runs on this computer. You can change this later in **Settings → AI
-model → Where models run**, and set there how many tokens a paper may use.
+it does and how much it uses.
+
+## 3. Choose which model does what
+
+**Settings → AI model** has three modes. Each keeps its own choices, so you can change between them at any time.
+
+| Mode | Uses |
+|---|---|
+| **API** | Services on the internet |
+| **Local** | This computer, and a server at home. Nothing goes to a service on the internet |
+| **Hybrid** | Both: choose the best one for each task |
+
+- Tick the models you want in **Chat**. The menu in the chat shows these; new chats begin with the one you chose last.
+- A small **!** at a model means that something is wrong. Point at it to read what, press it to mend it.
+- The pencil opens the model's name, key and address. A new key replaces the old one only when it works.
+- Every other task has one model, or is *Off*.
+- In *Local*, **Use one model for all** is best for most computers: changing between models takes time.
+- **More settings** has the limit of tokens for a paper, the folders of your models, the graphics card and your servers.
 
 ## Or: download a model
 
-Press **Download a model** on the same page. QuodPaper looks at your computer and suggests a model
+Press **Add a model**, choose *This computer* and press **Download a model**. QuodPaper looks at your computer and suggests a model
 that suits it. The download goes on while you read.
 
 ## If it does not work

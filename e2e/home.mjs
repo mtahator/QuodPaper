@@ -110,8 +110,8 @@ await suite("home", async (t) => {
     await sleep(200);
     await s.key(",", { ctrl: true });
     await click('.settings-tab[data-page="llm"]');
-    await has(".settings-page:not([hidden]) .ai-now");
-    if (!(await click(".ai-now button", "Connect a service"))) await click(".ai-now button", "Connect");
+    await has(".settings-page:not([hidden]) [data-add]");
+    await click("[data-add]");
     await has(".connect-service");
     await click('.connect-service[data-way="home"]');
     return has(F("port"));
@@ -211,23 +211,31 @@ await suite("home", async (t) => {
     await s.press("Escape", "Escape", 27);
     await s.key(",", { ctrl: true });
     await click('.settings-tab[data-page="llm"]');
-    await s.js(`(document.querySelector('.ai-more[data-more="runs"]').open = true)`);
-    await has(".server-change");
-    const rows = await s.js(`(() => { const all = [...document.querySelectorAll(".server-change")]; all.forEach((e, i) => (e.id = "change-" + i)); all[${at}].open = true; return all.length; })()`);
-    const C = (rest) => `#change-${at} ${rest}`;
-    await type(C('[data-field="port"]'), String(again.port));
-    await click(C("button"), "Save");
-    const moves = await text(C(".connect-note"), 8000);
+    await s.js(`(document.querySelector('.ai-more[data-more="more"]').open = true)`);
+    await has(".server-row");
+    const rows = await s.js(`document.querySelectorAll(".server-row").length`);
+    const edit = async () => {
+      await s.js(`document.querySelectorAll('.server-row [aria-label^="Edit "]')[${at}].click()`);
+      return has('.edit-model [data-field="port"]');
+    };
+    const E = (rest) => `.edit-model ${rest}`;
+    await edit();
+    await type(E('[data-field="port"]'), String(again.port));
+    await s.until(`document.querySelector(${JSON.stringify(E('[data-field="key"]'))}) ? true : null`, 5000).catch(() => null);
+    const moves = await s.js(`({ says: document.querySelector(".edit-key").textContent, shut: document.querySelector(".edit-model [type=submit]").disabled })`);
     await s.shot("home-6-key-moves.png");
     const before = again.keys().length;
-    await click(C(".connect-note button"));
-    await s.until(`document.querySelector(${JSON.stringify(C(".connect-note"))}) ? null : true`, 8000).catch(() => null);
-    await type(C('[data-field="key"]'), NEXT);
-    await click(C("button"), "Save");
-    await sleep(800);
+    await type(E('[data-field="key"]'), "not-the-key");
+    await click(E("[type=submit]"));
+    const bad = await text(E(".connect-trouble"), 15000);
+    const held = (await state()).servers[at].address;
+    await type(E('[data-field="key"]'), NEXT);
+    await click(E("[type=submit]"));
+    await s.until(`document.querySelector(".edit-model") ? null : true`, 15000).catch(() => null);
     const now = (await state()).servers[at];
     const checked = await s.call("inference.check_server_model", { id: now.id, model: now.models[0] });
-    check("a_key_goes_to_a_new_place_only_after_a_yes", rows === 4 && /same server/.test(moves ?? "") && before === 0, { rows, moves, before });
+    check("a_kept_key_does_not_go_to_a_new_place", rows === 4 && /not sent there/.test(moves.says) && moves.shut && before === 0 && !again.keys().includes(`Bearer ${KEY}`), { rows, moves, before });
+    check("a_new_key_that_is_not_taken_changes_nothing", !!bad && held.includes(`:${vllm.port}`), { bad, held });
     check("the_port_and_the_key_are_changed_and_the_models_stay", now.address.includes(`:${again.port}`) && now.models.length === 1 && checked.checks?.[now.models[0]]?.ok === true, { now, checked: checked.checks });
 
     // ---- a redirect takes no key along -----------------------------------------------------------
@@ -241,7 +249,7 @@ await suite("home", async (t) => {
     // ---- used, and cut off -------------------------------------------------------------------------
     const last = started.find((p) => p.is === "ollama");
     const id = servers.find((x) => x.address.includes(`:${last.port}`)).id;
-    await s.call("inference.choose", { runs: "api", routes: { chat: `${id}/home-model:4b` } });
+    await s.call("inference.choose", { runs: "local", routes: { chat: `${id}/home-model:4b` } });
     last.asked.length = 0;
     const paper = (await s.call("workspace.list_papers", { offset: 0, sort: "added" }))[0].id;
     /** Ask in the chat as a reader does; the last answer, or what stands there instead. */
@@ -285,7 +293,7 @@ await suite("home", async (t) => {
       const done = await has('.connect[data-stage="done"]', 180000);
       await s.shot("home-9-real.png");
       const it = (await state()).servers.at(-1);
-      await s.call("inference.choose", { runs: "api", routes: { chat: `${it.id}/${it.models[0]}` } });
+      await s.call("inference.choose", { runs: "local", routes: { chat: `${it.id}/${it.models[0]}` } });
       const talked = await ask("What is this paper about?", 600000);
       await s.shot("home-9-real-answer.png");
       check("a_real_llama_server_answers", asks && done && it.checks?.[it.models[0]]?.ok === true && !!talked, { asks, done, checks: it.checks, said: talked?.slice(0, 300) });

@@ -67,24 +67,42 @@ await suite("connect", async (t) => {
   try {
     // The setup, with a wrong key first.
     for (const step of ["welcome", "look"]) {
-      await has(`.setup-body[data-step="${step}"]`);
+      await has(`.setup-body[data-step="${step}"]`, 30000);
       await click(".setup-actions button[data-variant=primary]");
     }
     await has('.setup-body[data-step="ai"]');
-    await click(".setup-option-head", "Connect a service");
+    const WAYS = `[...document.querySelectorAll(".connect-service")].map((e) => e.dataset.way)`;
+    const mode = async (m) => (await s.js(`document.querySelector('.setup .mode-card input[value="${m}"]').click()`), s.until(`document.querySelector('.setup .mode-card input[value="${m}"]:checked') ? true : null`, 5000), sleep(300));
+    /** The page as it stands: how AI runs, the ways to a model, and whether one can go on without. */
+    const setupPage = () => s.js(`({ runs: document.querySelector(".setup .mode-card input:checked")?.value, ways: ${WAYS}, key: !!document.querySelector('.setup [data-field="provider"]'), part: document.querySelector(".setup-ai h2")?.textContent ?? "", next: !document.querySelector(".setup-actions button[data-variant=primary]").disabled, later: [...document.querySelectorAll(".setup-actions button")].some((b) => b.textContent.includes("Not now")) })`);
     await has(".connect-service");
-    await s.shot("connect-1-service.png");
-    const services = await s.js(`[...document.querySelectorAll(".connect-service")].map((e) => e.dataset.way)`);
-    check("there_are_three_ways", services.join() === "key,here,home", { services });
-    await click('.connect-service[data-way="key"]');
+    await s.shot("connect-1-local.png");
+    const local = await setupPage();
+    check("the_setup_begins_with_how_ai_runs", local.runs === "local" && local.ways.join() === "download,here,home" && !local.next && local.later, local);
+    await click('.connect-service[data-way="download"]');
+    await has(".setup-llm", 10000);
+    await s.shot("connect-1-download.png");
+    const offered = await s.js(`({ models: document.querySelectorAll(".setup-llm").length, button: [...document.querySelectorAll(".setup-download button")].at(-1).textContent.trim(), going: document.querySelectorAll(".download-actions").length })`);
+    check("nothing_is_downloaded_by_itself", offered.models > 1 && /Download|Use this model/.test(offered.button) && offered.going === 0, offered);
+    await mode("hybrid");
+    const first = await setupPage();
+    await s.shot("connect-1-hybrid-1.png");
+    await click(".setup-actions button", "Not now");
+    await sleep(200);
+    const then = await setupPage();
+    await s.shot("connect-1-hybrid-2.png");
+    check("hybrid_asks_for_both_one_after_the_other", first.key && first.ways.length === 0 && /online/.test(first.part) && then.ways.join() === "download,here,home" && /own/.test(then.part), { first, then });
+    await mode("api");
+    const services = await setupPage();
+    check("api_goes_to_the_key", services.key && services.ways.length === 0, { services });
     await has(".connect-key");
     await sleep(100);
-    const list0 = await s.js(`({ all: [...document.querySelectorAll('.connect [data-field="provider"] option')].map((o) => o.value), chosen: document.querySelector('.connect [data-field="provider"]').value, focus: document.activeElement?.dataset.field ?? null, link: !!document.querySelector('.connect [data-field="address"]'), page: !!document.querySelector(".connect [data-get-key]") })`);
+    const list0 = await s.js(`({ all: [...document.querySelectorAll('.connect [data-field="provider"] option')].map((o) => o.value), chosen: document.querySelector('.connect [data-field="provider"]').value, link: !!document.querySelector('.connect [data-field="address"]'), page: !!document.querySelector(".connect [data-get-key]") })`);
     await click(".connect button[type=submit]");
     await sleep(100);
     const asked = await s.js(`({ says: document.querySelector("#connect-unchosen")?.textContent ?? "", focus: document.activeElement?.dataset.field ?? null, stage: document.querySelector(".connect").dataset.stage })`);
     await s.shot("connect-2-unchosen.png");
-    check("no_provider_is_chosen_beforehand", list0.all.join() === ",other,openrouter,openai,anthropic,gemini,deepseek,groq,mistral" && list0.chosen === "" && list0.focus === "provider" && !list0.link && !list0.page && /Choose a provider first/.test(asked.says) && asked.focus === "provider" && asked.stage === "key", { list0, asked });
+    check("no_provider_is_chosen_beforehand", list0.all.join() === ",other,openrouter,openai,anthropic,gemini,deepseek,groq,mistral" && list0.chosen === "" && !list0.link && !list0.page && /Choose a provider first/.test(asked.says) && asked.focus === "provider" && asked.stage === "key", { list0, asked });
     const each = [];
     for (const id of list0.all.slice(1)) {
       await type("key", "sk-of-the-one-before");
@@ -116,7 +134,7 @@ await suite("connect", async (t) => {
     await sleep(150);
     const closed = await s.js(`({ guide: !!document.querySelector(".guide"), key: document.querySelector('.connect [data-field="key"]')?.value ?? null })`);
     check("help_shows_every_service_alike", onTop === true && help.open === 0 && !help.ringed && help.all.length === 11 && pages.slice(0, 9).every((x) => /^https:/.test(x)) && pages.slice(9).every((x) => x === "") && !closed.guide && closed.key === "sk-half", { help, pages, onTop, closed });
-    await click(".connect-actions button", "Back");
+    await mode("local");
     await has(".connect-service");
     await click('.connect-service[data-way="here"]');
     await has('.connect [data-field="program"]');
@@ -127,9 +145,7 @@ await suite("connect", async (t) => {
     }
     await s.shot("connect-2-here.png");
     check("this_computer_needs_no_key", here[0].address === "http://localhost:11434" && here[1].address === "http://localhost:1234/v1" && here.every((h) => !h.key && h.next), { here });
-    await click(".connect-actions button", "Back");
-    await has(".connect-service");
-    await click('.connect-service[data-way="key"]');
+    await mode("api");
     await has('.connect [data-field="provider"]');
     await choose("other");
     await has('.connect [data-field="address"]');
@@ -149,7 +165,7 @@ await suite("connect", async (t) => {
     await click(".connect button[type=submit]");
     const credit = await trouble();
     const before = await state();
-    check("a_model_that_does_not_answer_is_not_used", /no credit left/.test(credit ?? "") && before.runs !== "api", { credit, runs: before.runs });
+    check("a_model_that_does_not_answer_is_not_used", /no credit left/.test(credit ?? "") && !before.now?.chat?.includes("/"), { credit, now: before.now });
     await model("writer-large");
     await s.shot("connect-4-model.png");
     await click(".connect button[type=submit]");
@@ -158,17 +174,17 @@ await suite("connect", async (t) => {
     const after = await state();
     const id = after.servers?.[0]?.id;
     const routes = Object.values(after.routes ?? {});
-    check("the_setup_gives_all_work_to_the_service", done === true && after.runs === "api" && after.servers?.length === 1 && routes.length === 9 && routes.every((r) => r === `${id}/writer-large`) && !JSON.stringify(after).includes(KEY), { runs: after.runs, servers: after.servers?.length, routes });
+    check("the_setup_gives_all_work_to_the_service", done === true && after.runs === "local" && after.servers?.length === 1 && routes.length === 9 && routes.every((r) => r === `${id}/writer-large`) && !JSON.stringify(after).includes(KEY), { runs: after.runs, servers: after.servers?.length, routes });
     await click(".setup-skip");
     await s.until(`document.querySelector(".setup") ? null : true`, 5000);
 
     // Settings opens at the AI model, says what answers, and connects with the same steps.
     await s.key(",", { ctrl: true });
     await has(".settings");
-    const now = await s.until(`document.querySelector('.settings-page:not([hidden]) .ai-now[data-now="server"]')?.textContent ?? null`, 8000).catch(() => null);
+    const now = await s.until(`document.querySelector('.settings-page:not([hidden]) .ai-card .ai-chat input:checked')?.closest(".ai-card").textContent ?? null`, 8000).catch(() => null);
     await s.shot("connect-6-settings.png");
     check("settings_say_what_answers", /writer-large/.test(now ?? ""), { now });
-    await click(".ai-now button", "Connect a service");
+    await click("[data-add]");
     // Both pages in the five themes and a narrow window with large letters: nothing sticks out, all by keyboard.
     const spills = [];
     for (const [w, h] of [[1300, 900], [800, 500]]) {
@@ -202,12 +218,12 @@ await suite("connect", async (t) => {
     await s.until(`document.querySelector(".settings") ? null : true`, 5000);
     let left;
     for (let i = 0; i < 20 && (left = await state()).servers.length > 1; i++) await sleep(150);
-    check("leaving_half_way_keeps_nothing", again === true && half === 2 && left.servers.length === 1 && left.runs === "api", { half, left: left.servers.length });
+    check("leaving_half_way_keeps_nothing", again === true && half === 2 && left.servers.length === 1 && left.runs === "local", { half, left: left.servers.length });
 
     // The guide lies over Settings, and Esc closes it alone.
     await s.key(",", { ctrl: true });
     await click('.settings-tab[data-page="llm"]');
-    await click(".ai-now button", "Help");
+    await click(".ai-head button", "Help");
     const guide = await has(".guide");
     await s.shot("connect-8-guide.png");
     await s.press("Escape", "Escape", 27);
@@ -216,7 +232,10 @@ await suite("connect", async (t) => {
     check("the_guide_closes_alone", guide === true && !under.guide && under.settings, under);
 
     // The other way: a model for this computer, without the rest of the setup.
-    await click(".ai-now button", "Download a model");
+    await click("[data-add]");
+    await click('.connect-service[data-way="here"]');
+    await has(".connect-download");
+    await click(".connect-download button");
     const offer = await has('.setup-body[data-step="ai"] .setup-llm', 10000);
     const steps = await s.js(`document.querySelectorAll(".setup-step").length`);
     await s.shot("connect-9-download.png");
@@ -279,7 +298,7 @@ await suite("connect", async (t) => {
     // Connected with the three steps: every sign goes by itself.
     await press(".ask .no-model button");
     await page();
-    await click(".ai-now button", "Connect a service");
+    await click("[data-add]");
     const listed = await toModels();
     await model("writer-large");
     await click(".connect button[type=submit]");

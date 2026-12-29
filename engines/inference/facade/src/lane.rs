@@ -162,7 +162,7 @@ impl Inference {
 
     /// How many questions of this kind are worth asking at the same time.
     pub(crate) fn at_once(&self, req: &LlmRequest) -> u32 {
-        if self.apart(self.goes_to(req).as_deref()) {
+        if self.apart(self.goes_to(req).server()) {
             u32::try_from(MOST).unwrap_or(1)
         } else {
             1
@@ -172,7 +172,7 @@ impl Inference {
     /// How many tokens the model reads that answers this kind of question.
     pub(crate) fn context(&self, req: &LlmRequest) -> u32 {
         let to = self.goes_to(req);
-        let Some((id, model)) = to.as_deref().and_then(|t| t.split_once('/')) else {
+        let Some((id, model)) = to.server().and_then(|t| t.split_once('/')) else {
             return CONTEXT;
         };
         let c = self.choices.read();

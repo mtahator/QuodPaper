@@ -376,11 +376,13 @@ export interface ChannelScore {
 }
 
 /** A chat with papers. */
-export interface Chat {
+export type Chat = {
   /** Made. */
   created_ms: number;
   /** Letters, digits and `-`. */
   id: string;
+  /** The model of its last question, as in `ChatRequest.model`: the chat goes on with it. */
+  model?: string | null;
   /** The papers it is about. */
   scope: PaperScope;
   /** From the first question; can be renamed. */
@@ -389,7 +391,7 @@ export interface Chat {
   turns: ChatTurn[];
   /** Last asked. */
   updated_ms: number;
-}
+};
 
 /** Something found in a paper, given to a chat as evidence (`orchestration.chat`). */
 export type ChatFact = {
@@ -447,6 +449,11 @@ export type ChatRequest = {
   looked?: Looked[];
   /** What the answer may stand on: facts in passages only, or the paper as a whole. */
   mode?: ChatMode;
+  /**
+   * The model that answers, one of `Models.chat` of Inference; missing: the one chosen last. One
+   * that is not ticked there is refused (`not_offered`).
+   */
+  model?: string | null;
   /** The person allows asking trusted outside sources when the papers cannot answer. */
   outside?: boolean;
   /** The question. */
@@ -470,6 +477,11 @@ export type ChatTurn = {
   asked_ms: number;
   /** What it stands on. */
   cites: Cite[];
+  /**
+   * Why the model that was asked gave no answer: its service's own words. Missing when there was no
+   * model to ask.
+   */
+  fault?: string | null;
   /** Tools used before it was asked. */
   looked?: Looked[];
   /** How it was answered. */
@@ -2296,15 +2308,21 @@ export interface LlmAtOnce {
   model?: string;
   /** One on this computer, where answers take turns; many on a server elsewhere. */
   most: number;
+  /** The same, written as in `Models.now`; empty when there is none. */
+  route?: string;
 }
 
 /** Input of `inference.at_once`. */
-export interface LlmAtOnceRequest {
+export type LlmAtOnceRequest = {
+  /** The answer of the chat it belongs to, as in a request. */
+  call?: string | null;
+  /** The model of the chat, as in a request. */
+  chat_model?: string | null;
   /** Where its text may go. */
   sensitivity?: LlmSensitivity;
   /** The task, as in a request. */
   task: string;
-}
+};
 
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "metal" | "cpu" | "none";
@@ -2315,10 +2333,13 @@ export type LlmChangeServer = {
   address?: string | null;
   /** Id. */
   id: string;
-  /** New key; empty: no key any more. */
+  /**
+   * New key; empty: no key any more. It is tried first: when the server does not take it,
+   * everything stays as it was.
+   */
   key?: string | null;
-  /** The person said yes to sending the kept key to the new address. */
-  key_goes_too?: boolean;
+  /** New name. */
+  name?: string | null;
   /** The person also said yes to an address of an overlay network. */
   overlay?: boolean;
   /** The person trusts the network this computer is in now. */
@@ -2335,18 +2356,31 @@ export interface LlmCheckServerModel {
 
 /** Input of `inference.choose`. */
 export type LlmChoose = {
+  /** The models ticked for the chat in that mode; empty: none, and the chat asks nobody. */
+  chat?: string[] | null;
+  /** The model the person chose in the chat: new chats of that mode begin with it. */
+  chat_model?: string | null;
   /**
    * Whether the service chosen for equations may correct them by itself, behind the connections
    * (ADR-020). Said of that service only: another one is asked about again.
    */
   enhance?: boolean | null;
+  /**
+   * Model files the person took off the list: the whole list of them. Their files stay; they do
+   * no work in any mode, and are not tried by themselves.
+   */
+  hidden?: string[] | null;
   /** Load a model when the app starts and keep it. */
   keep_ready?: boolean | null;
   /** Model ids, first choice first; empty: automatic again; missing: as it is. */
   order?: string[] | null;
   /** Most tokens a service may use for one paper; 0: no limit. */
   paper_limit?: number | null;
-  /** For each kind of work, `local` or `<server id>/<model>` (replaces all routes). */
+  /**
+   * For each kind of work, `local`, `local/<model id>`, `<server id>/<model>` or `off`: replaces
+   * the table of the mode that is on (or of `runs`), and of no other. One for `chat` is ticked
+   * there and is the one chosen last.
+   */
   routes?: Record<string, string> | null;
   /** Where models run. */
   runs?: LlmRuns | null;
@@ -2501,6 +2535,10 @@ export type LlmModel = {
 
 /** What the check of a server's model found, when it was set up. */
 export type LlmModelCheck = {
+  /** When the service said that it may be asked again (ms since 1970). */
+  again_at?: number | null;
+  /** When this was found, by a check or by real work (ms since 1970); 0: not known. */
+  at?: number;
   /** How many tokens it reads, when its server says so. */
   context?: number | null;
   /** Whether it is fit for correcting equations; none when that was not checked. */
@@ -2513,6 +2551,11 @@ export type LlmModelCheck = {
   ms?: number;
   /** It answered. */
   ok: boolean;
+  /**
+   * It answered once, or did real work without a check: a later fault is no reason to choose
+   * another model in its place.
+   */
+  worked?: boolean;
 };
 
 /** What a model file can be used for. */
@@ -2523,23 +2566,35 @@ export type LlmModelState = "ready" | "loaded";
 
 /** Models and runtime. */
 export type LlmModels = {
+  /**
+   * The models ticked for the chat in this mode, in the order of the cards (services, this
+   * computer, servers near); `now.chat` is the one a new chat begins with.
+   */
+  chat?: string[];
   /** The model that corrects equations, when one was chosen and may be used. */
   equations?: LlmEquationsModel | null;
   /** The folders searched. */
   folders: LlmFolder[];
+  /** Those of `models` that the person took off the list. */
+  hidden?: string[];
   /** A model is loaded when the app starts and stays loaded. */
   keep_ready: boolean;
   /** Memory of the graphics card, when it was measured. */
   memory?: LlmMemory | null;
   /** The models that were found. */
   models: LlmModel[];
+  /**
+   * Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that
+   * is missing has no model.
+   */
+  now?: Record<string, string>;
   /** Models in the order they are tried. */
   order: string[];
   /** The user chose that order (otherwise it is automatic). */
   own_order: boolean;
   /** Most tokens a service may use for one paper; 0: no limit. */
   paper_limit?: number;
-  /** For each kind of work, `local` or `<server id>/<model>`. */
+  /** What was chosen for each kind of work in this mode (see `Choose`). */
   routes?: Record<string, string>;
   /** Where models run. */
   runs?: LlmRuns;
@@ -2591,12 +2646,23 @@ export type LlmPortState = "open" | "key" | "other" | "nothing";
 export type LlmRequest = {
   /** Nobody is waiting: what a person asked goes first. */
   background?: boolean;
+  /**
+   * One answer of the chat may take several requests: with the same id they keep the model of the
+   * first one, whatever is unticked in the meantime.
+   */
+  call?: string | null;
   /** Source text (paper passages), sent in its own labelled data section, never as instructions. */
   data?: string | null;
   /** Generation limits. */
   limits?: LlmLimits;
   /** The conversation: instructions and question. */
   messages: LlmMessage[];
+  /**
+   * The model of the chat that asks, written as in `Models.chat`; missing: the one chosen last.
+   * Read for the chat only (also when it reads a paper for a question), and refused when it is
+   * not ticked there.
+   */
+  model?: string | null;
   /** The papers (ids) whose text it holds: what a service uses for it is counted for them. */
   papers?: string[];
   /** Start of the answer; the model continues it, and the answer includes it. */
@@ -2631,7 +2697,7 @@ export type LlmRole = "system" | "user" | "assistant";
 /** Runtime state. */
 export type LlmRunState = "stopped" | "starting" | "ready" | "failed";
 
-/** Where models run (plan 2026-12-12 C3). */
+/** Where models run (plan 2026-12-12 C3). Each mode keeps its own choices. */
 export type LlmRuns = "local" | "api" | "hybrid";
 
 /** The runtime that will run the models. */

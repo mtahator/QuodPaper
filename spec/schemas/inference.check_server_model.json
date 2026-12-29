@@ -91,6 +91,20 @@
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
+          "again_at": {
+            "description": "When the service said that it may be asked again (ms since 1970).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "default": 0,
+            "description": "When this was found, by a check or by real work (ms since 1970); 0: not known.",
+            "format": "int64",
+            "type": "integer"
+          },
           "context": {
             "description": "How many tokens it reads, when its server says so.",
             "format": "uint32",
@@ -135,6 +149,11 @@
           },
           "ok": {
             "description": "It answered.",
+            "type": "boolean"
+          },
+          "worked": {
+            "default": false,
+            "description": "It answered once, or did real work without a check: a later fault is no reason to choose\nanother model in its place.",
             "type": "boolean"
           }
         },

@@ -6,15 +6,19 @@ import { showToast, t } from "@quodpaper/kit";
 
 import { checking, chooseModels, languageModels } from "../assistant/explain";
 import { network } from "../references/state";
-import { modelName } from "./home-server";
-import { type Kind, kindWith, lightOf, servedNow } from "./where-models";
+import { iconOf, sayState, shortName, whereOf } from "./ModelState";
+import { chatMenu, faulty, type Kind, modelsOf, type Offered, plain, standingOf, type Standing, whereTo, withWork } from "./where-models";
 
 export interface ModelChoice {
+  model: Offered;
   name: string;
-  /** Where it runs: `laptop` here, `house` on another computer at home, `cloud` on a service. */
+  /** Where it runs: `laptop` here, `server` on another computer at home, `cloud` on a service. */
   icon: IconName;
+  where: string;
+  state: Standing;
   /** It does this work now. */
   chosen: boolean;
+  /** Air-gapped: it cannot be asked. A fault does not take a model out of reach. */
   disabled: boolean;
   tip: string;
   /** The dot of a server's model; the local ones have one dot together. */
@@ -30,40 +34,23 @@ async function choose(choice: Parameters<typeof chooseModels>[0]): Promise<void>
   }
 }
 
-/** Every model that can do this kind of work: this computer's in the order chosen, then the servers'.
- *  Picking one moves this kind alone; other work stays where it goes. */
-export function modelChoices(kind: Kind): ModelChoice[] {
-  const m = languageModels();
-  if (!m) return [];
-  const served = servedNow(kind, m);
-  const servers = m.servers ?? [];
-  const moved = (to: string) => kindWith(kind, to, m.runs ?? "local", (m.routes ?? {}) as Record<string, string>, servers);
-  const chat = m.models.filter((x) => x.kind === "chat");
-  const first = m.order.flatMap((id) => chat.filter((x) => x.id === id));
-  const local = [...first, ...chat.filter((x) => !first.includes(x))].map(
-    (x, i): ModelChoice => ({
-      name: x.name,
-      icon: "laptop",
-      chosen: !served && i === 0,
-      disabled: false,
-      tip: t("runs.here"),
-      pick: () => void choose({ order: [x.id, ...m.order.filter((id) => id !== x.id)], ...(served ? moved("local") : {}) }),
-    }),
-  );
-  const remote = servers.flatMap((s) =>
-    (s.models ?? []).map((model): ModelChoice => {
-      const light = lightOf(s, model, checking());
-      const cut = network().air_gapped && !s.on_this_computer;
-      return {
-        name: modelName(model),
-        icon: s.on_this_computer ? "laptop" : s.at_home ? "house" : "cloud",
-        chosen: served?.server.id === s.id && served.model === model,
-        disabled: cut || light === "failed",
-        tip: cut ? t("chat.model_cut_off") : light === "failed" ? t("chat.run.unreached") : t("chat.model_on_server", { server: s.name }),
-        light,
-        pick: () => void choose(moved(`${s.id}/${model}`)),
-      };
-    }),
-  );
-  return [...local, ...remote];
+function choice(m: Offered, chosen: boolean, pick: () => void): ModelChoice {
+  const state = standingOf(m, checking());
+  const cut = network().air_gapped && !!m.server && !m.server.on_this_computer;
+  const tip = cut ? t("chat.model_cut_off") : faulty(state) ? sayState(m, state) : m.server && !m.server.on_this_computer ? t("chat.model_on_server", { server: m.server.name }) : t("runs.here");
+  return { model: m, name: shortName(m), icon: iconOf(m), where: whereOf(m), state, chosen, disabled: cut, tip, ...(m.server ? { light: state.run } : {}), pick };
 }
+
+/** Every model of the mode, for one kind of work beside the chat; picking one moves that work alone. */
+export function modelChoices(kind: Exclude<Kind, "chat">): ModelChoice[] {
+  const all = languageModels();
+  const now = plain(whereTo(kind, all), all);
+  return modelsOf(all).map((m) => choice(m, m.to === now, () => void choose({ routes: withWork(all, kind, m.to) })));
+}
+
+/** The menu of the chat: only the models ticked for it in the mode that is on. */
+export const chatChoices = (now: string | null, pick: (to: string) => void): ModelChoice[] =>
+  chatMenu(languageModels()).map((m) => choice(m, m.to === now, () => {
+    pick(m.to);
+    void choose({ chat_model: m.to });
+  }));

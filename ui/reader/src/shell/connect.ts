@@ -2,20 +2,19 @@
 // shown at each step, and what a refusal means in plain words. Pure, so it is tested without the
 // app; the calls are in ConnectService.tsx.
 
-import type { LlmModels, LlmServerKind } from "@quodpaper/bindings";
-
-import { servedNow } from "./where-models.ts";
+import type { LlmServerKind } from "@quodpaper/bindings";
 
 /** The providers of *Custom key* whose address is known, and `other`: the person writes its link. */
 export type Provider = "other" | "openrouter" | "openai" | "anthropic" | "gemini" | "deepseek" | "groq" | "mistral";
 /** What a computer of the person runs: on this one, or at home. */
 export type Service = Provider | "ollama" | "lmstudio" | "home";
-/** The three rows of the first page. */
-export type Way = "key" | "here" | "home";
+/** The cards of the first page; `download`: a model file, where the setup offers it. */
+export type Way = "download" | "key" | "here" | "home";
 export const WAYS = [
-  { id: "key", icon: "key" },
+  { id: "download", icon: "file-down" },
+  { id: "key", icon: "cloud" },
   { id: "here", icon: "laptop" },
-  { id: "home", icon: "house" },
+  { id: "home", icon: "server" },
 ] as const satisfies readonly { id: Way; icon: string }[];
 
 export interface ServiceFacts {
@@ -72,6 +71,22 @@ export type HelpEntry = (typeof HELP)[number];
 /** The page of a provider where its key is made. */
 export const keyPage = (s: Service | null): string | null => HELP.find((h) => h.id === s && h.get === "key")?.page ?? null;
 
+/** The page of a provider where credit is added, from its own documentation. */
+const BILLING: Partial<Record<Provider, string>> = {
+  openrouter: "https://openrouter.ai/settings/credits",
+  openai: "https://platform.openai.com/settings/organization/billing",
+  anthropic: "https://platform.claude.com/spending/billing",
+  gemini: "https://aistudio.google.com/billing",
+  deepseek: "https://platform.deepseek.com/top_up",
+  groq: "https://console.groq.com/settings/billing",
+  mistral: "https://admin.mistral.ai/organization/billing",
+};
+const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).hostname : "");
+/** The provider at an address, when it is one the app knows. */
+export const providerAt = (address: string): Provider | null => PROVIDERS.find((p) => p !== "other" && hostOf(SERVICES[p].address) === hostOf(address)) ?? null;
+/** Only for a provider the app knows: an address that anybody wrote gives no page to open. */
+export const billingPage = (address: string): string | null => BILLING[providerAt(address) ?? "other"] ?? null;
+
 /** The engine's kind of a service. */
 export const kindOf = (s: Service): LlmServerKind => (s === "anthropic" || s === "ollama" ? s : "openai");
 
@@ -116,23 +131,4 @@ export function modelToStart(s: Service, list: readonly string[]): string {
   if (SERVICES[s].model && list.includes(SERVICES[s].model)) return SERVICES[s].model;
   if (s === "anthropic") return writes.find((m) => m.includes("sonnet")) ?? "";
   return writes.length === 1 || isHere(s) ? (writes[0] ?? "") : "";
-}
-
-/** What answers in the chat now, for the card at the top of the AI model page. */
-export type Now =
-  | { is: "loading" }
-  | { is: "none" }
-  | { is: "server"; id: string; server: string; model: string; ok: boolean | null; error: string }
-  | { is: "here"; model: string };
-
-export function answersNow(all: LlmModels | null): Now {
-  if (!all) return { is: "loading" };
-  const to = servedNow("chat", all);
-  if (to) {
-    const check = to.server.checks?.[to.model];
-    return { is: "server", id: to.server.id, server: to.server.name, model: to.model, ok: check ? check.ok : null, error: check?.error ?? "" };
-  }
-  const chat = all.models.filter((m) => m.kind === "chat");
-  const first = chat.find((m) => m.id === all.order?.[0]) ?? chat[0];
-  return first && all.runtime.backend !== "none" ? { is: "here", model: first.name } : { is: "none" };
 }

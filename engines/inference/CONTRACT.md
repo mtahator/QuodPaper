@@ -1,6 +1,6 @@
 # Inference engine — contract
 
-Version: 0.18.0     Stability: experimental      Tier: T1
+Version: 0.19.0     Stability: experimental      Tier: T1
 Crates: `ep-inference-contract` (types), `ep-inference-core` (ports, request building, Replay), `ep-inference-adapter-llamacpp` (sidecar), `ep-inference` (facade)
 
 ## Purpose
@@ -16,7 +16,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 | `inference.search_models` | `null` → `Models` (searches the folders again) | read |
 | `inference.add_folder` | `{ path }` → `Models` (the folder is searched at once, and from now on) | create |
 | `inference.remove_folder` | `{ path }` → `Models` (nothing on disk is touched) | create |
-| `inference.choose` | `{ order?, keep_ready?, use_gpu?, runs?, routes?, paper_limit?, enhance? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again) | create |
+| `inference.choose` | `{ order?, keep_ready?, use_gpu?, runs?, chat?, chat_model?, hidden?, routes?, paper_limit?, enhance? }` → `Models` (the order in which models are tried, `[]`: automatic again; whether one is kept ready; whether the graphics card is used — off: the processor only, and a running model is started again; the mode and its models: *Three modes*) | create |
 | `inference.vision_read` | `VisionRead { pictures: [{ image: BlobRef, question, data? }], consent, background, stream? }` → `VisionAnswer { texts: [string], model, total_ms }` | create |
 | `inference.at_once` | `{ task, sensitivity }` → `AtOnce { most, context, model }` (how many requests of this kind are worth sending at the same time, how many tokens the model that answers them reads, and which one that is now: what was made with another model can be told from what was made with this one) | read |
 | `inference.status` | `null` → `Status` (with `place`: where the running model is — `all` on the graphics card, `part` of it, or `none`: the processor; `need` the memory it wanted) | read |
@@ -73,7 +73,7 @@ All experimental. Errors are `CommandError::Failed { kind }` with the kinds belo
 
 `Status { state: stopped | starting | ready | failed, model?, backend?, error?, wanted?, fallback?, ready_ms? }`
 
-Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `bad_output` (schema not met after one retry), `empty_answer` (the model wrote nothing, also when asked again), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`; for servers at home `other_network`, `overlay_network`, `key_moves`.
+Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build found), `start_failed`, `runtime_failed` (the sidecar stopped answering; it is restarted on the next call), `server_busy` (a server has too much to do, also after it was asked again), `not_offered` (a model that is not among those of the chat), `bad_output` (schema not met after one retry), `empty_answer` (the model wrote nothing, also when asked again), `remote_not_allowed` (local-only data and no local backend), `consent_needed`, `no_vision_model`, `no_embedding_model`, `too_many_texts`, `cancelled`; for servers at home `other_network`, `overlay_network`, `key_moves`.
 
 ## Servers and where models run (plan C3)
 
@@ -81,7 +81,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 |---|---|---|
 | `inference.add_server` | `AddServer { kind: openai \| anthropic \| ollama, name, address, key?, trusted, overlay }` → `Server` | create |
 | `inference.look_for_servers` | `LookForServers { address, ports, trusted, overlay }` → `{ ports: [PortSeen { port, address, kind, program?, state: open \| key \| other \| nothing, models, error? }] }` (one computer at home; the usual ports when none is given, at most 10; no key is sent) | read · network |
-| `inference.change_server` | `ChangeServer { id, address?, key?, key_goes_too, trusted, overlay }` → `Server` (another address, port or key; `key: ""` takes it away; models and routes stay) | create |
+| `inference.change_server` | `ChangeServer { id, name?, address?, key?, key_goes_too, trusted, overlay }` → `Server` (another name, address, port or key; `key: ""` takes it away; models and routes stay). A new key is tried first; one that is refused changes nothing | create |
 | `inference.remove_server` | `{ id }` → `null` (its key is deleted from the key store) | create |
 | `inference.server_models` | `{ id }` → `{ models: [String] }` (asked from the server: `/v1/models`, Ollama `/api/tags`) | read · network |
 | `inference.check_server_model` | `{ id, model }` → `Server` (one short question, when the model is set up: `checks[model]`) | read · network |
@@ -90,7 +90,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 | `inference.paper_go_on` | `{ id?, yes }` → `null`: the person's answer to `inference.paper_limit`; without an id the window says that it is there and can ask | create |
 
 - `Server { id, kind, name, address, on_this_computer, at_home, models, checks, has_key, key_until_closed }`. One adapter, `ep-inference-remote`, speaks OpenAI's `/v1/chat/completions` (OpenAI, vLLM, LM Studio, university servers; Ollama through its OpenAI-compatible `/v1`) and Anthropic's `/v1/messages`, both streamed. A server at `localhost` or a loopback address (127.0.0.0/8, `::1`) runs on this computer; an address is judged as an IP address, never by how its text begins. A busy server (429, 502, 503, 504, 529) is asked twice more, after 1 and 4 seconds.
-- **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
+- **Checking a model** (0.11.0). When a model is set up it is asked one fixed question with every setting the app uses. A setting it says it does not take (`temperature`, `response_format`, `stream_options`; `max_tokens` is then sent as `max_completion_tokens`) is left out and it is asked again. `checks[model] { ok, leaves_out, error?, ms, context?, worked, at, again_at? }` is kept with the server; requests send only what was found and try nothing out. A model that failed is not chosen by itself, and Settings shows why. *Test again* repeats the check.
 - **Keys** are typed by the person and kept in the operating system's key store (Windows Credential Manager; on Linux the desktop's keyring, through the Secret Service) under `server:<id>`; never in files, settings, events, logs or exports. `has_key` only says one is there. A Linux system without a keyring holds the key in memory until the app closes: `key_until_closed` is then true and Settings says so (0.9.0). Test hook: `EP_KEYSTORE=memory` makes the Reader keep keys in memory.
 - **Servers at home** (0.18.0, ADR-021). Plain `http://` is for this computer and the home network; for the internet it is refused, after a redirect too. Home is 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10, and a name (`.local`, `.lan`, `.home.arpa`, one word) while it leads there: the address that was checked is the one connected to. 100.64.0.0/10 needs `overlay`, a yes of its own.
   - `trusted` is the person's yes to the network the computer is in; without it nothing is asked (`other_network`). The engine keeps a mark of that network (the hardware address of the next hop) and compares it on every connection before anything is sent. In another network the request fails with `other_network`. Where the system names no next hop, the yes holds until the app closes.
@@ -100,13 +100,23 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - Pictures go to a server for one kind of work only, `equations` (guarantee 6).
 - `route.decided` carries `server: true` when a server answered (status line *Answered by …*).
 - **Equations by itself** — `Models.equations?: { model, server, here, fit?, keeps_meaning, enhance? }` is the model that corrects equations now. `choose { enhance }` says whether it may do so by itself, behind the connections (ADR-020); the answer is for this model only, and another one is asked about again. When its check is kept, `inference.models_changed` is sent.
-- **Where models run** — `inference.choose { runs, routes }`, shown in `Models { runs, routes, servers }`:
-  - `local` (default): every task runs on the local model; no server is asked.
-  - `api`: every task goes to its route's server model, or the first server model chosen; the local model is not loaded (nor in `hybrid` when every kind of work has a server; `local_only` text starts it when it is needed).
-  - `hybrid`: each kind of work goes where its route says; by default `chat` and `reading` go to the first server model and `explain`, `links`, `digest`, `notes`, `sorting`, `translate` stay local.
+- **Three modes** (0.19.0) — `inference.choose { runs, chat, routes }`, shown in `Models { runs, chat, routes, now, servers }`:
+  - `local` (default): models on this computer and on servers at home (Ollama, LM Studio, a home server). Nothing goes to a service elsewhere, also when a route names one.
+  - `api`: services elsewhere only. Without one there is no model: the local model does not take its place.
+  - `hybrid`: all of them.
+  - **Each mode keeps its own choices.** `chat` and `routes` are those of the chosen mode; `choose` with `runs` changes the mode first, then writes `chat` and `routes` there.
+  - `chat`: the models offered in the chat, in the order of the window; `[]`: none, and the chat is refused. `now.chat` is the one new chats begin with: the one chosen last (`choose.chat_model`, kept for each mode), else the first of `chat`. `ChatRequest.model` (Knowledge) names one of them for a chat; any other is refused with `not_offered`. An answer ends with the model it began with. Every other kind of work has one model, in `routes`.
+  - `hidden`: models on this computer the person took off the list; their files stay.
+  - **What is wrong with a model** is kept in `checks`, from tests and from real answers: `error` of the last failure, `again_at` only when the service said when. An answer clears it. `inference.models_changed` tells the window.
+  - A model is written `local` (the first of the order that can be used), `local/<model id>` (this one), `<server id>/<model>`, or `off` (the person switched this work off).
+  - `now` says where each kind of work goes, after the rules below. A kind that is missing has no model. A window shows this and decides nothing itself.
+  - Where nothing is chosen: `local` uses the model on this computer, else the first server at home; `api` the first service; `hybrid` sends `chat` and `reading` to the first server and keeps the rest here.
+  - A chosen model that is gone, that does not belong to the mode, or that does not answer is **never replaced by another one**: the request fails and says so. Only `local` follows the order.
+  - `remove_server` and `set_server_models` take the models that are gone out of every mode.
+  - A file of 0.3.0 had one table for all modes. It is read once and kept as `modes`: every kind of work goes to the model it had. *Everything on one service* becomes `local` when that service was at home.
   - **Kinds of work** (route keys), from the first part of the task name: `chat` (`chat.*`, `tool.*`), `explain` (`explain.*`), `digest` (`digest.*`, `find.*`, `judge.*`, `connections`), `links` (`links.*`, `refs.*`), `notes` (`notes.*`), `sorting` (`sort.*`), `reading` (`outline.*`, `quick_read`, `matrix.*`, `methods.*`, `table.*`), `translate` (`translate.*`), `equations` (below).
-  - *Add a server* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`), switching *Local only* to *Hybrid*. A model name need not be listed by the server (OpenRouter and others list hundreds).
-  - `routes` maps a kind of work to `local` or `<server id>/<model>`. The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
+  - *Add a server by hand* can name models and, for each, the kinds of work it does: the app adds the server, offers those models (`set_server_models`) and sets their routes (`choose`) in the mode they belong to. A model name need not be listed by the server (OpenRouter and others list hundreds).
+  - The kind of a request is the first part of its task (`chat.answer` → `chat`; `find` and `judges` count as `digest`).
   - **`equations`: pictures on a server.** Correcting a formula shows the model the picture of that formula (Document `document.correct_equation`). This work has no default: it goes nowhere until a route names a server's model, also in `api` (the app writes that route when a new service is connected for everything, ADR-020), and it is no reason to keep the local model loaded. No command sends a picture: the host joins the Document engine to `Inference::see` in code. The model is asked to think little (`reasoning_effort: low`, left out where refused) and with its own temperature. `route.decided` carries `pictures: n`.
   - A request marked `local_only` never goes to a server off this computer, whatever the switch says: it runs on the local model (or a server on this computer). Callers mark it so for an air-gapped paper (Knowledge `sensitivity`).
 
@@ -160,6 +170,7 @@ Error kinds: `no_model` (no model file found), `no_runtime` (no llama.cpp build 
 - A live test with the real sidecar runs when a llama.cpp build and a model are found (skipped otherwise).
 
 ## Changelog
+- 0.19.0 (2026-12-29): each mode keeps its own choices. `Choose.chat`, `Models.chat` (several models in the chat), `Choose.chat_model` (the one chosen last), `hidden`, faults of real answers in `checks`, error kind `not_offered`, `Models.now` (where each kind of work goes), `off` and `local/<model id>` as routes. `runs: local` includes servers at home; `runs: api` leaves them out. A chosen model is never replaced by another one.
 - 0.18.0 (2026-12-27): servers on the home network: `look_for_servers`, `change_server`, `AddServer.trusted`/`overlay`, `Server.at_home`, error kinds `other_network`, `overlay_network`, `key_moves`. A name such as `127.example.com` no longer passes for this computer. Keys are no longer written to the event log.
 - 0.17.0 (2026-12-27): `LlmRequest.papers`, `paper_use`, `paper_go_on`, `paper_limit` and their events: tokens of services are counted for each paper and have a limit. `ModelCheck.equations`: whether a model is good enough for equations. `Inference::see` takes `Whose` (how far, whose, by itself or not).
 - 0.16.0 (2026-12-27): the kind of work `equations`: pictures of formulas for a server's model the person chose; it has no default. Guarantee 6 names this exception.

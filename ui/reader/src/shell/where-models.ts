@@ -1,10 +1,13 @@
-// Where models run (plan 2026-12-12 C3): the kinds of work, where each goes by default, and the
-// choices the routing table offers. Pure, so it is tested without the app.
+// Which model does which work (docs/design/plan-0.3.1.md, *The main AI page*): the models of each
+// mode, the ones offered in the chat, and the one of every other kind of work. The engine says
+// where work goes (`now`); nothing here decides it again. Pure, so it is tested without the app.
 
-import type { LlmEquationsCheck, LlmModels, LlmRuns, LlmServer } from "@quodpaper/bindings";
-import type { RunState } from "@quodpaper/kit";
+import type { LlmEquationsCheck, LlmModel, LlmModelCheck, LlmModels, LlmRuns, LlmServer } from "@quodpaper/bindings";
+import type { IconName, RunState } from "@quodpaper/kit";
 
-/** The kinds of work the routing table shows, in its order. */
+import { type Reason, whyNot } from "./connect.ts";
+
+/** The kinds of work, in the order they are shown. */
 export const KINDS = ["chat", "reading", "explain", "digest", "links", "notes", "sorting", "translate"] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -30,69 +33,165 @@ export const USES: Record<Work, "little" | "medium" | "much"> = {
   equations: "much",
 };
 
-/** Kinds that go to a server in Hybrid unless the person chose otherwise (as the engine does). */
-const SERVED_IN_HYBRID: readonly string[] = ["chat", "reading"];
+/** The sign of each kind of work. */
+export const WORK_ICON: Record<Work, IconName> = {
+  chat: "message-circle",
+  reading: "book-open",
+  explain: "sparkles",
+  digest: "brain",
+  links: "link",
+  notes: "notebook-pen",
+  sorting: "folder",
+  translate: "languages",
+  equations: "sigma",
+};
 
-/** `<server id>/<model>` of every model offered by a server, with a label. */
-export function serverModels(servers: readonly LlmServer[]): [string, string][] {
-  return servers.flatMap((s) => (s.models ?? []).map((m) => [`${s.id}/${m}`, `${m} · ${s.name}`] as [string, string]));
+/** Where a model stands: what its last answer or failure said, in real work or in a test. */
+export type State = "working" | "testing" | "untested" | "key" | "credit" | "busy" | "silent";
+export interface Standing {
+  state: State;
+  run: RunState;
+  /** What went wrong, and the words of the service. */
+  why?: Reason;
+  error?: string;
+  /** When the service said that it can be asked again. */
+  again?: number;
 }
+const RUN: Record<State, RunState> = { working: "ok", testing: "loading", untested: "off", key: "failed", credit: "limit", busy: "limit", silent: "failed" };
+const stands = (state: State, more: Partial<Standing> = {}): Standing => ({ state, run: RUN[state], ...more });
+/** A fault of the account is one of the service: it counts for all its models. */
+const shared = (c: LlmModelCheck | undefined): boolean => !!c?.error && ["key", "credit"].includes(whyNot(c.error));
 
-/** The dot of a server's model: being checked, answered, did not answer, or not checked yet. */
-export function lightOf(server: LlmServer, model: string, checking: ReadonlySet<string>): RunState {
-  if (checking.has(`${server.id}/${model}`)) return "loading";
-  const c = server.checks?.[model];
-  return c ? (c.ok ? "ok" : "failed") : "off";
+export function standing(server: LlmServer, model: string, checking: ReadonlySet<string> = new Set(), now: number = Date.now()): Standing {
+  if (checking.has(`${server.id}/${model}`)) return stands("testing");
+  const own = server.checks?.[model];
+  // The newest word on the account: an answer after a fault of the key or the credit ends it for all.
+  const said = Object.values(server.checks ?? {}).filter((c) => c && (c.ok || shared(c)));
+  const last = said.reduce<LlmModelCheck | undefined>((a, c) => (!a || (c.at ?? 0) > (a.at ?? 0) || ((c.at ?? 0) === (a.at ?? 0) && c === own) ? c : a), undefined);
+  const c = shared(last) ? last : own;
+  if (!c || (!c.ok && !c.error) || (c !== last && shared(c))) return stands("untested");
+  if (c.ok) return stands("working");
+  const why = whyNot(c.error ?? "");
+  const again = c.again_at && c.again_at > now ? { again: c.again_at } : {};
+  return stands(why === "key" || why === "credit" || why === "busy" ? why : "silent", { why, error: c.error ?? "", ...again });
 }
+/** Something is wrong with it, and the person can do something about it. */
+export const faulty = (s: Standing): boolean => ["key", "credit", "busy", "silent"].includes(s.state);
 
-/** Where a kind of work goes now: its own route, or the default of the switch. */
-export function routeOf(kind: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): string {
-  const own = routes[kind];
-  // As the engine does: a model that failed its check is not chosen by itself.
-  const first = servers.flatMap((s) => (s.models ?? []).filter((m) => s.checks?.[m]?.ok !== false).map((m) => `${s.id}/${m}`))[0];
-  if (runs === "local") return "local";
-  if (kind === EQUATIONS) return own ?? "local";
-  if (runs === "api") return own && own !== "local" ? own : (first ?? "local");
-  return own ?? (SERVED_IN_HYBRID.includes(kind) && first ? first : "local");
-}
+type Routes = Record<string, string>;
+const routesOf = (all: LlmModels | null): Routes => (all?.routes ?? {}) as Routes;
+
+/** Where a kind of work goes now, as the engine says: `local`, `local/<model id>`, `<server id>/<model>` or `off`; null when it has no model. */
+export const whereTo = (kind: string, all: LlmModels | null): string | null => (all?.now as Routes | undefined)?.[kind] ?? null;
 
 /** The server and model that answer this kind of work now; null when it stays on this computer. */
 export function servedNow(kind: string, all: LlmModels | null): { server: LlmServer; model: string } | null {
-  const servers = all?.servers ?? [];
-  const to = routeOf(kind, all?.runs ?? "local", (all?.routes ?? {}) as Record<string, string>, servers);
-  const server = servers.find((s) => to.startsWith(`${s.id}/`));
-  return server ? { server, model: to.slice(server.id.length + 1) } : null;
+  const to = whereTo(kind, all);
+  const server = to === null ? undefined : all?.servers?.find((s) => to.startsWith(`${s.id}/`));
+  return server && to ? { server, model: to.slice(server.id.length + 1) } : null;
 }
 
-/**
- * Whether this kind of work has a model that answers it: the server's it goes to, else one on this
- * computer (a chat model and a program to run it).
- */
+/** The models of this computer that write answers, in the order they are tried; not those taken off the list. */
+export function localModels(all: LlmModels | null): LlmModel[] {
+  const chat = (all?.models ?? []).filter((m) => m.kind === "chat" && !all?.hidden?.includes(m.id));
+  const first = (all?.order ?? []).flatMap((id) => chat.filter((m) => m.id === id));
+  return [...first, ...chat.filter((m) => !first.includes(m))];
+}
+
+/** `local` is the first model of the order: written as that one, to compare and to show it. */
+export function plain(to: string | null, all: LlmModels | null): string | null {
+  if (to !== "local") return to;
+  const first = localModels(all)[0];
+  return first ? `local/${first.id}` : null;
+}
+
+/** Whether this kind of work has a model that answers it: a server's, or one on this computer with a program to run it. */
 export function canAnswer(kind: Kind, all: LlmModels | null): boolean {
-  if (!all) return false;
-  return !!servedNow(kind, all) || (all.runtime.backend !== "none" && all.models.some((m) => m.kind === "chat"));
+  const to = plain(whereTo(kind, all), all);
+  if (!all || !to || to === "off") return false;
+  return !!servedNow(kind, all) || (all.runtime.backend !== "none" && localModels(all).some((m) => to === `local/${m.id}`));
 }
 
 /** Whether pictures can be looked at: always on this computer, wherever the other work goes. */
 export const canSee = (all: LlmModels | null): boolean => !!all && all.runtime.backend !== "none" && !!all.vision;
 
-/** The routes with one kind set; a choice equal to the default is not kept. */
-export function withRoute(kind: string, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): Record<string, string> {
-  const next = { ...routes };
-  delete next[kind];
-  if (routeOf(kind, runs, next, servers) !== to) next[kind] = to;
-  return next;
+/** The modes, in the order of their cards. */
+export const MODES = [
+  { id: "api", icon: "cloud" },
+  { id: "local", icon: "laptop" },
+  { id: "hybrid", icon: "shuffle" },
+] as const satisfies readonly { id: LlmRuns; icon: string }[];
+
+/** Whether a server runs on this computer or at home, and not at a service elsewhere. */
+export const isNear = (s: LlmServer): boolean => !!s.on_this_computer || !!s.at_home;
+/** The servers of a mode, as the engine has them: *Local* never sends to a service elsewhere. */
+export const belongs = (runs: LlmRuns, s: LlmServer): boolean => runs === "hybrid" || isNear(s) === (runs === "local");
+
+/** A model a mode offers. */
+export interface Offered {
+  /** As a choice is written: `local/<model id>` or `<server id>/<model>`. */
+  to: string;
+  name: string;
+  /** The server that runs it; none for a file on this computer. */
+  server?: LlmServer;
+  /** The model as its server calls it. */
+  model?: string;
+  local?: LlmModel;
 }
 
+/** The models of a mode, in the order of the cards: services elsewhere, files on this computer, servers here and at home. */
+export function modelsOf(all: LlmModels | null, runs: LlmRuns = all?.runs ?? "local"): Offered[] {
+  const files = runs === "api" ? [] : localModels(all).map((m): Offered => ({ to: `local/${m.id}`, name: m.name, local: m }));
+  const servers = (all?.servers ?? []).filter((s) => belongs(runs, s));
+  const served = (list: LlmServer[]): Offered[] => list.flatMap((s) => (s.models ?? []).map((m): Offered => ({ to: `${s.id}/${m}`, name: m, server: s, model: m })));
+  return [...served(servers.filter((s) => !isNear(s))), ...files, ...served(servers.filter(isNear))];
+}
+/** Where it runs: at a service elsewhere, on this computer, or on another one at home. */
+export const placeOf = (m: Offered): "online" | "here" | "home" => (!m.server || m.server.on_this_computer ? "here" : m.server.at_home ? "home" : "online");
+/** It is asked over the internet. */
+export const isOnline = (m: Offered): boolean => placeOf(m) === "online";
+/** It read pictures of equations when it was tried; of others nothing is said. */
+export const seesPictures = (m: Offered): boolean => (m.server?.checks?.[m.model ?? ""]?.equations?.right ?? 0) > 0;
+
+/** Where a model stands; a file on this computer works, or did not start. */
+export const standingOf = (m: Offered, checking?: ReadonlySet<string>): Standing =>
+  m.server ? standing(m.server, m.model ?? m.name, checking) : m.local?.problem ? stands("silent", { why: "other", error: m.local.problem }) : stands("working");
+
+/** The models ticked for the chat: the whole of its menu, in the order of the cards. */
+export function chatMenu(all: LlmModels | null): Offered[] {
+  const ticked = new Set((all?.chat ?? []).map((to) => plain(to, all)));
+  return modelsOf(all).filter((m) => ticked.has(m.to));
+}
+/** The chat with one model more, or without one. */
+export function withChat(all: LlmModels | null, to: string, on: boolean): string[] {
+  const rest = chatMenu(all).map((m) => m.to).filter((x) => x !== to);
+  return on ? [...rest, to] : rest;
+}
 /**
- * The choice that makes `to` (a server's model, or `local`) do this kind of work, and leaves every
- * other kind where it goes now: picking a model in the chat moves the chat alone.
+ * The model of a chat: its own while that is in the menu, else the one chosen last, else the first.
+ * `moved`: it had one that is no longer there.
  */
-export function kindWith(kind: Kind, to: string, runs: LlmRuns, routes: Record<string, string>, servers: readonly LlmServer[]): { runs: LlmRuns; routes: Record<string, string> } {
-  const next: LlmRuns = to === "local" ? (runs === "api" ? "hybrid" : runs) : runs === "local" ? "hybrid" : runs;
-  let out = { ...routes };
-  if (next !== runs) for (const k of KINDS) out = withRoute(k, routeOf(k, runs, routes, servers), next, out, servers);
-  return { runs: next, routes: withRoute(kind, to, next, out, servers) };
+export function chatWith(all: LlmModels | null, own: string | null): { model: Offered | null; moved: boolean } {
+  const menu = chatMenu(all);
+  const at = (to: string | null): Offered | undefined => menu.find((m) => m.to === plain(to, all));
+  const kept = own === null ? undefined : at(own);
+  return { model: kept ?? at(whereTo("chat", all)) ?? menu[0] ?? null, moved: own !== null && !kept && all !== null };
+}
+
+/** The kinds of work a model does now in this mode, the chat when it is ticked there. */
+export const worksOf = (all: LlmModels | null, to: string): Work[] => ROUTED.filter((k) => (k === "chat" ? chatMenu(all).some((m) => m.to === to) : plain(whereTo(k, all), all) === to));
+
+/** One kind of work given to a model, or switched off; the others stay as chosen. */
+export const withWork = (all: LlmModels | null, kind: string, to: string): Routes => ({ ...routesOf(all), [kind]: to });
+
+/** One model for all: the one chosen last in the chat, for every kind of work that is not off, and for equations only where they have a model. Null when it is so already, or cannot be. */
+export function oneForAll(all: LlmModels | null): { model: Offered; choice: { chat: string[]; chat_model: string; routes: Routes } } | null {
+  const model = chatWith(all, null).model;
+  if (!model) return null;
+  const { to } = model;
+  const takes = ROUTED.filter((k) => k !== "chat" && whereTo(k, all) !== "off" && (k !== EQUATIONS || (!!model.server && whereTo(k, all) !== null)));
+  const used = new Set([...chatMenu(all).map((m) => m.to), ...takes.map((k) => plain(whereTo(k, all), all))]);
+  return used.size < 2 ? null : { model, choice: { chat: [to], chat_model: to, routes: { ...routesOf(all), ...Object.fromEntries(takes.map((k) => [k, to])) } } };
 }
 
 /** A model named in *Add a server*, with the kinds of work it is to do. */
@@ -106,67 +205,47 @@ export function rowModels(rows: readonly ModelRow[]): string[] {
   return [...new Set(rows.map((r) => r.model.trim()).filter(Boolean))];
 }
 
-/** The routes after adding a server with these rows: each ticked kind goes to its row's model. */
-export function routesFromRows(server: string, rows: readonly ModelRow[], routes: Record<string, string>): Record<string, string> {
-  const next = { ...routes };
-  for (const r of rows) {
-    const m = r.model.trim();
-    if (m) for (const k of r.kinds) next[k] = `${server}/${m}`;
-  }
-  return next;
-}
-
 /** Tick a kind in one row: a kind of work has one model, so it leaves the other rows. */
 export function tickKind(rows: readonly ModelRow[], at: number, kind: string, on: boolean): ModelRow[] {
   return rows.map((r, i) => ({ ...r, kinds: i === at ? (on ? [...r.kinds.filter((k) => k !== kind), kind] : r.kinds.filter((k) => k !== kind)) : on ? r.kinds.filter((k) => k !== kind) : r.kinds }));
 }
 
-type Routes = Record<string, string>;
-type Choice = { runs: LlmRuns; routes: Routes };
-
-/** How the page says where work is done: on this computer, all by one service, or each kind by itself. */
-export type Mode = "local" | "everything" | "custom";
-
-/** Read from what is chosen, so nothing more is kept: *Everything* is one model for every kind, equations too. */
-export function modeOf(all: LlmModels | null): Mode {
-  if (!all || (all.runs ?? "local") === "local" || serverModels(all.servers ?? []).length === 0) return "local";
-  const to = new Set(ROUTED.map((k) => routeOf(k, all.runs ?? "local", (all.routes ?? {}) as Routes, all.servers ?? [])));
-  return all.runs === "api" && to.size === 1 && !to.has("local") ? "everything" : "custom";
-}
-
-/** One model does every kind of work. */
-export const everything = (to: string): Choice => ({ runs: "api", routes: Object.fromEntries(ROUTED.map((k) => [k, to])) });
+/** The mode a newly connected model is used in: its own, or *Hybrid* where that is on or where other work stays elsewhere. */
+export const modeFor = (runs: LlmRuns, server: LlmServer, kinds: readonly string[] | null): LlmRuns =>
+  belongs(runs, server) ? runs : kinds === null ? (isNear(server) ? "local" : "api") : "hybrid";
 
 /**
- * Each kind by itself: `changed` as given, the others where they go now. Equations stay without a
- * word when nothing was ever chosen for them: *local* there means that the person said no.
+ * What a newly connected model does: every kind of work (null), or these, and the rest as it was.
+ * `all` is that mode already, `before` the one the person came from: a mode without choices of its
+ * own goes on as that one. In the chat the older ones stay ticked beside it; connected for
+ * everything, it is also the one that new chats begin with. A mode without routes was never set
+ * up: at most it has the one model that answers by itself.
  */
-export function custom(all: LlmModels | null, changed: Routes = {}): Choice {
-  const now = (k: string): string => routeOf(k, all?.runs ?? "local", (all?.routes ?? {}) as Routes, all?.servers ?? []);
-  const said = ROUTED.filter((k) => k !== EQUATIONS || (all?.routes as Routes | undefined)?.[k]);
-  return { runs: "hybrid", routes: { ...Object.fromEntries(said.map((k) => [k, now(k)])), ...changed } };
+export function connectedFor(all: LlmModels | null, before: LlmModels | null, to: string, kinds: readonly string[] | null): { chat: string[]; chat_model?: string; routes: Routes } {
+  const fresh = Object.keys(routesOf(all)).length === 0 && (all?.chat ?? []).every((m) => m === whereTo("chat", all));
+  const from = fresh && kinds !== null ? before : all;
+  const goes = kinds ?? ROUTED;
+  const now: Routes = {};
+  for (const k of ROUTED) {
+    const at = whereTo(k, from);
+    // It went there by itself, for want of another model: nobody ticked it.
+    if (at) now[k] = at === to && routesOf(from)[k] !== to ? "off" : at;
+  }
+  // The list the kinds were ticked in has equations too: left out, they are not wanted.
+  const routes: Routes = { ...now, [EQUATIONS]: now[EQUATIONS] ?? "off", ...Object.fromEntries(goes.map((k) => [k, to])) };
+  delete routes["chat"];
+  return { routes, chat: withChat(from, to, goes.includes("chat")), ...(kinds === null ? { chat_model: to } : {}) };
 }
 
-/** What a newly connected model is chosen for: every kind (null), or these and the rest as it was. */
-export const connectedFor = (all: LlmModels | null, to: string, kinds: readonly string[] | null): Choice =>
-  // The list the kinds were ticked in has equations too: left out, they are not wanted.
-  kinds === null ? everything(to) : custom(all, { [EQUATIONS]: (all?.routes as Routes | undefined)?.[EQUATIONS] ?? "local", ...Object.fromEntries(kinds.map((k) => [k, to])) });
-
-/** The model that does most of the work now, or the first that may be used: where a kind goes when it is switched on. */
-export function mainModel(all: LlmModels | null): string {
-  const servers = all?.servers ?? [];
+/** The server's model that does most of the work now, else the first of the mode. */
+function mainModel(all: LlmModels | null): string | null {
   const n = new Map<string, number>();
   for (const k of ROUTED) {
-    const to = routeOf(k, all?.runs ?? "local", (all?.routes ?? {}) as Routes, servers);
-    if (to !== "local") n.set(to, (n.get(to) ?? 0) + 1);
+    const by = servedNow(k, all);
+    if (by) n.set(`${by.server.id}/${by.model}`, (n.get(`${by.server.id}/${by.model}`) ?? 0) + 1);
   }
-  const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return most ?? routeOf("chat", "api", {}, servers);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
-
-/** Whether a model on this computer does this kind of work; no local one looks at equations for others. */
-export const doneHere = (kind: string, all: LlmModels | null): boolean =>
-  kind !== EQUATIONS && !!all && all.runtime.backend !== "none" && all.models.some((m) => m.kind === "chat");
 
 /**
  * The model equations go to, or would go to: `offered` when a service is connected and nothing was
@@ -176,10 +255,10 @@ export const doneHere = (kind: string, all: LlmModels | null): boolean =>
 export function equationModel(all: LlmModels | null): { server: LlmServer; model: string; offered: boolean } | null {
   const by = servedNow(EQUATIONS, all);
   if (by) return { ...by, offered: false };
-  if ((all?.runs ?? "local") === "local" || (all?.routes as Routes | undefined)?.[EQUATIONS]) return null;
+  if (whereTo(EQUATIONS, all) || routesOf(all)[EQUATIONS]) return null;
   const to = mainModel(all);
-  const server = all?.servers?.find((s) => to.startsWith(`${s.id}/`));
-  return server ? { server, model: to.slice(server.id.length + 1), offered: true } : null;
+  const server = all?.servers?.find((s) => to?.startsWith(`${s.id}/`));
+  return server && to ? { server, model: to.slice(server.id.length + 1), offered: true } : null;
 }
 
 /** What is known about the model for equations. `off`: there is a service, and the person keeps equations from it. */
@@ -193,7 +272,7 @@ export type EquationState =
 /** `trying` and `fault` are of the model they name (`<server id>/<model>`); an old one says nothing about a new choice. */
 export function equationState(all: LlmModels | null, trying: string | null, fault: { at: string; why: string } | null): EquationState {
   const by = equationModel(all);
-  if (!by) return { is: serverModels(all?.servers ?? []).length > 0 ? "off" : "none" };
+  if (!by) return { is: modelsOf(all).some((m) => m.server) ? "off" : "none" };
   if (by.offered) return { is: "offered", model: by.model };
   const { model, server } = by;
   const at = `${server.id}/${model}`;

@@ -1,101 +1,19 @@
-// Settings → AI model, folded away: where models run (this computer, everything on one service, or
-// each kind of work by itself), the limit for a paper, the air-gap switch, and the servers the
-// person adds (keys in the system's key store) with the models each is to use.
+// Settings → AI model → More settings: the servers the person added (keys in the system's key
+// store) with the models each is to use, and a server written by hand.
 
-import type { LlmModels, LlmRuns, LlmServer, LlmServerKind } from "@quodpaper/bindings";
-import { Button, Icon, IconButton, type MessageKey, RunDot, type RunState, showToast, t } from "@quodpaper/kit";
+import type { LlmServer, LlmServerKind } from "@quodpaper/bindings";
+import { Button, Icon, IconButton, type MessageKey, showToast, t } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
-import { addServer, checkServerModel, checking, chooseModels, modelsOfServer, offerServerModels, removeServer } from "../assistant/explain";
-import { EnhancingSwitch } from "../connections/Enhancing";
-import { network, setNetwork } from "../references/state";
+import { addServer, checkServerModel, checking, modelsOfServer, offerServerModels, useConnected } from "../assistant/explain";
 import { EXAMPLE_ADDRESS } from "./connect";
 import { modelName } from "./home-server";
-import { ChangeServer } from "./HomeServer";
+import { EditModel } from "./EditModel";
+import { Fault, sayState, StateDot } from "./ModelState";
 import { Choice } from "./Settings";
-import { custom, doneHere, EQUATIONS, equationModel, everything, LIMITS, lightOf, mainModel, type Mode, type ModelRow, modeOf, routeOf, ROUTED, routesFromRows, rowModels, serverModels, tickKind, type Work } from "./where-models";
-import { EquationModel, PaperLimit, SendsPictures, underWork, WorkRows } from "./Work";
+import { faulty, type ModelRow, type Offered, ROUTED, rowModels, standingOf, tickKind } from "./where-models";
 
-const MODES: Mode[] = ["local", "everything", "custom"];
 const SERVER_KINDS: LlmServerKind[] = ["openai", "anthropic", "ollama"];
-
-export function WhereModelsRun(p: { all: LlmModels | null; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
-  const runs = (): LlmRuns => p.all?.runs ?? "local";
-  const servers = (): LlmServer[] => p.all?.servers ?? [];
-  const routes = (): Record<string, string> => (p.all?.routes ?? {}) as Record<string, string>;
-  const offered = (): [string, string][] => serverModels(servers());
-  const mode = (): Mode => modeOf(p.all);
-  const choose = (i: Parameters<typeof chooseModels>[0]): void => void p.run(() => chooseModels(i));
-  const pick = (m: Mode): void => {
-    if (m === "local") choose({ runs: "local" });
-    else if (m === "everything") choose(everything(mainModel(p.all)));
-    // From *This computer*, what was chosen before comes back.
-    else if (p.all) choose(custom(runs() === "local" ? { ...p.all, runs: "hybrid" } : p.all));
-  };
-  const to = (kind: Work): string | null => {
-    const r = routeOf(kind, runs(), routes(), servers());
-    return r === "local" ? null : r;
-  };
-  return (
-    <div class="runs-card">
-      <h4>{t("runs.title")}</h4>
-      <div class="runs-choice" role="radiogroup" aria-label={t("runs.title")}>
-        <For each={MODES}>
-          {(m) => (
-            <label class="runs-option" classList={{ chosen: mode() === m }}>
-              <input type="radio" name="runs" value={m} checked={mode() === m} disabled={p.busy || (m !== "local" && offered().length === 0)} onChange={() => pick(m)} />
-              <span>
-                <strong>{t(`runs.mode.${m}`)}</strong>
-                <span class="muted">{t(`runs.mode.${m}_note`)}</span>
-              </span>
-            </label>
-          )}
-        </For>
-      </div>
-      <Show when={offered().length === 0}>
-        <p class="muted">{t("runs.no_server")}</p>
-      </Show>
-      <Show when={mode() === "everything"}>
-        <Show when={offered().length > 1}>
-          <Choice label={t("runs.model")} value={mainModel(p.all)} options={offered()} onChange={(m) => choose(everything(m))} />
-        </Show>
-        <SendsPictures />
-        <EquationModel />
-        <EnhancingSwitch />
-      </Show>
-      <Show when={mode() === "custom"}>
-        <WorkRows
-          to={to}
-          models={offered()}
-          disabled={p.busy}
-          off={(kind) => t(doneHere(kind, p.all) ? "runs.here" : kind === EQUATIONS && equationModel(p.all)?.offered ? "runs.not_chosen" : "runs.off")}
-          onSwitch={(kind, on) => choose(custom(p.all, { [kind]: on ? mainModel(p.all) : "local" }))}
-          onModel={(kind, m) => choose(custom(p.all, { [kind]: m }))}
-          under={(kind) => (
-            <>
-              {underWork(kind)}
-              <Show when={kind === EQUATIONS}>
-                <EnhancingSwitch />
-              </Show>
-            </>
-          )}
-        />
-      </Show>
-      <Show when={mode() !== "local"}>
-        <PaperLimit limit={p.all?.paper_limit ?? LIMITS.normal} own={mode() === "custom"} onChange={(n) => choose({ paper_limit: n })} />
-        <p class="muted">{t("runs.kept_here")}</p>
-      </Show>
-      <label class="settings-row">
-        <span>
-          {t("runs.air_gap")}
-          <span class="muted small block">{t("runs.air_gap_note")}</span>
-        </span>
-        <input type="checkbox" checked={network().air_gapped} onChange={(e) => void p.run(() => setNetwork({ air_gapped: e.currentTarget.checked }))} />
-      </label>
-      <AddServer runs={runs()} routes={routes()} run={p.run} busy={p.busy} />
-    </div>
-  );
-}
 
 /** The services that are connected, each model with its light. */
 export function ServerList(p: { servers: LlmServer[]; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
@@ -116,7 +34,7 @@ export function ServerList(p: { servers: LlmServer[]; run: (f: () => Promise<unk
 }
 
 /** A server by hand: its own name, and several models at once, each with its work. */
-function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
+export function AddServer(p: { run: (f: () => Promise<unknown>) => Promise<void>; busy: boolean }): JSX.Element {
   const [kind, setKind] = createSignal<LlmServerKind>("openai");
   const [name, setName] = createSignal("");
   const [address, setAddress] = createSignal("");
@@ -136,9 +54,8 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
       if (models.length > 0) {
         await offerServerModels(server.id, models);
         const checks = await Promise.all(models.map((m) => checkServerModel(server.id, m)));
-        const good = rows().filter((r) => checks[models.indexOf(r.model.trim())]?.ok);
-        // Work goes only to a model that answered; it needs a switch that lets it leave this computer.
-        if (good.length > 0) await chooseModels({ runs: p.runs === "local" ? "hybrid" : p.runs, routes: routesFromRows(server.id, good, p.routes) });
+        // Work goes only to a model that answered.
+        for (const r of rows()) if (r.kinds.length > 0 && checks[models.indexOf(r.model.trim())]?.ok) await useConnected(server.id, r.model.trim(), r.kinds);
       }
       setName("");
       setAddress("");
@@ -214,23 +131,23 @@ function AddServer(p: { runs: LlmRuns; routes: Record<string, string>; run: (f: 
   );
 }
 
-/** A model of a server with its light: as the dot of the chat's model button: blinking while it is checked, green when it answered, red with why when not. */
+/** A model of a server with its state, as on its card. */
 function ServerModel(p: { server: LlmServer; model: string }): JSX.Element {
-  const light = (): RunState => lightOf(p.server, p.model, checking());
+  const m = (): Offered => ({ to: `${p.server.id}/${p.model}`, name: p.model, server: p.server, model: p.model });
+  const state = () => standingOf(m(), checking());
+  const word = (): string => t(state().state === "untested" ? "edit.test" : "edit.again");
   return (
     <li>
-      <RunDot state={light()} />
+      <StateDot m={m()} s={state()} />
+      <Fault m={m()} s={state()} />
       <span class="server-model-name" title={p.model}>{modelName(p.model)}</span>
-      <span class="muted" role="status">
-        {t(`server.light.${light()}` as MessageKey)}
-      </span>
-      <Show when={light() !== "loading"}>
-        <Button variant="quiet" aria-label={`${t(light() === "off" ? "server.check" : "server.check_again")}: ${p.model}`} onClick={() => void checkServerModel(p.server.id, p.model).catch((e: unknown) => showToast(String((e as Error).message ?? e)))}>
-          {t(light() === "off" ? "server.check" : "server.check_again")}
-        </Button>
+      <Show when={!faulty(state())}>
+        <span class="muted" aria-hidden="true">{sayState(m(), state())}</span>
       </Show>
-      <Show when={light() === "failed"}>
-        <span class="error server-model-why">{p.server.checks?.[p.model]?.error ?? ""}</span>
+      <Show when={state().state !== "testing"}>
+        <Button variant="quiet" aria-label={`${word()}: ${p.model}`} onClick={() => void checkServerModel(p.server.id, p.model).catch((e: unknown) => showToast(String((e as Error).message ?? e)))}>
+          {word()}
+        </Button>
       </Show>
     </li>
   );
@@ -241,6 +158,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
   const [found, setFound] = createSignal<string[] | null>(null);
   const [ticked, setTicked] = createSignal<Set<string>>(new Set());
   const [asking, setAsking] = createSignal(false);
+  const [editing, setEditing] = createSignal(false);
   const test = (): void =>
     void p.run(async () => {
       setAsking(true);
@@ -261,7 +179,7 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
   const facts = (): string => [s().address, s().on_this_computer ? t("server.here") : s().at_home ? t(s().address.startsWith("https:") ? "server.at_home_safe" : "server.at_home") : "", s().key_until_closed ? t("server.key_until_closed") : s().has_key ? t("server.has_key") : t("server.no_key")].filter(Boolean).join(" · ");
   return (
     <li class="model-row server-row">
-      <Icon name={s().on_this_computer ? "laptop" : s().at_home ? "house" : "cloud"} size={16} />
+      <Icon name={s().on_this_computer ? "laptop" : s().at_home ? "server" : "cloud"} size={16} />
       <div class="model-text">
         <strong>{s().name}</strong>
         <span class="muted">{facts()}</span>
@@ -297,13 +215,15 @@ function ServerRow(p: { server: LlmServer; run: (f: () => Promise<unknown>) => P
             </Show>
           )}
         </Show>
-        <ChangeServer server={s()} />
+        <Show when={editing()}>
+          <EditModel server={s()} onClose={() => setEditing(false)} />
+        </Show>
       </div>
       <div class="row">
         <Button variant="quiet" aria-label={`${t("server.test")}: ${s().name}`} disabled={p.busy} onClick={test}>
           {t("server.test")}
         </Button>
-        <IconButton icon="x" size="sm" label={t("server.remove", { server: s().name })} disabled={p.busy} onClick={() => void p.run(() => removeServer(s().id))} />
+        <IconButton icon="pencil" size="sm" label={t("ai.edit", { model: s().name })} aria-expanded={editing()} disabled={p.busy} onClick={() => setEditing(!editing())} />
       </div>
     </li>
   );

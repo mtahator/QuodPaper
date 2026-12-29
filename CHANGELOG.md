@@ -59,6 +59,21 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
 - Bold or upright letters, a line under a letter, spaces and stops no longer make or break a link by an equation.
 
 ### AI
+- **A new page for AI models.** Choose *API*, *Local* or *Hybrid*; each keeps its own choices. Your models are cards that
+  say where they run and what they can do. *Local* also has Ollama, LM Studio and a server at home, and never sends
+  anything to a service on the internet.
+- **Several models in Chat.** Tick the ones you want. The menu in the chat shows only these, and new chats begin with the
+  one you chose last. An open chat keeps its model.
+- **You see what is wrong with a model.** A small "!" at the model, its tasks and the chat says in plain words whether
+  the key was not accepted, the credit is used up, a limit is reached or it does not answer, and what to do.
+- **Edit a model.** Change its name, key or address, test it or remove it. A new key replaces the old one only when it
+  works, and a kept key is never sent to a new address.
+- The setup begins with the same choice of *API*, *Local* or *Hybrid*. *Not now* goes on without AI, and nothing is
+  downloaded before you press the button.
+- Every other task has one model of its own, or is off. *Use one model for all* sets them in *Local* with one press.
+- A model that does not answer is no longer replaced by another one: you see the error.
+- Your choices of earlier versions are carried over. If everything ran on Ollama or on a server at home, the page
+  now says *Local*.
 - *Connect a service* begins with three choices: *Custom key*, *This computer* and *Home server*. *Custom key* has a list
   of providers: OpenRouter, OpenAI, Anthropic, Google Gemini, DeepSeek, Groq and Mistral, with their addresses filled in
   and **Get a key** beside the field. *Other* takes the link of any other one.

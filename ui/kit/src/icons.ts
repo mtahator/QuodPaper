@@ -69,13 +69,14 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ScanText from "lucide-solid/icons/scan-text";
 import Search from "lucide-solid/icons/search";
 import Settings from "lucide-solid/icons/settings";
+import Shuffle from "lucide-solid/icons/shuffle";
 import Sigma from "lucide-solid/icons/sigma";
 import Sparkles from "lucide-solid/icons/sparkles";
 import Send from "lucide-solid/icons/send";
 import Pencil from "lucide-solid/icons/pencil";
 import Cloud from "lucide-solid/icons/cloud";
 import Unplug from "lucide-solid/icons/unplug";
-import House from "lucide-solid/icons/house";
+import Server from "lucide-solid/icons/server";
 import KeyRound from "lucide-solid/icons/key-round";
 import Laptop from "lucide-solid/icons/laptop";
 import Globe from "lucide-solid/icons/globe";
@@ -167,13 +168,14 @@ export const ICONS = {
   "scan-text": ScanText,
   search: Search,
   settings: Settings,
+  shuffle: Shuffle,
   sigma: Sigma,
   sparkles: Sparkles,
   send: Send,
   pencil: Pencil,
   cloud: Cloud,
   unplug: Unplug,
-  house: House,
+  server: Server,
   key: KeyRound,
   laptop: Laptop,
   "cloud-off": CloudOff,

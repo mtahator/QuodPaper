@@ -120,7 +120,6 @@ await suite("enhance", async (t) => {
     // ---- settings --------------------------------------------------------------------------------
     await s.key(",", { ctrl: true });
     await click('.settings-tab[data-page="llm"]');
-    await s.js(`document.querySelector('.ai-more[data-more="runs"]').open = true`);
     const on = await s.until(`document.querySelector(".enhance-switch input")?.checked ?? null`, 10000).catch(() => null);
     await s.shot("enhance-3-settings.png");
     await s.js(`document.querySelector(".enhance-switch input").click()`);

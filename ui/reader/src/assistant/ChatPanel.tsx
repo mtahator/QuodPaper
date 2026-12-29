@@ -15,13 +15,16 @@ import {
   ask,
   asking,
   chat,
+  chatModel,
   chats,
   chooseScope,
   failure,
   loadChats,
   mode,
   newChat,
+  noneTicked,
   openChat,
+  pickModel,
   removeChat,
   renameChat,
   scope,
@@ -31,8 +34,10 @@ import {
   web,
 } from "./chat";
 import { aiMissing, checking, followRuntime, languageModels, refreshLanguageModels, runtimeStatus } from "./explain";
-import { modelChoices } from "../shell/model-choice";
-import { lightOf, servedNow } from "../shell/where-models";
+import { chatChoices } from "../shell/model-choice";
+import { Fault, runHere, sayState, sayWhy, shortName, Tile } from "../shell/ModelState";
+import { modelName } from "../shell/home-server";
+import { faulty, type Offered, placeOf, standingOf } from "../shell/where-models";
 import { NoModel } from "../shell/NoModel";
 import { chipsByPage } from "../shell/chips";
 import { PlaceChip } from "../shell/PlaceChip";
@@ -122,40 +127,36 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     return name.length > 24 ? `${name.slice(0, 22)}…` : name;
   };
   const chipLabel = (c: Cite): string => (several() && titleOf(c.paper) ? `${titleOf(c.paper)}, ${t("explain.page_chip", { n: c.page })}` : t("explain.page_chip", { n: c.page }));
-  /** The server's model that answers the chat, when it goes to one. */
-  const served = () => servedNow("chat", languageModels());
-  /** The model that answers: a server's, else the first in the order chosen in Settings. */
-  const modelName = (): string | null => {
-    const m = languageModels();
-    const s = served();
-    if (s) return `${s.model} · ${s.server.name}`;
-    if (!m) return null;
-    const first = m.models.find((x) => x.id === m.order[0]) ?? m.models.find((x) => x.kind === "chat");
-    return first?.name ?? null;
-  };
+  /** The model that answers the chat in view. */
+  const model = (): Offered | null => chatModel().model;
+  const state = () => (model() ? standingOf(model()!, checking()) : null);
 
   // Where the model runs (design §17.19): a dot by the model button.
   onMount(followRuntime);
+  /** The dot of the model on this computer is its own only while it is the one that is loaded. */
+  const hereNow = (): boolean => model()?.local?.id === runtimeStatus()?.model;
   const where = (): RunState => {
-    const s = served();
-    if (s) return lightOf(s.server, s.model, checking());
-    const r = runtimeStatus();
-    if (!r || r.state === "stopped") return "off";
-    if (r.state === "starting") return "loading";
-    if (r.state === "failed") return "failed";
-    if (r.place === "all") return "gpu";
-    if (r.place === "part") return "part";
-    return "cpu";
+    const m = model();
+    if (!m) return "off";
+    if (m.server) return state()?.run ?? "off";
+    return m.local?.problem ? "failed" : hereNow() ? runHere() : "off";
   };
   const whereText = (): string => {
-    const w = where();
-    if (!served() || w === "ok") return t(`chat.run.${w}`);
-    return t(w === "loading" ? "chat.run.testing" : w === "failed" ? "chat.run.unreached" : "chat.run.untested");
+    const m = model();
+    return m && (m.server || m.local?.problem) ? sayState(m, state()!) : t(`chat.run.${where() as "gpu" | "part" | "cpu" | "loading" | "failed" | "off"}`);
+  };
+  /** The model this chat had is not in the menu any more: said once, in one line. */
+  const moved = (): string | null => {
+    const { model: now, from } = chatModel();
+    if (!from || !now) return null;
+    const files = languageModels()?.models ?? [];
+    const old = files.find((m) => from === `local/${m.id}`)?.name ?? modelName(from.slice(from.indexOf("/") + 1));
+    return t("chat.model_moved", { old, now: shortName(now) });
   };
   const [modelsOpen, setModelsOpen] = createSignal(false);
   const send = (): void => {
     const q = question();
-    if (!q.trim() || asking()) return;
+    if (!q.trim() || asking() || noneTicked()) return;
     setQuestion("");
     void ask(q).then(() => loadChats(props.paper.id));
   };
@@ -225,6 +226,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         case "partly":
           return t("chat.partly");
         case "unsupported":
+          if (p.turn.fault) return t("chat.fault", { why: sayWhy(p.turn.fault) });
           return p.turn.model ? t("chat.unsupported") : t("chat.no_model");
         case "stopped":
           return t("chat.stopped");
@@ -349,7 +351,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
   };
 
   return (
-    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && setAboutOpen(false)}>
+    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && (setAboutOpen(false), setModelsOpen(false))}>
       <div class="chat-head row">
         <button type="button" class="chat-scope" data-tip={t("chat.about")} aria-label={`${t("chat.about")}: ${scopeLabel()}`} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setListOpen(false), setAboutOpen(!aboutOpen()))}>
           <span class="chat-scope-label">{scopeLabel()}</span>
@@ -434,9 +436,18 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
         <div ref={end} />
       </div>
       <Show when={aiMissing("chat")}>
-        <NoModel />
+        <Show when={noneTicked()} fallback={<NoModel />}>
+          <div class="no-model" role="note">
+            <Icon name="message-circle" size={18} />
+            <strong class="no-model-text">{t("chat.model_none")}</strong>
+            <Button variant="primary" onClick={() => openSettings("llm")}>
+              {t("chat.model_choose")}
+            </Button>
+          </div>
+        </Show>
       </Show>
       <div class="chat-composer">
+        <Show when={moved()}>{(line) => <p class="chat-moved" role="status">{line()}</p>}</Show>
         <div class="chat-ask" classList={{ busy: !!asking() }}>
           <textarea
             ref={input}
@@ -477,7 +488,8 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               class="chat-model"
               aria-haspopup="menu"
               aria-expanded={modelsOpen()}
-              data-tip={aiMissing("chat") ? t("nomodel.title") : `${modelName() ?? t("chat.no_model_short")} · ${whereText()}`}
+              aria-label={`${t("chat.model")}: ${model() ? shortName(model()!) : t("chat.no_model_short")}`}
+              data-tip={noneTicked() ? t("chat.model_none") : aiMissing("chat") ? t("nomodel.title") : `${model() ? shortName(model()!) : t("chat.no_model_short")} · ${whereText()}`}
               onClick={() => {
                 setAboutOpen(false);
                 setModelsOpen(!modelsOpen());
@@ -486,13 +498,16 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               <Show when={aiMissing("chat")} fallback={<RunDot state={where()} />}>
                 <Icon name="unplug" size={14} />
               </Show>
-              <span>{t("chat.model")}</span>
+              <Show when={model() && state() && faulty(state()!)}>
+                <Fault m={model()!} s={state()!} />
+              </Show>
+              <span class="chat-model-name">{model() ? shortName(model()!) : t("chat.model")}</span>
               <Icon name="chevron-down" size={12} />
             </button>
             <Show
               when={asking()}
               fallback={
-                <button type="button" class="chat-send" aria-label={t("chat.send")} data-tip={sendKey() === "enter" ? t("chat.hint_enter") : t("chat.hint_ctrl")} disabled={!question().trim()} onClick={send}>
+                <button type="button" class="chat-send" aria-label={t("chat.send")} data-tip={sendKey() === "enter" ? t("chat.hint_enter") : t("chat.hint_ctrl")} disabled={!question().trim() || noneTicked()} onClick={send}>
                   <Icon name="arrow-up" size={18} />
                 </button>
               }
@@ -504,11 +519,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
           </div>
           <Show when={modelsOpen()}>
             <div class="chat-menu chat-models" role="menu" aria-label={t("chat.model")}>
-              <p class="chat-models-run">
-                <RunDot state={where()} />
-                {whereText()}
-              </p>
-              <For each={modelChoices("chat")} fallback={<p class="muted chat-models-run">{t("chat.no_model_short")}</p>}>
+              <For each={chatChoices(model()?.to ?? null, pickModel)} fallback={<p class="muted chat-models-run">{t(noneTicked() ? "chat.model_none" : "chat.no_model_short")}</p>}>
                 {(m) => (
                   <button
                     type="button"
@@ -521,22 +532,34 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
                       m.pick();
                     }}
                   >
-                    <Icon name={m.icon} size={14} />
-                    <span>{m.name}</span>
-                    <Show when={m.light}>{(light) => <RunDot state={light()} />}</Show>
+                    <Tile icon={m.icon} tint={placeOf(m.model)} />
+                    <span class="chat-model-text">
+                      <span>{m.name}</span>
+                      <span class="muted">{m.where}</span>
+                    </span>
+                    <span class="ai-card-state">
+                      <RunDot state={m.light ?? (m.model.local?.problem ? "failed" : m.model.local?.id === runtimeStatus()?.model ? runHere() : "off")} />
+                      <Fault m={m.model} s={m.state} />
+                    </span>
+                    <span class="chat-model-check">
+                      <Show when={m.chosen}>
+                        <Icon name="check" size={16} />
+                      </Show>
+                    </span>
                   </button>
                 )}
               </For>
               <button
                 type="button"
                 role="menuitem"
+                class="chat-models-choose"
                 onClick={() => {
                   setModelsOpen(false);
                   openSettings("llm");
                 }}
               >
-                <Icon name="settings" size={14} />
-                <span>{t("chat.model_settings")}</span>
+                <Icon name="settings" size={16} />
+                <span>{t("chat.model_choose")}</span>
               </button>
             </div>
           </Show>

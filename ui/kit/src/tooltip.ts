@@ -45,6 +45,10 @@ export function installTooltips(): void {
   document.addEventListener("focusin", arm);
   document.addEventListener("pointerdown", hide, true);
   document.addEventListener("keydown", hide, true);
-  document.addEventListener("scroll", hide, true);
+  // What the keys reach may be scrolled into view first: its tip still comes.
+  const scrolled = (): void => {
+    if (!tip.hidden || current !== document.activeElement) hide();
+  };
+  document.addEventListener("scroll", scrolled, true);
   document.addEventListener("focusout", hide);
 }

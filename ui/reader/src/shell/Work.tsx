@@ -3,24 +3,23 @@
 // Settings, so both say the same in the same words.
 
 import { Button, Icon, type MessageKey, RunDot, type RunState, Segmented, t } from "@quodpaper/kit";
-import { For, type JSX, Show, createSignal } from "solid-js";
+import type { LlmModels } from "@quodpaper/bindings";
+import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
 
-import { equationsNow, tryEquationModel } from "../assistant/explain";
-import { EQUATIONS, type EquationState, LIMITS, type Limit, limitOf, ROUTED, tokens, USES, type Work } from "./where-models";
+import { checking, equationsNow, tryEquationModel } from "../assistant/explain";
+import { EnhancingSwitch } from "../connections/Enhancing";
+import { modelName } from "./home-server";
+import type { Editing } from "./Models";
+import { Fault } from "./ModelState";
+import { EQUATIONS, type EquationState, isNear, LIMITS, type Limit, limitOf, modelsOf, plain, ROUTED, servedNow, standingOf, tokens, USES, whereTo, withWork, WORK_ICON, type Work } from "./where-models";
 
-/** One row for each kind of work: a switch, what it does, how much it uses, and its model. */
+/** Where a model is connected, one row for each kind of work: a switch, what it does, and how much it uses. */
 export function WorkRows(p: {
-  /** The model that does it, as `<server id>/<model>`; null when it is switched off. */
-  to: (kind: Work) => string | null;
-  /** The models to pick from; one or none shows no list. */
-  models: readonly (readonly [string, string])[];
+  /** Whether the new model does it. */
+  on: (kind: Work) => boolean;
   /** What happens to work that is switched off. */
   off: (kind: Work) => string;
   onSwitch: (kind: Work, on: boolean) => void;
-  onModel?: (kind: Work, to: string) => void;
-  disabled?: boolean;
-  /** Said under a row that is on. */
-  under?: (kind: Work) => JSX.Element;
 }): JSX.Element {
   return (
     <ul class="task-rows">
@@ -28,31 +27,21 @@ export function WorkRows(p: {
         {(kind) => {
           const name = t(`runs.kind.${kind}`);
           return (
-            <li class="task-row" data-kind={kind} data-on={p.to(kind) !== null}>
+            <li class="task-row" data-kind={kind} data-on={p.on(kind)}>
               <label class="task-what">
-                <input type="checkbox" role="switch" checked={p.to(kind) !== null} disabled={p.disabled} onChange={(e) => p.onSwitch(kind, e.currentTarget.checked)} />
+                <input type="checkbox" role="switch" checked={p.on(kind)} onChange={(e) => p.onSwitch(kind, e.currentTarget.checked)} />
                 <span class="task-text">
                   <strong>{name}</strong>
                   <span class="muted">{t(`runs.line.${kind}`)}</span>
                 </span>
               </label>
               <div class="task-side">
-                <Show when={p.to(kind)} fallback={<span class="muted small task-off">{p.off(kind)}</span>}>
-                  {(to) => (
-                    <>
-                      <span class="task-uses" data-uses={USES[kind]}>
-                        {t(`runs.uses.${USES[kind]}`)}
-                      </span>
-                      <Show when={p.models.length > 1}>
-                        <select class="ep-input" aria-label={t("runs.model_for", { work: name })} value={to()} disabled={p.disabled} onChange={(e) => p.onModel?.(kind, e.currentTarget.value)}>
-                          <For each={p.models}>{([v, label]) => <option value={v}>{label}</option>}</For>
-                        </select>
-                      </Show>
-                    </>
-                  )}
+                <Show when={p.on(kind)} fallback={<span class="muted small task-off">{p.off(kind)}</span>}>
+                  <span class="task-uses" data-uses={USES[kind]}>
+                    {t(`runs.uses.${USES[kind]}`)}
+                  </span>
                 </Show>
               </div>
-              <Show when={p.to(kind) !== null && p.under}>{(under) => under()(kind)}</Show>
             </li>
           );
         }}
@@ -103,8 +92,65 @@ export function EquationModel(): JSX.Element {
   );
 }
 
-/** Under the row of equations: how good its model is. */
-export const underWork = (kind: Work): JSX.Element => (kind === EQUATIONS ? <EquationModel /> : null);
+/** One model for each kind of work beside the chat, from the models of the mode, or none. */
+export function WorkTiles(p: { all: LlmModels | null; disabled: boolean; onChoose: (routes: Record<string, string>) => void; onMend: (e: Editing) => void }): JSX.Element {
+  return (
+    <div class="ai-part">
+      <h3>{t("ai.work")}</h3>
+      <ul class="work-tiles">
+        <For each={ROUTED.filter((k) => k !== "chat")}>
+          {(kind) => {
+            const models = createMemo(() => modelsOf(p.all).filter((m) => kind !== EQUATIONS || m.server));
+            const to = (): string => plain(whereTo(kind, p.all), p.all) ?? "";
+            const model = () => models().find((m) => m.to === to());
+            /** What is chosen and not among them: nothing, or a model that is gone. */
+            const other = (): boolean => to() !== "off" && !models().some((m) => m.to === to());
+            const online = (): boolean => {
+              const s = servedNow(kind, p.all)?.server;
+              return !!s && !isNear(s);
+            };
+            const id = `work-${kind}`;
+            return (
+              <li class="work-tile" data-kind={kind}>
+                <span class="work-head">
+                  <Icon name={WORK_ICON[kind]} size={18} />
+                  <label for={id}>
+                    <strong>{t(`runs.kind.${kind}`)}</strong>
+                  </label>
+                  <Show when={model()}>{(m) => <Fault m={m()} s={standingOf(m(), checking())} onOpen={() => p.onMend({ to: m().to, mend: true })} />}</Show>
+                </span>
+                <span class="muted small" id={`${id}-line`}>
+                  {t(`runs.line.${kind}`)} <Show when={online()}>{t(`runs.uses.${USES[kind]}`)}.</Show>
+                </span>
+                {/* Written again when the list changes: a select keeps no value that is not in it. */}
+                <Show when={models()} keyed>
+                  {(list) => (
+                    <select id={id} class="ep-select" aria-describedby={`${id}-line`} value={to()} disabled={p.disabled || (kind === EQUATIONS && list.length === 0)} onChange={(e) => p.onChoose(withWork(p.all, kind, e.currentTarget.value))}>
+                      <Show when={other()}>
+                        <option value={to()} disabled>
+                          {to() === "" ? t("runs.not_chosen") : t("ai.work.gone")}
+                        </option>
+                      </Show>
+                      <For each={list}>{(m) => <option value={m.to}>{m.server ? `${modelName(m.name)} · ${m.server.name}` : m.name}</option>}</For>
+                      <option value="off">{t("ai.work.off")}</option>
+                    </select>
+                  )}
+                </Show>
+                <Show when={kind === EQUATIONS}>
+                  <Show when={models().length > 0} fallback={<span class="muted small">{t("ai.work.equations_here")}</span>}>
+                    <SendsPictures />
+                  </Show>
+                  <EquationModel />
+                  <EnhancingSwitch />
+                </Show>
+              </li>
+            );
+          }}
+        </For>
+      </ul>
+    </div>
+  );
+}
 
 /** The most a service may use for one paper; a number of one's own only where each kind is chosen. */
 export function PaperLimit(p: { limit: number; own: boolean; onChange: (limit: number) => void }): JSX.Element {

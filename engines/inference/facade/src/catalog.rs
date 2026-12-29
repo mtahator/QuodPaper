@@ -11,6 +11,8 @@ use ep_inference_contract::ModelKind;
 use ep_inference_core::gguf;
 use serde::{Deserialize, Serialize};
 
+use crate::modes::{self, Mode};
+
 /// How deep, how many entries and how long one folder is searched.
 const DEPTH: usize = 8;
 const ENTRIES: usize = 60_000;
@@ -360,6 +362,9 @@ pub struct Choices {
     /// Models in the order they are tried (empty: automatic).
     #[serde(default)]
     pub order: Vec<String>,
+    /// Models the person took off the list; their files stay.
+    #[serde(default)]
+    pub hidden: Vec<String>,
     /// No model is loaded before it is needed.
     #[serde(default)]
     pub on_demand: bool,
@@ -369,9 +374,13 @@ pub struct Choices {
     /// Where models run.
     #[serde(default)]
     pub runs: ep_inference_contract::Runs,
-    /// For each kind of work, `local` or `<server id>/<model>`.
+    /// One table for all modes, as 0.3.0 kept it. Still written, for the mode that is on, so that an
+    /// older version finds it; read only when `modes` is missing.
     #[serde(default)]
     pub routes: std::collections::BTreeMap<String, String>,
+    /// What was chosen for each mode; missing in the files of older versions.
+    #[serde(default)]
+    pub modes: Option<std::collections::BTreeMap<ep_inference_contract::Runs, Mode>>,
     /// Servers added by the person (their keys are in the key store, never here).
     #[serde(default)]
     pub servers: Vec<ep_inference_contract::Server>,
@@ -396,11 +405,59 @@ impl Choices {
             s.on_this_computer = ep_inference_remote::on_this_computer(&s.address);
             s.at_home = ep_inference_remote::at_home(&s.address);
         }
+        modes::migrate(&mut c);
         c
     }
 
     pub fn write(&self, file: Option<&Path>) -> std::io::Result<()> {
-        write_json(file, self)
+        let mut c = self.clone();
+        c.routes = self.mode().routes();
+        write_json(file, &c)
+    }
+
+    /// What was chosen for the mode that is on.
+    pub fn mode(&self) -> Mode {
+        let all = self.modes.as_ref();
+        all.and_then(|m| m.get(&self.runs))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Change what was chosen for the mode that is on, and for no other.
+    pub fn change_mode(&mut self, f: impl FnOnce(&mut Mode)) {
+        f(self
+            .modes
+            .get_or_insert_default()
+            .entry(self.runs)
+            .or_default());
+    }
+
+    /// The model files taken off the list, and their order. Put in the order, a model is on the
+    /// list again.
+    pub(crate) fn set_files(&mut self, hidden: Option<Vec<String>>, order: Option<Vec<String>>) {
+        if let Some(hidden) = hidden {
+            self.order.retain(|m| !hidden.contains(m));
+            self.keep_models(|to| {
+                to.strip_prefix("local/")
+                    .is_none_or(|id| !hidden.iter().any(|h| h == id))
+            });
+            self.hidden = hidden;
+        }
+        if let Some(order) = order {
+            self.hidden.retain(|m| !order.contains(m));
+            let mut seen = HashSet::new();
+            self.order = order
+                .into_iter()
+                .filter(|x| seen.insert(x.clone()))
+                .collect();
+        }
+    }
+
+    /// Forget, in every mode, the models that `f` does not keep.
+    pub fn keep_models(&mut self, f: impl Fn(&str) -> bool) {
+        for m in self.modes.iter_mut().flat_map(|m| m.values_mut()) {
+            m.retain(&f);
+        }
     }
 }
 

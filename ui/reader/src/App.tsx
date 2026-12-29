@@ -11,6 +11,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, onBusEvent, onDropFiles, onOpenFiles, onPrintFailed, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { shutBrowserMenu } from "./shell/browser-menu";
+import { serverIcon } from "./shell/ModelState";
 import { undoInFields } from "./shell/field-undo";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
@@ -591,7 +592,7 @@ export function App(): JSX.Element {
         { separator: true },
         { heading: t("brain.model") },
         ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
-        { label: t("chat.model_settings"), icon: "settings", run: () => openSettings("llm") },
+        { label: t("chat.model_choose"), icon: "settings", run: () => openSettings("llm") },
       ],
       at,
     );
@@ -1075,7 +1076,7 @@ export function App(): JSX.Element {
             </Show>
             <Show when={servedBy()}>
               {(s) => (
-                <StatusItem icon="cloud" tone="accent">
+                <StatusItem icon={serverIcon(s())} tone="accent">
                   {t("status.served", { server: s() })}
                 </StatusItem>
               )}

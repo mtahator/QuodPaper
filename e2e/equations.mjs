@@ -50,8 +50,8 @@ await suite("equations", async (t) => {
     check("without_a_chosen_model_nothing_is_sent", !!none?.error, { said: none });
 
     const id = await model.use(s);
-    const api = await s.call("document.correct_equation", { ...ask, consent: true });
-    check("api_only_is_no_choice_for_equations", !!api?.error && model.asked.length === 0, { said: api, asked: model.asked.length });
+    const other = await s.call("document.correct_equation", { ...ask, consent: true });
+    check("a_model_for_the_other_work_is_no_choice_for_equations", !!other?.error && model.asked.length === 0, { said: other, asked: model.asked.length });
     await s.call("inference.choose", { routes: { equations: `${id}/stand-in` } });
     const silent = await s.call("document.correct_equation", { ...ask, consent: false });
     check("nothing_is_sent_without_consent", !!silent?.error && model.asked.length === 0, { said: silent });

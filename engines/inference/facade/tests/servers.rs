@@ -156,13 +156,25 @@ async fn the_switch_and_routes_decide_where_work_runs() {
         "{e:?}"
     );
 
-    // Forgetting the server deletes its key and its routes; work comes back here.
+    // Forgetting the server deletes its key and its routes, in every mode. *API* then has no model,
+    // and says so; nothing else answers in its place.
     let _: Value = call(&bus, "inference.remove_server", json!({ "id": s.id }))
         .await
         .unwrap();
     assert_eq!(keys.get(&format!("server:{}", s.id)).unwrap(), None);
     let m = choose(json!({ "runs": "api" })).await;
     assert!(m.servers.is_empty() && !m.routes.contains_key("explain"));
+    let question = json!({ "task": "explain.draft", "sensitivity": "any",
+                    "messages": [{ "role": "user", "content": "q" }] });
+    let e = call::<LlmResponse>(&bus, "inference.complete", question)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, CommandError::Failed { kind, .. } if kind == "no_model"),
+        "{e:?}"
+    );
+    assert_eq!(ask(&bus, "explain.draft", "local_only").await, "from here");
+    choose(json!({ "runs": "local" })).await;
     assert_eq!(ask(&bus, "explain.draft", "any").await, "from here");
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
@@ -208,6 +220,99 @@ async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen(
         .await
         .unwrap();
     assert_eq!(after.checks.keys().collect::<Vec<_>>(), ["good"]);
+}
+
+/// What real work says of a model is its state; nothing moves to another model by itself.
+#[tokio::test]
+async fn an_answer_or_a_failure_of_real_work_is_the_state_of_the_model() {
+    struct Says(Arc<Mutex<Option<ep_inference::BackendError>>>);
+    impl ep_inference::InferenceBackend for Says {
+        fn name(&self) -> String {
+            "remote/U".into()
+        }
+        fn is_local(&self) -> bool {
+            false
+        }
+        fn model(&self) -> Option<String> {
+            Some("m".into())
+        }
+        fn complete<'a>(
+            &'a self,
+            _: &'a ep_inference::Prepared,
+            _: ep_inference::OnToken<'a>,
+            _: ep_inference::IsCancelled<'a>,
+        ) -> futures::future::BoxFuture<
+            'a,
+            Result<ep_inference::Completion, ep_inference::BackendError>,
+        > {
+            let r = self.0.lock().unwrap().clone().map_or_else(
+                || {
+                    Ok(ep_inference::Completion {
+                        text: "yes".into(),
+                        ..Default::default()
+                    })
+                },
+                Err,
+            );
+            Box::pin(async { r })
+        }
+    }
+    use ep_inference::BackendError::{Busy, Cancelled, Failed};
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new().on("chat.answer", "from here")));
+    let now = Arc::new(Mutex::new(None));
+    let says = now.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Says(says.clone())) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["a", "b"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let _: Models = call(&bus, "inference.choose", json!({ "runs": "hybrid" }))
+        .await
+        .unwrap();
+    let mut events = bus.events().subscribe("inference.models_changed");
+    let mut ask = async |says: Option<ep_inference::BackendError>| {
+        *now.lock().unwrap() = says;
+        let q = json!({ "task": "chat.answer", "sensitivity": "any",
+                        "messages": [{ "role": "user", "content": "q" }] });
+        let r = call::<LlmResponse>(&bus, "inference.complete", q).await;
+        let told = tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await;
+        let m: Models = call(&bus, "inference.models", json!(null)).await.unwrap();
+        assert_eq!(m.now["chat"], format!("{}/a", s.id), "nothing moves");
+        (
+            r.is_ok(),
+            told.is_ok(),
+            m.servers[0].checks.get("a").cloned(),
+        )
+    };
+    let (ok, told, check) = ask(None).await;
+    assert!(ok && told && check.unwrap().ok, "it was never tested");
+    assert!(!ask(None).await.1, "no news");
+    let (ok, told, check) = ask(Some(Failed("HTTP 401: invalid key".into()))).await;
+    let check = check.unwrap();
+    assert!(!ok && told && !check.ok && check.worked);
+    assert_eq!(check.error.as_deref(), Some("HTTP 401: invalid key"));
+    assert!(!ask(Some(Failed("HTTP 401: invalid key".into()))).await.1);
+    let check = ask(Some(Busy("HTTP 429: slow (asks to wait 60 s)".into())))
+        .await
+        .2;
+    assert!(check.unwrap().again_at.is_some());
+    assert!(!ask(Some(Cancelled)).await.1, "stopped by the person");
+    assert!(!ask(Some(Failed("HTTP 400: too long".into()))).await.1);
+    assert!(ask(None).await.2.unwrap().ok, "it works again");
+    // A test of the person's is told as well: every list of models shows what it found.
+    let mut told = bus.events().subscribe("inference.models_changed");
+    let test = json!({ "id": s.id, "model": "a" });
+    let _: Server = call(&bus, "inference.check_server_model", test)
+        .await
+        .unwrap();
+    let wait = std::time::Duration::from_secs(1);
+    assert!(tokio::time::timeout(wait, told.recv()).await.is_ok());
 }
 
 /// A model on another computer that thinks: it says these texts one after the other, and an empty
@@ -410,8 +515,10 @@ async fn equations_go_only_where_the_person_sent_them() {
     }
     choose(json!({ "runs": "local", "routes": { "equations": to } })).await;
     assert!(see(Sensitivity::Any).await.is_err(), "local only");
-    assert_eq!(asked.load(Ordering::SeqCst), 0);
     choose(json!({ "runs": "hybrid" })).await;
+    assert!(engine.equation_model().is_none(), "said in another mode");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    choose(json!({ "routes": { "equations": to } })).await;
     assert_eq!(engine.equation_model(), Some(("big-model".into(), false)));
     assert_eq!(see(Sensitivity::Any).await.unwrap(), "from the server");
     let e = see(Sensitivity::LocalOnly).await.unwrap_err();

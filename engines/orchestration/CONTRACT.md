@@ -1,6 +1,6 @@
 # Orchestration engine — contract
 
-Version: 0.3.0      Stability: experimental      Tier: T1
+Version: 0.4.0      Stability: experimental      Tier: T1
 Crates: `ep-orchestration-contract` (types), `ep-orchestration-core` (which tools a question needs, which table fits it, a table written out — pure), `ep-orchestration` (facade)
 
 ## Purpose
@@ -50,6 +50,7 @@ Text of papers goes only to the engines on this computer. The choice of a tool s
 
 ## Changelog
 
+- 0.4.0 (2026-12-29): `orchestration.chat` passes on `ChatRequest.model`; the tools are planned by the same model as the answer.
 - 0.3.0 (2026-12-22): event `orchestration.looking`.
 - 0.2.0 (2026-12-22): `chat` needs `create`, as it keeps the chat; what the tools did is kept in `ChatTurn.looked`; everyday words ("how does", "at the same time") no longer cost a choice by the model.
 - 0.1.0 (2026-12-22): `tools`, `use_tool`, `gather`, `chat` with five tools.

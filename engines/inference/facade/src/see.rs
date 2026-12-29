@@ -45,15 +45,16 @@ impl Inference {
     /// person chose none.
     #[must_use]
     pub fn equation_model(&self) -> Option<(String, bool)> {
-        let to = self.route(EQUATIONS)?;
-        let (id, model) = to.split_once('/')?;
+        let to = self.route(EQUATIONS);
+        let (id, model) = to.server()?.split_once('/')?;
         let here = self.server(id).is_ok_and(|s| s.on_this_computer);
         Some((model.to_string(), here))
     }
 
     /// The model that reads equations now, with what is known of it and what it may do.
     pub(crate) fn equations_now(&self) -> Option<EquationsModel> {
-        let to = self.route(EQUATIONS)?;
+        let to = self.route(EQUATIONS);
+        let to = to.server()?;
         let (id, model) = to.split_once('/')?;
         let server = self.server(id).ok()?;
         let check = server
@@ -91,7 +92,7 @@ impl Inference {
     ) -> Result<(), CommandError> {
         let to = self.route(EQUATIONS);
         let Some((id, _)) = to
-            .as_deref()
+            .server()
             .and_then(|to| to.split_once('/'))
             .filter(|(_, m)| *m == model)
         else {
@@ -107,6 +108,7 @@ impl Inference {
                     .entry(model.to_owned())
                     .or_insert_with(|| ModelCheck {
                         ok: true,
+                        worked: true,
                         ..ModelCheck::default()
                     })
                     .equations = Some(check);
@@ -162,7 +164,7 @@ impl Inference {
             ));
         }
         let to = self.goes_to(&req);
-        let (backend, why) = self.served(&req, to.as_deref()).ok_or_else(|| {
+        let (backend, why) = self.served(&req, to.server()).ok_or_else(|| {
             CommandError::failed(
                 errors::REMOTE_NOT_ALLOWED,
                 "this paper may only go to a model on this computer",
@@ -182,10 +184,9 @@ impl Inference {
         prepared.images = images;
         let started = Instant::now();
         let cancelled = || cx.is_cancelled();
-        let c = backend
-            .complete(&prepared, &|_| {}, &cancelled)
-            .await
-            .map_err(from_backend)?;
+        let r = backend.complete(&prepared, &|_| {}, &cancelled).await;
+        self.told(cx, to.server(), &r);
+        let c = r.map_err(from_backend)?;
         if paid {
             self.count_use(cx, &req.papers, &prepared, &c);
         }

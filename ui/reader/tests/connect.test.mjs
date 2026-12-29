@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { HELP, HERE, PROVIDERS, SERVICES, WAYS, answersNow, canStillType, keyPage, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
+import { HELP, HERE, PROVIDERS, SERVICES, WAYS, canStillType, keyPage, kindOf, modelToStart, modelsShown, nameOf, whyNot } from "../src/shell/connect.ts";
 
 test("a_refusal_is_said_in_plain_words", () => {
   const cases = {
@@ -66,22 +66,6 @@ test("the_person_writes_a_link_only_for_other", () => {
   }
   for (const s of ["other", "home", ...HERE]) assert.equal(keyPage(s), null, s);
   for (const s of HERE) assert.match(SERVICES[s].address, /^http:\/\/localhost:/, s);
-});
-
-test("settings_say_what_answers_now", () => {
-  const local = { id: "m", kind: "chat", name: "Local 4B" };
-  const server = { id: "s", name: "OpenAI", models: ["gpt-5"], checks: { "gpt-5": { ok: true } } };
-  const all = (x) => ({ models: [], servers: [], runs: "local", routes: {}, order: [], runtime: { backend: "cpu" }, ...x });
-  assert.deepEqual(answersNow(null), { is: "loading" });
-  assert.deepEqual(answersNow(all({})), { is: "none" });
-  assert.deepEqual(answersNow(all({ models: [local] })), { is: "here", model: "Local 4B" });
-  assert.deepEqual(answersNow(all({ models: [local], runtime: { backend: "none" } })), { is: "none" });
-  assert.deepEqual(answersNow(all({ servers: [server] })), { is: "none" }, "connected, but everything is kept on this computer");
-  assert.equal(answersNow(all({ servers: [server], runs: "api" })).model, "gpt-5");
-  const bad = { ...server, checks: { "gpt-5": { ok: false, error: "HTTP 401" } } };
-  const now = answersNow(all({ servers: [bad], runs: "api", routes: { chat: "s/gpt-5" } }));
-  assert.equal(now.ok, false);
-  assert.equal(now.error, "HTTP 401");
 });
 
 test("every_step_of_every_service_has_its_text", () => {

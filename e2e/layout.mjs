@@ -57,7 +57,7 @@ await suite("layout", async (t) => {
       document.querySelector(".pane.focused .scroller").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return true; })()`);
 
   // covers: shell/PaperLimitAsk.tsx (its event is played), shell/Work.tsx (e2e/service.mjs), connections/Enhancing.tsx (e2e/enhance.mjs), intel/EquationList.tsx, intel/PickReading.tsx (e2e/enhance-paper.mjs)
-  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/ConnectService.tsx, shell/SetupGuide.tsx, downloads/Downloads.tsx, shell/WhereModelsRun.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts), shell/FromWeb.tsx
+  // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/Models.tsx (its edit panel for a server: e2e/model-states.mjs), shell/ConnectService.tsx, shell/SetupGuide.tsx, downloads/Downloads.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts), shell/FromWeb.tsx
   // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
   // covers: connections/ConnectedPanel.tsx, connections/DiscoverView.tsx, connections/KnowledgePacks.tsx
   // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
@@ -145,12 +145,13 @@ await suite("layout", async (t) => {
     },
     // A model download an earlier run did not complete, with its buttons; the question before a model is deleted.
     settings_downloads: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await s.js(`document.querySelectorAll(".llm .ai-more").forEach((d) => (d.open = true))`), await has(".settings-page:not([hidden]) .download-actions"), await has(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), await click(".settings-page:not([hidden]) .model-list > li > .ep-icon-button[aria-label^='Delete ']:not(:disabled)"), has(".settings-page:not([hidden]) .llm-delete")), close: escape },
-    settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await s.js(`document.querySelectorAll(".llm .ai-more").forEach((d) => (d.open = true))`), await has(".settings-page:not([hidden]) .runs-card"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
+    settings_llm: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await s.js(`document.querySelectorAll(".llm .ai-more").forEach((d) => (d.open = true))`), await has(".settings-page:not([hidden]) .mode-cards"), has(".settings-page:not([hidden]) .gpu-card")), close: escape },
     // Setting up AI: the services, the page of one with its key, and the guide over it.
-    settings_connect: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Connect a service"), has(".settings-page:not([hidden]) .connect-service")), close: escape },
-    settings_key: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Connect a service"), await has(".connect-service"), await click(".connect-service", "Custom key"), has(".connect-key")), close: escape },
+    settings_edit: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-card [data-edit]"), await click(".ai-card [data-edit]"), has(".edit-model")), close: async () => (await escape(), await escape()) },
+    settings_connect: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) [data-add]"), await click("[data-add]"), has(".settings-page:not([hidden]) .connect-service")), close: escape },
+    settings_key: { open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) [data-add]"), await click("[data-add]"), await has(".connect-service"), await click(".connect-service", "Custom key"), has(".connect-key")), close: escape },
     guide: {
-      open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) .ai-now"), await click(".ai-now button", "Help"), await has(".guide"), await click('.guide-service[data-service="openrouter"]'), has(".guide .connect-how")),
+      open: async () => (await key(",", "Comma", 188, 2), await has(".ep-dialog .settings"), await click('.settings-tab[data-page="llm"]'), await has(".settings-page:not([hidden]) [data-add]"), await click(".ai-head button", "Help"), await has(".guide"), await click('.guide-service[data-service="openrouter"]'), has(".guide .connect-how")),
       close: async () => (await escape(), await sleep(150), escape()),
     },
     shortcuts: {
@@ -339,7 +340,7 @@ await suite("layout", async (t) => {
           check("controls_do_not_touch", m.touching?.length === 0, { id, touching: m.touching });
           if (size !== "90" && (w === 800 || (w === 1400 && size === "100"))) await s.shot(`layout-${name}-${w}-${size}.png`);
           await part.close?.();
-          if (["settings", "settings_llm", "settings_connect", "settings_key", "guide", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "paper_limit", "address", "address_failed", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
+          if (["settings", "settings_llm", "settings_edit", "settings_connect", "settings_key", "guide", "settings_downloads", "settings_packs", "discover", "notes_help", "shortcuts", "print", "model_question", "paper_limit", "address", "address_failed", "suggested_folders", "paper_summary"].includes(name)) await gone(".ep-dialog");
           await sleep(120);
         }
       }
@@ -438,7 +439,8 @@ await suite("layout", async (t) => {
           shown.before = await d.js(`document.querySelector(".setup-switch").checked`);
           if (online !== undefined && online !== shown.before) await d.js(`document.querySelector(".setup-switch").click()`);
         }
-        await d.js(`document.querySelector(".setup-actions button[data-variant=primary]").click()`);
+        // No model is connected: *Not now* goes on without one.
+        await d.js(`(document.querySelector(".setup-actions button[data-variant=primary]:not(:disabled)") ?? document.querySelector(".setup-actions button[data-variant=quiet]")).click()`);
       }
       await at("ready");
       await d.js(`document.querySelector(".setup-actions button[data-variant=primary]").click()`);

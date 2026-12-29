@@ -33,6 +33,43 @@ impl From<Sensitivity> for Reach {
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Marks(ByCall);
 
+/// The model of the chat, by call: apart from the marks, which end with a part of the call.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Voices(Arc<Mutex<HashMap<u128, String>>>);
+
+/// The model of one call of the chat; forgotten when the call ends.
+#[derive(Debug)]
+pub struct Voice {
+    voices: Voices,
+    id: u128,
+    /// The model, written as in `Models.chat`; none when nobody could say.
+    pub model: Option<String>,
+}
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        self.voices.0.lock().remove(&self.id);
+    }
+}
+
+impl Voices {
+    pub(crate) fn set(&self, cx: &Cx, model: Option<String>) -> Voice {
+        let id = cx.correlation.as_u128();
+        if let Some(m) = &model {
+            self.0.lock().insert(id, m.clone());
+        }
+        Voice {
+            voices: self.clone(),
+            id,
+            model,
+        }
+    }
+
+    pub(crate) fn of(&self, cx: &Cx) -> Option<String> {
+        self.0.lock().get(&cx.correlation.as_u128()).cloned()
+    }
+}
+
 /// The mark of one call; removed when the call ends.
 #[derive(Debug)]
 pub struct Marked {

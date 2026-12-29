@@ -21,6 +21,20 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Input of `inference.at_once`.",
     "properties": {
+      "call": {
+        "description": "The answer of the chat it belongs to, as in a request.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "chat_model": {
+        "description": "The model of the chat, as in a request.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "sensitivity": {
         "$ref": "#/$defs/LlmSensitivity",
         "default": "local_only",
@@ -58,6 +72,11 @@
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
+      },
+      "route": {
+        "default": "",
+        "description": "The same, written as in `Models.now`; empty when there is none.",
+        "type": "string"
       }
     },
     "required": [

@@ -53,3 +53,14 @@ time, only on request. Three things are different now:
 - Tokens are those the service reports. A service that reports none is estimated, and the app says *about*.
 - A question to the whole library names no paper, so its tokens are counted for none.
 - One answer over several papers is shared among them in equal parts, which is not exact.
+
+## Changed on 2026-12-29: three modes
+The founder wanted one page that says which model does what. *Everything* and *Custom* are gone from Settings; the steps
+that connect a service still offer them.
+
+- **Local** has the models of this computer and of servers at home, **API** the services elsewhere, **Hybrid** all.
+  Each mode keeps its own choices.
+- The chat may have several models, and new chats begin with the one chosen last. Every other kind of work has exactly
+  one, or is off.
+- A model that does not answer is never replaced by another one. The person sees the error.
+- Points 1 to 8 above stay as they are.
