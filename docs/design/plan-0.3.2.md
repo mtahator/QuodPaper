@@ -17,6 +17,8 @@ number in the files is still 0.3.1.
 **Unfinished:** the last two commits. They are only on the computer they were made on. The changelog
 and the release notes do not mention them.
 
+**Planned, no code yet:** marks for references that may be wrong; see *Are the references right?*
+
 ### Still to check before a release
 
 | What | How | State |
@@ -44,11 +46,12 @@ and the release notes do not mention them.
 1. Merge what is new in `main` (0.3.1 as released) into `feature/0.3.2`.
 2. Compile and test `f9fdd64b`; look at the golden links by eye before taking new ones over.
 3. Finish the model menu.
-4. Run the 12 papers again and compare with the numbers below.
-5. Try a real model on a few public papers, with the owner's yes to the cost.
-6. Push, run everything on GitHub, look at the pictures.
-7. Bring the changelog, the release notes and `docs/project-map.md` up to date.
-8. With the owner's yes: raise the version, merge, release.
+4. Build the marks for references (*Are the references right?*), tests first.
+5. Run the 12 papers again and compare with the numbers below.
+6. Try a real model on a few public papers, with the owner's yes to the cost.
+7. Push, run everything on GitHub, look at the pictures.
+8. Bring the changelog, the release notes and `docs/project-map.md` up to date.
+9. With the owner's yes: raise the version, merge, release.
 
 ## The model menu of the chat
 
@@ -276,6 +279,73 @@ The order is: the copy the sources name first, PubMed Central, then other archiv
 number at PubMed Central is known can be added even when no source gives an address of a PDF. When a
 publisher's address is refused and holds a DOI, free copies of that DOI are looked for, if the sources
 may be asked. The reasons are: refused, nothing there, no answer, a page without a PDF.
+
+## Are the references right?
+
+**Asked for by the owner on 2026-12-29. Only a design: no code is written.** The person sees which
+references of a paper may be wrong, in the References panel and on the pages.
+
+**Two marks.** Not found does not mean wrong, so the two are kept apart:
+
+| Mark | Meaning | Typical case |
+|---|---|---|
+| Grey **!** | *Not found online. Check it yourself.* | An invented reference; but also a book, thesis, report, web page or a paper in another language |
+| Orange **!** | *Found, but the details do not agree*, and which | The DOI belongs to another work; another year; other authors |
+
+A reference that was not looked up (sources not allowed, paper kept offline, no answer, the source asks
+to wait) has no mark: the panel says *not checked yet*. The mark never says "false" or "invented".
+
+**What is there already:** each entry keeps its page and box, `resolved` and `unknown`
+(`ReferenceEntry`); the look-up runs by itself for an open paper; an entry no source knew is asked
+again after 30 days. The panel does not show `unknown`.
+
+**What is missing (read from the code, not confirmed by a test):**
+
+- A DOI or arXiv number is taken as it is: `Scholar::resolve` does not compare the work with the printed
+  entry, nor does the match by DOI in `match_references`. An invented title with a real DOI counts as found.
+- When only the title agrees and the year or the authors do not, `matching::best` gives nothing, and the
+  entry becomes *unknown*. The near miss has to be kept, with what differs, to give the orange mark.
+- The comparison must forgive what is no error: a preprint printed later, short journal names, "et al.",
+  accents, a title the PDF broke or that was read badly. When the entry itself was read badly, no orange.
+  Works kept before are compared from what is kept, without a new request.
+
+**In the References panel:** a line such as *40 found, 3 not found, 1 does not agree, 2 not checked yet*;
+one button shows only the marked ones and highlights them on the pages, in the colour of their mark. The
+highlight is drawn by the app; the PDF is not changed. A press on **!** says why and puts the printed
+entry beside what was found. *I checked it, it is right* takes the mark away for good, and can be undone.
+The marks differ by words too, not only by colour.
+
+**Connections (owner's rule):** a reference with either mark is not used. It joins no two papers as a
+shared source, does not count in the number of shared references, and Discover does not walk on from it.
+One the person confirmed counts again. One not checked yet counts as today, otherwise a library kept
+offline would lose its links. When a mark comes or goes, the links that rest on it are made again. Today
+`gather.rs` hands every entry on, whatever is known of it; Discover also keeps entries that were not found.
+The price: two papers that both cite the same book no source knows lose that link until the
+person confirms the book.
+
+**Time.** From the app's own log on the owner's laptop (December 2026; other work ran at the same time):
+
+| Step | Count | Middle | Mean | 95 % under | Longest |
+|---|---|---|---|---|---|
+| The whole list at once (`match_references`) | 76 | 2.0 s | 3.1 s | 10.1 s | 25.5 s |
+| One entry the list did not have (`resolve_reference`) | 572 | 1.8 s | 3.1 s | 8.9 s | 44.1 s |
+
+Calls under 0.1 s, answered from what is kept, are left out. Whole papers: about 20 entries looked up
+one by one took 40 to 50 s, 36 took 75 s; a paper seen before took 2 to 8 s. Estimated from the
+mean, not measured: 100 entries that all have to be looked up alone take about 5 minutes. Crossref
+allows one request a second, so many papers at once do not go faster. The
+orange check itself compares text and should add no request for a DOI. No AI model is used, so no tokens.
+
+**How many are marked.** In the owner's library 542 entries of 15 papers were found and 8 were not
+(1.5 %). Whether those 8 are right was not looked at, and a field with many books will have more.
+
+**Tests before it is done:**
+
+- An invented title with a real DOI is orange; an invented entry is grey; a wrong year is orange.
+- No network, an error 429 and a paper kept offline give no mark.
+- A marked entry joins no papers; confirmed, it does; the choice stays after a restart.
+- On papers whose references are known to be right: how many get a mark by mistake, for each mark apart.
+  The orange mark is shown only if that number is very small; the limit is set with the owner.
 
 ## Not in this version
 
