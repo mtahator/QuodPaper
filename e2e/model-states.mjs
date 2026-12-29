@@ -162,6 +162,55 @@ await suite("model-states", async (t) => {
     const first = await menu();
     await s.shot("states-8-menu.png");
     check("the_menu_has_the_ticked_models_only", first.items.map((x) => x.name).join() === "alpha,beta" && first.items.map((x) => x.on).join() === "true,false" && first.items.every((x) => x.icon && x.dot && /This computer/.test(x.where)) && first.last === "Choose models", first);
+    // Each menu of the composer stands on its button: wide and narrow, light and dark, normal and large text.
+    await click(".chat-ask .chat-model");
+    const over = async (button, menu) => {
+      await s.js(`document.querySelector(${JSON.stringify(button)}).focus()`);
+      await click(button);
+      await has(menu);
+      await sleep(150);
+      return s.js(`(() => { const b = document.querySelector('${button}').getBoundingClientRect(), e = document.querySelector('${menu}'), m = e.getBoundingClientRect();
+        const names = [...e.querySelectorAll(".chat-model-text span:first-child, .ep-menu-label")];
+        return { gap: Math.round(b.top - m.bottom), beside: Math.round(Math.min(Math.abs(b.right - m.right), Math.abs(b.left - m.left))), inside: m.left >= 0 && m.top >= 0 && m.right <= innerWidth, cut: names.some((x) => x.scrollWidth > x.clientWidth + 1), open: document.querySelector('${button}').getAttribute("aria-expanded") }; })()`);
+    };
+    const stands = (r) => r.gap >= 0 && r.gap <= 6 && r.beside <= 1 && r.inside && !r.cut && r.open === "true";
+    const splitter = `(() => { const r = document.querySelector(".side.right").previousElementSibling.getBoundingClientRect(); return { x: r.left + r.width / 2, y: 400 }; })()`;
+    const pull = async (by) => {
+      const at = await s.js(splitter);
+      for (const [type, x] of [["mousePressed", at.x], ["mouseMoved", at.x + by / 2], ["mouseMoved", at.x + by], ["mouseReleased", at.x + by]]) await s.send("Input.dispatchMouseEvent", { type, x, y: at.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+      await sleep(300);
+    };
+    const theme = await s.js(`document.documentElement.dataset.theme ?? null`);
+    const placed = [];
+    for (const [width, by] of [["wide", -500], ["narrow", 1000]]) {
+      await pull(by);
+      for (const look of ["light", "dark"])
+        for (const text of ["100%", "150%"]) {
+          await s.js(`(document.documentElement.dataset.theme = "${look}", document.documentElement.style.fontSize = "${text}", true)`);
+          const models = await over(".chat-ask .chat-model", ".chat-models");
+          await s.shot(`states-menu-${width}-${look}-${parseInt(text)}.png`);
+          await s.press("Escape", "Escape", 27);
+          const back = (await gone(".chat-models")) && (await s.js(`document.activeElement.className`)) === "chat-model";
+          let ways = null;
+          if (await s.js(`document.querySelector(".chat-mode-pick").offsetWidth > 0`)) {
+            ways = await over(".chat-ask .chat-mode-pick", ".ep-menu");
+            await s.shot(`states-ways-${width}-${look}-${parseInt(text)}.png`);
+            await s.press("Escape", "Escape", 27);
+            await gone(".ep-menu");
+          }
+          const row = await s.js(`(() => { const all = [...document.querySelectorAll(".chat-tools button")].filter((x) => x.offsetWidth > 0 && !x.closest(".chat-models")); return all.every((x) => x.scrollWidth <= x.clientWidth + 1) && all.every((x, i) => i === 0 || x.getBoundingClientRect().left >= all[i - 1].getBoundingClientRect().right - 1); })()`);
+          placed.push({ width, look, text, row, panel: await s.js(`Math.round(document.querySelector(".chat-ask").offsetWidth)`), models, ways, back });
+        }
+    }
+    await s.js(`(document.documentElement.style.fontSize = "", ${theme === null ? "delete document.documentElement.dataset.theme" : `document.documentElement.dataset.theme = "${theme}"`}, true)`);
+    // A press beside it closes it, as every menu.
+    await click(".chat-ask .chat-model");
+    await has(".chat-models");
+    const beside = await s.js(`(() => { const r = document.querySelector(".chat-ask textarea").getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await s.send("Input.dispatchMouseEvent", { type, ...beside, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    const shut = await gone(".chat-models");
+    check("a_menu_of_the_composer_stands_on_its_button", placed.length === 8 && placed.every((p) => stands(p.models) && p.back && p.row && (!p.ways || stands(p.ways))) && placed.some((p) => p.ways) && placed.some((p) => !p.ways) && shut, { placed, shut });
+    await menu();
     /** Ask, and the model that was asked last. */
     const ask = async (q) => {
       const turns = await s.js(`document.querySelectorAll(".chat-turn .chat-answer").length`);

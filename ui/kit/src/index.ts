@@ -20,6 +20,7 @@ export {
   closeMenu,
   dialogKeys,
   openMenu,
+  openedMenu,
   hideToast,
   showToast,
 } from "./components";

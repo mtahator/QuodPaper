@@ -397,7 +397,7 @@
 }
 
 /* Narrow panel: only the chosen one has its word (the others have their tips). */
-@container (max-width: 440px) {
+@container (max-width: 27.5rem) {
   .chat-mode-option:not([aria-checked="true"]) > span {
     display: none;
   }
@@ -420,7 +420,8 @@
   cursor: pointer;
 }
 
-.chat-mode-pick:hover {
+.chat-mode-pick:hover,
+.chat-mode-pick[aria-expanded="true"] {
   background: var(--bg-hover);
 }
 
@@ -444,9 +445,21 @@
   }
 }
 
+/* It belongs to its button: right above it, in line with its right edge, and as wide as the names
+   need. To the right is only Send, so it grows to the left, at most over the whole composer. */
+.chat-model-spot {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 45%;
+}
+
 .chat-models {
-  align-self: flex-end;
-  max-width: 100%;
+  width: max-content;
+  max-width: calc(100cqi - 56px);
+  max-height: min(60vh, 28rem);
+  overflow: hidden auto;
 }
 
 .chat-models > button {
@@ -519,7 +532,7 @@
 }
 
 /* A narrow composer: Web is its globe alone (its tip says the rest). */
-@container (max-width: 440px) {
+@container (max-width: 27.5rem) {
   .chat-toggle.web > span {
     display: none;
   }
@@ -543,7 +556,6 @@
   align-items: center;
   gap: 3px;
   min-width: 0;
-  max-width: 45%;
   height: 28px;
   padding: 0 8px;
   border: none;
@@ -561,7 +573,8 @@
   white-space: nowrap;
 }
 
-.chat-model:hover {
+.chat-model:hover,
+.chat-model[aria-expanded="true"] {
   background: var(--bg-hover);
   color: var(--fg);
 }
@@ -587,8 +600,8 @@
 
 .chat-ask .chat-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
+  right: 0;
+  bottom: calc(100% + 3px);
   z-index: 5;
   white-space: nowrap;
 }
@@ -613,6 +626,7 @@
 
 /* Narrow: the model is its dot and the arrow (its tip gives the name). */
 @container (max-width: 22rem) {
+  .chat-model-spot,
   .chat-model {
     flex: none;
   }

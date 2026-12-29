@@ -416,6 +416,9 @@ export function openMenu(label: string, items: MenuItem[], at: { x: number; y: n
   setMenu({ items, at: under ? at : { left: at.x, top: at.y, right: at.x, bottom: at.y }, gap: under ? 4 : 0, label, side });
 }
 
+/** The label of the open menu, so that its button can show itself as open. */
+export const openedMenu = (): string | null => menu()?.label ?? null;
+
 export function closeMenu(): void {
   setMenu(null);
 }

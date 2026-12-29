@@ -3,8 +3,8 @@
 // on, or, in the web colour, to the web page it comes from.
 
 import type { ChatTurn, Cite, Paper, PaperScope, WebSource } from "@quodpaper/bindings";
-import { Button, Dialog, Icon, IconButton, RunDot, type RunState, openMenu, sendKey, sends, t, primary } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createSignal, on, onMount } from "solid-js";
+import { Button, Dialog, Icon, IconButton, RunDot, type RunState, dismissable, openMenu, openedMenu, sendKey, sends, t, primary } from "@quodpaper/kit";
+import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { openExternal } from "../host";
 import { openSettings } from "../shell/settings-page";
@@ -58,7 +58,7 @@ const WAYS = [
 ] as const;
 const way = (): (typeof WAYS)[number] => WAYS.find((w) => w.mode === mode()) ?? WAYS[0];
 const pickWay = (at: DOMRect): void =>
-  openMenu(t("chat.mode"), WAYS.map((w) => ({ label: t(w.label), icon: w.icon, tip: t(w.tip), choice: true, checked: mode() === w.mode, run: () => setMode(w.mode) })), at);
+  openMenu(t("chat.mode"), WAYS.map((w) => ({ label: t(w.label), icon: w.icon, tip: t(w.tip), choice: true, checked: mode() === w.mode, run: () => setMode(w.mode) })), at, "above");
 
 /** The answer as Markdown without its cites (to copy or keep in notes). */
 function plain(answer: string): string {
@@ -154,6 +154,10 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
     return t("chat.model_moved", { old, now: shortName(now) });
   };
   const [modelsOpen, setModelsOpen] = createSignal(false);
+  let modelSpot: HTMLDivElement | undefined;
+  createEffect(() => {
+    if (modelsOpen()) onCleanup(dismissable({ close: () => setModelsOpen(false), inside: (el) => !!modelSpot?.contains(el) }));
+  });
   const send = (): void => {
     const q = question();
     if (!q.trim() || asking() || noneTicked()) return;
@@ -194,7 +198,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
       setQuestion(el.value);
     }
     if (e.key === "Escape" && aboutOpen()) setAboutOpen(false);
-    if (e.key === "Escape" && modelsOpen()) setModelsOpen(false);
   };
 
   const PaperChip = (p: { c: Cite }): JSX.Element => <PlaceChip page={p.c.page} label={chipLabel(p.c)} tip={p.c.quote} onClick={() => props.onCite(p.c)} />;
@@ -351,7 +354,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
   };
 
   return (
-    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && (setAboutOpen(false), setModelsOpen(false))}>
+    <div class="chat-panel" onKeyDown={(e) => e.key === "Escape" && setAboutOpen(false)}>
       <div class="chat-head row">
         <button type="button" class="chat-scope" data-tip={t("chat.about")} aria-label={`${t("chat.about")}: ${scopeLabel()}`} aria-expanded={aboutOpen()} aria-haspopup="menu" onClick={() => (setListOpen(false), setAboutOpen(!aboutOpen()))}>
           <span class="chat-scope-label">{scopeLabel()}</span>
@@ -471,7 +474,7 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </For>
             </div>
             {/* The same choice as a menu, shown in its place when the panel is narrow (chat.css). */}
-            <button type="button" class="chat-mode-pick" aria-haspopup="menu" aria-label={`${t("chat.mode")}: ${t(way().label)}`} data-tip={t(way().tip)} onClick={(e) => pickWay(e.currentTarget.getBoundingClientRect())}>
+            <button type="button" class="chat-mode-pick" aria-haspopup="menu" aria-expanded={openedMenu() === t("chat.mode")} aria-label={`${t("chat.mode")}: ${t(way().label)}`} data-tip={t(way().tip)} onClick={(e) => pickWay(e.currentTarget.getBoundingClientRect())}>
               <Icon name={way().icon} size={14} />
               <span>{t(way().label)}</span>
               <Icon name="chevron-down" size={12} />
@@ -483,27 +486,76 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </button>
             </div>
             <span class="grow" />
-            <button
-              type="button"
-              class="chat-model"
-              aria-haspopup="menu"
-              aria-expanded={modelsOpen()}
-              aria-label={`${t("chat.model")}: ${model() ? shortName(model()!) : t("chat.no_model_short")}`}
-              data-tip={noneTicked() ? t("chat.model_none") : aiMissing("chat") ? t("nomodel.title") : `${model() ? shortName(model()!) : t("chat.no_model_short")} · ${whereText()}`}
-              onClick={() => {
-                setAboutOpen(false);
-                setModelsOpen(!modelsOpen());
-              }}
-            >
-              <Show when={aiMissing("chat")} fallback={<RunDot state={where()} />}>
-                <Icon name="unplug" size={14} />
+            {/* The menu stands on its button, in line with its right edge (chat.css). */}
+            <div class="chat-model-spot" ref={modelSpot}>
+              <button
+                type="button"
+                class="chat-model"
+                aria-haspopup="menu"
+                aria-expanded={modelsOpen()}
+                aria-label={`${t("chat.model")}: ${model() ? shortName(model()!) : t("chat.no_model_short")}`}
+                data-tip={noneTicked() ? t("chat.model_none") : aiMissing("chat") ? t("nomodel.title") : `${model() ? shortName(model()!) : t("chat.no_model_short")} · ${whereText()}`}
+                onClick={() => {
+                  setAboutOpen(false);
+                  setModelsOpen(!modelsOpen());
+                }}
+              >
+                <Show when={aiMissing("chat")} fallback={<RunDot state={where()} />}>
+                  <Icon name="unplug" size={14} />
+                </Show>
+                <Show when={model() && state() && faulty(state()!)}>
+                  <Fault m={model()!} s={state()!} />
+                </Show>
+                <span class="chat-model-name">{model() ? shortName(model()!) : t("chat.model")}</span>
+                <Icon name="chevron-down" size={12} />
+              </button>
+              <Show when={modelsOpen()}>
+                <div class="chat-menu chat-models" role="menu" aria-label={t("chat.model")}>
+                  <For each={chatChoices(model()?.to ?? null, pickModel)} fallback={<p class="muted chat-models-run">{t(noneTicked() ? "chat.model_none" : "chat.no_model_short")}</p>}>
+                    {(m) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={m.chosen}
+                        disabled={m.disabled}
+                        data-tip={m.tip}
+                        onClick={() => {
+                          setModelsOpen(false);
+                          m.pick();
+                        }}
+                      >
+                        <Tile icon={m.icon} tint={placeOf(m.model)} />
+                        <span class="chat-model-text">
+                          <span>{m.name}</span>
+                          <span class="muted">{m.where}</span>
+                        </span>
+                        <span class="ai-card-state">
+                          <RunDot state={m.light ?? (m.model.local?.problem ? "failed" : m.model.local?.id === runtimeStatus()?.model ? runHere() : "off")} />
+                          <Fault m={m.model} s={m.state} />
+                        </span>
+                        <span class="chat-model-check">
+                          <Show when={m.chosen}>
+                            <Icon name="check" size={16} />
+                          </Show>
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="chat-models-choose"
+                    onClick={() => {
+                      setModelsOpen(false);
+                      openSettings("llm");
+                    }}
+                  >
+                    <Icon name="settings" size={16} />
+                    <span>{t("chat.model_choose")}</span>
+                  </button>
+                </div>
               </Show>
-              <Show when={model() && state() && faulty(state()!)}>
-                <Fault m={model()!} s={state()!} />
-              </Show>
-              <span class="chat-model-name">{model() ? shortName(model()!) : t("chat.model")}</span>
-              <Icon name="chevron-down" size={12} />
-            </button>
+            </div>
             <Show
               when={asking()}
               fallback={
@@ -517,52 +569,6 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
               </button>
             </Show>
           </div>
-          <Show when={modelsOpen()}>
-            <div class="chat-menu chat-models" role="menu" aria-label={t("chat.model")}>
-              <For each={chatChoices(model()?.to ?? null, pickModel)} fallback={<p class="muted chat-models-run">{t(noneTicked() ? "chat.model_none" : "chat.no_model_short")}</p>}>
-                {(m) => (
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={m.chosen}
-                    disabled={m.disabled}
-                    data-tip={m.tip}
-                    onClick={() => {
-                      setModelsOpen(false);
-                      m.pick();
-                    }}
-                  >
-                    <Tile icon={m.icon} tint={placeOf(m.model)} />
-                    <span class="chat-model-text">
-                      <span>{m.name}</span>
-                      <span class="muted">{m.where}</span>
-                    </span>
-                    <span class="ai-card-state">
-                      <RunDot state={m.light ?? (m.model.local?.problem ? "failed" : m.model.local?.id === runtimeStatus()?.model ? runHere() : "off")} />
-                      <Fault m={m.model} s={m.state} />
-                    </span>
-                    <span class="chat-model-check">
-                      <Show when={m.chosen}>
-                        <Icon name="check" size={16} />
-                      </Show>
-                    </span>
-                  </button>
-                )}
-              </For>
-              <button
-                type="button"
-                role="menuitem"
-                class="chat-models-choose"
-                onClick={() => {
-                  setModelsOpen(false);
-                  openSettings("llm");
-                }}
-              >
-                <Icon name="settings" size={16} />
-                <span>{t("chat.model_choose")}</span>
-              </button>
-            </div>
-          </Show>
         </div>
         <p class="chat-hint">{sendKey() === "enter" ? t("chat.hint_enter") : t("chat.hint_ctrl")}</p>
       </div>
