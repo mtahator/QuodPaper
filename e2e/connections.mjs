@@ -105,6 +105,7 @@ await suite("connections", async (t) => {
           window.__map.fail -= 1;
           return new Response(JSON.stringify({ code: "failed", kind: "connections.store", message: "The map could not be read" }), { headers: { "Tauri-Response": "error", "Content-Type": "application/json" } });
         }
+        if (window.__map.answer) return new Response(JSON.stringify(window.__map.answer), { headers: { "Tauri-Response": "ok", "Content-Type": "application/json" } });
         return real.apply(this, arguments);
       };
     })()`);
@@ -147,6 +148,38 @@ await suite("connections", async (t) => {
     await click(".map-view .map-failed button", "Try again");
     const mended = await s.until(`/3 papers/.test(${summary}) && !document.querySelector(".map-view .map-failed") ? true : null`, 15000);
     check("a_failed_map_can_be_tried_again", /could not be read/.test(failed ?? "") && !!mended, { failed, mended });
+    // Three levels of topics (made up: three papers form none), the first named by a model: a level
+    // is chosen with the keyboard, a topic is opened, and it says who named it.
+    const real = await s.call("connections.map", {});
+    const all = real.papers.map((p) => p.paper);
+    const group = (name, papers, more) => ({ name, hue: 210, papers, named_by: "title", ...more });
+    const answer = {
+      ...real,
+      fields: [group("Heat in thin plates", all, { named_by: "model", about: "The papers solve for heat in plates." })],
+      finer: [
+        { name: "medium", fields: [group("Plates", all.slice(0, 2)), group("Rods", all.slice(2))] },
+        { name: "detailed", fields: all.map((p, i) => group(`Part ${i + 1}`, [p])) },
+      ],
+    };
+    await click(".library-nav .nav-item", "All papers");
+    await s.js(`window.__map.answer = ${JSON.stringify(answer)}`);
+    await click(".library-nav .nav-map");
+    const levels = `[...document.querySelectorAll('.map-view [role="radiogroup"]')].find((g) => /finely/.test(g.getAttribute("aria-label") ?? ""))`;
+    const offered = await s.until(`${levels} ? [...${levels}.querySelectorAll("button")].map((b) => b.textContent) : null`, 10000);
+    check("the_map_offers_its_levels", JSON.stringify(offered) === JSON.stringify(["Broad", "Medium", "Detailed"]), { offered });
+    const pane = `(document.querySelector(".map-view .map-pane")?.textContent ?? "")`;
+    await s.js(`${levels}.querySelectorAll("button")[2].focus()`);
+    await s.press("Enter", "Enter", 13, 0, "\r");
+    const fine = await s.until(`/Part 1/.test(${pane}) && /Part 3/.test(${pane}) ? true : null`, 5000);
+    await s.shot("connections-library-map-detailed.png");
+    await click('.map-view [role="radiogroup"] button', "Broad");
+    const broad = await s.until(`/Heat in thin plates/.test(${pane}) && !/Part 1/.test(${pane}) ? true : null`, 5000);
+    check("a_level_is_chosen_with_the_keyboard", !!fine && !!broad, { fine, broad });
+    await click(".map-view .map-pane button", "Heat in thin plates");
+    const topic = await s.until(`/Named by a model/.test(${pane}) && /The papers solve for heat/.test(${pane}) ? ${pane} : null`, 5000);
+    await s.shot("connections-library-map-topic.png");
+    check("a_topic_says_what_it_is_about_and_who_named_it", !!topic, { topic: topic?.slice(0, 160) });
+    await s.js(`window.__map.answer = null`);
     // Two papers again, for what follows.
     const here = await s.call("workspace.list_papers", { limit: 10, offset: 0, query: null, collection: null, unfiled: false, tag: null, sort: "added" });
     const third = here.find((p) => /2111\.12066/.test(p.original_name ?? ""));

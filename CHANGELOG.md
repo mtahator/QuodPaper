@@ -2,6 +2,44 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
+## 0.3.2-alpha (not released yet)
+
+### Connections and the map
+- **A link needs a reason that holds.** Two papers are joined by a method only when both use it; a paper that only
+  names it makes no link. When the text leaves it open, the link is weaker and says *not certain that both papers use
+  it*. General words, author roles, funding notes and the name of a section no longer join papers.
+- When the model that explains a link says that the quotes do not show it, the link becomes *weak*. When it says so
+  twice, that reason is taken off the map, and the link tells you what was set aside. An equation the app has proved is
+  only ever doubted.
+- **The topics of the map are made anew.** Papers are grouped by what their abstracts are about, so a large library no
+  longer falls into one topic. Papers that fit nowhere stay outside.
+- **Broad, Medium and Detailed** set how finely the topics are divided. A small library has no such control.
+- A connected service gives each topic a better name and a line about it, in the words of your papers. It never decides
+  which papers belong together, and nothing of a paper kept offline is sent. Without a service, topics have simple names.
+- Discover says rightly what is already in your library, and follows it while it is open. Comments, replies, corrections
+  and retractions of a paper are looked for, and shown when they are found.
+
+### Reading and search
+- **Abbreviations and symbols**: a meaning is shown only when the paper supports it. A guess made of everyday words, a
+  list, or a formula taken for a meaning is gone; the card says *not explained in the paper* instead.
+- The card of an equation draws its symbols, in place of raw text such as "h_i".
+- **Dragging over an equation** selects the equation and no longer runs to other parts of the page.
+- Words with letters such as *ffi* that a PDF prints as one shape are read whole, words broken at the end of a line are
+  joined, and most captions no longer stand in the middle of a sentence.
+- A search for "100" no longer finds "1000".
+
+### Table of papers
+- *Not stated* is said only when the paper was looked through and does not name it. Before, a paper could hold the
+  answer in a passage that nobody looked at. A value without a proof says *not proven*.
+- A quote has to name what was asked. When it does not, a second one beside it has to.
+
+### AI and downloads
+- **A service no longer reads your whole library unasked.** Before it reads many papers by itself, the app says for how
+  many and about how many tokens, and you choose: start, later, or never.
+- More open papers can be added from the web: free copies are looked for in more places, also in the open store of
+  PubMed Central. When a site refuses, the app says which one and why. It does not get round a refusal.
+- Preparing papers is faster: equations are read together, and no pictures are made that nobody looks at.
+
 ## 0.3.1-alpha (not released yet)
 
 ### Equations

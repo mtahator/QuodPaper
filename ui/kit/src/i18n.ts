@@ -611,7 +611,7 @@ const en = {
   "cost.title": "Let the service read {n} papers?",
   "cost.total": "About {tokens} tokens in total.",
   "cost.what": "It writes a summary of every paper, which search, the matrix and the map use. The number is a guess from the length of the papers.",
-  "cost.what_links": "It writes summaries of papers, explains the links between them on the map and names its groups. The number is a guess from the length of the papers.",
+  "cost.what_links": "It writes summaries of papers, explains the links between them on the map and names its topics. The number is a guess from the length of the papers.",
   "cost.without": "Papers you open are read anyway, up to the limit for each paper.",
   "cost.start": "Start",
   "cost.later": "Later",
