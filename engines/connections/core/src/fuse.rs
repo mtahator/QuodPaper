@@ -470,13 +470,7 @@ impl<'a> Library<'a> {
         for i in nodes.iter().flat_map(BTreeMap::keys) {
             *df.entry(*i).or_insert(0) += 1;
         }
-        let mut cited: HashMap<&str, usize> = HashMap::new();
-        for p in profiles {
-            let keys: BTreeSet<&str> = p.sources.iter().map(|s| s.key.as_str()).collect();
-            for k in keys {
-                *cited.entry(k).or_insert(0) += 1;
-            }
-        }
+        let cited = citing(profiles);
         let idf = term_idf(profiles);
         let mut terms: Vec<&str> = idf.keys().copied().collect();
         terms.sort_unstable();
@@ -1185,6 +1179,18 @@ fn term_idf(profiles: &[Profile]) -> HashMap<&str, f64> {
             (t, x)
         })
         .collect()
+}
+
+/// How many of the papers cite each reference.
+fn citing(profiles: &[Profile]) -> HashMap<&str, usize> {
+    let mut cited = HashMap::new();
+    for p in profiles {
+        let keys: BTreeSet<&str> = p.sources.iter().map(|s| s.key.as_str()).collect();
+        for k in keys {
+            *cited.entry(k).or_insert(0) += 1;
+        }
+    }
+    cited
 }
 
 /// How much it says that two papers share a reference which `cited` of the library's papers cite:
