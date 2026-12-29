@@ -5,6 +5,7 @@
 mod client;
 mod http;
 pub mod matching;
+pub mod notices;
 pub mod parse;
 mod sources;
 

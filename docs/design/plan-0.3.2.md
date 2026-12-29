@@ -20,8 +20,8 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 9 | A vague answer about a method | As 8 | As 8: "only mentioned" is shown with the sentence that mentions it | as 8 | confirmed, fixed |
 | 10 | Wrong meanings of symbols | not known | to come | to come | to do |
 | 11 | Symbols shown as raw text | not known | to come | to come | to do |
-| 14 | "0 already in your library" | not known | to come | to come | to do |
-| 15 | A critique was missing | not known | to come | to come | to do |
+| 14 | "0 already in your library" | Works were marked when the walk was made, and the walk is kept | Marked each time it is shown, also by the DOI printed in the file; an open walk follows the library | `connections/facade` `a_kept_walk_knows_the_library_of_now` | confirmed, fixed |
+| 15 | A critique was missing | Only the most cited works citing the paper were asked for, and then only the most alike kept | Comments, replies, corrections and retractions are asked for and always kept | `knowledge/adapters/scholar` `notices`; `connections/facade` `a_critique_is_always_kept` | confirmed, fixed |
 | 16 | Open papers were not downloaded | not known | to come | to come | to do |
 | 17 | Two long papers slow in the table | The app itself needs 0.1–0.6 s for a cell; the rest is the model reading | Nothing to repair in the app; a cell now reads further only while there is no proven answer | measured, see *Answers of the table* | measured; a fast service was not tried |
 | 18 | Numbers with a remark skipped | Said to be fixed in 0.3.1 | Confirm only | to come | to do |
@@ -88,6 +88,14 @@ with the links as a second voice.
 Broad, Medium and Detailed are three cuts of the one tree, so each group lies inside one of the level
 above. The number of groups comes from the papers. A level that shows nothing new is left out, and a
 small library has no control. Papers keep their places; only clouds and names change.
+
+## Comments and corrections
+
+Discover asks for the works citing the paper whose titles say they are a comment, a reply, a
+correction or a retraction, and for what the publisher registered. A title must name the paper or one
+of its authors. When the authors themselves reply to a work that also cites the paper, that work is a
+critique, whatever its title. A critique that says nothing of this in its title and has no reply is
+not known for one.
 
 ## Not in this version
 

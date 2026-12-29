@@ -111,6 +111,15 @@ export function passes(w: Pick<DiscoveredWork, "work" | "reached" | "in_library"
   return true;
 }
 
+/** The walk shown, with the library marks of the same walk read again: the same object when none
+ * changed, so nothing is drawn anew for it. */
+export function withMarks(shown: Discovery, now: Pick<Discovery, "works" | "made_ms">): Discovery {
+  if (now.made_ms !== shown.made_ms || now.works.length !== shown.works.length) return shown;
+  const marks = now.works.map((w) => w.in_library ?? null);
+  if (shown.works.every((w, i) => (w.in_library ?? null) === marks[i])) return shown;
+  return { ...shown, works: shown.works.map((w, i) => ({ ...w, in_library: marks[i] ?? null })) };
+}
+
 /** The methods and topics to filter by: the phrases of two works or more, the most used first. */
 export function phraseChoices(d: Pick<Discovery, "works">, max = 14): { name: string; n: number }[] {
   const by = new Map<string, { name: string; n: number }>();

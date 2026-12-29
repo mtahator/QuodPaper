@@ -168,7 +168,12 @@ impl Connections {
             if none.is_some_and(|at| cx.clock.now_ms() - at < NONE_MS) {
                 continue;
             }
-            if self.newest_walk(cx, paper).await.ok()?.is_some() {
+            if self
+                .newest_walk(cx, paper)
+                .await
+                .ok()?
+                .is_some_and(|d| d.noticed)
+            {
                 continue;
             }
             let own = apart(cx);
@@ -182,10 +187,13 @@ impl Connections {
 
     /// Walk from a paper and keep what its links are about; whether that went well.
     async fn walk_one(&self, cx: &Cx, paper: PaperId) -> bool {
+        // One kept from before comments and corrections were asked for gets them, as it is.
+        let kept = self.newest_walk(cx, paper).await.ok().flatten();
+        let (levels, per_work) = kept.map_or((LEVELS, PER_WORK), |d| (d.levels, d.per_work));
         let i = DiscoverRequest {
             paper,
-            levels: LEVELS,
-            per_work: PER_WORK,
+            levels,
+            per_work,
             again: false,
             kept_only: false,
         };
@@ -203,8 +211,8 @@ impl Connections {
         }
         let q = DiscoverLinksQuery {
             paper,
-            levels: LEVELS,
-            per_work: PER_WORK,
+            levels,
+            per_work,
         };
         self.discover_links(cx, &q).await.is_ok()
     }

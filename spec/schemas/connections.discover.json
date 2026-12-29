@@ -178,6 +178,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/NoticeKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It is a comment on the paper, a reply, a correction or a retraction: kept however unlike\nthe paper it is."
+          },
           "phrases": {
             "default": [],
             "description": "The phrases of its title and abstract that other works of the walk use too, the most\ntelling first (at most 6): the methods and topics to filter the walk by (design §18.8).",
@@ -247,6 +258,36 @@
           "similarity"
         ],
         "type": "object"
+      },
+      "NoticeKind": {
+        "description": "What a notice about a work is.",
+        "oneOf": [
+          {
+            "const": "comment",
+            "description": "A comment on it or a critique of it.",
+            "type": "string"
+          },
+          {
+            "const": "reply",
+            "description": "A reply to a comment on it.",
+            "type": "string"
+          },
+          {
+            "const": "correction",
+            "description": "A correction, an erratum or an addendum.",
+            "type": "string"
+          },
+          {
+            "const": "retraction",
+            "description": "It was retracted or withdrawn.",
+            "type": "string"
+          },
+          {
+            "const": "concern",
+            "description": "Its editors express concern about it.",
+            "type": "string"
+          }
+        ]
       },
       "PaperId": {
         "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
@@ -557,6 +598,11 @@
           "$ref": "#/$defs/NearLink"
         },
         "type": "array"
+      },
+      "noticed": {
+        "default": false,
+        "description": "The sources were asked for comments, corrections and retractions of the paper.",
+        "type": "boolean"
       },
       "paper": {
         "$ref": "#/$defs/PaperId",

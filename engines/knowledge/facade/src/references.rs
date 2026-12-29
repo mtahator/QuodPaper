@@ -13,8 +13,8 @@ use ep_inference_contract::Sensitivity;
 use ep_knowledge_adapter_scholar::matching::{self, Printed};
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, asks_to_wait, parse};
 use ep_knowledge_contract::{
-    FetchFulltext, Fetched, FindWork, FoundWork, LookedUp, NetworkEntry, NetworkSetting, PaperId,
-    ReferenceEntry, ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer,
+    FetchFulltext, Fetched, FindWork, FoundWork, LookedUp, NetworkEntry, NetworkSetting, Notice,
+    PaperId, ReferenceEntry, ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer,
     SensitivityRequest, Work, WorkIds, WorkLinks, WorkRequest, errors, events,
 };
 use ep_text::{ids, webpage};
@@ -652,6 +652,15 @@ impl Knowledge {
         s.citing(&i.work, i.limit.unwrap_or(10).clamp(1, 50))
             .await
             .map_err(|e| network_failed(&e))
+    }
+
+    /// The comments on a work, the replies, corrections and retractions.
+    ///
+    /// # Errors
+    /// The network is not allowed; every source failed.
+    pub async fn notices(&self, cx: &Cx, i: WorkRequest) -> Result<Vec<Notice>, CommandError> {
+        let s = self.scholar(cx).await?;
+        s.notices(&i.work).await.map_err(|e| network_failed(&e))
     }
 
     /// The works a work cites.

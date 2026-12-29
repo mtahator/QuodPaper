@@ -3,15 +3,15 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ep_connections_contract::Relation;
 use ep_connections_contract::work::{CiteLink, DiscoverCluster, Discovery, TopicKind, WorkKind};
+use ep_connections_contract::{PaperId, Relation};
 
 use crate::map::{
     Shared, fields_cut, fields_of, generic, len, phrases, place, place_flat, readable,
     shared_phrases, sub,
 };
 use crate::names;
-use crate::profile::{arxiv_key, doi_key};
+use crate::profile::{arxiv_key, doi_key, title_key};
 
 /// Most groups drawn.
 pub const MAX_CLUSTERS: usize = 8;
@@ -852,9 +852,15 @@ pub struct Arranged {
     pub layout: Layout,
 }
 
-/// Keep the paper and the `keep` works most alike to it, link each to its nearest, lay them out.
+/// Keep the paper, the works `always` kept and with them the `keep` works most alike to it; link
+/// each to its nearest, lay them out.
 #[must_use]
-pub fn arrange(works: &[Walked], links: &[CiteLink], keep: usize) -> Arranged {
+pub fn arrange(
+    works: &[Walked],
+    links: &[CiteLink],
+    keep: usize,
+    always: &BTreeSet<usize>,
+) -> Arranged {
     let n = works.len();
     if n == 0 {
         return Arranged::default();
@@ -871,7 +877,12 @@ pub fn arrange(works: &[Walked], links: &[CiteLink], keep: usize) -> Arranged {
         .collect();
     let mut order: Vec<usize> = (1..n).collect();
     order.sort_by(|a, b| to0[*b].total_cmp(&to0[*a]).then(a.cmp(b)));
-    order.truncate(keep);
+    let mut room = keep.saturating_sub(always.len());
+    order.retain(|i| {
+        let alike = !always.contains(i) && room > 0;
+        room -= usize::from(alike);
+        alike || always.contains(i)
+    });
     let mut kept = vec![0];
     kept.extend(order);
     let at: HashMap<usize, usize> = kept.iter().enumerate().map(|(k, i)| (*i, k)).collect();
@@ -1073,6 +1084,50 @@ pub fn work_kind(title: &str, abstract_text: &str, meaning: Option<&[f64]>) -> W
     } else {
         WorkKind::Other
     }
+}
+
+/// Which papers of the library works are, by every key a paper has: its DOI, its arXiv id, and a
+/// title long enough to be its own.
+#[derive(Debug, Default)]
+pub struct Shelf(HashMap<String, PaperId>);
+
+impl Shelf {
+    /// A paper by its DOI and title, and by the keys read from its file.
+    pub fn put(&mut self, paper: PaperId, doi: Option<&str>, title: Option<&str>, own: &[String]) {
+        let title = title.map(title_key).filter(|k| telling_title(k));
+        let keys = doi.and_then(id_key).into_iter().chain(title);
+        for k in keys.chain(own.iter().map(|k| {
+            k.strip_prefix("doi:")
+                .and_then(id_key)
+                .unwrap_or_else(|| k.clone())
+        })) {
+            self.0.entry(k).or_insert(paper);
+        }
+    }
+
+    /// The paper a work is.
+    #[must_use]
+    pub fn find(&self, doi: Option<&str>, arxiv: Option<&str>, title: &str) -> Option<PaperId> {
+        let title = Some(title_key(title)).filter(|k| telling_title(k));
+        [doi.and_then(id_key), arxiv.and_then(arxiv_key), title]
+            .into_iter()
+            .flatten()
+            .find_map(|k| self.0.get(&k).copied())
+    }
+}
+
+/// A DOI as a key; the one arXiv gives a preprint is the preprint's own id.
+fn id_key(doi: &str) -> Option<String> {
+    let k = doi_key(doi)?;
+    match k.strip_prefix("doi:10.48550/arxiv.").and_then(arxiv_key) {
+        Some(a) => Some(a),
+        None => Some(k),
+    }
+}
+
+/// "Introduction" is the title of many works.
+fn telling_title(key: &str) -> bool {
+    key.split(' ').count() >= 3
 }
 
 /// The key two records of one work share: its DOI, else its arXiv id, else its OpenAlex id,

@@ -24,6 +24,7 @@ use ep_connections::contract::{
 use ep_connections_adapter_pack::Library;
 use ep_connections_core::fake::MemoryTables;
 use ep_connections_core::ports::Tables;
+use ep_knowledge_contract::NoticeKind;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -118,6 +119,12 @@ struct World {
     meanings: usize,
     /// How often it was asked whether sources are allowed.
     settings: usize,
+    /// The heat paper's title in the library.
+    heat_title: Option<&'static str>,
+    /// Its DOI, when the library has it.
+    heat_doi: Option<&'static str>,
+    /// Citing works that hold a critique of the start paper.
+    critique: bool,
 }
 
 /// A paper of a small library of five, each known to the sources by its title.
@@ -200,11 +207,19 @@ fn engines_over(
         }
         if !w.lock().many {
             let gone = w.lock().removed.clone();
+            let heat = w.lock().heat_title.unwrap_or("Heat in plates of brick");
+            let doi = w.lock().heat_doi;
             return Ok(json!(
-                [(BEM, "a"), (HEAT, "b")]
+                [(BEM, "a"), (HEAT, heat)]
                     .iter()
                     .filter(|(p, _)| !gone.iter().any(|g| g == p))
-                    .map(|(p, t)| paper_json(p, t))
+                    .map(|(p, t)| {
+                        let mut j = paper_json(p, t);
+                        if *p == HEAT {
+                            j["doi"] = json!(doi);
+                        }
+                        j
+                    })
                     .collect::<Vec<_>>()
             ));
         }
@@ -479,7 +494,7 @@ fn engines_over(
     let work = |doi: &str| {
         // The second reference is the library's other paper, by its title.
         let title = if doi == "10.1/r2" {
-            "b".to_string()
+            "Heat in plates of brick".to_string()
         } else {
             format!("Work {doi}")
         };
@@ -504,6 +519,18 @@ fn engines_over(
             ))
         });
     }
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.notices", move |i| {
+        dead(&w)?;
+        let doi = i["work"]["ids"]["doi"].as_str().unwrap_or("").to_owned();
+        w.lock().asked.push(format!("knowledge.notices:{doi}"));
+        Ok(if w.lock().critique {
+            json!([{ "kind": "comment", "work": { "ids": { "doi": "10.9/critique" },
+                "title": "Limits of measuring anything", "cited_by": 0 } }])
+        } else {
+            json!([])
+        })
+    });
     // No source knows the heat paper's title.
     let w = Arc::clone(&world);
     bus.register(
@@ -854,6 +881,7 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     assert_eq!(
         world.lock().asked,
         vec![
+            "knowledge.notices:10.1/start",
             "knowledge.work_references:10.1/start:50",
             "knowledge.citing:10.1/start:5"
         ]
@@ -883,14 +911,12 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     let asked = world.lock().asked.clone();
     assert_eq!(
         asked.len(),
-        10,
-        "the paper and its four works, twice each: {asked:?}"
+        11,
+        "the paper and its four works, twice each, and what was said of it: {asked:?}"
     );
-    assert!(
-        asked
-            .iter()
-            .all(|a| a.ends_with(":5") || a == "knowledge.work_references:10.1/start:50")
-    );
+    assert!(asked.iter().all(|a| a.ends_with(":5")
+        || a == "knowledge.work_references:10.1/start:50"
+        || a == "knowledge.notices:10.1/start"));
     let (r1, r2) = (at(&two, "10.1/r1"), at(&two, "10.1/r2"));
     assert!(
         two.links.iter().any(|l| l.from == r2 && l.to == r1),
@@ -920,7 +946,7 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
     )
     .await
     .unwrap();
-    assert_eq!(world.lock().asked.len(), 10);
+    assert_eq!(world.lock().asked.len(), 11);
     // No DOI and no source knows the title: walked from its bibliography alone.
     world.lock().asked.clear();
     let own: Discovery = call(
@@ -950,6 +976,95 @@ async fn discover_walks_as_many_levels_as_asked_and_keeps_the_walk() {
         .await
         .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_kept_walk_knows_the_library_of_now() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        network: true,
+        removed: vec![HEAT.into()],
+        ..World::default()
+    }));
+    let bus = engine(Arc::clone(&world), d.path());
+    let marked = async |kept_only: bool| -> Vec<Option<PaperId>> {
+        let i = json!({ "paper": BEM, "levels": 1, "per_work": 5, "kept_only": kept_only });
+        let found: Discovery = call(&bus, cmd::DISCOVER, i).await.unwrap();
+        let mut dois = found.works.iter();
+        let r2 = dois.find(|w| w.work.ids.doi.as_deref() == Some("10.1/r2"));
+        let mut others = found
+            .works
+            .iter()
+            .filter(|w| w.level > 0 && w.in_library.is_some());
+        vec![
+            r2.unwrap().in_library,
+            others.next_back().and_then(|w| w.in_library),
+        ]
+    };
+    assert_eq!(marked(false).await, vec![None, None], "it is not there yet");
+    let asked = world.lock().asked.len();
+    // The paper is added while the walk is kept, then removed again.
+    world.lock().removed.clear();
+    let there = vec![Some(id(HEAT)); 2];
+    assert_eq!(marked(true).await, there);
+    assert_eq!(marked(false).await, there);
+    world.lock().removed.push(HEAT.into());
+    assert_eq!(marked(true).await, vec![None, None]);
+    // Added under a title of its file: no mark until its DOI comes.
+    world.lock().removed.clear();
+    world.lock().heat_title = Some("scan 12");
+    assert_eq!(marked(true).await, vec![None, None]);
+    world.lock().heat_doi = Some("https://doi.org/10.1/R2");
+    assert_eq!(marked(true).await, there);
+    assert_eq!(
+        world.lock().asked.len(),
+        asked,
+        "no source was asked for it"
+    );
+}
+
+#[tokio::test]
+async fn a_critique_is_always_kept() {
+    // Forty entries like the paper, and a critique that is like none of them.
+    let (found, _, _) = walk_of_forty(|w| w.critique = true).await;
+    let at = found.works.iter().position(|w| w.notice.is_some());
+    let at = at.expect("the critique is kept");
+    let critique = &found.works[at];
+    assert_eq!(critique.notice, Some(NoticeKind::Comment));
+    assert_eq!(critique.reached, Reached::Citing);
+    assert!(found.links.iter().any(|l| (l.from, l.to) == (at, 0)));
+    assert!(found.noticed);
+}
+
+#[tokio::test]
+async fn a_walk_kept_before_gets_its_critique_and_loses_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        network: true,
+        ..World::default()
+    }));
+    let tables = Arc::new(MemoryTables::default());
+    let (bus, _) = engines_over(Arc::clone(&world), d.path(), Arc::clone(&tables));
+    let ask = json!({ "paper": BEM, "levels": 1, "per_work": 5 });
+    let first: Discovery = call(&bus, cmd::DISCOVER, ask.clone()).await.unwrap();
+    // As an earlier version kept it.
+    let mut old = serde_json::to_value(&first).unwrap();
+    old.as_object_mut().unwrap().remove("noticed");
+    let key = format!("{BEM}:1:5");
+    tables
+        .put_memo("discovery-2", &key, &old.to_string())
+        .unwrap();
+    world.lock().critique = true;
+    world.lock().asked.clear();
+    let now: Discovery = call(&bus, cmd::DISCOVER, ask.clone()).await.unwrap();
+    assert_eq!(world.lock().asked, vec!["knowledge.notices:10.1/start"]);
+    assert_eq!(now.works.len(), first.works.len() + 1);
+    for w in &first.works {
+        assert!(now.works.iter().any(|n| n.work.title == w.work.title));
+    }
+    // Once is enough.
+    let _: Discovery = call(&bus, cmd::DISCOVER, ask).await.unwrap();
+    assert_eq!(world.lock().asked.len(), 1);
 }
 
 /// Events of a walk received so far.

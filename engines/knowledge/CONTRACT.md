@@ -37,6 +37,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.match_references` | `{ paper }` → how many (the whole list matched in one request or two with the works OpenAlex, else Semantic Scholar, says the paper cites; found ones are kept; the others are left to `resolve_reference`) | read · network |
 | `knowledge.scholar_search` | `{ query, sources?, limit? }` → `[Work]` | read · network |
 | `knowledge.citing` | `{ work, limit? }` → `[Work]` (papers citing it) | read · network |
+| `knowledge.notices` | `{ work }` → `[{ kind, work }]` (comments on it, replies, corrections, retractions) | read · network |
 | `knowledge.work_references` | `{ work, limit? }` → `[Work]` (the works it cites, most cited first: OpenAlex, else Semantic Scholar) | read · network |
 | `knowledge.related` | `{ work, limit? }` → `[Work]` (as the sources relate them; for a work in no source, papers on the subject its title names) | read · network |
 | `knowledge.find_work` | `{ doi }` → `{ work, in_library? }` (a work by its DOI, written bare, with `doi:` or as a doi.org link, and the paper of the library that has this DOI) | read · network |

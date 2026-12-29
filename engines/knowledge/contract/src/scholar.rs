@@ -153,7 +153,32 @@ pub struct ScholarSearch {
     pub limit: Option<u32>,
 }
 
-/// Input of `knowledge.citing` and `knowledge.related`.
+/// What a notice about a work is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// A comment on it or a critique of it.
+    Comment,
+    /// A reply to a comment on it.
+    Reply,
+    /// A correction, an erratum or an addendum.
+    Correction,
+    /// It was retracted or withdrawn.
+    Retraction,
+    /// Its editors express concern about it.
+    Concern,
+}
+
+/// A comment, a reply, a correction or a retraction (output of `knowledge.notices`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Notice {
+    /// What it is.
+    pub kind: NoticeKind,
+    /// The work it is.
+    pub work: Work,
+}
+
+/// Input of `knowledge.citing`, `knowledge.related` and `knowledge.notices`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkRequest {
     /// The work.

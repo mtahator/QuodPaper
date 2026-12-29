@@ -158,6 +158,18 @@ fn share_author(a: &Work, b: &Work) -> bool {
     of(a).iter().any(|n| theirs.contains(n))
 }
 
+/// A year said with a name is the paper's, or next to it (online and in print).
+fn of_its_year(paper: &Work, said: &[String]) -> bool {
+    let year = said
+        .iter()
+        .filter(|w| w.len() == 4)
+        .find_map(|w| w.parse::<u32>().ok());
+    match (year, paper.year) {
+        (Some(a), Some(b)) => a.abs_diff(b) <= 1,
+        _ => true,
+    }
+}
+
 /// What a citing work is to `paper`, by its title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
@@ -182,6 +194,7 @@ pub fn said(paper: &Work, found: &Work) -> Option<Said> {
             .any(|f| target.contains(&f))
             // A name alone, not a title that has the word: "Comment on Smith et al. (2015)".
             && target.len() <= 8
+            && of_its_year(paper, target)
     };
     if holds_title(target, &words(&paper.title)) || by_name() {
         return Some(Said::About(kind));
@@ -241,10 +254,11 @@ mod tests {
 
     #[test]
     fn a_title_says_what_it_is_and_of_which_paper() {
-        let paper = work(
+        let mut paper = work(
             "RETRACTED: Clay tablets that store heat for a whole winter",
             &["Mara Oduya", "J. Lindqvist"],
         );
+        paper.year = Some(2020);
         let of = |t: &str| said(&paper, &work(t, &["P. Stranger"]));
         for (title, kind) in [
             (
@@ -269,6 +283,7 @@ mod tests {
         }
         for other in [
             "Reply on RC2",
+            "Comments on Oduya et al. (2011)",
             "Response to heat in winter crops",
             "Comment on “How life changes a river”",
             "Response to comment on: “Bricks that cool a house”",

@@ -1111,6 +1111,11 @@ export type DiscoveredWork = {
   /** 0 for the paper, then 1 to 3. */
   level: number;
   /**
+   * It is a comment on the paper, a reply, a correction or a retraction: kept however unlike
+   * the paper it is.
+   */
+  notice?: NoticeKind | null;
+  /**
    * The phrases of its title and abstract that other works of the walk use too, the most
    * telling first (at most 6): the methods and topics to filter the walk by (design §18.8).
    */
@@ -1141,6 +1146,8 @@ export interface Discovery {
   made_ms: number;
   /** The works kept, each linked to its nearest (what is drawn). */
   near: NearLink[];
+  /** The sources were asked for comments, corrections and retractions of the paper. */
+  noticed?: boolean;
   /** The paper it started from. */
   paper: PaperId;
   /** References and citing works taken from each work. */
@@ -3553,6 +3560,17 @@ export interface NotesVersion {
   version: number;
 }
 
+/** A comment, a reply, a correction or a retraction (output of `knowledge.notices`). */
+export interface Notice {
+  /** What it is. */
+  kind: NoticeKind;
+  /** The work it is. */
+  work: Work;
+}
+
+/** What a notice about a work is. */
+export type NoticeKind = "comment" | "reply" | "correction" | "retraction" | "concern";
+
 /** Output of `understanding.explain_region`, `explain_equation` and `explain_figure`. */
 export type ObjectExplanation = {
   /** What the explanation was made from. */
@@ -5551,7 +5569,7 @@ export type WorkLinks = {
   pdf?: string | null;
 };
 
-/** Input of `knowledge.citing` and `knowledge.related`. */
+/** Input of `knowledge.citing`, `knowledge.related` and `knowledge.notices`. */
 export type WorkRequest = {
   /** Most works (default 10). */
   limit?: number | null;

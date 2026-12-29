@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KIND_COLOUR, KIND_ORDER, NO_FILTER, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, workLabel, workRadius } from "../src/connections/discoverLook.ts";
+import { KIND_COLOUR, KIND_ORDER, NO_FILTER, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, withMarks, workLabel, workRadius } from "../src/connections/discoverLook.ts";
 
 const work = (kind, cited_by) => ({ kind, work: { title: "t", cited_by } });
 
@@ -101,4 +101,14 @@ test("a group's works go most cited first, and its name starts with a capital", 
   assert.deepEqual(byWeight(d, [1, 2, 3]), [3, 1, 2]);
   assert.equal(capital("building"), "Building");
   assert.equal(capital(""), "");
+});
+
+test("library marks follow the library, and nothing else of the walk moves", () => {
+  const shown = { made_ms: 5, works: [{ in_library: null }, { in_library: "a", x: 1 }, {}] };
+  assert.equal(withMarks(shown, { made_ms: 5, works: [{}, { in_library: "a" }, { in_library: null }] }), shown);
+  const now = withMarks(shown, { made_ms: 5, works: [{}, {}, { in_library: "b", x: 9 }] });
+  assert.deepEqual(now.works.map((w) => w.in_library), [null, null, "b"]);
+  assert.equal(now.works[1].x, 1);
+  // Another walk was made meanwhile.
+  assert.equal(withMarks(shown, { made_ms: 6, works: [{}, {}, { in_library: "b" }] }), shown);
 });

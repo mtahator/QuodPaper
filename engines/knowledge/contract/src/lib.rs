@@ -95,6 +95,8 @@ pub mod commands {
     pub const SCHOLAR_SEARCH: &str = "knowledge.scholar_search";
     /// Papers citing a work.
     pub const CITING: &str = "knowledge.citing";
+    /// The comments on a work, the replies to them, its corrections and retractions.
+    pub const NOTICES: &str = "knowledge.notices";
     /// Papers related to a work.
     pub const RELATED: &str = "knowledge.related";
     /// The works a work cites (its references).

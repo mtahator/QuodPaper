@@ -9,7 +9,7 @@ use std::time::Duration;
 use ep_knowledge_adapter_scholar::{
     Fetch, Lookup, OnEntry, Recorded, Reply, Scholar, asks_to_wait, parse, url,
 };
-use ep_knowledge_contract::{NetworkEntry, ScholarName, Work};
+use ep_knowledge_contract::{NetworkEntry, NoticeKind, ScholarName, Work};
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -179,6 +179,75 @@ async fn citing_and_related_papers_come_from_openalex() {
         ]
     );
     assert!(related[0].open_access && !related[1].open_access);
+}
+
+/// What was said back is found however little it is cited: by its title, by the authors' own reply
+/// that names it, and by what the publisher registered.
+#[tokio::test(start_paused = true)]
+async fn comments_and_corrections_of_a_paper_are_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = |n: u32, title: &str, by: &str| {
+        json!({ "id": format!("https://openalex.org/W{n}"), "title": title,
+            "doi": format!("https://doi.org/10.5555/{n}"),
+            "authorships": [{ "author": { "display_name": by } }] })
+    };
+    let title = "Clay tablets that store heat for a whole winter";
+    let put = |name: &str, url: String, body: serde_json::Value| {
+        let answer = json!({ "url": url, "body": body });
+        std::fs::write(dir.path().join(name), answer.to_string()).unwrap();
+    };
+    let critique = "Limits of measuring heat in clay";
+    put(
+        "a.json",
+        url::openalex_doi("10.5555/1"),
+        work(1, title, "Mara Oduya"),
+    );
+    put(
+        "b.json",
+        url::openalex_notices("W1"),
+        json!({ "results": [
+            work(2, &format!("Comment on “{title}”"), "P. Stranger"),
+            work(3, "Reply on RC2", "Mara Oduya"),
+            work(4, &format!("Reply to: {critique}"), "Mara Oduya"),
+            work(5, "Reply to: Bricks that cool a house", "Mara Oduya"),
+            work(6, &format!("Correction to: {title}"), "Mara Oduya"),
+        ] }),
+    );
+    put(
+        "c.json",
+        url::openalex_citing_titled("W1", critique),
+        json!({ "results": [work(7, critique, "Q. Else")] }),
+    );
+    put(
+        "d.json",
+        url::crossref_updates("10.5555/1"),
+        json!({ "message": { "items": [
+            { "DOI": "10.5555/6", "title": [format!("Correction to: {title}")],
+              "update-to": [{ "DOI": "10.5555/1", "type": "correction" }] },
+        ] } }),
+    );
+    let s =
+        Scholar::new(Arc::new(Recorded::new(dir.path())), None).backoff(Duration::from_millis(1));
+    let mut paper = Work {
+        title: title.into(),
+        ..Work::default()
+    };
+    paper.ids.doi = Some("10.5555/1".into());
+    let found = s.notices(&paper).await.unwrap();
+    let mut told: Vec<(NoticeKind, &str)> = found
+        .iter()
+        .map(|n| (n.kind, n.work.ids.doi.as_deref().unwrap()))
+        .collect();
+    told.sort_by_key(|(_, doi)| *doi);
+    assert_eq!(
+        told,
+        vec![
+            (NoticeKind::Comment, "10.5555/2"),
+            (NoticeKind::Reply, "10.5555/4"),
+            (NoticeKind::Correction, "10.5555/6"),
+            (NoticeKind::Comment, "10.5555/7"),
+        ]
+    );
 }
 
 /// A web page is in no source: papers on the subject of its title are given, never itself.

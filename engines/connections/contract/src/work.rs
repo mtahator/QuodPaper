@@ -516,6 +516,10 @@ pub struct DiscoveredWork {
     /// More was walked from it (`connections.discover_more`).
     #[serde(default)]
     pub expanded: bool,
+    /// It is a comment on the paper, a reply, a correction or a retraction: kept however unlike
+    /// the paper it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<ep_knowledge_contract::NoticeKind>,
 }
 
 /// Two kept works near in meaning and in shared neighbours.
@@ -577,6 +581,9 @@ pub struct Discovery {
     pub made_ms: i64,
     /// Whether the walk stopped at its limit of works.
     pub capped: bool,
+    /// The sources were asked for comments, corrections and retractions of the paper.
+    #[serde(default)]
+    pub noticed: bool,
 }
 
 /// Output of `connections.enhancing`: a model corrects equations that are not proven, so that the

@@ -9,11 +9,11 @@ use ep_connections_contract::work::{
     LinkTopic, LinkTopics, NearLink, Reached, TopicCount, TopicKind, WorkKind,
 };
 use ep_connections_contract::{PaperId, errors, events};
-use ep_connections_core::discover::{self, Walked, work_key};
+use ep_connections_core::discover::{self, Shelf, Walked, work_key};
 use ep_connections_core::map::{meaning_vector, opening_text};
 use ep_connections_core::profile::same_embedder;
 use ep_knowledge_contract::errors::SOURCES_WAIT;
-use ep_knowledge_contract::{NetworkSetting, ReferenceEntry, Work, WorkIds};
+use ep_knowledge_contract::{NetworkSetting, Notice, ReferenceEntry, Work, WorkIds};
 use ep_text::head;
 use ep_workspace_contract::Paper;
 use futures::StreamExt as _;
@@ -79,6 +79,8 @@ struct Walk {
     keys: HashMap<String, usize>,
     links: BTreeSet<(usize, usize)>,
     capped: bool,
+    /// The sources were asked for comments and corrections of the paper.
+    noticed: bool,
 }
 
 impl Walk {
@@ -108,8 +110,20 @@ impl Walk {
             similarity: 0.0,
             phrases: Vec::new(),
             expanded: false,
+            notice: None,
         });
         Some(i)
+    }
+
+    /// Comments, corrections and retractions of the paper, each citing it.
+    fn add_notices(&mut self, found: Option<Vec<Notice>>) {
+        self.noticed |= found.is_some();
+        for n in found.unwrap_or_default() {
+            if let Some(i) = self.add(n.work, 1, Reached::Citing, 0).filter(|i| *i > 0) {
+                self.works[i].notice = Some(n.kind);
+                self.links.insert((i, 0));
+            }
+        }
     }
 }
 
@@ -215,6 +229,7 @@ impl Connections {
             links: kept.links.iter().map(|l| (l.from, l.to)).collect(),
             works: kept.works,
             capped: false,
+            noticed: kept.noticed,
         };
         let before = walk.works.len();
         walk.works[i.from].expanded = true;
@@ -269,7 +284,8 @@ impl Connections {
         cx: &Cx,
         q: &DiscoverLinksQuery,
     ) -> Result<LinkTopics, CommandError> {
-        let (key, d) = self.kept(cx, q.paper, q.levels, q.per_work).await?;
+        let (key, mut d) = self.kept(cx, q.paper, q.levels, q.per_work).await?;
+        self.mark_library(cx, q.paper, &mut d.works).await?;
         let tables = self.tables(cx).await?;
         // Made again when the walk is another, or was walked on.
         let of = json!([d.made_ms, d.works.len(), d.links.len(), d.near.len()]);
@@ -414,11 +430,10 @@ impl Connections {
         }
         let t = self.tables(cx).await?;
         if i.kept_only {
-            let mut d = self.newest_walk(cx, i.paper).await?.ok_or_else(|| {
+            let d = self.newest_walk(cx, i.paper).await?.ok_or_else(|| {
                 CommandError::failed(errors::NOT_FOUND, "no walk is kept for this paper")
             })?;
-            discover::refresh(&mut d);
-            return Ok(d);
+            return self.shown(cx, d).await;
         }
         let memo_key = format!("{}:{}:{}", i.paper, i.levels, i.per_work);
         // Whoever comes while this paper is walked from waits for that walk, and finds it kept.
@@ -426,10 +441,12 @@ impl Connections {
         let _one = turn.lock().await;
         if !i.again
             && let Some(kept) = t.memo(MEMO, &memo_key).map_err(store_failed)?
-            && let Ok(mut d) = serde_json::from_str::<Discovery>(&kept)
+            && let Ok(d) = serde_json::from_str::<Discovery>(&kept)
         {
-            discover::refresh(&mut d);
-            return Ok(d);
+            if d.noticed || self.network_on(cx).await.is_err() {
+                return self.shown(cx, d).await;
+            }
+            return self.with_notices(cx, d, &memo_key, ahead).await;
         }
         self.network_on(cx).await?;
         let paper: Paper = self
@@ -452,6 +469,7 @@ impl Connections {
             keys: HashMap::new(),
             links: BTreeSet::new(),
             capped: false,
+            noticed: false,
         };
         walk.keys.insert(key_of(&start), 0);
         walk.works.push(DiscoveredWork {
@@ -468,7 +486,15 @@ impl Connections {
             similarity: 1.0,
             phrases: Vec::new(),
             expanded: false,
+            notice: None,
         });
+        if known {
+            // First, so that the limit of works never leaves them out.
+            let start = walk.works[0].work.clone();
+            walk.add_notices(self.notices(cx, &gate, &start).await?);
+        } else {
+            walk.noticed = true;
+        }
         let read_from_bibliography = bibliography.len();
         let walked = self
             .walk_on(
@@ -514,6 +540,57 @@ impl Connections {
         );
         if let Ok(s) = serde_json::to_string(&d) {
             t.put_memo(MEMO, &memo_key, &s).map_err(store_failed)?;
+        }
+        Ok(d)
+    }
+
+    /// A walk as it was kept, brought up to date with the app and the library.
+    async fn shown(&self, cx: &Cx, mut d: Discovery) -> Result<Discovery, CommandError> {
+        discover::refresh(&mut d);
+        self.mark_library(cx, d.paper, &mut d.works).await?;
+        Ok(d)
+    }
+
+    /// A walk kept from before comments and corrections were asked for, with them: nothing it
+    /// holds is lost.
+    async fn with_notices(
+        &self,
+        cx: &Cx,
+        kept: Discovery,
+        key: &str,
+        ahead: bool,
+    ) -> Result<Discovery, CommandError> {
+        let gate = Gate::new(ahead.then_some(kept.paper));
+        let found = match kept.works.first() {
+            Some(start) => self.notices(cx, &gate, &start.work).await?,
+            None => None,
+        };
+        let Some(found) = found else {
+            return self.shown(cx, kept).await;
+        };
+        let mut walk = Walk {
+            keys: (kept.works.iter().enumerate())
+                .map(|(k, w)| (key_of(&w.work), k))
+                .collect(),
+            links: kept.links.iter().map(|l| (l.from, l.to)).collect(),
+            works: kept.works,
+            capped: kept.capped,
+            noticed: false,
+        };
+        let before = walk.works.len();
+        walk.add_notices(Some(found));
+        let done = Done {
+            paper: kept.paper,
+            levels: kept.levels,
+            per_work: kept.per_work,
+            pool: kept.pool + walk.works.len() - before,
+            bibliography: kept.bibliography,
+            keep: walk.works.len(),
+        };
+        let d = self.finish(cx, walk, done).await?;
+        if let Ok(s) = serde_json::to_string(&d) {
+            let t = self.tables(cx).await?;
+            t.put_memo(MEMO, key, &s).map_err(store_failed)?;
         }
         Ok(d)
     }
@@ -644,7 +721,7 @@ impl Connections {
     /// Keep the works most alike to the paper (`keep`), place them, and tell each one's kind and
     /// phrases.
     async fn finish(&self, cx: &Cx, mut walk: Walk, done: Done) -> Result<Discovery, CommandError> {
-        self.mark_library(cx, &mut walk).await?;
+        self.mark_library(cx, done.paper, &mut walk.works).await?;
         let vectors = self.work_vectors(cx, &walk, done.paper).await?;
         let kinds = self.kind_vectors(cx, &vectors).await?;
         // A paper of the library is read for its kind by its own opening: the sources often
@@ -670,12 +747,15 @@ impl Connections {
                 )
             })
             .collect();
+        let always: BTreeSet<usize> = (0..walk.works.len())
+            .filter(|i| walk.works[*i].notice.is_some())
+            .collect();
         let links: Vec<CiteLink> = walk
             .links
             .iter()
             .map(|&(from, to)| CiteLink { from, to })
             .collect();
-        let arranged = discover::arrange(&walked, &links, done.keep);
+        let arranged = discover::arrange(&walked, &links, done.keep, &always);
         let kept_at: HashMap<usize, usize> = arranged
             .kept
             .iter()
@@ -739,6 +819,7 @@ impl Connections {
             clusters: arranged.layout.clusters,
             made_ms: cx.clock.now_ms(),
             capped: walk.capped,
+            noticed: walk.noticed,
         })
     }
 
@@ -914,31 +995,48 @@ impl Connections {
             .filter(|v| v.len() == texts.len() && v.iter().all(|x| x.len() == dims)))
     }
 
-    /// Mark the works that are papers of the library.
-    async fn mark_library(&self, cx: &Cx, walk: &mut Walk) -> Result<(), CommandError> {
-        let all = self.library_papers(cx).await?;
-        let mut by: HashMap<String, PaperId> = HashMap::new();
-        for p in &all {
-            if let Some(d) = p.doi.as_deref() {
-                by.insert(work_key(Some(d), None, None, ""), p.id);
+    /// Mark the works that are papers of the library as it is now: a walk is kept, and papers
+    /// come, go and get their DOI later.
+    async fn mark_library(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        works: &mut [DiscoveredWork],
+    ) -> Result<(), CommandError> {
+        let t = self.tables(cx).await?;
+        let mut known = Shelf::default();
+        for p in self.library_papers(cx).await? {
+            if p.id == paper {
+                continue;
             }
-            if let Some(t) = p.title.as_deref() {
-                by.insert(work_key(None, None, None, t), p.id);
-            }
+            // What the library lacks, as it was read from the file.
+            let own = match (&p.doi, &p.title) {
+                (Some(_), Some(_)) => None,
+                _ => t.profile_data(p.id).map_err(store_failed)?,
+            };
+            let own = own.map(|o| o.own_keys).unwrap_or_default();
+            known.put(p.id, p.doi.as_deref(), p.title.as_deref(), &own);
         }
-        for w in walk.works.iter_mut().skip(1) {
-            let doi = w
-                .work
-                .ids
-                .doi
-                .as_deref()
-                .map(|d| work_key(Some(d), None, None, ""));
-            let title = work_key(None, None, None, &w.work.title);
-            w.in_library = doi
-                .and_then(|k| by.get(&k).copied())
-                .or_else(|| by.get(&title).copied());
+        for w in works.iter_mut().skip(1) {
+            let ids = &w.work.ids;
+            w.in_library = known.find(ids.doi.as_deref(), ids.arxiv.as_deref(), &w.work.title);
         }
         Ok(())
+    }
+
+    /// What was said back about the paper; `None` when the sources did not answer.
+    async fn notices(
+        &self,
+        cx: &Cx,
+        gate: &Gate,
+        work: &Work,
+    ) -> Result<Option<Vec<Notice>>, CommandError> {
+        let asked = json!({ "work": work });
+        match gate.ask(self, cx, "knowledge.notices", asked).await {
+            Ok(found) => Ok(Some(found)),
+            Err(CommandError::Cancelled) => Err(CommandError::Cancelled),
+            Err(_) => Ok(None),
+        }
     }
 
     /// The meaning of each work: "title. abstract" embedded; the paper by its own profile when it

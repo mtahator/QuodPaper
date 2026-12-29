@@ -1,11 +1,12 @@
 //! What is asked of which source, and in which order (CONTRACT.md, *References*).
 
-use ep_knowledge_contract::{ScholarName, Work};
+use ep_knowledge_contract::{Notice, NoticeKind, ScholarName, Work};
 use ep_text::ids;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::client::Scholar;
 use crate::matching::{self, Printed};
+use crate::notices::{self, Said};
 use crate::parse;
 
 /// Where each source answers.
@@ -110,6 +111,35 @@ pub mod url {
         format!(
             "{}/works?filter=cites:{id}&sort=cited_by_count:desc&per-page={n}",
             base::OPENALEX
+        )
+    }
+    /// The words of a comment, a reply, a correction or a retraction in a title.
+    const NOTICE_WORDS: &str = "comment|commentary|reply|\"response to\"|rebuttal|critique|criticism|correspondence|\"letter to\"|erratum|corrigendum|correction|retraction|\"expression of concern\"";
+    /// OpenAlex works citing a work whose titles have the words of a comment or a correction.
+    #[must_use]
+    pub fn openalex_notices(id: &str) -> String {
+        format!(
+            "{}/works?filter=cites:{id},title.search:{}&per-page=100",
+            base::OPENALEX,
+            enc(NOTICE_WORDS)
+        )
+    }
+    /// OpenAlex works of a title citing a work.
+    #[must_use]
+    pub fn openalex_citing_titled(id: &str, title: &str) -> String {
+        format!(
+            "{}/works?filter=cites:{id},title.search:{}&per-page=5",
+            base::OPENALEX,
+            enc(title)
+        )
+    }
+    /// Crossref records that update a DOI: corrections, retractions.
+    #[must_use]
+    pub fn crossref_updates(doi: &str) -> String {
+        format!(
+            "{}/works?filter=updates:{}&rows=10",
+            base::CROSSREF,
+            pid(doi)
         )
     }
     /// OpenAlex works a work cites (its references), most cited first.
@@ -466,6 +496,11 @@ impl Scholar {
         if let Some(i) = &w.ids.openalex {
             return Some(i.clone());
         }
+        self.openalex_work(w).await?.ids.openalex
+    }
+
+    /// A work as OpenAlex knows it, by its DOI.
+    async fn openalex_work(&self, w: &Work) -> Option<Work> {
         // A preprint known by its arXiv id alone has the DOI arXiv gives it.
         let d = w.ids.doi.clone().or_else(|| {
             w.ids
@@ -477,7 +512,79 @@ impl Scholar {
             .get(ScholarName::OpenAlex, &url::openalex_doi(&d))
             .await
             .ok()??;
-        parse::openalex(&json(Some(b)))?.ids.openalex
+        parse::openalex(&json(Some(b)))
+    }
+
+    /// The comments on a work, the replies, corrections and retractions: works citing it whose
+    /// titles say so of it, the critique its own authors reply to, and what its publisher
+    /// registered. The most cited works citing it seldom hold them.
+    ///
+    /// # Errors
+    /// Every source failed.
+    pub async fn notices(&self, w: &Work) -> Result<Vec<Notice>, String> {
+        let known = self.openalex_work(w).await;
+        let paper = known.as_ref().unwrap_or(w);
+        let (cited, updates) = futures::join!(self.notices_citing(paper), self.updates(paper));
+        let failed = match (&cited, &updates) {
+            (Err(e), Err(_)) => Some(e.clone()),
+            _ => None,
+        };
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        // What a publisher registered is told of its kind the surest.
+        let mut out: Vec<Notice> = updates.unwrap_or_default();
+        for n in cited.unwrap_or_default() {
+            let same = |o: &Notice| {
+                (o.work.ids.doi.is_some() && o.work.ids.doi == n.work.ids.doi)
+                    || (o.work.ids.openalex.is_some() && o.work.ids.openalex == n.work.ids.openalex)
+            };
+            if !out.iter().any(same) {
+                out.push(n);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn updates(&self, w: &Work) -> Result<Vec<Notice>, String> {
+        let Some(doi) = w.ids.doi.as_deref() else {
+            return Ok(vec![]);
+        };
+        let b = self
+            .get(ScholarName::Crossref, &url::crossref_updates(doi))
+            .await?;
+        Ok(notices::updates(doi, &json(b)))
+    }
+
+    async fn notices_citing(&self, w: &Work) -> Result<Vec<Notice>, String> {
+        let Some(id) = w.ids.openalex.as_deref() else {
+            return Ok(vec![]);
+        };
+        let b = self
+            .get(ScholarName::OpenAlex, &url::openalex_notices(id))
+            .await?;
+        let mut out = vec![];
+        for found in parse::openalex_list(&json(b)) {
+            match notices::said(w, &found) {
+                Some(Said::About(kind)) => out.push(Notice { kind, work: found }),
+                Some(Said::OwnReply(title)) => {
+                    let u = url::openalex_citing_titled(id, &searchable(&title));
+                    let b = self.get(ScholarName::OpenAlex, &u).await.ok().flatten();
+                    let critique = parse::openalex_list(&json(b))
+                        .into_iter()
+                        .find(|c| parse::same_work(&title, None, c));
+                    // A reply to something that does not cite the paper is about another one.
+                    if let Some(work) = critique {
+                        let kind = NoticeKind::Comment;
+                        out.push(Notice { kind, work });
+                        let kind = NoticeKind::Reply;
+                        out.push(Notice { kind, work: found });
+                    }
+                }
+                None => {}
+            }
+        }
+        Ok(out)
     }
 
     fn s2_id(w: &Work) -> Option<String> {

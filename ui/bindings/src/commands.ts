@@ -239,6 +239,8 @@ export interface Commands {
   "knowledge.network_log": { input: T.NetworkLogRequest; output: T.NetworkEntry[] };
   /** Whether scholarly sources may be asked */
   "knowledge.network_setting": { input: null; output: T.NetworkSetting };
+  /** Comments on a work, replies, corrections and retractions */
+  "knowledge.notices": { input: T.WorkRequest; output: T.Notice[] };
   /** The AI outline of a paper: bullets per key section, each with a located quote */
   "knowledge.outline": { input: T.OutlineRequest; output: T.AiOutline };
   /** Ask a chat with papers; the answer cites the passages it stands on */

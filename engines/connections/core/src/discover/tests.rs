@@ -155,7 +155,7 @@ fn the_most_alike_works_are_kept_and_linked_by_meaning() {
         ));
     }
     let links: Vec<CiteLink> = (1..13).map(|i| link(0, i)).collect();
-    let a = arrange(&works, &links, 6);
+    let a = arrange(&works, &links, 6, &BTreeSet::new());
     assert_eq!(a.kept[0], 0, "the paper first");
     assert_eq!(a.kept.len(), 7);
     assert!(
@@ -297,6 +297,7 @@ fn kept(at: [f32; 3], cluster: Option<usize>, title: &str) -> DiscoveredWork {
         similarity: 0.5,
         phrases: Vec::new(),
         expanded: false,
+        notice: None,
     };
     d.work.title = title.into();
     d
@@ -349,6 +350,7 @@ fn a_walk_kept_before_flat_places_gets_them_with_its_groups_apart() {
         ],
         made_ms: 0,
         capped: false,
+        noticed: false,
     };
     refresh(&mut d);
     let at = |i: usize| d.works[i].flat;
@@ -709,4 +711,44 @@ fn an_abbreviation_is_a_method_only_when_the_work_tells_it() {
             .iter()
             .any(|m| m.contains("predictive control"))
     );
+}
+
+#[test]
+fn works_always_kept_stay_however_unlike() {
+    let mut works = vec![w("Wingtip vortex RANS", Some([1.0, 0.1]))];
+    for i in 0..8u8 {
+        works.push(w(&format!("Tip vortex {i}"), Some([1.0, 0.15])));
+    }
+    works.push(w("Limits of measuring", Some([0.0, 1.0])));
+    let links: Vec<CiteLink> = (1..10).map(|i| link(i, 0)).collect();
+    let a = arrange(&works, &links, 4, &BTreeSet::from([9]));
+    assert_eq!(a.kept.len(), 5, "no more than before: {:?}", a.kept);
+    assert!(a.kept.contains(&9));
+}
+
+#[test]
+fn a_paper_is_known_by_each_of_its_keys() {
+    let id = |n: u128| PaperId::from_uuid(uuid::Uuid::from_u128(n));
+    let mut shelf = Shelf::default();
+    shelf.put(
+        id(1),
+        Some("https://doi.org/10.5/A"),
+        Some("Introduction"),
+        &[],
+    );
+    shelf.put(
+        id(2),
+        None,
+        Some("scan.pdf"),
+        &["doi:10.48550/arxiv.2101.00001".into()],
+    );
+    shelf.put(id(3), None, Some("Clay tablets that store heat"), &[]);
+    assert_eq!(
+        shelf.find(Some("10.5/a"), None, "Another title"),
+        Some(id(1))
+    );
+    assert_eq!(shelf.find(None, None, "Introduction"), None);
+    assert_eq!(shelf.find(None, Some("2101.00001v2"), "x"), Some(id(2)));
+    let title = "Clay Tablets that Store Heat";
+    assert_eq!(shelf.find(Some("10.5/other"), None, title), Some(id(3)));
 }

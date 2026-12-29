@@ -18,7 +18,7 @@ import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } fro
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { createCall, type Failure } from "../shell/engine-call";
 import { byline, fetchCopy, openPaper } from "../references/state";
-import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, workLabel, workRadius } from "./discoverLook";
+import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, withMarks, workLabel, workRadius } from "./discoverLook";
 import { FIELD_HUES } from "./levels";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
@@ -30,6 +30,7 @@ import { FITTED, hull, placeLabels, shortTitle } from "./view2d";
 export function reachedText(d: Discovery, i: number, title: (k: number) => string): string {
   const w = d.works[i];
   if (!w || w.level === 0) return t("discover.this_paper");
+  if (w.notice) return `${t(`discover.notice.${w.notice}`)} · ${t("discover.cites_paper")}`;
   if (w.level === 1) return w.reached === "reference" ? t("discover.cited_by_paper") : t("discover.cites_paper");
   const via = w.via ?? 0;
   return t(w.reached === "reference" ? "discover.reference_of" : "discover.citing_of", { level: w.level, via: title(via) });
@@ -196,6 +197,22 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
       if (!found() && !running() && !stopped() && !error() && levels() === "1" && perWork() === "10") void run(false);
     });
     onCleanup(() => void off.then((f) => f()));
+    // The marks of what is in the library follow it; the walk itself stays as it is.
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const mark = async (): Promise<void> => {
+      const d = found();
+      if (!d) return;
+      const now = await bus("connections.discover", { paper: props.paper.id, levels: d.levels, per_work: d.per_work, again: false, kept_only: true }).catch(() => null);
+      if (now) setFound((f) => (f ? withMarks(f, now) : f));
+    };
+    const library = onBusEvent("workspace.paper_", () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => void mark(), 400);
+    });
+    onCleanup(() => {
+      clearTimeout(soon);
+      void library.then((f) => f());
+    });
     // A walk kept before is shown at once (it asks nothing).
     void bus("connections.discover", { paper: props.paper.id, levels: 1, per_work: 10, again: false, kept_only: true })
       .then((d) => {
@@ -819,6 +836,7 @@ export function DiscoverView(props: { paper: { id: string; title?: string | null
 /** One work in a list of the pane: its kind's colour, its title, its year and citations. */
 function WorkLink(props: { found: Discovery; index: number; onPick: (p: Picked) => void }): JSX.Element {
   const w = (): DiscoveredWork | undefined => props.found.works[props.index];
+  const notice = () => w()?.notice;
   return (
     <li>
       <button type="button" class="map-box-link" onClick={() => props.onPick({ kind: "work", index: props.index })}>
@@ -826,6 +844,7 @@ function WorkLink(props: { found: Discovery; index: number; onPick: (p: Picked) 
         <span class="map-link-text">
           <span class="map-edge-title">{shortTitle(w()?.work.title ?? "", 80)}</span>
           <span class="muted small">
+            <Show when={notice()}>{(n) => <span class="shared-tag" data-tag="notice">{t(`discover.notice.${n()}`)}</span>}</Show>
             {[workLabel(w()?.work ?? { title: "" }) !== shortTitle(w()?.work.title ?? "", 28) ? workLabel(w()?.work ?? { title: "" }) : w()?.work.year, w()?.work.cited_by !== null && w()?.work.cited_by !== undefined ? t("discover.cited_short", { n: w()?.work.cited_by ?? 0 }) : null, w()?.in_library ? t("discover.legend_library") : null].filter(Boolean).join(" · ")}
           </span>
         </span>
@@ -838,12 +857,19 @@ function WorkLink(props: { found: Discovery; index: number; onPick: (p: Picked) 
 function DiscoverOverview(props: { found: Discovery; groupName: (g: number) => string; topics: LinkTopics | null; journals: Journal[] | null; journal: string | null; onJournal: (name: string) => void; onPick: (p: Picked) => void }): JSX.Element {
   const loose = (): number[] => byWeight(props.found, props.found.works.flatMap((w, i) => (i > 0 && (w.cluster === null || w.cluster === undefined) ? [i] : [])));
   const inLibrary = (): number[] => props.found.works.flatMap((w, i) => (i > 0 && w.in_library ? [i] : []));
+  const notices = (): number[] => props.found.works.flatMap((w, i) => (w.notice ? [i] : []));
   const references = (): number => props.found.works.filter((w) => w.level === 1 && w.reached === "reference").length;
   const citing = (): number => props.found.works.filter((w) => w.level === 1 && w.reached === "citing").length;
   return (
     <div class="map-pane-body">
       <p class="muted small map-hint">{t("discover.hint")}</p>
       <p class="small">{t("discover.summary", { refs: references(), citing: citing(), lib: inLibrary().length })}</p>
+      <Show when={notices().length}>
+        <h3 class="map-pane-head">{t("discover.notices")}</h3>
+        <ul class="map-box-list">
+          <For each={notices()}>{(i) => <WorkLink found={props.found} index={i} onPick={props.onPick} />}</For>
+        </ul>
+      </Show>
       <Show when={props.journals}>
         {(js) => (
           <>
