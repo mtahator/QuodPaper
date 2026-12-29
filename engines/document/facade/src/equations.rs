@@ -653,6 +653,55 @@ mod tests {
         }
     }
 
+    fn files_in(dir: &Path) -> usize {
+        std::fs::read_dir(dir).map_or(0, |all| {
+            all.flatten()
+                .map(|f| match f.path() {
+                    p if p.is_dir() => files_in(&p),
+                    _ => 1,
+                })
+                .sum()
+        })
+    }
+
+    #[tokio::test]
+    async fn equations_are_read_together_and_no_picture_is_made() {
+        let there = ep_testkit::file(".fixtures/papers/arxiv-2111.12066v2.pdf");
+        let Some((mut d, paper)) = desk(true).zip(there) else {
+            return;
+        };
+        let bytes = std::fs::read(&paper).unwrap();
+        d.blob.hash = Hash::of(&bytes);
+        d.blob.size = bytes.len() as u64;
+        let blobs = OneFile(paper, d.tmp.path().to_path_buf());
+        let pdf = crate::start_pdfium(&ep_testkit::pdfium().unwrap()).unwrap();
+        let doc = Document::new(Arc::new(blobs), Some(pdf), Some(d.tmp.path())).unwrap();
+        let most = |n: u32| ep_document_contract::ReadEquations {
+            file: d.blob.clone(),
+            most: n,
+        };
+        let pictures = || files_in(&d.tmp.path().join("images"));
+        // Without the formula model there is nothing to read them with.
+        let none = doc.clone().read_equations(Cx::test(), most(3)).await;
+        assert!(none.unwrap().equations.len() > 3);
+        assert_eq!(d.lines(), 0);
+        let (seen, whole) = (d.seen.clone(), true);
+        let model: Arc<dyn FormulaModel> = Arc::new(Reader { seen, whole });
+        doc.models.write().formula = Some(Lazy::new("reader", vec![], move || Ok(model.clone())));
+        doc.clone()
+            .read_equations(Cx::test(), most(1))
+            .await
+            .unwrap();
+        let one = d.lines();
+        assert!(one > 0, "the first is read");
+        doc.clone()
+            .read_equations(Cx::test(), most(3))
+            .await
+            .unwrap();
+        assert!(d.lines() > one, "and the others when more are asked for");
+        assert_eq!(pictures(), 0);
+    }
+
     #[test]
     fn without_a_window_an_equation_is_read_once_and_never_sure() {
         let Some(d) = desk(true) else { return };

@@ -29,7 +29,7 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 20 | Dragging over an equation | not known | to come | to come | to do |
 | 21 | Damaged text in quotes | not known | to come | to come | to do |
 | 22 | One topic for a large library | Papers were joined one after the other, so words and references all of them share made a chain | See *Groups of the map* | `connections/core` `groups` tests | confirmed, fixed |
-| 23 | 8 minutes to prepare | Measure first | to come | to come | to do |
+| 23 | 8 minutes to prepare | For each equation a picture of its page was drawn that nobody looks at | The equations of a paper are read in one question, without pictures | `ep-document` `equations_are_read_together_and_no_picture_is_made` | confirmed, fixed in part; see *Time to prepare* |
 | 24 | The AI service was used unasked | not known | to come | to come | to do |
 
 ## Refused reasons
@@ -96,6 +96,16 @@ correction or a retraction, and for what the publisher registered. A title must 
 of its authors. When the authors themselves reply to a work that also cites the paper, that work is a
 critique, whatever its title. A critique that says nothing of this in its title and has no reply is
 not known for one.
+
+## Time to prepare
+
+Measured on 27 public papers with a release build, without a language model, an embedding model or
+the formula model: 115 s before, 65 s after (4.3 s and 2.4 s a paper). What is left is reading the
+pages, about 30 to 50 ms each. A second look at the same papers takes 2 s. Opening a kept map of 200
+made-up papers takes under a second.
+
+Not measured: the time the models take. With them a paper takes longer, and how much depends on the
+computer or the service.
 
 ## Not in this version
 

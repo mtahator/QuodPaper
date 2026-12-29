@@ -16,7 +16,7 @@ pub use pdf::*;
 pub use ep_types::PageRect;
 
 /// Contract version (semantic); experimental until used by a second engine or host (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.18.0";
+pub const VERSION: &str = "0.19.0";
 
 /// A paper the caller wants searched. Placeholder for `Ref<Paper>` (Phase 1 M1.TYP).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -439,6 +439,8 @@ pub mod commands {
     pub const EQUATION: &str = "document.equation";
     /// What is known of the equations of a paper, without reading any.
     pub const KNOWN_EQUATIONS: &str = "document.known_equations";
+    /// Read the equations of a paper that were not read yet, and what is known of them all then.
+    pub const READ_EQUATIONS: &str = "document.read_equations";
     /// Have a picture model compare an equation with the page and correct its LaTeX.
     pub const CORRECT_EQUATION: &str = "document.correct_equation";
     /// Say which of two readings of an equation is the printed one.

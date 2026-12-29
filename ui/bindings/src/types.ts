@@ -2106,7 +2106,7 @@ export type KnownEquation = {
   undrawn?: boolean;
 };
 
-/** Output of `document.known_equations`: the equations `document.contents` lists, in its order. */
+/** Output of `document.known_equations` and `document.read_equations`: the equations `document.contents` lists, in its order. */
 export interface KnownEquations {
   /** One for each. */
   equations: KnownEquation[];
@@ -4464,6 +4464,14 @@ export interface QuotedPoint {
 
 /** How a work was reached from the one before it. */
 export type Reached = "start" | "reference" | "citing";
+
+/** Input of `document.read_equations`. */
+export interface ReadEquations {
+  /** The file. */
+  file: BlobRef;
+  /** Only the first so many equations are read. */
+  most: number;
+}
 
 /** Where the reader was in a paper, and how it was shown. */
 export type ReadingState = {

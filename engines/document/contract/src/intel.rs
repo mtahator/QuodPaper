@@ -598,7 +598,16 @@ pub struct Equation {
     pub confirmed: bool,
 }
 
-/// Output of `document.known_equations`: the equations `document.contents` lists, in its order.
+/// Input of `document.read_equations`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReadEquations {
+    /// The file.
+    pub file: BlobRef,
+    /// Only the first so many equations are read.
+    pub most: u32,
+}
+
+/// Output of `document.known_equations` and `document.read_equations`: the equations `document.contents` lists, in its order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct KnownEquations {
     /// One for each.

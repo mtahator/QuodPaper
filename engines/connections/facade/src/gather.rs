@@ -360,28 +360,12 @@ impl Connections {
         cx: &Cx,
         file: &BlobRef,
     ) -> Result<(Vec<TextFormula>, usize), CommandError> {
-        let mut known = match self.known_equations(cx, file).await {
+        let asked = json!({ "file": file, "most": EQUATIONS });
+        let known = match self.call(cx, "document.read_equations", asked).await {
             Ok(k) => k,
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             Err(_) => return Ok((Vec::new(), 0)),
         };
-        let mut read = false;
-        for e in known.equations.iter().take(EQUATIONS).filter(|e| !e.read) {
-            let asked: Result<serde_json::Value, _> = self
-                .call(
-                    cx,
-                    "document.equation",
-                    json!({ "file": file, "object": { "page": e.page, "id": e.object } }),
-                )
-                .await;
-            if matches!(asked, Err(CommandError::Cancelled)) {
-                return Err(CommandError::Cancelled);
-            }
-            read = true;
-        }
-        if read {
-            known = self.known_equations(cx, file).await.unwrap_or(known);
-        }
         Ok(usable(known))
     }
 

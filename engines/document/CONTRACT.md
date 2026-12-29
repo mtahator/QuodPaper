@@ -1,6 +1,6 @@
 # Document engine — contract
 
-Version: 0.18.0     Stability: experimental      Tier: T1
+Version: 0.19.0     Stability: experimental      Tier: T1
 Crates: `ep-document-contract` (types), `ep-document-core` (pure logic), `ep-document-adapter-pdfium`, `ep-document-adapter-lopdf`, `ep-document-adapter-onnx`, `ep-document` (facade)
 
 ## Purpose
@@ -111,6 +111,7 @@ A paper is **prepared** in the background: text → OCR (scanned pages) → outl
 | `document.pick_equation` | `PickEquation { file, object, first }` → `Equation`: use the first reading, or the one a model corrected; a choice is no proof (`check` stays *compare*) | create |
 | `document.edit_equation` | `EditEquation { file, object, latex? }` → `Equation`: keep the LaTeX a person wrote for an equation (kept in the project, needs an open one); without `latex` the app's own reading is back. It is checked as any reading: proven it is `sure`, else `compare`. `edited` is set; no reading and no model changes it | create |
 | `document.confirm_equation` | `ConfirmEquation { file, object, latex? }` → `Equation`: the person compared this LaTeX with the page and says it is the same (kept in the project, needs an open one); without `latex` it is taken back. Only the LaTeX in use can be confirmed. `confirmed` is set and `check` stays as it was; it goes when the LaTeX changes, and no model changes it | create |
+| `document.read_equations` | `{ file, most }` → `KnownEquations`: the first `most` equations are read when they were not yet, without a picture of each; nothing is read without the formula model | read |
 | `document.known_equations` | `FileOnly` → `KnownEquations { equations: [KnownEquation { object, page, read, latex?, check, looked_by?, likely?, half_looked?, to_pick, edited?, confirmed?, undrawn?, mentions }] }`: the equations `document.contents` lists, in its order, with what is known of each; reads and draws nothing | read |
 | `document.try_equation_model` | `null` → `EquationTrial { model, fit: suitable \| mistakes \| slow, right, of, ms, keeps_meaning }`: the chosen picture model reads 4 made-up equations that ship with the app; three hold a planted mistake and one is right already. Suitable: at least 3 right, the right one not spoiled, a median under 30 s. `keeps_meaning`: all 4 say at the end what is printed; faults of style and slowness do not count. A fault of the service is an error and no verdict | create |
 | `document.formula_drawn` | `FormulaDrawn { id?, mathml?, picture?, failed }` → `null`: the window's answer to the event `document.draw_formula`; without `id` it says that a window that can draw is there | read |
@@ -190,6 +191,7 @@ Raw numbers: `engines/document/core/benches-results/search-2026-11-13.jsonl`; re
 - `csv` holds the rows without the notes; merged cells give their text to their first column.
 
 ## Changelog
+- 0.19.0 (2026-12-29): `document.read_equations`: the equations of a paper read in one question, without a picture of each.
 - 0.18.0 (2026-12-29): `Equation.likely` and `KnownEquation.likely`: a model found no difference in two separate looks and the characters of the PDF agree; no proof. `half_looked`: a model looked, but not to the end. All are left out when false. `EquationDoubt` no longer has `font`; one that was kept counts as no reason, and the verdict is worked out again.
 - 0.17.0 (2026-12-28): `document.confirm_equation`, `Equation.confirmed` and `KnownEquation.confirmed` (left out when false): the person's word that the LaTeX is what is printed. No proof: `check` is not touched. `Equation.why` (`EquationDoubt`): why it is not proven, left out when it is, or when the verdict is older. `document.equation_checked` with `by_hand` tells of it.
 - 0.16.0 (2026-12-28): `document.edit_equation`, `Equation.edited` and `KnownEquation.edited` (left out when false): LaTeX written by a person. The event `document.equation_checked` has `by_hand`: a person changed the equation.

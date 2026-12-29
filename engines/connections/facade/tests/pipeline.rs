@@ -344,7 +344,7 @@ fn engines_over(
     });
     // Two equations: the first is proven once it is read, the other never is.
     let w = Arc::clone(&world);
-    reg(&bus, "document.known_equations", move |_| {
+    let known = move || {
         let w = w.lock();
         if !w.equations {
             return Err(CommandError::failed("no_object", "none"));
@@ -356,11 +356,15 @@ fn engines_over(
             { "object": "p1-equation-1", "page": 1, "read": read, "latex": r"-\Delta u = g", "check": sure(read) },
             { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by, "edited": w.edited, "confirmed": w.confirmed },
         ] }))
-    });
+    };
+    let of = known.clone();
+    reg(&bus, "document.known_equations", move |_| of());
     let w = Arc::clone(&world);
-    reg(&bus, "document.equation", move |i| {
-        w.lock().read.push(i);
-        Ok(json!({}))
+    reg(&bus, "document.read_equations", move |i| {
+        if w.lock().equations && w.lock().read.is_empty() {
+            w.lock().read.push(i);
+        }
+        known()
     });
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.sensitivity", move |_| {
@@ -1408,7 +1412,7 @@ async fn unproven_equations_are_left_out_and_a_later_proof_or_the_reader_s_word_
         .await
         .unwrap();
     assert_eq!((info.proven, info.left_out), (1, 1), "{info:?}");
-    assert_eq!(world.lock().read.len(), 2, "each is read once");
+    assert_eq!(world.lock().read.len(), 1, "they are read once");
 
     // The second one is proven later: the profile takes it without being made again.
     world.lock().mended = true;
@@ -1430,7 +1434,7 @@ async fn unproven_equations_are_left_out_and_a_later_proof_or_the_reader_s_word_
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(now, (2, 0));
-    assert_eq!(world.lock().read.len(), 2, "nothing was read again");
+    assert_eq!(world.lock().read.len(), 1, "nothing was read again");
 
     // The person writes something else for it, and that is not proven: used, and counted apart,
     // without any model. Back at the app's own reading it is used no longer.

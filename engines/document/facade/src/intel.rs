@@ -16,9 +16,9 @@ use ep_document_contract::{
     EquationRequest, FileOnly, FormulaDrawn, Furniture, FurnitureLine, KnownEquation,
     KnownEquations, Link, LinkOverride, LinkReview, LinkTo, Mention, MentionKind, Missing,
     ModelInfo, ObjectKind, ObjectRef, ObjectsRequest, Ocred, OverrideKind, PageCitations,
-    PageColors, PageObjects, PageText, Preparation, PrepareRequest, Reference, ReferenceFix,
-    RegionHit, RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage, StageState, StageStatus,
-    Table, TableRequest, TextSource, errors, intel_errors, intel_events,
+    PageColors, PageObjects, PageText, Preparation, PrepareRequest, ReadEquations, Reference,
+    ReferenceFix, RegionHit, RegionRequest, SetLinkOverrides, SetReferenceFixes, Stage, StageState,
+    StageStatus, Table, TableRequest, TextSource, errors, intel_errors, intel_events,
 };
 use ep_document_core::intel::formula::FormulaModel;
 use ep_document_core::intel::headings::{self, Heading};
@@ -1117,51 +1117,84 @@ impl Document {
     ) -> Result<KnownEquations, CommandError> {
         let listed = self.clone().contents(cx, i.clone()).await?.equations;
         let path = self.path(&i.file)?;
+        blocking(move || self.known_of(&i.file, &path, listed)).await
+    }
+
+    /// Read the first equations of a paper that were not read yet, and tell what is known of them
+    /// all. No picture is made of them: drawing the page for each took longer than all else.
+    pub(crate) async fn read_equations(
+        self: Arc<Self>,
+        cx: Cx,
+        i: ReadEquations,
+    ) -> Result<KnownEquations, CommandError> {
+        let file = FileOnly { file: i.file };
+        let listed = (self.clone().contents(cx.clone(), file.clone()).await?).equations;
+        let path = self.path(&file.file)?;
         blocking(move || {
-            let mut named: HashMap<String, u32> = HashMap::new();
-            if !listed.is_empty() {
-                let a = self.analysis(&i.file, &path)?;
-                let all = a.pages.iter().flat_map(|p| mentions::mentions(p));
-                for m in all.filter(|m| m.kind == MentionKind::Equation) {
-                    for n in m.numbers {
-                        *named.entry(n).or_default() += 1;
-                    }
+            // Without the formula model there is nothing to read them with.
+            let most = self.formula_id().map_or(0, |_| i.most as usize);
+            for o in listed.iter().take(most) {
+                if cx.is_cancelled() {
+                    return Err(CommandError::Cancelled);
+                }
+                if let Err(e) = self.read_equation(&file.file, &path, o) {
+                    tracing::debug!(error = %e, "an equation was not read");
                 }
             }
-            let edits = self.edits(&i.file);
-            let confirmed = self.confirmed(&i.file);
-            let one = |o: DocObject| {
-                let known = edits.known(&o).or_else(|| self.known_equation(&i.file, &o));
-                let read = known.is_some();
-                let k = known.unwrap_or_default();
-                let sure_of = confirmed.of(&o, k.latex.as_deref());
-                KnownEquation {
-                    mentions: o
-                        .number
-                        .as_ref()
-                        .and_then(|n| named.get(n))
-                        .copied()
-                        .unwrap_or_default(),
-                    page: o.rect.page,
-                    doubtful: o.doubtful,
-                    object: o.id,
-                    read,
-                    to_pick: k.to_pick(),
-                    likely: k.is_likely(),
-                    half_looked: k.half_looked(),
-                    latex: k.latex,
-                    check: k.check,
-                    looked_by: k.looked_by,
-                    edited: k.edited,
-                    confirmed: sure_of.is_some(),
-                    undrawn: k.undrawn || sure_of.is_some_and(|c| !c.drawn),
-                }
-            };
-            Ok(KnownEquations {
-                equations: listed.into_iter().map(one).collect(),
-            })
+            self.known_of(&file.file, &path, listed)
         })
         .await
+    }
+
+    /// What is known of these equations of a paper.
+    fn known_of(
+        &self,
+        file: &BlobRef,
+        path: &Path,
+        listed: Vec<DocObject>,
+    ) -> Result<KnownEquations, CommandError> {
+        let mut named: HashMap<String, u32> = HashMap::new();
+        if !listed.is_empty() {
+            let a = self.analysis(file, path)?;
+            let all = a.pages.iter().flat_map(|p| mentions::mentions(p));
+            for m in all.filter(|m| m.kind == MentionKind::Equation) {
+                for n in m.numbers {
+                    *named.entry(n).or_default() += 1;
+                }
+            }
+        }
+        let edits = self.edits(file);
+        let confirmed = self.confirmed(file);
+        let one = |o: DocObject| {
+            let known = edits.known(&o).or_else(|| self.known_equation(file, &o));
+            let read = known.is_some();
+            let k = known.unwrap_or_default();
+            let sure_of = confirmed.of(&o, k.latex.as_deref());
+            KnownEquation {
+                mentions: o
+                    .number
+                    .as_ref()
+                    .and_then(|n| named.get(n))
+                    .copied()
+                    .unwrap_or_default(),
+                page: o.rect.page,
+                doubtful: o.doubtful,
+                object: o.id,
+                read,
+                to_pick: k.to_pick(),
+                likely: k.is_likely(),
+                half_looked: k.half_looked(),
+                latex: k.latex,
+                check: k.check,
+                looked_by: k.looked_by,
+                edited: k.edited,
+                confirmed: sure_of.is_some(),
+                undrawn: k.undrawn || sure_of.is_some_and(|c| !c.drawn),
+            }
+        };
+        Ok(KnownEquations {
+            equations: listed.into_iter().map(one).collect(),
+        })
     }
 
     pub(crate) async fn references(

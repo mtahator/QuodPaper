@@ -152,7 +152,7 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Output of `document.known_equations`: the equations `document.contents` lists, in its order.",
+    "description": "Output of `document.known_equations` and `document.read_equations`: the equations `document.contents` lists, in its order.",
     "properties": {
       "equations": {
         "description": "One for each.",

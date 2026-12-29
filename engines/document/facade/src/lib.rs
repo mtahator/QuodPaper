@@ -568,6 +568,11 @@ impl Document {
             known_equations
         );
         reg!(
+            commands::READ_EQUATIONS,
+            "Read the equations of a paper that were not read yet, without a picture of each",
+            read_equations
+        );
+        reg!(
             commands::CORRECT_EQUATION,
             "Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent",
             correct_equation,

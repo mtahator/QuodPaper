@@ -117,6 +117,8 @@ export interface Commands {
   "document.prepare": { input: T.PrepareRequest; output: T.Preparation };
   /** Chosen pages of a paper as a PDF to print, with its annotations or without them */
   "document.print_copy": { input: T.PrintCopy; output: T.BlobRef };
+  /** Read the equations of a paper that were not read yet, without a picture of each */
+  "document.read_equations": { input: T.ReadEquations; output: T.KnownEquations };
   /** Fields of reference entries read by the language model */
   "document.reference_fixes": { input: T.FileOnly; output: T.ReferenceFix[] };
   /** The reference list */
