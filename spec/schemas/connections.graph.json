@@ -170,6 +170,18 @@
       "ConnectionEvidence": {
         "description": "One quote behind an edge.",
         "properties": {
+          "confirmed": {
+            "description": "It is a formula the person confirmed, and the app has not proven it.",
+            "type": "boolean"
+          },
+          "edited": {
+            "description": "It is a formula the person wrote, and not proven to be the printed one.",
+            "type": "boolean"
+          },
+          "enhanced": {
+            "description": "It is a formula read by a model, and not proven to be the printed one.",
+            "type": "boolean"
+          },
           "page": {
             "default": null,
             "description": "The page (1-based), when it is in a paper.",
@@ -240,12 +252,24 @@
             "description": "For sources: one paper cites the other.",
             "type": "boolean"
           },
+          "confirmed": {
+            "description": "For an equation: at least one of the two was confirmed by the person, not proven by the app.",
+            "type": "boolean"
+          },
           "count": {
             "default": 0,
             "description": "For sources: how many references both list.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "edited": {
+            "description": "For an equation: at least one of the two was written by the person, and is not proven.",
+            "type": "boolean"
+          },
+          "enhanced": {
+            "description": "For an equation: at least one of the two was read by a model, and is not proven.",
+            "type": "boolean"
           },
           "name": {
             "description": "What it is: the method's name, the equation's name, the term. Empty for the closest\nsections (`a` and `b` name them) and for sources.",

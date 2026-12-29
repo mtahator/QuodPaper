@@ -419,6 +419,8 @@ impl Orchestration {
     /// # Errors
     /// The errors of `knowledge.paper_chat`.
     pub async fn chat(&self, cx: &Cx, mut i: ChatRequest) -> Result<ChatTurn, CommandError> {
+        let voice = self.model.chat_with(cx, i.model.as_deref()).await?;
+        i.model.clone_from(&voice.model);
         // Also when stopped here it goes on: Knowledge keeps the question.
         if let Ok((facts, looked)) = self.facts_for(cx, &i).await {
             i.facts = facts;

@@ -8,11 +8,12 @@ use ep_connections_contract::profile::{
     PROFILE_VERSION, PaperText, Profile, ProfileInfo, TextFormula, TextMarker, TextParagraph,
     TextReference,
 };
-use ep_connections_core::profile::{self, looks_like_equation, same_embedder};
-use ep_document_contract::{Contents, Equation, PageCitations};
+use ep_connections_core::profile::{self, same_embedder};
+use ep_document_contract::{EquationCheck, KnownEquation, KnownEquations, PageCitations};
 use ep_inference_contract::{Embedded, Embedder};
 use ep_knowledge_contract::{Meaning, Passage, PassageVectors, ReferenceEntry};
 use ep_text::meanings::long_key;
+use ep_types::BlobRef;
 use ep_workspace_contract::Paper;
 use serde_json::json;
 
@@ -79,19 +80,35 @@ fn cut_to(text: &str, budget: f64) -> String {
     head.rfind(' ').map_or(head, |p| &head[..p]).to_owned()
 }
 
-/// The lines that read as equations, with their page. Running heads and feet are left out.
-fn equation_lines(read: ep_document_contract::PaperText) -> Vec<(u32, String)> {
-    let mut lines = Vec::new();
-    for p in read.pages {
-        let body = p.body();
-        lines.extend(
-            body.text
-                .lines()
-                .filter(|l| looks_like_equation(l))
-                .map(|l| (body.page, l.to_owned())),
-        );
-    }
-    lines
+/// Whether a formula may join papers: it is proven, the person wrote or confirmed it, or a model
+/// looked at it (whether it changed it or agreed). Not one that cannot be drawn, and of a box that
+/// may not hold one whole equation only what the person wrote: they wrote all of it.
+fn may_join(e: &KnownEquation) -> bool {
+    e.check == EquationCheck::Sure
+        || (!e.undrawn && (e.edited || ((e.confirmed || e.looked_by.is_some()) && !e.doubtful)))
+}
+
+/// The formulas that may be used, and how many equations are left out.
+fn usable(known: KnownEquations) -> (Vec<TextFormula>, usize) {
+    let all = known.equations.len();
+    let formulas: Vec<TextFormula> = known
+        .equations
+        .into_iter()
+        .filter(may_join)
+        .filter_map(|e| {
+            // One word for each: the reader's before the pen's, and that before the model's.
+            let open = e.check != EquationCheck::Sure;
+            Some(TextFormula {
+                page: e.page,
+                enhanced: open && !e.edited && !e.confirmed,
+                edited: open && e.edited && !e.confirmed,
+                confirmed: open && e.confirmed,
+                latex: e.latex.filter(|l| !l.trim().is_empty())?,
+            })
+        })
+        .collect();
+    let left_out = all - formulas.len();
+    (formulas, left_out)
 }
 
 /// A vector at unit length: kept in few bits, it may be a little off.
@@ -232,7 +249,7 @@ impl Connections {
         &self,
         cx: &Cx,
         paper: PaperId,
-    ) -> Result<(PaperText, Vec<(u32, String)>), CommandError> {
+    ) -> Result<(PaperText, usize), CommandError> {
         let item: Paper = self
             .call(cx, "workspace.get_paper", json!({ "id": paper }))
             .await?;
@@ -284,7 +301,6 @@ impl Connections {
         let meanings = self.meanings(cx, paper).await.unwrap_or_default();
         let file = json!(item.file);
         let mut markers = Vec::new();
-        let mut lines = Vec::new();
         // Every page at once. Without them only the sources a method cites are lost.
         match self
             .call::<Vec<PageCitations>>(cx, "document.paper_markers", json!({ "file": file }))
@@ -300,46 +316,7 @@ impl Connections {
             Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
             Err(_) => {}
         }
-        // Every page at once. Without it only the equation lines are lost.
-        match self
-            .call::<ep_document_contract::PaperText>(
-                cx,
-                "document.paper_text",
-                json!({ "file": file, "text_only": true, "background": true }),
-            )
-            .await
-        {
-            Ok(read) => lines = equation_lines(read),
-            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
-            Err(_) => {}
-        }
-        let mut formulas = Vec::new();
-        if let Ok(c) = self
-            .call::<Contents>(cx, "document.contents", json!({ "file": file }))
-            .await
-        {
-            for o in c.equations.iter().take(EQUATIONS) {
-                let page = o.rect.page;
-                let Ok(e) = self
-                    .call::<Equation>(
-                        cx,
-                        "document.equation",
-                        json!({ "file": file, "object": { "page": page, "id": o.id } }),
-                    )
-                    .await
-                else {
-                    continue;
-                };
-                match e.latex.filter(|l| !l.trim().is_empty()) {
-                    Some(latex) => formulas.push(TextFormula {
-                        page: e.page,
-                        latex,
-                    }),
-                    None if e.text.contains('=') => lines.push((e.page, e.text)),
-                    None => {}
-                }
-            }
-        }
+        let (formulas, left_out) = self.usable_formulas(cx, &item.file).await?;
         // A title and DOI the library lacks, from the first page (design §20.6).
         let page_one = self.page_one(cx, &item).await;
         let title = item
@@ -361,8 +338,102 @@ impl Connections {
                 references,
                 meanings,
             },
-            lines,
+            left_out,
         ))
+    }
+
+    /// What is known of a paper's equations now; nothing is read.
+    pub(crate) async fn known_equations(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+    ) -> Result<KnownEquations, CommandError> {
+        self.call(cx, "document.known_equations", json!({ "file": file }))
+            .await
+    }
+
+    /// The display formulas of a paper that may be used ([`may_join`]), and how many are left out.
+    /// Those never read are read first, on this computer. The app's own reading is not used before
+    /// it is proven or a model saw it: a wrong one would join papers that have nothing in common.
+    async fn usable_formulas(
+        &self,
+        cx: &Cx,
+        file: &BlobRef,
+    ) -> Result<(Vec<TextFormula>, usize), CommandError> {
+        let mut known = match self.known_equations(cx, file).await {
+            Ok(k) => k,
+            Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+            Err(_) => return Ok((Vec::new(), 0)),
+        };
+        let mut read = false;
+        for e in known.equations.iter().take(EQUATIONS).filter(|e| !e.read) {
+            let asked: Result<serde_json::Value, _> = self
+                .call(
+                    cx,
+                    "document.equation",
+                    json!({ "file": file, "object": { "page": e.page, "id": e.object } }),
+                )
+                .await;
+            if matches!(asked, Err(CommandError::Cancelled)) {
+                return Err(CommandError::Cancelled);
+            }
+            read = true;
+        }
+        if read {
+            known = self.known_equations(cx, file).await.unwrap_or(known);
+        }
+        Ok(usable(known))
+    }
+
+    /// Take over what may be used since a paper was profiled (its equations were read later, a model
+    /// looked at them, or the person wrote or confirmed one); whether that changed the profile.
+    pub(crate) async fn take_formulas(
+        &self,
+        cx: &Cx,
+        paper: PaperId,
+        file: &BlobRef,
+    ) -> Result<bool, CommandError> {
+        let turn = self.turn_of(paper);
+        let _one = turn.lock().await;
+        let t = self.tables(cx).await?;
+        let Some(mut p) = t.profile_data(paper).map_err(store_failed)? else {
+            return Ok(false);
+        };
+        // One made by older rules is made anew.
+        if p.version != PROFILE_VERSION {
+            return Ok(false);
+        }
+        let known = self.known_equations(cx, file).await?;
+        // Fewer than before: what is known was cleared, or a person wrote something else for one.
+        // It was cleared when the equations of its page are not all known.
+        let cleared = |page: u32| {
+            let mut there = known.equations.iter().filter(|e| e.page == page).peekable();
+            there.peek().is_none() || there.any(|e| !e.read)
+        };
+        let cleared = p.formulas.iter().any(|f| cleared(f.page));
+        // One that is known, and that the person confirms no longer.
+        let taken_back = |f: &TextFormula| {
+            let same = |e: &KnownEquation| e.page == f.page && e.latex.as_ref() == Some(&f.latex);
+            f.confirmed && known.equations.iter().any(same)
+        };
+        let back: Vec<bool> = p.formulas.iter().map(taken_back).collect();
+        let (mut formulas, mut left_out) = usable(known);
+        if formulas.len() < p.formulas.len() && cleared {
+            // What the person wrote is never cleared: where it is gone, they took it back.
+            let old: Vec<TextFormula> = (p.formulas.iter().zip(back))
+                .filter(|(f, back)| !(f.edited || *back) || formulas.contains(f))
+                .map(|(f, _)| f.clone())
+                .collect();
+            left_out = p.left_out + p.formulas.len() - old.len();
+            formulas = old;
+        }
+        if (&formulas, left_out) == (&p.formulas, p.left_out) {
+            return Ok(false);
+        }
+        (p.formulas, p.left_out) = (formulas, left_out);
+        profile::relearn(&mut p, &self.registry(cx).await?.known());
+        self.changing(t.as_ref(), || t.put_profile_data(&p))?;
+        Ok(true)
     }
 
     /// What the abbreviations of a paper stand for in it: those with one meaning. None when
@@ -435,7 +506,7 @@ impl Connections {
         } else {
             self.turns.here.acquire().await.ok()
         };
-        let (text, lines) = {
+        let (text, left_out) = {
             let _turn = self.turns.reading.acquire().await;
             self.paper_text(cx, paper).await?
         };
@@ -443,7 +514,8 @@ impl Connections {
             return Err(CommandError::failed("no_text", "the paper has no text"));
         }
         let known = self.registry(cx).await?.known();
-        let mut p: Profile = profile::profile(&text, &lines, &known, cx.clock.now_ms());
+        let mut p: Profile = profile::profile(&text, &known, cx.clock.now_ms());
+        p.left_out = left_out;
         let texts: Vec<String> = p.paragraphs.iter().map(|x| cut(&x.text)).collect();
         let vectors = async {
             if embedder.is_none() {
@@ -470,24 +542,7 @@ impl Connections {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{cut, equation_lines};
-
-    #[test]
-    fn equation_lines_come_from_the_body_of_every_page_not_its_running_head() {
-        let page = |n: u32| {
-            serde_json::json!({ "page": n, "text": "E = ∇u\n∇²u = 0", "boxes": [], "words": [],
-                "lines": [], "unknown": 0,
-                "source": "pdf", "furniture": [{ "start": 0, "end": 6 }] })
-        };
-        let read = serde_json::from_value(serde_json::json!({
-            "text_version": "v", "pages": [page(1), page(2)], "headings": []
-        }))
-        .unwrap();
-        assert_eq!(
-            equation_lines(read),
-            [(1, "∇²u = 0".to_owned()), (2, "∇²u = 0".to_owned())]
-        );
-    }
+    use super::*;
 
     #[test]
     fn a_paragraph_of_symbols_is_cut_shorter_than_one_of_words() {
@@ -502,5 +557,73 @@ mod tests {
             s.len()
         );
         assert_eq!(cut("short text"), "short text");
+    }
+
+    #[test]
+    fn proven_ones_and_those_a_model_or_a_person_looked_at_are_used() {
+        let known = |v: serde_json::Value| -> KnownEquation {
+            let mut all = json!({ "object": "e", "page": 1, "read": true, "latex": "x = 1", "check": "compare" });
+            for (k, x) in v.as_object().unwrap() {
+                all[k] = x.clone();
+            }
+            serde_json::from_value(all).unwrap()
+        };
+        let used = |v| {
+            usable(KnownEquations {
+                equations: vec![known(v)],
+            })
+            .0
+            .first()
+            .map(|f| match (f.enhanced, f.edited, f.confirmed) {
+                (false, false, false) => "proven",
+                (true, false, false) => "by a model",
+                (false, true, false) => "by the person",
+                (false, false, true) => "confirmed",
+                _ => "both",
+            })
+        };
+        assert_eq!(used(json!({ "check": "sure" })), Some("proven"));
+        assert_eq!(
+            used(json!({ "check": "sure", "looked_by": "m" })),
+            Some("proven")
+        );
+        assert_eq!(
+            used(json!({ "check": "sure", "edited": true })),
+            Some("proven")
+        );
+        assert_eq!(used(json!({ "looked_by": "m" })), Some("by a model"));
+        // The one a person is still to pick, or picked, is the one in use.
+        assert_eq!(
+            used(json!({ "looked_by": "m", "to_pick": true })),
+            Some("by a model")
+        );
+        assert_eq!(used(json!({})), None, "the app's own reading");
+        for not in ["doubtful", "undrawn"] {
+            assert_eq!(used(json!({ "looked_by": "m", not: true })), None, "{not}");
+        }
+        // Without any model, and also in a box that may not hold one whole equation.
+        let own = Some("by the person");
+        assert_eq!(used(json!({ "edited": true })), own);
+        assert_eq!(used(json!({ "edited": true, "doubtful": true })), own);
+        assert_eq!(used(json!({ "edited": true, "undrawn": true })), None);
+        assert_eq!(used(json!({ "looked_by": "m", "latex": " " })), None);
+        // The reader's word, whoever wrote it: of a whole box, and never more than a proof.
+        let word = Some("confirmed");
+        for with in [
+            json!({}),
+            json!({ "looked_by": "m" }),
+            json!({ "edited": true }),
+        ] {
+            let mut e = with;
+            e["confirmed"] = json!(true);
+            assert_eq!(used(e), word);
+        }
+        assert_eq!(
+            used(json!({ "check": "sure", "confirmed": true })),
+            Some("proven")
+        );
+        for not in ["doubtful", "undrawn"] {
+            assert_eq!(used(json!({ "confirmed": true, not: true })), None, "{not}");
+        }
     }
 }

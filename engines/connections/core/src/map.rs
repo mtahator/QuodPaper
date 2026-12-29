@@ -19,7 +19,7 @@ use crate::profile::comparable;
 use crate::registry::Registry;
 
 /// The version of the map's rules: a kept map is made anew when it changes.
-pub const MAP_VERSION: u32 = 1;
+pub const MAP_VERSION: u32 = 2;
 
 /// At most this many method and equation marks.
 pub const MAX_MARKS: usize = 16;
@@ -1233,6 +1233,11 @@ pub fn library_map(
         fields,
         marks,
         not_profiled: Vec::new(),
+        proven: profiles.iter().map(Profile::proven).sum(),
+        enhanced: profiles.iter().map(Profile::enhanced).sum(),
+        edited: profiles.iter().map(Profile::edited).sum(),
+        confirmed: profiles.iter().map(Profile::confirmed).sum(),
+        left_out: profiles.iter().map(|p| p.left_out).sum(),
     }
 }
 

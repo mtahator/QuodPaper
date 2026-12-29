@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.25.0      Stability: experimental      Tier: T1
+Version: 0.27.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -23,7 +23,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.passage_vectors` | `{ paper }` → `PassageVectors { model?, vectors: [TextVector { text, vector }] }`: the vectors the paper's passages have and the model that made them, each with exactly the text it was made of (a table's caption and header before it); nothing is indexed or embedded for it | read |
 | `knowledge.search` | `PassageSearch { query, scope: Scope, limit? (10, ≤ 50), kinds? }` → `PassageResults { hits: [PassageHit], text_us, vector_us, used_vectors }` (hybrid: words and meaning, fused and re-ranked) | read |
 | `knowledge.locate` | `LocateRequest { paper, quote, page? }` → `Located { page, quads, exact, score, matched }` or `null` | read |
-| `knowledge.paper_chat` | `ChatRequest { chat?, scope?, question, outside, web, stream?: { id }, facts?, looked? }` → `ChatTurn` (a new chat when `chat` is missing; streamed; stopped by cancelling the call, which keeps the question and what was said as `stopped`, a moment after the call returns; `knowledge.chatting` says `done`) | create |
+| `knowledge.paper_chat` | `ChatRequest { chat?, scope?, question, model?, outside, web, stream?: { id }, facts?, looked? }` → `ChatTurn` (a new chat when `chat` is missing; streamed; stopped by cancelling the call, which keeps the question and what was said as `stopped`, a moment after the call returns; `knowledge.chatting` says `done`) | create |
 | `knowledge.chats` | `{ scope? }` → `[ChatInfo { id, title, scope, turns, updated_ms }]` (newest first) | read |
 | `knowledge.chat` | `{ id }` → `Chat` or `null` | read |
 | `knowledge.rename_chat` | `{ id, title }` → `ChatInfo` | create |
@@ -44,7 +44,7 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.fetch_fulltext` | `{ work }` → `{ paper }` (a user action: open access only; the copies known are tried in turn; the file is added to the library with the details of the work) | create · network |
 | `knowledge.network_log` | `{ limit? }` → `[NetworkEntry { at_ms, purpose: source \| model \| download, source, name?, url, status, ms, cached }]` (newest first) | read |
 | `knowledge.network_setting` | `null` → `NetworkSetting { allowed, air_gapped }` | read |
-| `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
+| `knowledge.sensitivity` | `{ papers?, files }` → `{ local_only, papers }` (no `papers`: the whole library): whether text of these papers must stay on this computer (the whole app air-gapped, or a paper or one of its folders kept offline) | read |
 | `knowledge.set_network` | `NetworkSetting` → `NetworkSetting` (kept in the app's config folder as `knowledge.json`) | create |
 | `knowledge.history` | `{ paper?, limit? }` → `[Provenance]` (questions, answers, explanations and annotation changes about the paper, newest first) | read |
 | `knowledge.forget` | `{ ids }` → `null` (provenance entries removed; `memory.forget`) | destructive |
@@ -78,7 +78,7 @@ Error kinds: `nothing_to_find`, `no_text` (a paper without any text), `not_index
 `knowledge.locate` finds a quote in the paper's own text and gives its exact quads. Both sides are normalised: NFKC (ligatures `ﬁ` → `fi`), case, quotes and dashes made one, soft hyphens removed, a word broken at a line end with a hyphen joined again ("hyphen-\nation" = "hyphenation"), all white space one space. The search starts at `page` when given, then the pages around it, then all. When no exact place exists, the longest run of the quote's words in order is taken if it covers at least 85 % of them (`exact: false`). The answer's quads are one per line, in reading order, merged per line; `matched` is the text as printed.
 
 ## Chatting with papers (KNO.5)
-`Chat { id, title, scope, turns: [ChatTurn], created_ms, updated_ms }`, kept with the library (`workspace.save_chat`). Several chats per paper; a chat's scope is fixed when it is made (one paper, several, a folder).
+`Chat { id, title, scope, model?, turns: [ChatTurn], created_ms, updated_ms }`, kept with the library (`workspace.save_chat`). Several chats per paper; a chat's scope is fixed when it is made (one paper, several, a folder).
 `ChatTurn { question, answer, status: supported | partly | unsupported | cannot_answer | outside | stopped, cites: [Cite], steps: [Step], outside: [OutsideSource { title, url?, source }], web: [WebSource { n, title, url?, source, quote }], uncited, model?, plan?: SearchPlan { whole, about_paper, roles, queries }, total_ms, asked_ms }`
 `Cite { n, passage, paper, page, quads, quote, numbers_ok }` — `quote` stands in the paper word for word and is located; `Step { tool: find_in_paper | search | read_section, input, hits }`.
 1. **Planned, then searched by code (plan 2026-12-12 B2–B3):** a question is planned by rules (`core/src/plan.rs`): whether it is about the paper as a whole (goal, aim, contribution, what is new, summary, findings), which sections it names (introduction, method, data, results, limitations, conclusion → passage roles), whether it is about the paper itself, and searches in the words a paper would use (the question's content words first, then e.g. "aim of this study", "we propose" for a goal). The sections are read in reading order (a whole-paper question: the first page's passages first; at most 6 passages and 6 000 characters a paper; references, legal and administrative text never), then the question and the planned searches are searched (`knowledge.search`, scope of the chat, 8 + 4 each, at most 16 passages in all, none twice) and its symbols and quoted words are looked for exactly (`document.search`). The plan is kept in `ChatTurn.plan`, each reading and search in `steps`.
@@ -189,6 +189,8 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds the 
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.27.0 (2026-12-29): `ChatRequest.model` and `Chat.model`: the model of a chat, one of those ticked for the chat in Inference. `ChatTurn.fault`: why the model that was asked gave no answer; missing when there was none to ask.
+- 0.26.0 (2026-12-27): `sensitivity` also says which papers were asked about, by id: requests to models carry them (Inference, *A limit for each paper*).
 - 0.25.0 (2026-12-25): `look_up_paper`: authors, year and journal of a paper by its DOI or arXiv id, once, never for a paper kept offline. In a chat, passages come before summaries and have the room the model has; before "The paper does not say." the passages are read alone; each part of a question gets an answer or "Not in the paper: …" (`partly`); no search is made twice.
 - 0.24.0 (2026-12-25): the cells of the matrix are kept (`matrix_kept`, `MatrixCellRequest.again`) and looked at twice before *Not stated*. `passage_vectors`: another engine takes the vectors that are there, so a text is embedded once. `find` sends the papers first and looks through several side by side; an abbreviation in `why` and in a chat answer is written out as the paper does. `Retry-After` is followed and `sources_wait` says so; event `knowledge.network_changed` (`NetworkSetting`) when asking sources is allowed or stopped.
 - 0.23.0 (2026-12-24): `find_work` (a paper by its DOI); `Work.links.copies`, and `fetch_fulltext` tries each, follows a page to the PDF it names and keeps the details of the work with the paper; `unknown_work`.

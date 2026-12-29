@@ -29,6 +29,13 @@
             "description": "Letters, digits and `-`.",
             "type": "string"
           },
+          "model": {
+            "description": "The model of its last question, as in `ChatRequest.model`: the chat goes on with it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "scope": {
             "$ref": "#/$defs/PaperScope",
             "description": "The papers it is about."
@@ -98,6 +105,13 @@
               "$ref": "#/$defs/Cite"
             },
             "type": "array"
+          },
+          "fault": {
+            "description": "Why the model that was asked gave no answer: its service's own words. Missing when there was no\nmodel to ask.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "looked": {
             "description": "Tools used before it was asked.",

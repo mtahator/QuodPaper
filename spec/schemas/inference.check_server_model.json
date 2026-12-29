@@ -22,9 +22,89 @@
   },
   "output": {
     "$defs": {
+      "LlmEquationsCheck": {
+        "description": "What a model did with the made-up equations of the check.",
+        "properties": {
+          "fit": {
+            "$ref": "#/$defs/LlmEquationsFit",
+            "description": "The verdict."
+          },
+          "keeps_meaning": {
+            "default": false,
+            "description": "Every one meant what is printed at the end: good enough for the connections.",
+            "type": "boolean"
+          },
+          "ms": {
+            "description": "Time for one equation (the median).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "of": {
+            "description": "Equations it was asked about.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "right": {
+            "description": "Equations that were right at the end.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version of the check ([`EQUATIONS_CHECK`]).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fit",
+          "right",
+          "of",
+          "ms"
+        ],
+        "type": "object"
+      },
+      "LlmEquationsFit": {
+        "description": "Whether a model is fit for correcting equations.",
+        "oneOf": [
+          {
+            "const": "suitable",
+            "description": "Right often enough, and quick enough.",
+            "type": "string"
+          },
+          {
+            "const": "mistakes",
+            "description": "It leaves mistakes, or makes new ones.",
+            "type": "string"
+          },
+          {
+            "const": "slow",
+            "description": "It takes too long.",
+            "type": "string"
+          }
+        ]
+      },
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
+          "again_at": {
+            "description": "When the service said that it may be asked again (ms since 1970).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "default": 0,
+            "description": "When this was found, by a check or by real work (ms since 1970); 0: not known.",
+            "format": "int64",
+            "type": "integer"
+          },
           "context": {
             "description": "How many tokens it reads, when its server says so.",
             "format": "uint32",
@@ -33,6 +113,17 @@
               "integer",
               "null"
             ]
+          },
+          "equations": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LlmEquationsCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is fit for correcting equations; none when that was not checked."
           },
           "error": {
             "description": "Why it did not answer.",
@@ -58,6 +149,11 @@
           },
           "ok": {
             "description": "It answered.",
+            "type": "boolean"
+          },
+          "worked": {
+            "default": false,
+            "description": "It answered once, or did real work without a check: a later fault is no reason to choose\nanother model in its place.",
             "type": "boolean"
           }
         },
@@ -91,8 +187,13 @@
     "description": "A server that runs models.",
     "properties": {
       "address": {
-        "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+        "description": "Address (`https://api.example.com`, `http://localhost:11434`).",
         "type": "string"
+      },
+      "at_home": {
+        "default": false,
+        "description": "It runs on another computer of the home network: not this computer, and not a service.",
+        "type": "boolean"
       },
       "checks": {
         "additionalProperties": {

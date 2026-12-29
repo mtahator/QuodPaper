@@ -121,7 +121,7 @@ export function WorkView(props: WorkViewProps): JSX.Element {
         <Show when={work()?.links.doi}>{(d) => <Button variant="quiet" icon="external-link" onClick={() => void openExternal(d())}>DOI</Button>}</Show>
         <Show when={!work()?.links.doi && work()?.links.page}>{(u) => <Button variant="quiet" icon="external-link" onClick={() => void openExternal(u())}>{t("refs.source_page")}</Button>}</Show>
         <Show when={work()?.open_access && work()?.links.pdf}>
-          <span class="chip ok" data-tip={t("refs.free_copy_tip")}>
+          <span class="chip" data-tip={t("refs.free_copy_tip")}>
             {t("refs.free_copy")}
           </span>
         </Show>

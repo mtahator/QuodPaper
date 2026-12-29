@@ -67,6 +67,18 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
     version: 3,
     name: "what the two papers of an edge share",
     sql: "ALTER TABLE edge ADD COLUMN shared TEXT NOT NULL DEFAULT '[]';",
+}, Migration {
+    version: 4,
+    name: "which quotes are formulas a model read",
+    sql: "ALTER TABLE evidence ADD COLUMN enhanced INTEGER NOT NULL DEFAULT 0;",
+}, Migration {
+    version: 5,
+    name: "which quotes are formulas a person wrote",
+    sql: "ALTER TABLE evidence ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;",
+}, Migration {
+    version: 6,
+    name: "which quotes are formulas a person confirmed",
+    sql: "ALTER TABLE evidence ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0;",
 }];
 
 fn port(e: impl std::fmt::Display) -> PortError {
@@ -105,8 +117,8 @@ fn write_edge(tx: &rusqlite::Transaction<'_>, e: &Edge, channels: &str) -> rusql
     )?;
     for (i, v) in (0_i64..).zip(&e.evidence) {
         tx.execute(
-            "INSERT INTO evidence (edge, ord, side, source, paper, page, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![e.id, i, name(&v.side)?, name(&v.source)?, v.paper.map(|p| p.to_string()), v.page, v.quote],
+            "INSERT INTO evidence (edge, ord, side, source, paper, page, quote, enhanced, edited, confirmed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![e.id, i, name(&v.side)?, name(&v.source)?, v.paper.map(|p| p.to_string()), v.page, v.quote, v.enhanced, v.edited, v.confirmed],
         )?;
     }
     Ok(())
@@ -205,7 +217,7 @@ fn edges_where(c: &Connection, clause: &str, arg: &str) -> rusqlite::Result<Vec<
         })
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut q = c.prepare(
-        "SELECT side, source, paper, page, quote FROM evidence WHERE edge = ?1 ORDER BY ord",
+        "SELECT side, source, paper, page, quote, enhanced, edited, confirmed FROM evidence WHERE edge = ?1 ORDER BY ord",
     )?;
     for e in &mut edges {
         e.evidence = q
@@ -217,6 +229,9 @@ fn edges_where(c: &Connection, clause: &str, arg: &str) -> rusqlite::Result<Vec<
                     paper: paper.as_deref().map(paper_of).transpose()?,
                     page: r.get(3)?,
                     quote: r.get(4)?,
+                    enhanced: r.get(5)?,
+                    edited: r.get(6)?,
+                    confirmed: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

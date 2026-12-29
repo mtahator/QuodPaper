@@ -10,7 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.15.0";
+pub const VERSION: &str = "0.19.0";
+
+/// Version of the check whether a model is fit for equations: a result of another version is not
+/// used any more.
+pub const EQUATIONS_CHECK: u32 = 2;
 
 /// Command names.
 pub mod commands {
@@ -44,6 +48,10 @@ pub mod commands {
     pub const UNLOAD: &str = "inference.unload";
     /// Add a server that runs models (its key goes to the key store).
     pub const ADD_SERVER: &str = "inference.add_server";
+    /// Look which programs that run models answer at one computer at home.
+    pub const LOOK_FOR_SERVERS: &str = "inference.look_for_servers";
+    /// Change the address or the key of a server, or trust the network it is in now.
+    pub const CHANGE_SERVER: &str = "inference.change_server";
     /// Forget a server and delete its key.
     pub const REMOVE_SERVER: &str = "inference.remove_server";
     /// Ask a server which models it has.
@@ -52,6 +60,10 @@ pub mod commands {
     pub const CHECK_SERVER_MODEL: &str = "inference.check_server_model";
     /// Choose the models of a server that are offered.
     pub const SET_SERVER_MODELS: &str = "inference.set_server_models";
+    /// How many tokens services used for papers, and the limit of each.
+    pub const PAPER_USE: &str = "inference.paper_use";
+    /// The person's answer when a paper reached its limit.
+    pub const PAPER_GO_ON: &str = "inference.paper_go_on";
 }
 
 /// Event names.
@@ -77,6 +89,10 @@ pub mod events {
     pub const VISION: &str = "inference.vision";
     /// Where a request went and why: `{ task, backend, model, reason }`.
     pub const ROUTE_DECIDED: &str = "route.decided";
+    /// A service used tokens for a paper: the new `PaperUse`.
+    pub const PAPER_USED: &str = "inference.paper_used";
+    /// Papers reached their limit and the person's work waits for a yes: `{ id, papers, limit }`.
+    pub const PAPER_LIMIT: &str = "inference.paper_limit";
 }
 
 /// Error kinds (`CommandError::Failed { kind }`).
@@ -109,12 +125,22 @@ pub mod errors {
     pub const TOO_MANY_TEXTS: &str = "too_many_texts";
     /// Local-only data and no local backend.
     pub const REMOTE_NOT_ALLOWED: &str = "remote_not_allowed";
+    /// The papers used the tokens a service may use for them.
+    pub const PAPER_LIMIT: &str = "paper_limit";
     /// No such server.
     pub const NO_SERVER: &str = "no_server";
     /// The server did not answer, or answered with an error.
     pub const SERVER_FAILED: &str = "server_failed";
     /// The address is not one the app speaks to.
     pub const BAD_ADDRESS: &str = "bad_address";
+    /// A server at home is asked only in a network the person said yes to, and this is another one.
+    pub const OTHER_NETWORK: &str = "other_network";
+    /// The address is in an overlay network (Tailscale) or a provider's: a yes of its own is needed.
+    pub const OVERLAY_NETWORK: &str = "overlay_network";
+    /// The server's key would go to another place than the one it was given for: it is asked again.
+    pub const KEY_MOVES: &str = "key_moves";
+    /// The model is not ticked for the chat in the mode that is on.
+    pub const NOT_OFFERED: &str = "not_offered";
 }
 
 /// Who says a message.
@@ -216,6 +242,9 @@ pub struct LlmRequest {
     /// Where the data may go.
     #[serde(default)]
     pub sensitivity: Sensitivity,
+    /// The papers (ids) whose text it holds: what a service uses for it is counted for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub papers: Vec<String>,
     /// Generation limits.
     #[serde(default)]
     pub limits: Limits,
@@ -228,6 +257,15 @@ pub struct LlmRequest {
     /// Stream the answer as events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// The model of the chat that asks, written as in `Models.chat`; missing: the one chosen last.
+    /// Read for the chat only (also when it reads a paper for a question), and refused when it is
+    /// not ticked there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// One answer of the chat may take several requests: with the same id they keep the model of the
+    /// first one, whatever is unticked in the meantime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 impl LlmRequest {
@@ -241,10 +279,13 @@ impl LlmRequest {
             schema: None,
             prefill: None,
             sensitivity: Sensitivity::LocalOnly,
+            papers: Vec::new(),
             limits: Limits::default(),
             background: false,
             quick: false,
             stream: None,
+            model: None,
+            call: None,
         }
     }
 }
@@ -396,6 +437,10 @@ pub struct Choose {
     /// Model ids, first choice first; empty: automatic again; missing: as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<Vec<String>>,
+    /// Model files the person took off the list: the whole list of them. Their files stay; they do
+    /// no work in any mode, and are not tried by themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
     /// Load a model when the app starts and keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_ready: Option<bool>,
@@ -405,20 +450,37 @@ pub struct Choose {
     /// Where models run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<Runs>,
-    /// For each kind of work, `local` or `<server id>/<model>` (replaces all routes).
+    /// For each kind of work, `local`, `local/<model id>`, `<server id>/<model>` or `off`: replaces
+    /// the table of the mode that is on (or of `runs`), and of no other. One for `chat` is ticked
+    /// there and is the one chosen last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<BTreeMap<String, String>>,
+    /// The models ticked for the chat in that mode; empty: none, and the chat asks nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<Vec<String>>,
+    /// The model the person chose in the chat: new chats of that mode begin with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_model: Option<String>,
+    /// Most tokens a service may use for one paper; 0: no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_limit: Option<u64>,
+    /// Whether the service chosen for equations may correct them by itself, behind the connections
+    /// (ADR-020). Said of that service only: another one is asked about again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance: Option<bool>,
 }
 
-/// Where models run (plan 2026-12-12 C3).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Where models run (plan 2026-12-12 C3). Each mode keeps its own choices.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "LlmRuns")]
 pub enum Runs {
-    /// Only on this computer.
+    /// On this computer, or on a server that runs here or at home; never on a service elsewhere.
     #[default]
     Local,
-    /// Every task on a server; the local model is not loaded.
+    /// On services elsewhere; the local model is not loaded.
     Api,
     /// Each kind of work where its route says.
     Hybrid,
@@ -440,6 +502,7 @@ pub enum ServerKind {
 /// A server that runs models.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "LlmServer")]
+#[allow(clippy::struct_excessive_bools)] // each says one thing the window shows
 pub struct Server {
     /// Id.
     pub id: String,
@@ -447,7 +510,7 @@ pub struct Server {
     pub kind: ServerKind,
     /// Name shown.
     pub name: String,
-    /// Address (`https://api.example.org`, `http://localhost:11434`).
+    /// Address (`https://api.example.com`, `http://localhost:11434`).
     pub address: String,
     /// Models offered beside the local ones.
     #[serde(default)]
@@ -464,6 +527,9 @@ pub struct Server {
     /// It runs on this computer (`localhost`).
     #[serde(default)]
     pub on_this_computer: bool,
+    /// It runs on another computer of the home network: not this computer, and not a service.
+    #[serde(default)]
+    pub at_home: bool,
 }
 
 /// What the check of a server's model found, when it was set up.
@@ -478,12 +544,57 @@ pub struct ModelCheck {
     /// Why it did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// It answered once, or did real work without a check: a later fault is no reason to choose
+    /// another model in its place.
+    #[serde(default)]
+    pub worked: bool,
+    /// When this was found, by a check or by real work (ms since 1970); 0: not known.
+    #[serde(default)]
+    pub at: i64,
+    /// When the service said that it may be asked again (ms since 1970).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again_at: Option<i64>,
     /// How long the answer took.
     #[serde(default)]
     pub ms: u32,
     /// How many tokens it reads, when its server says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<u32>,
+    /// Whether it is fit for correcting equations; none when that was not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equations: Option<EquationsCheck>,
+}
+
+/// What a model did with the made-up equations of the check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmEquationsCheck")]
+pub struct EquationsCheck {
+    /// Version of the check ([`EQUATIONS_CHECK`]).
+    pub version: u32,
+    /// The verdict.
+    pub fit: EquationsFit,
+    /// Equations that were right at the end.
+    pub right: u32,
+    /// Equations it was asked about.
+    pub of: u32,
+    /// Time for one equation (the median).
+    pub ms: u32,
+    /// Every one meant what is printed at the end: good enough for the connections.
+    #[serde(default)]
+    pub keeps_meaning: bool,
+}
+
+/// Whether a model is fit for correcting equations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmEquationsFit")]
+pub enum EquationsFit {
+    /// Right often enough, and quick enough.
+    Suitable,
+    /// It leaves mistakes, or makes new ones.
+    Mistakes,
+    /// It takes too long.
+    Slow,
 }
 
 /// Input of `inference.at_once`.
@@ -495,6 +606,12 @@ pub struct AtOnceRequest {
     /// Where its text may go.
     #[serde(default)]
     pub sensitivity: Sensitivity,
+    /// The model of the chat, as in a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_model: Option<String>,
+    /// The answer of the chat it belongs to, as in a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 /// Output of `inference.at_once`.
@@ -510,6 +627,9 @@ pub struct AtOnce {
     /// The model that would answer now, as `LlmResponse.model` names it; empty when there is none.
     #[serde(default)]
     pub model: String,
+    /// The same, written as in `Models.now`; empty when there is none.
+    #[serde(default)]
+    pub route: String,
 }
 
 /// Input of `inference.check_server_model`.
@@ -535,6 +655,99 @@ pub struct AddServer {
     /// Key, kept in the key store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The person trusts the network this computer is in now; a server at home needs it.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network (100.64.0.0/10).
+    #[serde(default)]
+    pub overlay: bool,
+}
+
+/// Input of `inference.look_for_servers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmLookForServers")]
+pub struct LookForServers {
+    /// One computer: `192.168.1.20`, `gpu-box.local`, or a whole address.
+    pub address: String,
+    /// The ports to try, in this order; empty: the port in the address, else the usual ones.
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    /// The person trusts the network this computer is in now. Nothing is asked without it.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network.
+    #[serde(default)]
+    pub overlay: bool,
+}
+
+/// What answered at the ports of one computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmLookedAt")]
+pub struct LookedAt {
+    /// One entry for each port, in the order they were tried.
+    pub ports: Vec<PortSeen>,
+}
+
+/// What answered at a port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmPortSeen")]
+pub struct PortSeen {
+    /// The port.
+    pub port: u16,
+    /// The address a server there would have.
+    pub address: String,
+    /// What it speaks.
+    pub kind: ServerKind,
+    /// Program (`Ollama`, `LM Studio`, `llama.cpp`, `vLLM`); none when it did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// What was found.
+    pub state: PortState,
+    /// Its models, when it names them without a key.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// Why nothing answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The state of a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "LlmPortState")]
+pub enum PortState {
+    /// A program that runs models, for everyone in this network.
+    Open,
+    /// A program that asks for a key.
+    Key,
+    /// Something else.
+    Other,
+    /// Nothing answers.
+    Nothing,
+}
+
+/// Input of `inference.change_server`: what is left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmChangeServer")]
+pub struct ChangeServer {
+    /// Id.
+    pub id: String,
+    /// New address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// New name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// New key; empty: no key any more. It is tried first: when the server does not take it,
+    /// everything stays as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The person trusts the network this computer is in now.
+    #[serde(default)]
+    pub trusted: bool,
+    /// The person also said yes to an address of an overlay network.
+    #[serde(default)]
+    pub overlay: bool,
 }
 
 /// One server.
@@ -620,6 +833,9 @@ pub struct Models {
     pub order: Vec<String>,
     /// The user chose that order (otherwise it is automatic).
     pub own_order: bool,
+    /// Those of `models` that the person took off the list.
+    #[serde(default)]
+    pub hidden: Vec<String>,
     /// A model is loaded when the app starts and stays loaded.
     pub keep_ready: bool,
     /// The graphics card is used (when there is one the runtime can use).
@@ -639,9 +855,81 @@ pub struct Models {
     /// Where models run.
     #[serde(default)]
     pub runs: Runs,
-    /// For each kind of work, `local` or `<server id>/<model>`.
+    /// What was chosen for each kind of work in this mode (see `Choose`).
     #[serde(default)]
     pub routes: BTreeMap<String, String>,
+    /// The models ticked for the chat in this mode, in the order of the cards (services, this
+    /// computer, servers near); `now.chat` is the one a new chat begins with.
+    #[serde(default)]
+    pub chat: Vec<String>,
+    /// Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that
+    /// is missing has no model.
+    #[serde(default)]
+    pub now: BTreeMap<String, String>,
+    /// Most tokens a service may use for one paper; 0: no limit.
+    #[serde(default)]
+    pub paper_limit: u64,
+    /// The model that corrects equations, when one was chosen and may be used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equations: Option<EquationsModel>,
+}
+
+/// The model that corrects equations now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "LlmEquationsModel")]
+pub struct EquationsModel {
+    /// The model.
+    pub model: String,
+    /// The name of its server.
+    pub server: String,
+    /// It runs on this computer.
+    pub here: bool,
+    /// Whether it is fit for this work; none when this version of the check was not made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<EquationsFit>,
+    /// The same check found that it keeps the meaning of equations: it may work for the
+    /// connections by itself, whatever `fit` says.
+    #[serde(default)]
+    pub keeps_meaning: bool,
+    /// Whether it may work by itself, behind the connections; none when the person was not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance: Option<bool>,
+}
+
+/// Most tokens a service may use for one paper, until the person says otherwise.
+pub const PAPER_LIMIT: u64 = 100_000;
+
+/// Input of `inference.paper_use`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperUseRequest {
+    /// Papers (ids).
+    pub papers: Vec<String>,
+}
+
+/// What services used for one paper.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperUse {
+    /// The paper (id).
+    pub paper: String,
+    /// Tokens read and written. Models on this computer are not counted.
+    pub tokens: u64,
+    /// A service did not say how many it used, so a part of them is estimated.
+    #[serde(default)]
+    pub about: bool,
+    /// Most tokens a service may use for it; 0: no limit.
+    pub limit: u64,
+}
+
+/// Input of `inference.paper_go_on`: the answer to an event `inference.paper_limit`. Without an id
+/// the window only says that it is there and can ask.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PaperGoOn {
+    /// The id in the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Go on: the papers may use as much again before the next question.
+    #[serde(default)]
+    pub yes: bool,
 }
 
 /// The model that looks at pictures.

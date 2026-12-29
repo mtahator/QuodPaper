@@ -97,8 +97,10 @@ export function driver(conn, out) {
   /** Open a paper of the library by its title, from the Library view. */
   const openFromLibrary = async (title) => {
     await js(`document.querySelector('.topbar [aria-label^="Library"]').click()`);
-    await until(`document.querySelector(".library-view .paper-open") ? true : null`, 8000);
-    await js(`[...document.querySelectorAll(".library-view .paper-open")].find((b) => b.querySelector(".paper-title")?.textContent === ${JSON.stringify(title)})?.click()`);
+    // The list may first show what it knew; a paper just added comes a moment later.
+    const row = `[...document.querySelectorAll(".library-view .paper-open")].find((b) => b.querySelector(".paper-title")?.textContent === ${JSON.stringify(title)})`;
+    await until(`${row} ? true : null`, 8000);
+    await js(`${row}?.click()`);
   };
 
   /** Close the first-run setup (shell/Setup.tsx), which covers a new profile. `quick` stops

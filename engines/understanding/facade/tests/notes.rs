@@ -250,3 +250,63 @@ async fn a_page_that_fails_does_not_cut_the_symbols_short_for_good() {
     broken.store(false, Ordering::SeqCst);
     assert_eq!(symbols().await, ["\\rho", "\\mu", "\\lambda"]);
 }
+
+/// The reading is wrong (a power of 7 that is not printed), and nothing proves it.
+#[tokio::test]
+async fn a_misread_equation_is_told_as_such_and_named_with_the_suggestion() {
+    let replay = Replay::new().on("notes.continue", "The heat flow is $Q = m c$ here.");
+    let bus = bus_with(replay.clone());
+    let spec = |name| ep_bus::Spec {
+        name,
+        summary: "",
+        stability: ep_bus::Stability::Experimental,
+        permission: ep_bus::Permission::read(),
+    };
+    let file = BlobRef {
+        hash: Hash::of(b"made up"),
+        size: 7,
+        media_type: MediaType::pdf(),
+    };
+    let object = json!({ "id": "p4-equation-1", "kind": "equation", "label": "(7)",
+        "rect": { "page": 4, "x0": 10.0, "y0": 90.0, "x1": 200.0, "y1": 110.0 }, "score": 0.9, "order": 0 });
+    let o = object.clone();
+    bus.register(spec("document.objects"), move |_cx, _i: Value| {
+        let o = o.clone();
+        async move { Ok::<_, CommandError>(json!({ "page": 4, "objects": [o], "detected": true })) }
+    })
+    .unwrap();
+    let image = file.clone();
+    bus.register(spec("document.equation"), move |_cx, _i: Value| {
+        let (o, image) = (object.clone(), image.clone());
+        async move {
+            Ok::<_, CommandError>(
+                json!({ "object": o, "page": 4, "latex": "Q = m c^{7}", "image": image, "text": "Q = m c",
+                    "check": "compare" }),
+            )
+        }
+    })
+    .unwrap();
+    let v = call(
+        &bus,
+        "understanding.continue_notes",
+        json!({ "file": file, "before": "The balance of heat in the duct [p. 4](loc:4/90) says" }),
+    )
+    .await
+    .unwrap();
+    let c: Continuation = serde_json::from_value(v).unwrap();
+    assert_eq!(c.compare.len(), 1, "{c:?}");
+    assert_eq!(
+        (c.compare[0].label.as_deref(), c.compare[0].page),
+        (Some("(7)"), 4)
+    );
+    let asked = replay.seen();
+    let data = &asked[0].messages[1].content;
+    assert!(
+        data.contains("(7), p. 4 (not proven, may be misread): Q = m c^{7}"),
+        "{data}"
+    );
+    assert!(
+        data.contains("as the text of the PDF has it: Q = m c"),
+        "{data}"
+    );
+}

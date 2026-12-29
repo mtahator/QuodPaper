@@ -1,6 +1,7 @@
 //! Memory and battery of a Mac, from the system's own tools (`sysctl`, `vm_stat`, `pmset`), which are
 //! always there. What they say is read by plain functions, tested on every system.
 
+use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -78,7 +79,40 @@ fn said(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The router on the way, from what `route -n get` says; `None` when there is none in between.
+#[must_use]
+pub fn gateway(route: &str) -> Option<&str> {
+    let by = route
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("gateway:"))?
+        .trim();
+    by.parse::<IpAddr>().is_ok().then_some(by)
+}
+
+/// The hardware address from what `arp -n` says of one computer. A zero at the beginning of a pair
+/// is not written there.
+#[must_use]
+pub fn hardware(arp: &str) -> Option<String> {
+    let at = arp.split_once(" at ")?.1.split_whitespace().next()?;
+    let pairs: Option<Vec<String>> = at
+        .split(':')
+        .map(|p| u8::from_str_radix(p, 16).ok().map(|b| format!("{b:02x}")))
+        .collect();
+    pairs.filter(|p| p.len() == 6).map(|p| p.join(":"))
+}
+
 impl Machine for MacMachine {
+    fn next_hop(&self, ip: IpAddr) -> Option<String> {
+        if ip.is_ipv6() {
+            return None;
+        }
+        let ip = ip.to_string();
+        let route = said("/sbin/route", &["-n", "get", &ip])?;
+        hardware(&said(
+            "/usr/sbin/arp",
+            &["-n", gateway(&route).unwrap_or(&ip)],
+        )?)
+    }
     fn graphics_used(&self) -> Option<u64> {
         None
     }
@@ -116,6 +150,23 @@ Anonymous pages:                         205000.
 Pages stored in compressor:              300000.
 Pages occupied by compressor:            100000.
 ";
+
+    #[test]
+    fn the_next_computer_on_the_way_is_read() {
+        let far = "   route to: 10.0.0.5\ndestination: default\n    gateway: 192.168.1.1\n  interface: en0\n";
+        assert_eq!(gateway(far), Some("192.168.1.1"));
+        assert_eq!(
+            gateway("   route to: 192.168.1.20\n  interface: en0\n"),
+            None
+        );
+        assert_eq!(gateway("    gateway: link#4\n"), None);
+        assert_eq!(
+            hardware("? (192.168.1.20) at a:bb:cc:0:0:20 on en0 ifscope [ethernet]").as_deref(),
+            Some("0a:bb:cc:00:00:20")
+        );
+        assert_eq!(hardware("? (192.168.1.30) at (incomplete) on en0"), None);
+        assert_eq!(hardware("192.168.1.30 (192.168.1.30) -- no entry"), None);
+    }
 
     #[test]
     fn the_battery_is_not_asked_every_time() {

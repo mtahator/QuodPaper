@@ -45,6 +45,10 @@ pub struct ChatRequest {
     /// Send what is there while it is made (`knowledge.chatting`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// The model that answers, one of `Models.chat` of Inference; missing: the one chosen last. One
+    /// that is not ticked there is refused (`not_offered`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// Found for this question before it is asked: evidence that comes first. Facts of other papers
     /// than the chat's are left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -230,6 +234,10 @@ pub struct ChatTurn {
     /// The model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Why the model that was asked gave no answer: its service's own words. Missing when there was no
+    /// model to ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<String>,
     /// What the question was planned to need.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<SearchPlan>,
@@ -254,6 +262,9 @@ pub struct Chat {
     pub created_ms: i64,
     /// Last asked.
     pub updated_ms: i64,
+    /// The model of its last question, as in `ChatRequest.model`: the chat goes on with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// A chat in a list.

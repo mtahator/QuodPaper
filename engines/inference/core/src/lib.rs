@@ -34,9 +34,13 @@ pub struct Prepared {
     pub temperature: f32,
     /// Answer without thinking first.
     pub quick: bool,
-    /// Pictures that belong to the last question.
+    /// Pictures that belong to the last question, in the order of their [`PICTURE`] marks in it; all
+    /// before it when it has none.
     pub images: Vec<Image>,
 }
+
+/// Stands in a question where a picture goes (Unicode's own sign for this).
+pub const PICTURE: char = '\u{fffc}';
 
 /// A picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +131,10 @@ pub trait InferenceBackend: Send + Sync {
     fn name(&self) -> String;
     /// Whether it runs on this machine (local-only data may use it).
     fn is_local(&self) -> bool;
+    /// Whether its answers cost nothing (this computer, or another one of the person's own).
+    fn is_free(&self) -> bool {
+        self.is_local()
+    }
     /// Model that will answer.
     fn model(&self) -> Option<String>;
     /// The least room (tokens) an answer is given here, whatever was asked: 0 leaves it as asked.

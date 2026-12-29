@@ -1,0 +1,165 @@
+{
+  "command": "inference.look_for_servers",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.look_for_servers`.",
+    "properties": {
+      "address": {
+        "description": "One computer: `192.168.1.20`, `gpu-box.local`, or a whole address.",
+        "type": "string"
+      },
+      "overlay": {
+        "default": false,
+        "description": "The person also said yes to an address of an overlay network.",
+        "type": "boolean"
+      },
+      "ports": {
+        "default": [],
+        "description": "The ports to try, in this order; empty: the port in the address, else the usual ones.",
+        "items": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "trusted": {
+        "default": false,
+        "description": "The person trusts the network this computer is in now. Nothing is asked without it.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "address"
+    ],
+    "title": "LlmLookForServers",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "LlmPortSeen": {
+        "description": "What answered at a port.",
+        "properties": {
+          "address": {
+            "description": "The address a server there would have.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why nothing answered.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/$defs/LlmServerKind",
+            "description": "What it speaks."
+          },
+          "models": {
+            "default": [],
+            "description": "Its models, when it names them without a key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The port.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "program": {
+            "description": "Program (`Ollama`, `LM Studio`, `llama.cpp`, `vLLM`); none when it did not say.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/$defs/LlmPortState",
+            "description": "What was found."
+          }
+        },
+        "required": [
+          "port",
+          "address",
+          "kind",
+          "state"
+        ],
+        "type": "object"
+      },
+      "LlmPortState": {
+        "description": "The state of a port.",
+        "oneOf": [
+          {
+            "const": "open",
+            "description": "A program that runs models, for everyone in this network.",
+            "type": "string"
+          },
+          {
+            "const": "key",
+            "description": "A program that asks for a key.",
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "Something else.",
+            "type": "string"
+          },
+          {
+            "const": "nothing",
+            "description": "Nothing answers.",
+            "type": "string"
+          }
+        ]
+      },
+      "LlmServerKind": {
+        "description": "What a server speaks.",
+        "oneOf": [
+          {
+            "const": "openai",
+            "description": "chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).",
+            "type": "string"
+          },
+          {
+            "const": "anthropic",
+            "description": "Anthropic's Messages API.",
+            "type": "string"
+          },
+          {
+            "const": "ollama",
+            "description": "Ollama (its OpenAI-compatible API; models from `/api/tags`).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "What answered at the ports of one computer.",
+    "properties": {
+      "ports": {
+        "description": "One entry for each port, in the order they were tried.",
+        "items": {
+          "$ref": "#/$defs/LlmPortSeen"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "ports"
+    ],
+    "title": "LlmLookedAt",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "external",
+    "operation": "external_api"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Look which programs that run models answer at one computer at home"
+}

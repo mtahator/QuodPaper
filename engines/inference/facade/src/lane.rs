@@ -148,19 +148,21 @@ impl Lane {
 }
 
 impl Inference {
-    /// Does this go to a server that is another computer? Those answer many at the same time; a
-    /// server on this computer shares its one graphics card and takes turns.
+    /// Does this go to a service elsewhere? Those answer many at the same time; a server on this
+    /// computer or at home has one graphics card and takes turns.
     pub(crate) fn apart(&self, to: Option<&str>) -> bool {
         let Some((id, _)) = to.and_then(|t| t.split_once('/')) else {
             return false;
         };
         let c = self.choices.read();
-        c.servers.iter().any(|s| s.id == id && !s.on_this_computer)
+        c.servers
+            .iter()
+            .any(|s| s.id == id && !s.on_this_computer && !s.at_home)
     }
 
     /// How many questions of this kind are worth asking at the same time.
     pub(crate) fn at_once(&self, req: &LlmRequest) -> u32 {
-        if self.apart(self.goes_to(req).as_deref()) {
+        if self.apart(self.goes_to(req).server()) {
             u32::try_from(MOST).unwrap_or(1)
         } else {
             1
@@ -170,7 +172,7 @@ impl Inference {
     /// How many tokens the model reads that answers this kind of question.
     pub(crate) fn context(&self, req: &LlmRequest) -> u32 {
         let to = self.goes_to(req);
-        let Some((id, model)) = to.as_deref().and_then(|t| t.split_once('/')) else {
+        let Some((id, model)) = to.server().and_then(|t| t.split_once('/')) else {
             return CONTEXT;
         };
         let c = self.choices.read();
@@ -178,7 +180,7 @@ impl Inference {
             return CONTEXT;
         };
         // Ollama cuts a longer text off without a word, unless it was told to read more.
-        let guess = if s.on_this_computer || s.kind == ServerKind::Ollama {
+        let guess = if s.on_this_computer || s.at_home || s.kind == ServerKind::Ollama {
             CONTEXT
         } else {
             ELSEWHERE

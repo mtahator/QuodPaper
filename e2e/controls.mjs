@@ -116,12 +116,13 @@ await suite("controls", async (t) => {
       await s.key(",", { ctrl: true });
       await s.until(`document.querySelector('.settings-tab[data-page="llm"]') ? true : null`, 5000);
       await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
-      await s.until(`document.querySelector('[aria-label="Remove Stand-in"], [aria-label*="Stand-in"][aria-label^="Remove"]') ? true : null`, 10_000);
-      await s.js(`document.querySelector('[aria-label*="Stand-in"][aria-label^="Remove"]').click()`);
-      const away = await s.until(`document.querySelector('[aria-label*="Stand-in"][aria-label^="Remove"]') ? null : true`, 5000);
+      // The pencil of its only model, *Remove* and once more, to the question.
+      const press = (sel) => s.until(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e || e.disabled) return null; e.click(); return true; })()`, 10_000);
+      const pressed = [await press(".ai-card [data-edit]"), await press(".edit-actions .ep-button"), await press(".edit-ask .ep-button:last-of-type")];
+      const away = pressed.every(Boolean) && (await s.until(`document.querySelector(".ai-card") ? null : true`, 5000));
       const left = await s.call("inference.server_models", { id: server });
       await s.shot("controls-server-removed.png");
-      check("a_server_is_taken_away", away === true && (left === null || !!left?.error || left?.length === 0), { away, asked_after: JSON.stringify(left)?.slice(0, 120) });
+      check("a_server_is_taken_away", away === true && (left === null || !!left?.error || left?.length === 0), { away, pressed, asked_after: JSON.stringify(left)?.slice(0, 120) });
       await s.close();
       await sleep(1000);
     } finally {

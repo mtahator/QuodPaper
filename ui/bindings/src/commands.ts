@@ -13,6 +13,8 @@ export interface Commands {
   "connections.discover_more": { input: T.DiscoverMore; output: T.Discovery };
   /** One connection with its evidence */
   "connections.edge": { input: T.EdgeQuery; output: T.Edge };
+  /** How far correcting equations by itself is, or what the person is to be asked first */
+  "connections.enhancing": { input: null; output: T.Enhancing };
   /** Check a connection against its quotes and explain it in one sentence */
   "connections.explain": { input: T.ExplainEdge; output: T.Edge };
   /** Papers and the typed edges between them, strongest first */
@@ -67,14 +69,24 @@ export interface Commands {
   "document.citation_markers": { input: T.ObjectsRequest; output: T.CitationMarker[] };
   /** Undo one correction of a link, or all of them */
   "document.clear_link_override": { input: T.ClearLinkOverride; output: T.LinkOverride[] };
+  /** Keep the reader's word that the LaTeX of an equation is the printed formula, or take it back */
+  "document.confirm_equation": { input: T.ConfirmEquation; output: T.Equation };
   /** Generated outline and lists of figures, tables and equations */
   "document.contents": { input: T.FileOnly; output: T.Contents };
+  /** Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent */
+  "document.correct_equation": { input: T.CorrectEquation; output: T.Equation };
+  /** Keep the LaTeX a person wrote for an equation, or go back to the app's own reading */
+  "document.edit_equation": { input: T.EditEquation; output: T.Equation };
   /** An equation as an image, with LaTeX when the formula model is installed */
   "document.equation": { input: T.EquationRequest; output: T.Equation };
+  /** The window's drawing of a formula that is being checked against the page */
+  "document.formula_drawn": { input: T.FormulaDrawn; output: null };
   /** Lines and pictures printed on every page that are not the paper's text */
   "document.furniture": { input: T.FileOnly; output: T.Furniture };
   /** Page count and the size of every page */
   "document.info": { input: T.FileRequest; output: T.DocInfo };
+  /** What is known of the equations of a paper: read or not, proven or not; reads nothing */
+  "document.known_equations": { input: T.FileOnly; output: T.KnownEquations };
   /** Corrections of citation markers and mentions made with the language model */
   "document.link_overrides": { input: T.FileOnly; output: T.LinkOverride[] };
   /** Link areas of a page and where they go */
@@ -97,6 +109,8 @@ export interface Commands {
   "document.paper_markers": { input: T.FileOnly; output: T.PageCitations[] };
   /** The text of every page at once, with furniture and section headings */
   "document.paper_text": { input: T.PaperTextRequest; output: T.PaperText };
+  /** Use the first reading of an equation, or the one a model corrected, when neither is proven */
+  "document.pick_equation": { input: T.PickEquation; output: T.Equation };
   /** How far preparation of a file has come */
   "document.preparation": { input: T.FileOnly; output: T.Preparation };
   /** Prepare a file in the background (text, outline, objects, links); streams progress */
@@ -123,12 +137,16 @@ export interface Commands {
   "document.text": { input: T.PageRequest; output: T.PageText };
   /** Small images of pages (cached) */
   "document.thumbnails": { input: T.ThumbnailsRequest; output: T.Rendered[] };
+  /** Try the picture model chosen for equations on a few made-up ones: is it right, and quick enough */
+  "document.try_equation_model": { input: null; output: T.EquationTrial };
   /** Search a folder for language models, from now on */
   "inference.add_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Add a server that runs models; its key goes to the key store */
   "inference.add_server": { input: T.LlmAddServer; output: T.LlmServer };
   /** How many questions of a kind are worth asking at the same time */
   "inference.at_once": { input: T.LlmAtOnceRequest; output: T.LlmAtOnce };
+  /** Change the address or key of a server, or trust the network it is in */
+  "inference.change_server": { input: T.LlmChangeServer; output: T.LlmServer };
   /** Check once that a model of a server answers, and which settings it takes */
   "inference.check_server_model": { input: T.LlmCheckServerModel; output: T.LlmServer };
   /** Choose the order of the language models, and whether one is kept ready */
@@ -141,8 +159,14 @@ export interface Commands {
   "inference.embedder": { input: null; output: T.Embedder | null };
   /** Start the language model runtime with a model */
   "inference.load": { input: T.LlmLoad | null; output: T.LlmStatus };
+  /** Look which programs that run models answer at one computer at home */
+  "inference.look_for_servers": { input: T.LlmLookForServers; output: T.LlmLookedAt };
   /** Language models and the runtime that runs them */
   "inference.models": { input: null; output: T.LlmModels };
+  /** The person's answer when a paper reached its limit of tokens */
+  "inference.paper_go_on": { input: T.PaperGoOn; output: null };
+  /** Tokens that services used for papers, and the limit of one paper */
+  "inference.paper_use": { input: T.PaperUseRequest; output: T.PaperUse[] };
   /** Stop searching a folder for language models */
   "inference.remove_folder": { input: T.LlmFolderPath; output: T.LlmModels };
   /** Forget a server and delete its key */
@@ -293,7 +317,7 @@ export interface Commands {
   "understanding.review_links": { input: T.ReviewLinks; output: T.LinksReviewed };
   /** Suggest folders for papers; nothing is moved */
   "understanding.suggest_folders": { input: T.SuggestFolders; output: T.FolderSuggestion };
-  /** Answer a question from a table's cells; the number is computed */
+  /** Answer a question to a table: computed from its cells, or read from all of it */
   "understanding.table_answer": { input: T.TableQuestion; output: T.TableAnswer };
   /** Translate a selection into English with the model; numbers lost in it are named */
   "understanding.translate": { input: T.TranslateRequest; output: T.Translation };

@@ -37,6 +37,118 @@
           }
         ]
       },
+      "LlmEquationsCheck": {
+        "description": "What a model did with the made-up equations of the check.",
+        "properties": {
+          "fit": {
+            "$ref": "#/$defs/LlmEquationsFit",
+            "description": "The verdict."
+          },
+          "keeps_meaning": {
+            "default": false,
+            "description": "Every one meant what is printed at the end: good enough for the connections.",
+            "type": "boolean"
+          },
+          "ms": {
+            "description": "Time for one equation (the median).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "of": {
+            "description": "Equations it was asked about.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "right": {
+            "description": "Equations that were right at the end.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version of the check ([`EQUATIONS_CHECK`]).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fit",
+          "right",
+          "of",
+          "ms"
+        ],
+        "type": "object"
+      },
+      "LlmEquationsFit": {
+        "description": "Whether a model is fit for correcting equations.",
+        "oneOf": [
+          {
+            "const": "suitable",
+            "description": "Right often enough, and quick enough.",
+            "type": "string"
+          },
+          {
+            "const": "mistakes",
+            "description": "It leaves mistakes, or makes new ones.",
+            "type": "string"
+          },
+          {
+            "const": "slow",
+            "description": "It takes too long.",
+            "type": "string"
+          }
+        ]
+      },
+      "LlmEquationsModel": {
+        "description": "The model that corrects equations now.",
+        "properties": {
+          "enhance": {
+            "description": "Whether it may work by itself, behind the connections; none when the person was not asked.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LlmEquationsFit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is fit for this work; none when this version of the check was not made."
+          },
+          "here": {
+            "description": "It runs on this computer.",
+            "type": "boolean"
+          },
+          "keeps_meaning": {
+            "default": false,
+            "description": "The same check found that it keeps the meaning of equations: it may work for the\nconnections by itself, whatever `fit` says.",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "The model.",
+            "type": "string"
+          },
+          "server": {
+            "description": "The name of its server.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "server",
+          "here"
+        ],
+        "type": "object"
+      },
       "LlmFolder": {
         "description": "A folder that is searched for models.",
         "properties": {
@@ -197,6 +309,20 @@
       "LlmModelCheck": {
         "description": "What the check of a server's model found, when it was set up.",
         "properties": {
+          "again_at": {
+            "description": "When the service said that it may be asked again (ms since 1970).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "default": 0,
+            "description": "When this was found, by a check or by real work (ms since 1970); 0: not known.",
+            "format": "int64",
+            "type": "integer"
+          },
           "context": {
             "description": "How many tokens it reads, when its server says so.",
             "format": "uint32",
@@ -205,6 +331,17 @@
               "integer",
               "null"
             ]
+          },
+          "equations": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LlmEquationsCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is fit for correcting equations; none when that was not checked."
           },
           "error": {
             "description": "Why it did not answer.",
@@ -230,6 +367,11 @@
           },
           "ok": {
             "description": "It answered.",
+            "type": "boolean"
+          },
+          "worked": {
+            "default": false,
+            "description": "It answered once, or did real work without a check: a later fault is no reason to choose\nanother model in its place.",
             "type": "boolean"
           }
         },
@@ -279,16 +421,16 @@
         ]
       },
       "LlmRuns": {
-        "description": "Where models run (plan 2026-12-12 C3).",
+        "description": "Where models run (plan 2026-12-12 C3). Each mode keeps its own choices.",
         "oneOf": [
           {
             "const": "local",
-            "description": "Only on this computer.",
+            "description": "On this computer, or on a server that runs here or at home; never on a service elsewhere.",
             "type": "string"
           },
           {
             "const": "api",
-            "description": "Every task on a server; the local model is not loaded.",
+            "description": "On services elsewhere; the local model is not loaded.",
             "type": "string"
           },
           {
@@ -322,8 +464,13 @@
         "description": "A server that runs models.",
         "properties": {
           "address": {
-            "description": "Address (`https://api.example.org`, `http://localhost:11434`).",
+            "description": "Address (`https://api.example.com`, `http://localhost:11434`).",
             "type": "string"
+          },
+          "at_home": {
+            "default": false,
+            "description": "It runs on another computer of the home network: not this computer, and not a service.",
+            "type": "boolean"
           },
           "checks": {
             "additionalProperties": {
@@ -419,10 +566,37 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Models and runtime.",
     "properties": {
+      "chat": {
+        "default": [],
+        "description": "The models ticked for the chat in this mode, in the order of the cards (services, this\ncomputer, servers near); `now.chat` is the one a new chat begins with.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "equations": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LlmEquationsModel"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The model that corrects equations, when one was chosen and may be used."
+      },
       "folders": {
         "description": "The folders searched.",
         "items": {
           "$ref": "#/$defs/LlmFolder"
+        },
+        "type": "array"
+      },
+      "hidden": {
+        "default": [],
+        "description": "Those of `models` that the person took off the list.",
+        "items": {
+          "type": "string"
         },
         "type": "array"
       },
@@ -448,6 +622,14 @@
         },
         "type": "array"
       },
+      "now": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "default": {},
+        "description": "Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that\nis missing has no model.",
+        "type": "object"
+      },
       "order": {
         "description": "Models in the order they are tried.",
         "items": {
@@ -459,12 +641,19 @@
         "description": "The user chose that order (otherwise it is automatic).",
         "type": "boolean"
       },
+      "paper_limit": {
+        "default": 0,
+        "description": "Most tokens a service may use for one paper; 0: no limit.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
       "routes": {
         "additionalProperties": {
           "type": "string"
         },
         "default": {},
-        "description": "For each kind of work, `local` or `<server id>/<model>`.",
+        "description": "What was chosen for each kind of work in this mode (see `Choose`).",
         "type": "object"
       },
       "runs": {

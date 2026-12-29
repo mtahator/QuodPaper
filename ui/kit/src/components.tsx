@@ -111,9 +111,10 @@ export function FoldButton(props: { icon: IconName; label: string; pressed?: boo
 
 /**
  * Where a model stands (design §17.19). On this computer: `gpu`, `part`, `cpu`; on a server: `ok`.
- * `loading`: starting or being tested; `off`: not running or not tested yet.
+ * `loading`: starting or being tested; `limit`: no credit left, or asked too often; `off`: not
+ * running or not tested yet.
  */
-export type RunState = "gpu" | "part" | "cpu" | "ok" | "loading" | "failed" | "off";
+export type RunState = "gpu" | "part" | "cpu" | "ok" | "loading" | "limit" | "failed" | "off";
 
 /** The dot of a model's state: the one way it is shown, with its words beside it. */
 export function RunDot(props: { state: RunState }): JSX.Element {
@@ -356,9 +357,9 @@ export function dialogKeys(box: () => HTMLElement, onEscape: () => void): (e: Ke
 }
 
 /** Stops the app to ask: title, one paragraph, at most two buttons. Esc cancels. */
-/** A dialog. `size="lg"` is for settings and lists, `"wide"` for a picture that needs the window;
+/** A dialog. `size="lg"` is for lists, `"xl"` for settings, `"wide"` for a picture that needs the window;
  *  content never sets its own width (§5.4, §9.9). */
-export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" | "wide" }): JSX.Element {
+export function Dialog(props: { title: string; children: JSX.Element; actions: JSX.Element; onCancel: () => void; size?: "lg" | "xl" | "wide" }): JSX.Element {
   let box!: HTMLDivElement;
   const keys = dialogKeys(() => box, () => props.onCancel());
   onMount(() => {

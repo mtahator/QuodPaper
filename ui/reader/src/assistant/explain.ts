@@ -3,12 +3,13 @@
 // table, equation or paragraph by understanding.explain_region. Pictures are looked at only when
 // the reader agreed, once per paper.
 
-import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmModels, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { type BlobRef, type ExplainDepth, type Explanation, type FigureSeen, type LlmModelCheck, type LlmChangeServer, type LlmLookForServers, type LlmModels, type LlmPortSeen, type LlmRuns, type LlmServer, type LlmServerKind, type LlmStatus, type ObjectExplanation, type Symbol } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, cancelCall, onBusEvent } from "../host";
 import { failureOf } from "../shell/engine-call";
-import { canAnswer, canSee, type Kind } from "../shell/where-models";
+import { canAnswer, canSee, connectedFor, EQUATIONS, type EquationState, equationModel, equationState, type Kind, modeFor, servedNow } from "../shell/where-models";
 
 /** Where the card belongs. */
 interface Anchor {
@@ -67,6 +68,9 @@ export async function refreshLanguageModels(): Promise<void> {
   setModels(await bus("inference.models", null).catch(() => null));
 }
 
+// What work found out about a model, or another window changed: every list of models shows it at once.
+void onBusEvent("inference.models_changed", () => void refreshLanguageModels());
+
 /** The state of the model on this computer: asked once, then told by the engine when it changes. */
 const [runtime, setRuntime] = createSignal<LlmStatus | null>(null);
 export { runtime as runtimeStatus };
@@ -107,14 +111,84 @@ export async function removeModelFolder(path: string): Promise<void> {
   setModels(await bus("inference.remove_folder", { path }));
 }
 
-/** The order in which models are tried (empty: automatic), and whether one is kept ready. */
-export async function chooseModels(i: { order?: string[]; keep_ready?: boolean; use_gpu?: boolean; runs?: LlmRuns; routes?: Record<string, string> }): Promise<void> {
+/** Change what was chosen: the mode, and in that mode the models of the chat and of each kind of work; the order of the local ones. */
+export async function chooseModels(i: { order?: string[]; hidden?: string[]; keep_ready?: boolean; use_gpu?: boolean; runs?: LlmRuns; routes?: Record<string, string>; chat?: string[]; chat_model?: string; paper_limit?: number; enhance?: boolean }): Promise<void> {
+  const before = equationsBy();
   setModels(await bus("inference.choose", i));
+  // A model newly chosen for equations is tried once; what came of an earlier trial is kept with it.
+  const now = equationsBy();
+  if (i.routes && now && now !== before && equationsNow().is === "unknown") void tryEquationModel();
+}
+
+/** `<server id>/<model>` of the model chosen for equations. */
+const equationsBy = (): string | null => {
+  const by = servedNow(EQUATIONS, models());
+  return by ? `${by.server.id}/${by.model}` : null;
+};
+const [trying, setTrying] = createSignal<string | null>(null);
+const [fault, setFault] = createSignal<{ at: string; why: string } | null>(null);
+/** Whether the model chosen for equations is good enough for them (ADR-020). */
+export const equationsNow = (): EquationState => equationState(models(), trying(), fault());
+
+/** Try the chosen model on the app's own made-up equations. A fault of the service is no verdict. */
+export async function tryEquationModel(): Promise<void> {
+  const at = equationsBy();
+  if (!at || trying()) return;
+  setFault(null);
+  setTrying(at);
+  let why: string | null = null;
+  try {
+    await bus("document.try_equation_model", null);
+  } catch (e) {
+    why = failureOf(e).message;
+  }
+  await refreshLanguageModels();
+  setTrying(null);
+  if (why !== null) setFault({ at, why });
+  // Another model was chosen meanwhile.
+  if (equationsBy() !== at && equationsNow().is === "unknown") void tryEquationModel();
+}
+
+/**
+ * The person said yes to the model that was offered for equations: keep the choice, and try it on
+ * the made-up ones. Whether it may go on; a fault of the service is thrown.
+ */
+export async function takeOffered(): Promise<boolean> {
+  const by = equationModel(models());
+  if (!by?.offered) return true;
+  const routes = { ...(models()?.routes as Record<string, string> | undefined), [EQUATIONS]: `${by.server.id}/${by.model}` };
+  setModels(await bus("inference.choose", { routes }));
+  if (equationsNow().is === "unknown") await tryEquationModel();
+  const now = equationsNow();
+  if (now.is === "fault") throw new Error(t("equations.fault", { reason: now.why }));
+  return now.is === "suitable";
+}
+
+/** A model that was just connected does this work (null: all of it), in the mode it belongs to. */
+export async function useConnected(id: string, model: string, kinds: string[] | null): Promise<void> {
+  const before = models();
+  const server = before?.servers?.find((s) => s.id === id);
+  if (!before || !server) return;
+  const runs = modeFor(before.runs ?? "local", server, kinds);
+  if (runs !== before.runs) await chooseModels({ runs });
+  await chooseModels(connectedFor(models(), before, `${id}/${model}`, kinds));
 }
 
 /** Add a server that runs models; its key goes to the key store (plan C3). */
-export async function addServer(i: { kind: LlmServerKind; name: string; address: string; key?: string }): Promise<LlmServer> {
+export async function addServer(i: { kind: LlmServerKind; name: string; address: string; key?: string; trusted?: boolean; overlay?: boolean }): Promise<LlmServer> {
   const s = await bus("inference.add_server", i);
+  await refreshLanguageModels();
+  return s;
+}
+
+/** What answers at the ports of one computer at home; asked without a key. */
+export async function lookForServers(i: LlmLookForServers): Promise<LlmPortSeen[]> {
+  return (await bus("inference.look_for_servers", i)).ports;
+}
+
+/** Another name, address or key for a server, or a yes to the network it is in now. Its models stay; a new key is tried first. */
+export async function changeServer(i: LlmChangeServer): Promise<LlmServer> {
+  const s = await bus("inference.change_server", i);
   await refreshLanguageModels();
   return s;
 }

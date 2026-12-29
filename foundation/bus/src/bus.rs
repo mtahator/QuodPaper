@@ -90,6 +90,8 @@ pub struct Bus {
     ids: Arc<dyn IdSource>,
     provenance: RwLock<Option<Arc<EventLog>>>,
     results: RwLock<Option<Arc<ResultCache>>>,
+    /// Commands and the field of their input that is a secret.
+    secrets: RwLock<Vec<(&'static str, &'static str)>>,
     hub: EventHub,
 }
 
@@ -120,6 +122,7 @@ impl Bus {
             provenance: RwLock::new(None),
             results: RwLock::new(None),
             hub: EventHub::new(1024),
+            secrets: RwLock::new(Vec::new()),
         }
     }
 
@@ -131,6 +134,29 @@ impl Bus {
     /// Record provenance of every non-read command into this log (the open library's).
     pub fn set_provenance_log(&self, log: Option<Arc<EventLog>>) {
         *self.provenance.write() = log;
+    }
+
+    /// The field of this command's input is a secret: it is never written into the log.
+    pub fn keep_out_of_log(&self, command: &'static str, field: &'static str) {
+        self.secrets.write().push((command, field));
+    }
+
+    /// The input of a command as it may be kept.
+    fn without_secrets(&self, env: &Envelope) -> Value {
+        let mut input = env.input.clone();
+        for (_, field) in self
+            .secrets
+            .read()
+            .iter()
+            .filter(|(c, _)| *c == env.command)
+        {
+            if let Some(v) = input.get_mut(*field)
+                && !v.is_null()
+            {
+                *v = json!({ "secret": true });
+            }
+        }
+        input
     }
 
     /// Replace the policy settings (consents, approvals from the user's settings).
@@ -369,7 +395,7 @@ impl Bus {
                     at_ms: self.clock.now_ms(),
                     actor: env.actor.clone(),
                     kind: "command.completed".into(),
-                    data: json!({ "command": env.command, "id": env.id, "input": logged(&env.input), "outcome": outcome, "elapsed_ms": elapsed_ms }),
+                    data: json!({ "command": env.command, "id": env.id, "input": logged(&self.without_secrets(&env)), "outcome": outcome, "elapsed_ms": elapsed_ms }),
                 };
                 // fsync happens on a blocking thread so the runtime keeps going.
                 let appended = tokio::task::spawn_blocking(move || log.append(event)).await;

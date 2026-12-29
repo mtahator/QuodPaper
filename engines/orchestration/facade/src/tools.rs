@@ -424,7 +424,7 @@ impl Tool for Compute {
                 let a: TableAnswer = ask
                     .call(
                         "understanding.table_answer",
-                        json!({ "file": f.paper.file, "object": object, "question": ask.query }),
+                        json!({ "file": f.paper.file, "object": object, "question": ask.query, "exact": true }),
                     )
                     .await?;
                 if a.status != TableStatus::Computed || a.text.trim().is_empty() {

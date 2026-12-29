@@ -1,7 +1,7 @@
 // Side panels (P1.M2.SH.3): contents, page thumbnails, find results, bookmarks, annotations,
 // references (P1.M6.UI.5), connections (Stage E).
 
-import type { Bookmark, DocObject, Hit, OutlineItem, Paper } from "@quodpaper/bindings";
+import type { BlobRef, Bookmark, Contents, DocObject, Hit, OutlineItem, Paper } from "@quodpaper/bindings";
 import { BusError } from "@quodpaper/bindings";
 import { Button, Icon, IconButton, Segmented, paper, showToast, t, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
@@ -10,6 +10,7 @@ import { AnnotationsPanel } from "../annotations/AnnotationsPanel";
 import { ConnectedPanel } from "../connections/ConnectedPanel";
 import { bus, onBusEvent, renderUrl } from "../host";
 import { AiOutlineView } from "../intel/AiOutline";
+import { EnhanceLine, EquationList } from "../intel/EquationList";
 import { ObjectPicture } from "../intel/ObjectPicture";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { ReferencesPanel } from "../references/ReferencesPanel";
@@ -27,6 +28,8 @@ export interface SidePanelProps {
   current: number;
   openPapers: Paper[];
   onGoTo: (page: number, y: number | null) => void;
+  /** Show a thing of the page with its card beside it. */
+  onShow: (o: DocObject, edit: boolean) => void;
   /** Show hits (`paper` id → hits), and which one is active. */
   onHits: (hits: Hit[], active: number | null) => void;
   findFocus: number;
@@ -42,7 +45,7 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
           <p class="muted">{t("viewer.empty")}</p>
         </Match>
         <Match when={props.kind === "outline"}>
-          <Outlines paper={props.paper as Paper} onGoTo={props.onGoTo} />
+          <Outlines paper={props.paper as Paper} onGoTo={props.onGoTo} onShow={props.onShow} />
         </Match>
         <Match when={props.kind === "thumbnails"}>
           <Thumbnails paper={props.paper as Paper} pages={props.pages} current={props.current} onGoTo={props.onGoTo} />
@@ -73,7 +76,7 @@ export function SidePanel(props: SidePanelProps): JSX.Element {
 const OUTLINE_AI = kept<"0" | "1">("ep.outline-ai", "0", oneOf(["0", "1"]), AS_TEXT);
 
 /** The section outline, or the AI outline (P1.M7.UI.3). */
-function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void; onShow: (o: DocObject, edit: boolean) => void }): JSX.Element {
   // Which one was chosen last is kept, so the AI outline is there when the panel opens again.
   const [ai, setAiSignal] = createSignal(OUTLINE_AI.read() === "1");
   const setAi = (on: boolean): void => {
@@ -94,14 +97,15 @@ function Outlines(props: { paper: Paper; onGoTo: (page: number, y: number | null
           ]}
         />
       </div>
-      <Show when={ai()} fallback={<Outline paper={props.paper} onGoTo={props.onGoTo} />}>
+      <Show when={ai()} fallback={<Outline paper={props.paper} onGoTo={props.onGoTo} onShow={props.onShow} />}>
+        <EnhanceLine paper={props.paper} onShow={() => setAi(false)} />
         <AiOutlineView paper={props.paper} onError={(e) => showToast(e instanceof BusError ? e.message : String(e))} />
       </Show>
     </>
   );
 }
 
-function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void }): JSX.Element {
+function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null) => void; onShow: (o: DocObject, edit: boolean) => void }): JSX.Element {
   const [items] = createResource(() => props.paper.file, (file) => bus("document.outline", { file }));
   const Node = (p: { item: OutlineItem; depth: number }): JSX.Element => {
     const [open, setOpen] = createSignal(p.depth < 1);
@@ -133,8 +137,12 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
     );
   };
   // The paper's own bookmarks, else the outline found from its headings (P1.M4.OBJ.4), then
-  // jump lists of figures, tables and equations. Refreshed when preparation finishes.
-  const [contents, { refetch }] = createResource(() => props.paper.file, (file) => bus("document.contents", { file }).catch(() => null));
+  // jump lists of figures and tables, and the equations. Refreshed when preparation finishes.
+  const [contents, { refetch }] = createResource(() => props.paper.file, async (file: BlobRef, was: { value: Contents | null | undefined }): Promise<Contents | null> => {
+    const now = await bus("document.contents", { file }).catch(() => null);
+    // The same again: the list stays as it is, with its place and its focus.
+    return was.value && JSON.stringify(now) === JSON.stringify(was.value) ? was.value : now;
+  });
   const off = onBusEvent("document.prepared", (e) => {
     if ((e.data as { file?: { hash?: string } }).file?.hash === props.paper.file.hash) void refetch();
   });
@@ -155,14 +163,11 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
               <For each={q.list}>
                 {(o) => (
                   <li>
-                    <button type="button" class="outline-title jump-item" classList={{ equation: o.kind === "equation" }} onClick={() => props.onGoTo(o.rect.page, Math.max(0, o.rect.y0 - 40))}>
-                      <ObjectPicture file={props.paper.file} rect={o.rect} label={o.label} equation={o.kind === "equation"} />
+                    <button type="button" class="outline-title jump-item" onClick={() => props.onGoTo(o.rect.page, Math.max(0, o.rect.y0 - 40))}>
+                      <ObjectPicture file={props.paper.file} rect={o.rect} label={o.label} />
                       <span class="jump-label">
                         <strong>{o.label}</strong>
-                        {/* Equations are shown as their picture, never as math-font text. */}
-                        <Show when={o.kind !== "equation"}>
-                          <span class="muted small">{(o.text ?? "").replace(o.label ?? "", "").replace(/^[\s:.]+/, "").slice(0, 90)}</span>
-                        </Show>
+                        <span class="muted small">{(o.text ?? "").replace(o.label ?? "", "").replace(/^[\s:.]+/, "").slice(0, 90)}</span>
                       </span>
                     </button>
                   </li>
@@ -189,7 +194,7 @@ function Outline(props: { paper: Paper; onGoTo: (page: number, y: number | null)
           <div class="jumps">
             <Jump title={t("intel.figures")} list={c().figures} />
             <Jump title={t("intel.tables")} list={c().tables} />
-            <Jump title={t("intel.equations")} list={c().equations} />
+            <EquationList paper={props.paper} list={c().equations} onGoTo={props.onGoTo} onShow={props.onShow} />
           </div>
         )}
       </Show>

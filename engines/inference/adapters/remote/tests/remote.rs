@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ep_inference_contract::{LlmRequest, Message, ServerKind};
 use ep_inference_core::{InferenceBackend, prepare};
-use ep_inference_remote::http::{Client, Sent};
+use ep_inference_remote::http::{Ask, Client, Sent, Trust};
 use ep_inference_remote::{
     Answer, Remote, Target, anthropic_body, anthropic_event, list_models, openai_body, openai_event,
 };
@@ -195,6 +195,7 @@ fn remote(kind: ServerKind, address: &str, key: Option<&str>) -> Remote {
             kind,
             address: address.into(),
             key: key.map(str::to_string),
+            trusted: vec![],
         },
         model: "model-a".into(),
         leaves_out: vec![],
@@ -482,6 +483,7 @@ async fn model_lists_and_a_wrong_key() {
         kind,
         address: address.clone(),
         key: key.map(str::to_string),
+        trusted: vec![],
     };
     assert_eq!(
         list_models(&client, &t(ServerKind::Openai, Some(KEY)))
@@ -511,11 +513,22 @@ async fn model_lists_and_a_wrong_key() {
             kind: ServerKind::Openai,
             address: "http://gpu.university.example".into(),
             key: None,
+            trusted: vec![],
         },
     )
     .await
     .unwrap_err();
     assert!(e.contains("https://"), "{e}");
+}
+
+fn get(url: &str) -> Ask<'_> {
+    Ask {
+        method: "GET",
+        url,
+        headers: &[],
+        body: None,
+        trust: Trust::Known(&[]),
+    }
 }
 
 #[tokio::test]
@@ -525,13 +538,13 @@ async fn only_requests_to_other_computers_are_reported_also_when_they_fail() {
     let s = sent.clone();
     let client = Client::reporting(Arc::new(move |e: &Sent| s.lock().unwrap().push(e.clone())));
     client
-        .send("GET", &format!("{address}/api/tags"), &[], None)
+        .send(get(&format!("{address}/api/tags")))
         .await
         .unwrap();
     assert_eq!(*sent.lock().unwrap(), vec![], "this computer");
     // An address that is not known as this computer; nothing listens there.
-    let far = "https://[::ffff:127.0.0.1]:9/v1/models";
-    assert!(client.send("GET", far, &[], None).await.is_err());
+    let far = "https://127.0.0.1.invalid:9/v1/models";
+    assert!(client.send(get(far)).await.is_err());
     let sent = sent.lock().unwrap();
     assert_eq!(sent.len(), 1);
     assert_eq!((sent[0].url.as_str(), sent[0].status), (far, 0));
@@ -580,4 +593,42 @@ async fn live_models_answer_whatever_settings_they_take() {
         }
     }
     assert_eq!(failed, 0);
+}
+
+/// Pictures stand where the question marks them, in both dialects.
+#[tokio::test]
+async fn a_question_shows_its_pictures_where_it_marks_them() {
+    use ep_inference_core::{Image, PICTURE};
+    let png = |b: &[u8]| Image {
+        media_type: "image/png".into(),
+        bytes: Arc::new(b.to_vec()),
+    };
+    let text = format!("The print:\n{PICTURE}\nOurs:\n{PICTURE}\nWhich?");
+    let mut p = prepare(&LlmRequest::new(
+        "equations",
+        vec![Message::system("Compare"), Message::user(text)],
+    ));
+    p.images = vec![png(b"one"), png(b"two")];
+    let (body, _) = ep_inference_remote::openai_body("m", &p);
+    let parts = &body["messages"][1]["content"];
+    assert_eq!(parts.as_array().unwrap().len(), 5);
+    assert_eq!(parts[0]["text"], "The print:");
+    assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,b25l");
+    assert_eq!(parts[3]["image_url"]["url"], "data:image/png;base64,dHdv");
+    assert_eq!(body["reasoning_effort"], "low");
+    assert!(body.get("temperature").is_none());
+    let body = ep_inference_remote::anthropic_body("m", &p);
+    let parts = &body["messages"][0]["content"];
+    assert_eq!(parts[1]["source"]["data"], "b25l");
+    assert_eq!(parts[4]["text"], "Which?");
+
+    // One that does not take "how long to think" is asked without it.
+    let (address, seen) = server().await;
+    let mut r = remote(ServerKind::Openai, &address, Some(KEY));
+    r.model = "model-no-effort".into();
+    let c = r.complete(&p, &|_| {}, &|| false).await.unwrap();
+    assert_eq!(c.text, "Hello");
+    let sent = seen.lock().unwrap().clone();
+    assert!(sent[0].contains("\"reasoning_effort\":\"low\""));
+    assert!(!sent[1].contains("reasoning_effort") && sent[1].contains("b25l"));
 }

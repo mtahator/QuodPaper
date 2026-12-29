@@ -119,6 +119,30 @@ async fn large_inputs_are_recorded_by_size_and_hash() {
 }
 
 #[tokio::test]
+async fn a_secret_is_never_recorded() {
+    let d = tempfile::tempdir().expect("tmp");
+    let log = Arc::new(EventLog::open(d.path()).expect("log"));
+    let b = bus();
+    b.set_provenance_log(Some(log.clone()));
+    b.register(
+        spec("t.keep", Permission::create()),
+        |_cx, i: Value| async move { Ok::<_, CommandError>(i["key"] == "s3cret") },
+    )
+    .expect("register");
+    b.keep_out_of_log("t.keep", "key");
+    let input = json!({ "name": "a server", "key": "s3cret" });
+    let got = b.call(Envelope::new("t.keep", input)).await.expect("call");
+    assert_eq!(got, true, "the command itself gets it");
+    let mut seen = vec![];
+    log.replay(1, |r| seen.push(r.event.data["input"].clone()))
+        .expect("replay");
+    assert_eq!(
+        seen,
+        [json!({ "name": "a server", "key": { "secret": true } })]
+    );
+}
+
+#[tokio::test]
 async fn reads_are_not_recorded_and_finished_events_are_published() {
     let d = tempfile::tempdir().expect("tmp");
     let log = Arc::new(EventLog::open(d.path()).expect("log"));

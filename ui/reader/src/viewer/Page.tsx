@@ -52,10 +52,12 @@ export interface PageProps {
   onInternalLink: (page: number, top: number | null) => void;
   onLinkHover: (target: { page: number; top: number | null } | null, at: DOMRect | null) => void;
   onExternalLink: (url: string) => void;
-  /** Page-space y of a line to mark briefly, or null. */
   /** Selected characters of this page. */
   selection: CharRange | null;
+  /** Page-space y of a line to mark briefly, or null. */
   flash?: number | null;
+  /** The thing to mark briefly, instead of its line. */
+  marked?: PageRect | undefined;
 }
 
 function box(r: PageRect, scale: number): JSX.CSSProperties {
@@ -136,7 +138,9 @@ export function Page(props: PageProps): JSX.Element {
       </div>
       <TextLayer text={props.text} scale={props.layoutScale} file={props.file} priority={props.priority} />
       <Show when={props.flash !== null && props.flash !== undefined}>
-        <div class="flash-band" style={{ top: `${(props.flash ?? 0) * props.layoutScale - 4}px`, height: `${18 * props.layoutScale}px` }} />
+        <Show when={props.marked} fallback={<div class="flash-band" style={{ top: `${(props.flash ?? 0) * props.layoutScale - 4}px`, height: `${18 * props.layoutScale}px` }} />}>
+          {(r) => <div class="flash-box" style={box(r(), props.layoutScale)} />}
+        </Show>
       </Show>
       <PageLinks file={props.file} page={props.page} scale={props.layoutScale} />
       <AnnotationLayer paper={props.paper} page={props.page} scale={props.layoutScale} width={props.width} height={props.height} />

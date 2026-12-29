@@ -58,6 +58,9 @@
   --accent-soft: #e7eefc;
   --danger: #b8322a;
   --success: #2c7a3f;
+  --proven: #1d5fc4; /* the app's own proof; what the reader confirmed is --success */
+  --mixed: #7a3fc0; /* the mode that uses models online and here; --proven is online, --success here */
+  --likely: #4a83d6; /* likely right: icons only, too pale for text */
   --warning: #9a6200;
   --page-bg: #ffffff;
   --page-shadow: 0 1px 3px rgb(0 0 0 / 16%), 0 0 0 1px rgb(0 0 0 / 4%);
@@ -104,6 +107,9 @@
   --accent-soft: #233149;
   --danger: #f0786d;
   --success: #6cc785;
+  --proven: #7ab0ff;
+  --mixed: #c39bf5;
+  --likely: #5c86bd;
   --warning: #e6b450;
   --page-shadow: 0 1px 6px rgb(0 0 0 / 55%);
   --viewer-bg: #121417;
@@ -144,6 +150,9 @@
   --accent-soft: #33281a;
   --danger: #e6876d;
   --success: #9cbf72;
+  --proven: #8fb4e8;
+  --mixed: #c3a6e0;
+  --likely: #7089ad;
   --warning: #e0b257;
   --page-shadow: 0 1px 6px rgb(0 0 0 / 60%);
   --viewer-bg: #0e0b08;
@@ -182,6 +191,9 @@
   --accent-soft: #332b00;
   --danger: #ff7b7b;
   --success: #6ee787;
+  --proven: #8cc2ff;
+  --mixed: #d6b3ff;
+  --likely: #7fa6d0;
   --warning: #ffd400;
   --page-shadow: 0 0 0 1px #ffffff;
   --viewer-bg: #000000;
@@ -220,6 +232,9 @@
   --accent-soft: #eddcbf;
   --danger: #9e3620;
   --success: #3f6f2a;
+  --proven: #1f5796;
+  --mixed: #74438f;
+  --likely: #4279b8;
   --warning: #85541c;
   --page-shadow: 0 1px 3px rgb(60 40 10 / 22%);
   --viewer-bg: #ebe1cd;

@@ -12,6 +12,7 @@ import { AS_TEXT, Button, Icon, IconButton, Segmented, kept, oneOf, t } from "@q
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
+import { EnhancingCard } from "./Enhancing";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
 import { pick, toSegment } from "./scene";
 import { SharedList, sharedBrief, whyNoSentence } from "./Shared";
@@ -622,6 +623,10 @@ function Overview(props: { map: LibraryMap; short: (id: string, max?: number) =>
   return (
     <div class="map-pane-body">
       <p class="muted small map-hint">{t("map.hint")}</p>
+      <Show when={(props.map.proven ?? 0) + (props.map.enhanced ?? 0) + (props.map.edited ?? 0) + (props.map.confirmed ?? 0) + (props.map.left_out ?? 0) > 0}>
+        <p class="muted small map-equations">{t("map.equations", { proven: props.map.proven ?? 0, enhanced: props.map.enhanced ?? 0, edited: props.map.edited ?? 0, confirmed: props.map.confirmed ?? 0, left: props.map.left_out ?? 0 })}</p>
+      </Show>
+      <EnhancingCard />
       <h3 class="map-pane-head">{t("map.topics")}</h3>
       <Show when={props.map.fields.length} fallback={<p class="muted small">{t("map.topics_none")}</p>}>
         <ul class="map-topics">
@@ -822,6 +827,9 @@ function EdgePane(props: { edge: Edge; title: (id: string) => string; short: (id
               <span class="muted small">
                 {side(q.side, q.source)}
                 {q.page ? ` · ${t("map.page", { n: q.page })}` : ""}
+                {q.enhanced ? ` · ${t("connections.enhanced")}` : ""}
+                {q.edited ? ` · ${t("connections.edited")}` : ""}
+                {q.confirmed ? ` · ${t("connections.confirmed")}` : ""}
               </span>
               <blockquote>{q.quote}</blockquote>
             </li>

@@ -443,6 +443,7 @@ button.ep-status-item:hover {
 .ep-tooltip {
   position: fixed;
   z-index: 100;
+  width: max-content;
   max-width: 280px;
   padding: 3px 8px;
   border-radius: var(--radius);
@@ -450,7 +451,7 @@ button.ep-status-item:hover {
   color: var(--bg);
   font-size: var(--text-xs);
   pointer-events: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ep-scrim {
@@ -489,12 +490,18 @@ button.ep-status-item:hover {
   width: min(640px, calc(100vw - 32px));
 }
 
+/* For a table beside a list of pages (Settings). */
+.ep-dialog[data-size="xl"] {
+  width: min(840px, calc(100vw - 32px));
+}
+
 /* For a picture that needs the window (Discover). */
 .ep-dialog[data-size="wide"] {
   width: min(1200px, calc(100vw - 32px));
 }
 
 .ep-scrim:has(.ep-dialog[data-size="lg"]),
+.ep-scrim:has(.ep-dialog[data-size="xl"]),
 .ep-scrim:has(.ep-dialog[data-size="wide"]) {
   --dialog-top: 6vh;
 }
@@ -632,6 +639,7 @@ button.ep-status-item:hover {
   font: inherit;
   font-weight: 600;
   text-decoration: underline;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -763,6 +771,7 @@ button.ep-status-item {
 }
 
 .ep-run-dot[data-run="cpu"],
+.ep-run-dot[data-run="limit"],
 .ep-run-dot[data-run="part"] {
   border-color: var(--warning);
   background: var(--warning);

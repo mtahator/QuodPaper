@@ -40,9 +40,14 @@ pub struct FakeMachine {
     pub used: Mutex<Option<u64>>,
     /// Low on power.
     pub battery: Mutex<Option<bool>>,
+    /// The next computer on the way to any address.
+    pub hop: Mutex<Option<String>>,
 }
 
 impl Machine for FakeMachine {
+    fn next_hop(&self, _ip: std::net::IpAddr) -> Option<String> {
+        self.hop.lock().clone()
+    }
     fn graphics_used(&self) -> Option<u64> {
         *self.used.lock()
     }

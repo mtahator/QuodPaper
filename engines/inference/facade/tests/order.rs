@@ -452,6 +452,24 @@ async fn the_order_is_kept_and_can_be_automatic_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_model_taken_off_the_list_does_no_work_and_its_file_stays() {
+    let a = app(&[("large", 2000), ("small", 400)]);
+    let choose = async |v: Value| a.call::<Models>("inference.choose", v).await.unwrap();
+    let to = "local/large";
+    choose(json!({ "keep_ready": false, "chat": [to], "routes": { "notes": to } })).await;
+    let m = choose(json!({ "hidden": ["large"] })).await;
+    assert_eq!(
+        (m.hidden.as_slice(), m.order.as_slice()),
+        (&["large".to_owned()][..], &["small".to_owned()][..])
+    );
+    assert_eq!(m.models.len(), 2, "the file stays");
+    assert!(m.chat.is_empty() && !m.routes.contains_key("notes"));
+    // Put in the order again, it is on the list.
+    let m = choose(json!({ "order": ["large"] })).await;
+    assert_eq!(m.hidden, Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_model_is_made_ready_before_it_is_asked() {
     let a = app(&[("first", 900)]);
     let _: Status = a.call("inference.warm", Value::Null).await.unwrap();
@@ -568,7 +586,7 @@ async fn a_background_answer_moves_when_the_switch_does() {
     let s: Server = a
         .call(
             "inference.add_server",
-            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+            json!({ "kind": "openai", "name": "University", "address": "https://api.example.com" }),
         )
         .await
         .unwrap();
@@ -706,7 +724,14 @@ async fn served(server: &Busy, address: &str) -> App {
         .await
         .unwrap();
     let _: Models = a
-        .call("inference.choose", json!({ "runs": "api" }))
+        .call(
+            "inference.choose",
+            if s.on_this_computer || s.at_home {
+                json!({ "runs": "local", "routes": { "digest": format!("{}/big-model", s.id) } })
+            } else {
+                json!({ "runs": "api" })
+            },
+        )
         .await
         .unwrap();
     a
@@ -720,7 +745,7 @@ async fn a_question_that_a_server_lost_is_asked_once_more() {
         loses: Some(1),
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     let t0 = tokio::time::Instant::now();
     many(&a, 20).await; // sent together, as a library is
     let took = t0.elapsed().as_secs();
@@ -746,7 +771,7 @@ async fn a_server_elsewhere_gets_background_work_all_at_once() {
         takes: 1000,
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     let most = async |sensitivity: &str| {
         let v: Value = a
             .call(
@@ -779,7 +804,7 @@ async fn a_server_that_is_too_busy_gets_fewer_and_nothing_is_lost() {
         takes: 20,
         ..Busy::default()
     };
-    let a = served(&server, "https://gpu.example.org").await;
+    let a = served(&server, "https://api.example.com").await;
     many(&a, 60).await;
     assert!(server.peak.load(Ordering::SeqCst) > 20);
 }
@@ -960,4 +985,44 @@ async fn the_graphics_card_is_asked_for_once_also_when_there_is_none() {
         let asked = a.servers.cards_asked.load(Ordering::SeqCst);
         assert_eq!(asked, 1, "{free} MiB free");
     }
+}
+
+/// A model named for a kind of work is the only one that does it: it is loaded for it, and when it
+/// cannot be started the person is told, whatever the order says.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_named_for_a_work_answers_it_or_says_why_not() {
+    let a = app(&[("first", 900), ("second", 500), ("broken", 400)]);
+    a.order(&["first", "second"]).await;
+    let choose = async |v: Value| a.call::<Models>("inference.choose", v).await.unwrap();
+    let m = choose(json!({ "chat": ["local/second", "local/first", "local/second"],
+                           "chat_model": "local/second",
+                           "routes": { "notes": "local/broken", "digest": "off", "links": "local/gone" } }))
+    .await;
+    assert_eq!(m.chat, ["local/first", "local/second"], "as the cards");
+    assert_eq!(m.now["chat"], "local/second");
+    assert_eq!(
+        (m.now["notes"].as_str(), m.now["digest"].as_str()),
+        ("local/broken", "off")
+    );
+    assert_eq!(m.now["explain"], "local", "not chosen: by the order");
+    assert_eq!(a.ask("chat.answer").await.model, "second");
+    assert_eq!(a.ask("chat.answer").await.model, "second");
+    assert_eq!(a.started(), ["second"], "loaded once");
+    // Another one is picked in the chat.
+    let m = choose(json!({ "chat_model": "local/first" })).await;
+    assert_eq!(m.routes["notes"], "local/broken", "no other work moved");
+    assert_eq!(a.ask("chat.answer").await.model, "first");
+    for (task, kind) in [
+        ("notes.continue", "start_failed"),
+        ("digest.section", "no_model"),
+        ("links.explain", "no_model"),
+    ] {
+        let q = json!({ "task": task, "messages": [{ "role": "user", "content": "q" }] });
+        let e = a.call::<LlmResponse>("inference.complete", q).await;
+        assert!(
+            matches!(&e, Err(CommandError::Failed { kind: k, .. }) if k == kind),
+            "{task}: {e:?}"
+        );
+    }
+    assert_eq!(a.ask("chat.answer").await.model, "first");
 }

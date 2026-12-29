@@ -114,11 +114,46 @@
           "quote"
         ],
         "type": "object"
+      },
+      "UnprovenEquation": {
+        "description": "An equation whose reading is not proven to be the printed one (ADR-019).",
+        "properties": {
+          "label": {
+            "description": "Its printed label: \"(7)\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page": {
+            "description": "1-based page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "description": "Its top on the page, in points.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "page",
+          "y"
+        ],
+        "type": "object"
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Output of `understanding.continue_notes`: a suggestion; nothing is written.",
     "properties": {
+      "compare": {
+        "description": "Equations it may rest on whose reading is not proven.",
+        "items": {
+          "$ref": "#/$defs/UnprovenEquation"
+        },
+        "type": "array"
+      },
       "evidence": {
         "description": "Passages of the paper it was given; the first is the one a location chip points at.",
         "items": {

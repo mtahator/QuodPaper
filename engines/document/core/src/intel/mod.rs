@@ -2,16 +2,20 @@
 //! citation markers, the reference list, tables from words, and objects from layout detections.
 //! Deterministic first — the PDF's own text and printed labels — models only fill gaps.
 
+mod displayed;
 pub mod entry;
+pub mod equation;
 pub mod facing;
 pub mod formula;
 pub mod furniture;
+mod grouped;
 pub mod headings;
 pub mod layout;
 pub mod mentions;
 pub mod ocr;
 pub mod references;
 pub mod regression;
+pub mod resize;
 pub mod tables;
 mod wrapped;
 

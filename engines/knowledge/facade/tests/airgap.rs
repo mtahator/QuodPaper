@@ -136,7 +136,7 @@ async fn papers_and_folders_kept_offline_are_answered_here() {
     let s: Server = serde_json::from_value(
         l.ok(
             "inference.add_server",
-            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+            json!({ "kind": "openai", "name": "University", "address": "https://api.example.com" }),
         )
         .await,
     )

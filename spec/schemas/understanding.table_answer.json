@@ -60,6 +60,11 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Input of `understanding.table_answer`.",
     "properties": {
+      "exact": {
+        "default": false,
+        "description": "Only an answer computed from the cells; otherwise the model reads the whole table when\nnothing can be computed.",
+        "type": "boolean"
+      },
       "file": {
         "$ref": "#/$defs/BlobRef",
         "description": "The paper's file."
@@ -208,6 +213,11 @@
             "type": "string"
           },
           {
+            "const": "read",
+            "description": "Read by the model from the whole table; its numbers stand in the table, nothing was\ncomputed.",
+            "type": "string"
+          },
+          {
             "const": "not_in_table",
             "description": "The table does not give it (`reason` says why).",
             "type": "string"
@@ -230,7 +240,7 @@
         "type": "string"
       },
       "op": {
-        "description": "What was done: value, list, largest, smallest, average, sum, count, difference, ratio,\nchange or none.",
+        "description": "What was done: value, list, largest, smallest, average, sum, count, difference, ratio,\nchange, read or none.",
         "type": "string"
       },
       "question": {
@@ -253,7 +263,7 @@
         "description": "Whether there is an answer."
       },
       "text": {
-        "description": "The answer, written by code; empty when there is none.",
+        "description": "The answer: written by code, or by the model when it read the table (`read`). When the\ntable does not give it, what it gives instead; empty only for a question that was `exact`.",
         "type": "string"
       },
       "total_ms": {
@@ -297,5 +307,5 @@
   },
   "stability": "experimental",
   "streaming": false,
-  "summary": "Answer a question from a table's cells; the number is computed"
+  "summary": "Answer a question to a table: computed from its cells, or read from all of it"
 }

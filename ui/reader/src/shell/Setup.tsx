@@ -6,15 +6,18 @@ import { Button, Icon, type IconName, type MessageKey, THEMES, type Theme, dialo
 import { invoke } from "@tauri-apps/api/core";
 import { For, type JSX, Match, Show, Switch, createSignal, onMount } from "solid-js";
 
-import { addModelFolder, chooseModels, languageModels, searchModels } from "../assistant/explain";
+import { addModelFolder, chooseModels, languageModels, searchModels, useConnected } from "../assistant/explain";
 import { DownloadList } from "../downloads/Downloads";
 import { ggufName } from "../downloads/queue";
 import { downloads, fetchLink, fetchModel, fetchOffered } from "../downloads/state";
 import { models, refreshModels } from "../intel/state";
 import { network, setNetwork } from "../references/state";
 import { ConnectService, type Connected } from "./ConnectService";
+import type { Way } from "./connect";
 import { LocalWarning } from "./LocalWarning";
-import { routesFromRows } from "./where-models";
+import { ModeCards, ModelCards } from "./Models";
+import { fileSize as size, shortName, whereOf } from "./ModelState";
+import { chatWith, isOnline, modelsOf } from "./where-models";
 import { shown, writeChosen } from "./untouched";
 
 const DONE = kept("ep.setup-done", false, (v) => typeof v === "boolean");
@@ -41,8 +44,6 @@ const PREVIEW: Record<Theme, { bg: string; panel: string; fg: string; accent: st
   night: { bg: "#0e0b08", panel: "#1e1913", fg: "#ddd0b9", accent: "#d9a35a", page: "#1c1712" },
   contrast: { bg: "#000000", panel: "#000000", fg: "#ffffff", accent: "#ffd400", page: "#000000" },
 };
-
-type AiChoice = "found" | "service" | "local" | "later";
 
 /** How a model would run on this computer (hosts/reader/src-tauri/src/models.rs, `fit`). */
 type Fit = "gpu" | "good" | "slow" | "no" | "unknown";
@@ -75,8 +76,6 @@ function machine(o: LlmOffer | null): string {
   return [ram, gpu].filter(Boolean).join(" · ");
 }
 
-const size = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
-
 export function QuodMark(props: { size: number }): JSX.Element {
   return (
     <svg class="quod-mark" width={props.size} height={props.size} viewBox="0 0 100 100" aria-hidden="true">
@@ -96,11 +95,21 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
   const [step, setStep] = createSignal<Step>(props.at);
   const at = (): number => STEPS.indexOf(step());
   const [offer, setOffer] = createSignal<LlmOffer | null>(null);
-  const found = (): string | null => languageModels()?.models.find((m) => m.kind === "chat")?.name ?? null;
-  const [ai, setAi] = createSignal<AiChoice>(only ? "local" : "later");
+  /** The first run: how AI runs, as the models page has it. */
+  const all = () => languageModels();
+  const runs = () => all()?.runs ?? "local";
+  /** *Hybrid* asks for both, one after the other. */
+  const [part, setPart] = createSignal<"online" | "here">("online");
+  /** *Back* goes through the pages of connecting first. */
+  const [within, setWithin] = createSignal<(() => void) | null>(null);
+  const [round, setRound] = createSignal(0);
+  const side = (): "online" | "here" => (runs() === "hybrid" ? part() : runs() === "api" ? "online" : "here");
+  const ways = (): readonly Way[] => (side() === "online" ? ["key"] : ["download", "here", "home"]);
   const [pick, setPick] = createSignal("");
   const [url, setUrl] = createSignal("");
   const chosen = (): LlmChoice | undefined => offer()?.models.find((m) => m.id === pick());
+  /** The model that is being downloaded, or was taken from this computer. */
+  const [got, setGot] = createSignal<string | null>(null);
   const [connected, setConnected] = createSignal<Connected | null>(null);
   const [layout, setLayout] = createSignal(true);
   const [latex, setLatex] = createSignal(false);
@@ -111,32 +120,52 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
   const groupSize = (id: string): number => models().filter((m) => m.group === id).reduce((a, m) => a + m.size, 0);
 
   onMount(() => {
+    void searchModels().catch(() => undefined);
     void refreshModels();
     void invoke<LlmOffer>("llm_offer")
       .then((o) => {
         setOffer(o);
         const here = o.models.find((m) => m.present);
         setPick(here?.id ?? o.models.find((m) => m.best)?.id ?? o.models[0]?.id ?? "");
-        if (only) return;
-        if (found()) setAi("found");
-        else if (here) setAi("local");
       })
       .catch(() => setOffer(null));
   });
 
-  /** Every kind of work goes to the service that was connected. */
-  const useService = (id: string, model: string, kinds: string[]): Promise<void> => chooseModels({ runs: "api", routes: routesFromRows(id, [{ model, kinds }], {}) });
+  const canGet = (): boolean => (pick() === CUSTOM ? ggufName(url()) !== null : !!chosen());
+  /** The person pressed *Download*, or took one that is here: only now is anything fetched. */
+  const get = async (): Promise<void> => {
+    const c = chosen();
+    const o = offer();
+    const own = pick() === CUSTOM;
+    if (own) void fetchLink(url().trim());
+    else if (c && !c.present) void fetchOffered(c.id, c.name, c.size);
+    else if (o) await addModelFolder(o.folder).then(searchModels);
+    setGot(own ? ggufName(url()) : (c?.name ?? null));
+    // It is ticked for the chat beside what is there; without a choice it comes in by itself.
+    const now = all();
+    const chat = now?.chat ?? [];
+    const mode = now?.runs === "api" ? { runs: "hybrid" as const } : {};
+    if (chat.length > 0 && !chat.some((x) => x === "local" || x.startsWith("local/"))) await chooseModels({ ...mode, chat: [...chat, "local"] });
+    else if ("runs" in mode) await chooseModels(mode);
+  };
+  /** The second model of *Hybrid* comes into the chat; the work stays with the first. */
+  const beside = (): boolean => runs() === "hybrid" && side() === "here" && modelsOf(all()).some(isOnline);
+  const failed = (e: unknown): void => showToast(String((e as Error).message ?? e));
 
   const canNext = (): boolean => {
     if (step() !== "ai") return true;
-    if (ai() === "service") return !!connected();
-    if (ai() === "local") return pick() === CUSTOM ? ggufName(url()) !== null : !!chosen();
-    return true;
+    const there = modelsOf(all()).some((m) => isOnline(m) === (side() === "online"));
+    return only ? got() !== null : there || (side() === "here" && got() !== null);
   };
-
+  const back = (): void => {
+    if (step() === "ai" && within()) return within()!();
+    if (step() === "ai" && runs() === "hybrid" && part() === "here") return void setPart("online");
+    setStep(STEPS[at() - 1] ?? "welcome");
+  };
   const next = async (): Promise<void> => {
+    if (step() === "ai" && runs() === "hybrid" && !only && part() === "online") return void setPart("here");
     if (step() === "online") await writeChosen(onlineChoice(), (allowed) => setNetwork({ allowed })).catch((e: unknown) => showToast(String((e as Error).message ?? e)));
-    if (step() === (only ? "ai" : "online")) start();
+    if (step() === "online") start();
     setStep(STEPS[Math.min(at() + 1, STEPS.length - 1)] ?? "ready");
   };
 
@@ -145,13 +174,8 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
   const start = (): void => {
     if (started) return;
     started = true;
-    if (!only && layout() && !page("egret-medium")?.present) void fetchModel("egret-medium");
-    if (!only && latex() && !page("latex-ocr")?.present) void fetchModel("latex-ocr");
-    const o = offer();
-    const c = chosen();
-    if (ai() === "local" && pick() === CUSTOM) void fetchLink(url().trim());
-    else if (ai() === "local" && c && !c.present) void fetchOffered(c.id, c.name, c.size);
-    else if (ai() === "local" && o) void addModelFolder(o.folder).then(searchModels);
+    if (layout() && !page("egret-medium")?.present) void fetchModel("egret-medium");
+    if (latex() && !page("latex-ocr")?.present) void fetchModel("latex-ocr");
   };
 
   const close = (): void => {
@@ -160,14 +184,76 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
   };
 
   const aiSummary = (): string => {
-    if (ai() === "service" && connected()) return [t("setup.ready.ai_service", { name: connected()?.name ?? "" }), connected()?.keyForNow ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ");
-    // Nothing new was chosen: a service set up earlier may answer, not the model found here.
-    const answers = languageModels()?.runs === "api" ? languageModels()?.servers?.find((s) => (s.models ?? []).length > 0) : undefined;
-    if (answers && (ai() === "found" || ai() === "later")) return t("setup.ready.ai_service", { name: answers.name });
-    if (ai() === "local") return t("setup.ready.ai_local", { name: pick() === CUSTOM ? (ggufName(url()) ?? "") : (chosen()?.name ?? "") });
-    if (ai() === "found") return t("setup.ready.ai_local", { name: found() ?? "" });
-    return t("setup.ready.ai_none");
+    const m = chatWith(all(), null).model;
+    if (got() && (only || !m)) return t("setup.ready.ai_local", { name: got() ?? "" });
+    if (!m) return t("setup.ready.ai_none");
+    const name = m.server ? `${shortName(m)}, ${whereOf(m)}` : "";
+    return m.server ? [t("setup.ready.ai_service", { name }), connected()?.keyForNow ? t("setup.ready.key_for_now") : ""].filter(Boolean).join(". ") : t("setup.ready.ai_local", { name: shortName(m) });
   };
+
+  /** *Download a model*: what suits this computer, or a file from a link. */
+  const Download = (): JSX.Element => (
+    <div class="setup-download">
+      <p class="muted">{machine(offer())}</p>
+      <LocalWarning />
+      <Show when={offer()} fallback={<p class="muted">{t("setup.ai.checking")}</p>}>
+        {(o) => (
+          <div class="setup-llms" role="radiogroup" aria-label={t("ai.download")}>
+            <For each={o().models}>
+              {(m) => (
+                <button type="button" role="radio" class="setup-llm" aria-checked={pick() === m.id} data-fit={m.fit} disabled={got() !== null} onClick={() => setPick(m.id)}>
+                  <span class="setup-llm-name">
+                    <strong>{m.name}</strong>
+                    <span class="muted">{m.present ? t("setup.ai.here") : `${size(m.size)} · ${m.licence}`}</span>
+                  </span>
+                  <span class="muted setup-llm-note">
+                    <Show when={m.best}>
+                      <span class="setup-best">{t("setup.ai.best")}</span>
+                    </Show>
+                    {m.note}
+                  </span>
+                  <span class="setup-fit">
+                    <Icon name={FIT_ICON[m.fit]} size={13} />
+                    {t(`setup.fit.${m.fit}` as MessageKey)}
+                  </span>
+                </button>
+              )}
+            </For>
+            <button type="button" role="radio" class="setup-llm" aria-checked={pick() === CUSTOM} data-fit="unknown" disabled={got() !== null} onClick={() => setPick(CUSTOM)}>
+              <span class="setup-llm-name">
+                <strong>{t("setup.ai.own")}</strong>
+              </span>
+              <span class="muted setup-llm-note">{t("setup.ai.own_text")}</span>
+            </button>
+            <Show when={pick() === CUSTOM}>
+              <label class="setup-field">
+                <span>{t("setup.ai.link")}</span>
+                <input class="ep-input" placeholder="https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} />
+                <small class="muted">{t("setup.ai.link_note")}</small>
+              </label>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show
+        when={got()}
+        fallback={
+          <div class="connect-actions">
+            <Button variant="primary" icon={chosen()?.present ? "check" : "file-down"} disabled={!canGet()} onClick={() => void get().catch(failed)}>
+              {t(pick() !== CUSTOM && chosen()?.present ? "setup.ai.use" : "setup.ai.get")}
+            </Button>
+          </div>
+        }
+      >
+        {(name) => (
+          <p class="connect-ok" role="status">
+            <Icon name="circle-check" size={16} />
+            {t(chosen()?.present && pick() !== CUSTOM ? "connect.done" : "setup.ai.getting", { name: name() })}
+          </p>
+        )}
+      </Show>
+    </div>
+  );
 
   let box!: HTMLDivElement;
   // Esc does not leave it: *Skip setup* does, in words.
@@ -247,67 +333,26 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
               </Match>
 
               <Match when={step() === "ai"}>
-                <h1>{t("setup.ai.title")}</h1>
-                <p class="setup-lead">{t("setup.ai.lead")}</p>
-                <div class="setup-options" role="radiogroup" aria-label={t("setup.ai.title")}>
-                  <Show when={found()}>
-                    <Option on={ai() === "found"} icon="cpu" title={t("setup.ai.found")} text={t("setup.ai.found_text", { name: found() ?? "" })} pick={() => setAi("found")}>
-                      <div class="setup-form">
-                        <LocalWarning />
-                      </div>
-                    </Option>
-                  </Show>
-                  <Option on={ai() === "service"} icon="cloud" title={t("setup.ai.service")} text={t("setup.ai.service_text")} pick={() => setAi("service")}>
-                    <div class="setup-form">
-                      <ConnectService connected={connected()} apply={useService} onConnected={setConnected} />
-                    </div>
-                  </Option>
-                  <Option on={ai() === "local"} icon="file-down" title={t("setup.ai.local")} text={machine(offer())} pick={() => setAi("local")}>
-                    <div class="setup-form">
-                      <LocalWarning />
-                      <Show when={offer()} fallback={<p class="muted">{t("setup.ai.checking")}</p>}>
-                        {(o) => (
-                          <div class="setup-llms" role="radiogroup" aria-label={t("setup.ai.local")}>
-                            <For each={o().models}>
-                              {(m) => (
-                                <button type="button" role="radio" class="setup-llm" aria-checked={pick() === m.id} data-fit={m.fit} onClick={() => setPick(m.id)}>
-                                  <span class="setup-llm-name">
-                                    <strong>{m.name}</strong>
-                                    <span class="muted">{m.present ? t("setup.ai.here") : `${size(m.size)} · ${m.licence}`}</span>
-                                  </span>
-                                  <span class="muted setup-llm-note">
-                                    <Show when={m.best}>
-                                      <span class="setup-best">{t("setup.ai.best")}</span>
-                                    </Show>
-                                    {m.note}
-                                  </span>
-                                  <span class="setup-fit">
-                                    <Icon name={FIT_ICON[m.fit]} size={13} />
-                                    {t(`setup.fit.${m.fit}` as MessageKey)}
-                                  </span>
-                                </button>
-                              )}
-                            </For>
-                            <button type="button" role="radio" class="setup-llm" aria-checked={pick() === CUSTOM} data-fit="unknown" onClick={() => setPick(CUSTOM)}>
-                              <span class="setup-llm-name">
-                                <strong>{t("setup.ai.own")}</strong>
-                              </span>
-                              <span class="muted setup-llm-note">{t("setup.ai.own_text")}</span>
-                            </button>
-                            <Show when={pick() === CUSTOM}>
-                              <label class="setup-field">
-                                <span>{t("setup.ai.link")}</span>
-                                <input class="ep-input" placeholder="https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} />
-                                <small class="muted">{t("setup.ai.link_note")}</small>
-                              </label>
-                            </Show>
-                          </div>
-                        )}
-                      </Show>
-                    </div>
-                  </Option>
-                  <Option on={ai() === "later"} icon="circle-help" title={t("setup.ai.later")} text={t("setup.ai.later_text")} pick={() => setAi("later")} />
-                </div>
+                <h1>{t(only ? "ai.download" : "setup.ai.title")}</h1>
+                <p class="setup-lead">{t(only ? "setup.ai.download_lead" : "setup.ai.lead")}</p>
+                <Show when={!only} fallback={<Download />}>
+                  <div class="setup-ai">
+                    <ModeCards runs={runs()} disabled={false} onPick={(m) => void chooseModels({ runs: m }).then(() => (setPart("online"), setRound(round() + 1)), failed)} />
+                    <Show when={runs() === "hybrid"}>
+                      <h2>
+                        {t(part() === "online" ? "setup.ai.part_online" : "setup.ai.part_here")} <span class="ai-count">{part() === "online" ? 1 : 2} / 2</span>
+                      </h2>
+                    </Show>
+                    <Show when={modelsOf(all()).length > 0}>
+                      <ModelCards all={all()} disabled={false} plain onChat={(chat) => void chooseModels({ chat }).catch(failed)} />
+                    </Show>
+                    {/* A new one when the person picks another way of running: what was begun for the other is let go. A model that
+                        changes the way by being connected stays where it is. */}
+                    <Show when={all() && `${round()} ${part()}`} keyed>
+                      <ConnectService ways={ways()} onBack={(f) => setWithin(() => f)} download={<Download />} apply={(id, model, kinds) => useConnected(id, model, kinds === null && beside() ? ["chat"] : kinds)} onConnected={setConnected} />
+                    </Show>
+                  </div>
+                </Show>
               </Match>
 
               <Match when={step() === "pages"}>
@@ -358,13 +403,18 @@ export function Setup(props: { at: "welcome" | "ai"; onClose: () => void }): JSX
 
           <div class="setup-actions">
             <Show when={at() > 0 && step() !== "ready"}>
-              <Button icon="arrow-left" onClick={() => setStep(STEPS[at() - 1] ?? "welcome")}>
+              <Button icon="arrow-left" onClick={back}>
                 {t("setup.back")}
               </Button>
             </Show>
             <span class="setup-count muted">
               {at() + 1} / {STEPS.length}
             </span>
+            <Show when={step() === "ai" && !only}>
+              <Button variant="quiet" onClick={() => void next()}>
+                {t("setup.ai.not_now")}
+              </Button>
+            </Show>
             <Show
               when={step() === "ready"}
               fallback={
@@ -392,24 +442,6 @@ function Feature(p: { icon: IconName; title: string; text: string }): JSX.Elemen
       </span>
       <strong>{p.title}</strong>
       <span class="muted">{p.text}</span>
-    </div>
-  );
-}
-
-function Option(p: { on: boolean; icon: IconName; title: string; text: string; pick: () => void; children?: JSX.Element }): JSX.Element {
-  return (
-    <div class="setup-option" data-on={p.on}>
-      <button type="button" role="radio" aria-checked={p.on} class="setup-option-head" onClick={p.pick}>
-        <span class="setup-icon">
-          <Icon name={p.icon} size={18} />
-        </span>
-        <span class="setup-option-text">
-          <strong>{p.title}</strong>
-          <span class="muted">{p.text}</span>
-        </span>
-        <span class="setup-radio" />
-      </button>
-      <Show when={p.on && p.children}>{p.children}</Show>
     </div>
   );
 }

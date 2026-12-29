@@ -88,6 +88,8 @@ export interface AiOutline {
 export interface AirGap {
   /** At least one of them is kept offline. */
   air_gapped: boolean;
+  /** The papers asked about, by id, also those given by a file. */
+  papers?: string[];
 }
 
 /** Input of `workspace.air_gap`. */
@@ -374,11 +376,13 @@ export interface ChannelScore {
 }
 
 /** A chat with papers. */
-export interface Chat {
+export type Chat = {
   /** Made. */
   created_ms: number;
   /** Letters, digits and `-`. */
   id: string;
+  /** The model of its last question, as in `ChatRequest.model`: the chat goes on with it. */
+  model?: string | null;
   /** The papers it is about. */
   scope: PaperScope;
   /** From the first question; can be renamed. */
@@ -387,7 +391,7 @@ export interface Chat {
   turns: ChatTurn[];
   /** Last asked. */
   updated_ms: number;
-}
+};
 
 /** Something found in a paper, given to a chat as evidence (`orchestration.chat`). */
 export type ChatFact = {
@@ -445,6 +449,11 @@ export type ChatRequest = {
   looked?: Looked[];
   /** What the answer may stand on: facts in passages only, or the paper as a whole. */
   mode?: ChatMode;
+  /**
+   * The model that answers, one of `Models.chat` of Inference; missing: the one chosen last. One
+   * that is not ticked there is refused (`not_offered`).
+   */
+  model?: string | null;
   /** The person allows asking trusted outside sources when the papers cannot answer. */
   outside?: boolean;
   /** The question. */
@@ -468,6 +477,11 @@ export type ChatTurn = {
   asked_ms: number;
   /** What it stands on. */
   cites: Cite[];
+  /**
+   * Why the model that was asked gave no answer: its service's own words. Missing when there was no
+   * model to ask.
+   */
+  fault?: string | null;
   /** Tools used before it was asked. */
   looked?: Looked[];
   /** How it was answered. */
@@ -661,8 +675,27 @@ export interface CommandInfo {
   summary: string;
 }
 
+/** Input of `document.confirm_equation`. */
+export type ConfirmEquation = {
+  /** The file. */
+  file: BlobRef;
+  /**
+   * The LaTeX that the person saw and confirms; when another one is in use by now, nothing is
+   * kept. None: the confirmation is taken back.
+   */
+  latex?: string | null;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+};
+
 /** One quote behind an edge. */
 export type ConnectionEvidence = {
+  /** It is a formula the person confirmed, and the app has not proven it. */
+  confirmed?: boolean;
+  /** It is a formula the person wrote, and not proven to be the printed one. */
+  edited?: boolean;
+  /** It is a formula read by a model, and not proven to be the printed one. */
+  enhanced?: boolean;
   /** The page (1-based), when it is in a paper. */
   page?: number | null;
   /** The paper it is in, when it is in one. */
@@ -691,8 +724,14 @@ export type ConnectionShared = {
   channel: Channel;
   /** For sources: one paper cites the other. */
   cites?: boolean;
+  /** For an equation: at least one of the two was confirmed by the person, not proven by the app. */
+  confirmed?: boolean;
   /** For sources: how many references both list. */
   count?: number;
+  /** For an equation: at least one of the two was written by the person, and is not proven. */
+  edited?: boolean;
+  /** For an equation: at least one of the two was read by a model, and is not proven. */
+  enhanced?: boolean;
   /**
    * What it is: the method's name, the equation's name, the term. Empty for the closest
    * sections (`a` and `b` name them) and for sources.
@@ -740,6 +779,8 @@ export type ContextUnit = "words" | "sentence" | "none";
 
 /** Output of `understanding.continue_notes`: a suggestion; nothing is written. */
 export interface Continuation {
+  /** Equations it may rest on whose reading is not proven. */
+  compare?: UnprovenEquation[];
   /** Passages of the paper it was given; the first is the one a location chip points at. */
   evidence: Evidence[];
   /** Model that wrote it. */
@@ -761,6 +802,21 @@ export type ContinueNotes = {
   /** Stream the suggestion as `understanding.explaining` events. */
   stream?: ExplainStream | null;
 };
+
+/** Input of `document.correct_equation`. */
+export interface CorrectEquation {
+  /**
+   * The app does this by itself, behind the connections: only a model that passed the check and
+   * that the person allowed it for, and only up to the limit of the paper.
+   */
+  by_itself?: boolean;
+  /** The person agreed that the picture and the LaTeX go to the model chosen for equations. */
+  consent?: boolean;
+  /** The file. */
+  file: BlobRef;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+}
 
 /** Input of `workspace.create_collection`. */
 export type CreateCollection = {
@@ -1085,6 +1141,11 @@ export interface DocInfo {
 export type DocObject = {
   /** The caption's box. */
   caption_rect?: unknown & (PageRect | null);
+  /**
+   * Equations: the box may not hold one whole equation. Its reading is then never `sure`, and
+   * it is not sent to a model unasked.
+   */
+  doubtful?: boolean;
   /** Stable within the file: `p<page>-<kind>-<n>`. */
   id: string;
   /** What it is. */
@@ -1113,6 +1174,16 @@ export interface DrawnFormula {
   mathml: string;
   /** Commands that could not be drawn; they are shown as written. */
   unknown: string[];
+}
+
+/** A grey picture, dark on white. */
+export interface DrawnPicture {
+  /** One byte per pixel, rows top to bottom, in Base64. */
+  data: string;
+  /** Height in pixels. */
+  height: number;
+  /** Width in pixels. */
+  width: number;
 }
 
 /** A typed connection between two papers. */
@@ -1147,6 +1218,16 @@ export interface EdgeQuery {
   /** The edge id. */
   id: string;
 }
+
+/** Input of `document.edit_equation`. */
+export type EditEquation = {
+  /** The file. */
+  file: BlobRef;
+  /** What the person wrote; none: back to the app's own reading. */
+  latex?: string | null;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+};
 
 /** Input of `workspace.edit_provenance`. */
 export interface EditProvenance {
@@ -1183,6 +1264,42 @@ export interface Embedder {
   model: string;
 }
 
+/** Where correcting equations by itself stands. */
+export type EnhanceState = "none" | "off" | "ask" | "working" | "rests";
+
+/**
+ * Output of `connections.enhancing`: a model corrects equations that are not proven, so that the
+ * connections can use them (ADR-020).
+ */
+export type Enhancing = {
+  /** Papers with open equations that are at their limit. */
+  at_limit: number;
+  /** Equations looked at in this round. */
+  done: number;
+  /** Equations it would send, or sends: those not proven, at most three of a paper. */
+  equations: number;
+  /** It runs on this computer: nothing is sent, and nothing is counted. */
+  here: boolean;
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  limit: number;
+  /** The model. */
+  model: string;
+  /** Papers they are from. */
+  papers: number;
+  /** Those that are proven now. */
+  proven: number;
+  /** The service it runs on. */
+  service: string;
+  /** Where it stands. */
+  state: EnhanceState;
+  /** Why it stopped before the end. */
+  stopped?: string | null;
+  /** It is tried on a few made-up equations first. */
+  to_be_tried: boolean;
+  /** About how many tokens that takes. */
+  tokens: number;
+};
+
 /** One formatted entry. */
 export interface Entry {
   /** The same with `<i>` and `<b>`, everything else escaped. */
@@ -1209,21 +1326,62 @@ export type Envelope = {
   input?: unknown;
 };
 
-/** Output of `document.equation`. */
+/** Output of `document.equation` and `document.correct_equation`. */
 export type Equation = {
+  /** Whether the LaTeX was proven to be the printed formula (ADR-019). */
+  check?: EquationCheck;
+  /**
+   * The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).
+   * That is their word, and no proof: `check` stays as it is.
+   */
+  confirmed?: boolean;
+  /** A picture model changed the first reading. */
+  corrected?: boolean;
+  /** The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is. */
+  edited?: boolean;
+  /**
+   * A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+   * asks only that.
+   */
+  half_looked?: boolean;
   /** The equation as a PNG. */
   image: BlobRef;
   /** LaTeX from the formula model, when it is available and the conversion succeeded. */
   latex?: string | null;
+  /**
+   * Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+   * the PDF agree (ADR-019).
+   */
+  likely?: boolean;
+  /** The picture model that compared the LaTeX with the page, if one did. */
+  looked_by?: string | null;
   /** Why there is no LaTeX. */
   note?: string | null;
   /** The equation object. */
   object: DocObject;
+  /**
+   * The model changed the reading and neither is proven: the reading that is not in `latex`
+   * (the first one when `corrected`). `document.pick_equation` changes them over.
+   */
+  other?: string | null;
   /** 1-based page. */
   page: number;
+  /** The person picked one of the two. */
+  picked?: boolean;
   /** Text of the equation from the PDF (often partial for math). */
   text: string;
+  /** Why it is not proven; none when it is, or when nobody noted it. */
+  why?: EquationDoubt | null;
 };
+
+/** How far the LaTeX of an equation can be trusted. */
+export type EquationCheck = "sure" | "compare";
+
+/** Why the LaTeX of an equation is not proven, as far as a person can use it. */
+export type EquationDoubt = "scan" | "undrawn" | "few" | "signs" | "places" | "style" | "looks" | "part";
+
+/** Whether a picture model is fit for correcting equations. */
+export type EquationFit = "suitable" | "mistakes" | "slow";
 
 /** Input of `document.equation`: an equation object, or a printed number. */
 export type EquationRequest = {
@@ -1234,6 +1392,25 @@ export type EquationRequest = {
   /** The object, as returned by `document.objects`. */
   object?: unknown & (ObjectRef | null);
 };
+
+/** Output of `document.try_equation_model`: what the model did with a few made-up equations. */
+export interface EquationTrial {
+  /** The verdict. */
+  fit: EquationFit;
+  /**
+   * Every one meant what is printed at the end: it may differ in style alone. Good enough for
+   * the connections, however quick it is.
+   */
+  keeps_meaning?: boolean;
+  /** The model. */
+  model: string;
+  /** Time for one equation (the median). */
+  ms: number;
+  /** Equations it was asked about. */
+  of: number;
+  /** Equations that were right at the end. */
+  right: number;
+}
 
 /** A passage of the paper the check used. */
 export interface Evidence {
@@ -1538,6 +1715,21 @@ export interface ForgetProvenance {
 /** A reference file format. */
 export type Format = "bibtex" | "ris" | "csl_json" | "endnote_xml";
 
+/**
+ * Input of `document.formula_drawn`: the window's answer to a
+ * [`intel_events::DRAW_FORMULA`] event.
+ */
+export type FormulaDrawn = {
+  /** The window could not draw at all: this says nothing about the LaTeX. */
+  failed?: boolean;
+  /** The `id` of the event; without one the window only says that it can draw. */
+  id?: number | null;
+  /** The formula as `MathML`; none when the LaTeX cannot be drawn. */
+  mathml?: string | null;
+  /** Its picture, when one was asked for. */
+  picture?: unknown & (DrawnPicture | null);
+};
+
 /** Output of `knowledge.find_work`. */
 export type FoundWork = {
   /** The paper of the library with this DOI. */
@@ -1837,6 +2029,53 @@ export interface KeptOutlineRequest {
 /** What kind of work an item is. */
 export type Kind = "article" | "book" | "chapter" | "conference" | "thesis" | "report" | "web";
 
+/** What is known of one equation. Nothing is read or drawn to tell it. */
+export type KnownEquation = {
+  /** Whether the LaTeX was proven to be the printed formula. */
+  check?: EquationCheck;
+  /** The person confirmed this LaTeX: no model is asked about it. */
+  confirmed?: boolean;
+  /** Its box may not hold one whole equation (`DocObject::doubtful`). */
+  doubtful?: boolean;
+  /** The person wrote its LaTeX: no model is asked about it. */
+  edited?: boolean;
+  /**
+   * A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+   * asks only that.
+   */
+  half_looked?: boolean;
+  /** Its LaTeX, if the reading came to its end. */
+  latex?: string | null;
+  /**
+   * Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+   * the PDF agree (ADR-019).
+   */
+  likely?: boolean;
+  /** The picture model that looked at it: it is not asked again. */
+  looked_by?: string | null;
+  /** How often the text of the paper refers to it. */
+  mentions?: number;
+  /** The object, as `document.objects` names it. */
+  object: string;
+  /** 1-based page. */
+  page: number;
+  /** It was read and checked. If not, the rest says nothing yet. */
+  read: boolean;
+  /** A model changed the reading, neither is proven, and the person has not picked one. */
+  to_pick?: boolean;
+  /**
+   * A model looked at it, or the person wrote or confirmed it, and it cannot be drawn. What a person wrote is
+   * also said to be so until a window has tried to draw it.
+   */
+  undrawn?: boolean;
+};
+
+/** Output of `document.known_equations`: the equations `document.contents` lists, in its order. */
+export interface KnownEquations {
+  /** One for each. */
+  equations: KnownEquation[];
+}
+
 /** Input of `publishing.export_library`. */
 export type LibraryExport = {
   /** The folder to write into (made when missing). */
@@ -1861,16 +2100,26 @@ export interface LibraryExported {
 
 /** The map of a folder or of papers selected (design §17). */
 export interface LibraryMap {
+  /** Display formulas the person confirmed and the app has not proven: used too. */
+  confirmed?: number;
   /** The edges between them, strongest first. */
   edges: Edge[];
+  /** Display formulas the person wrote and nothing proves: used too. */
+  edited?: number;
+  /** Display formulas read by a model and not proven: used too. */
+  enhanced?: number;
   /** The fields (clouds). */
   fields: MapField[];
+  /** Display formulas left out: the app's own reading that is not proven, and what cannot be drawn. */
+  left_out?: number;
   /** Shared methods and equations. */
   marks: MapMark[];
   /** Papers asked for that are in the library and not profiled yet. */
   not_profiled: PaperId[];
   /** The papers, profiled ones only. */
   papers: MapPaper[];
+  /** Display formulas of the papers that are proven, and used. */
+  proven?: number;
 }
 
 /** Caps on the size of a result. Counts always include every occurrence. */
@@ -2042,6 +2291,10 @@ export type LlmAddServer = {
   kind: LlmServerKind;
   /** Name shown. */
   name: string;
+  /** The person also said yes to an address of an overlay network (100.64.0.0/10). */
+  overlay?: boolean;
+  /** The person trusts the network this computer is in now; a server at home needs it. */
+  trusted?: boolean;
 };
 
 /** Output of `inference.at_once`. */
@@ -2055,18 +2308,43 @@ export interface LlmAtOnce {
   model?: string;
   /** One on this computer, where answers take turns; many on a server elsewhere. */
   most: number;
+  /** The same, written as in `Models.now`; empty when there is none. */
+  route?: string;
 }
 
 /** Input of `inference.at_once`. */
-export interface LlmAtOnceRequest {
+export type LlmAtOnceRequest = {
+  /** The answer of the chat it belongs to, as in a request. */
+  call?: string | null;
+  /** The model of the chat, as in a request. */
+  chat_model?: string | null;
   /** Where its text may go. */
   sensitivity?: LlmSensitivity;
   /** The task, as in a request. */
   task: string;
-}
+};
 
 /** The llama.cpp build in use. */
 export type LlmBackend = "cuda" | "vulkan" | "metal" | "cpu" | "none";
+
+/** Input of `inference.change_server`: what is left out stays as it is. */
+export type LlmChangeServer = {
+  /** New address. */
+  address?: string | null;
+  /** Id. */
+  id: string;
+  /**
+   * New key; empty: no key any more. It is tried first: when the server does not take it,
+   * everything stays as it was.
+   */
+  key?: string | null;
+  /** New name. */
+  name?: string | null;
+  /** The person also said yes to an address of an overlay network. */
+  overlay?: boolean;
+  /** The person trusts the network this computer is in now. */
+  trusted?: boolean;
+};
 
 /** Input of `inference.check_server_model`. */
 export interface LlmCheckServerModel {
@@ -2078,16 +2356,74 @@ export interface LlmCheckServerModel {
 
 /** Input of `inference.choose`. */
 export type LlmChoose = {
+  /** The models ticked for the chat in that mode; empty: none, and the chat asks nobody. */
+  chat?: string[] | null;
+  /** The model the person chose in the chat: new chats of that mode begin with it. */
+  chat_model?: string | null;
+  /**
+   * Whether the service chosen for equations may correct them by itself, behind the connections
+   * (ADR-020). Said of that service only: another one is asked about again.
+   */
+  enhance?: boolean | null;
+  /**
+   * Model files the person took off the list: the whole list of them. Their files stay; they do
+   * no work in any mode, and are not tried by themselves.
+   */
+  hidden?: string[] | null;
   /** Load a model when the app starts and keep it. */
   keep_ready?: boolean | null;
   /** Model ids, first choice first; empty: automatic again; missing: as it is. */
   order?: string[] | null;
-  /** For each kind of work, `local` or `<server id>/<model>` (replaces all routes). */
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  paper_limit?: number | null;
+  /**
+   * For each kind of work, `local`, `local/<model id>`, `<server id>/<model>` or `off`: replaces
+   * the table of the mode that is on (or of `runs`), and of no other. One for `chat` is ticked
+   * there and is the one chosen last.
+   */
   routes?: Record<string, string> | null;
   /** Where models run. */
   runs?: LlmRuns | null;
   /** Use the graphics card (off: the processor only). */
   use_gpu?: boolean | null;
+};
+
+/** What a model did with the made-up equations of the check. */
+export interface LlmEquationsCheck {
+  /** The verdict. */
+  fit: LlmEquationsFit;
+  /** Every one meant what is printed at the end: good enough for the connections. */
+  keeps_meaning?: boolean;
+  /** Time for one equation (the median). */
+  ms: number;
+  /** Equations it was asked about. */
+  of: number;
+  /** Equations that were right at the end. */
+  right: number;
+  /** Version of the check ([`EQUATIONS_CHECK`]). */
+  version: number;
+}
+
+/** Whether a model is fit for correcting equations. */
+export type LlmEquationsFit = "suitable" | "mistakes" | "slow";
+
+/** The model that corrects equations now. */
+export type LlmEquationsModel = {
+  /** Whether it may work by itself, behind the connections; none when the person was not asked. */
+  enhance?: boolean | null;
+  /** Whether it is fit for this work; none when this version of the check was not made. */
+  fit?: LlmEquationsFit | null;
+  /** It runs on this computer. */
+  here: boolean;
+  /**
+   * The same check found that it keeps the meaning of equations: it may work for the
+   * connections by itself, whatever `fit` says.
+   */
+  keeps_meaning?: boolean;
+  /** The model. */
+  model: string;
+  /** The name of its server. */
+  server: string;
 };
 
 /** Why another model than the first choice is used. */
@@ -2128,6 +2464,24 @@ export type LlmLoad = {
   /** Model id; the recommended one when missing. */
   model?: string | null;
 };
+
+/** Input of `inference.look_for_servers`. */
+export interface LlmLookForServers {
+  /** One computer: `192.168.1.20`, `gpu-box.local`, or a whole address. */
+  address: string;
+  /** The person also said yes to an address of an overlay network. */
+  overlay?: boolean;
+  /** The ports to try, in this order; empty: the port in the address, else the usual ones. */
+  ports?: number[];
+  /** The person trusts the network this computer is in now. Nothing is asked without it. */
+  trusted?: boolean;
+}
+
+/** What answered at the ports of one computer. */
+export interface LlmLookedAt {
+  /** One entry for each port, in the order they were tried. */
+  ports: LlmPortSeen[];
+}
 
 /** Memory of the graphics card. */
 export interface LlmMemory {
@@ -2181,8 +2535,14 @@ export type LlmModel = {
 
 /** What the check of a server's model found, when it was set up. */
 export type LlmModelCheck = {
+  /** When the service said that it may be asked again (ms since 1970). */
+  again_at?: number | null;
+  /** When this was found, by a check or by real work (ms since 1970); 0: not known. */
+  at?: number;
   /** How many tokens it reads, when its server says so. */
   context?: number | null;
+  /** Whether it is fit for correcting equations; none when that was not checked. */
+  equations?: LlmEquationsCheck | null;
   /** Why it did not answer. */
   error?: string | null;
   /** Settings it does not take (`temperature`, …): they are not sent to it. */
@@ -2191,6 +2551,11 @@ export type LlmModelCheck = {
   ms?: number;
   /** It answered. */
   ok: boolean;
+  /**
+   * It answered once, or did real work without a check: a later fault is no reason to choose
+   * another model in its place.
+   */
+  worked?: boolean;
 };
 
 /** What a model file can be used for. */
@@ -2201,19 +2566,35 @@ export type LlmModelState = "ready" | "loaded";
 
 /** Models and runtime. */
 export type LlmModels = {
+  /**
+   * The models ticked for the chat in this mode, in the order of the cards (services, this
+   * computer, servers near); `now.chat` is the one a new chat begins with.
+   */
+  chat?: string[];
+  /** The model that corrects equations, when one was chosen and may be used. */
+  equations?: LlmEquationsModel | null;
   /** The folders searched. */
   folders: LlmFolder[];
+  /** Those of `models` that the person took off the list. */
+  hidden?: string[];
   /** A model is loaded when the app starts and stays loaded. */
   keep_ready: boolean;
   /** Memory of the graphics card, when it was measured. */
   memory?: LlmMemory | null;
   /** The models that were found. */
   models: LlmModel[];
+  /**
+   * Where each kind of work goes now, chosen or by itself, written as in `routes`; a kind that
+   * is missing has no model.
+   */
+  now?: Record<string, string>;
   /** Models in the order they are tried. */
   order: string[];
   /** The user chose that order (otherwise it is automatic). */
   own_order: boolean;
-  /** For each kind of work, `local` or `<server id>/<model>`. */
+  /** Most tokens a service may use for one paper; 0: no limit. */
+  paper_limit?: number;
+  /** What was chosen for each kind of work in this mode (see `Choose`). */
   routes?: Record<string, string>;
   /** Where models run. */
   runs?: LlmRuns;
@@ -2240,16 +2621,50 @@ export type LlmPicture = {
 /** Where the running model is. */
 export type LlmPlace = "all" | "part" | "none";
 
+/** What answered at a port. */
+export type LlmPortSeen = {
+  /** The address a server there would have. */
+  address: string;
+  /** Why nothing answered. */
+  error?: string | null;
+  /** What it speaks. */
+  kind: LlmServerKind;
+  /** Its models, when it names them without a key. */
+  models?: string[];
+  /** The port. */
+  port: number;
+  /** Program (`Ollama`, `LM Studio`, `llama.cpp`, `vLLM`); none when it did not say. */
+  program?: string | null;
+  /** What was found. */
+  state: LlmPortState;
+};
+
+/** The state of a port. */
+export type LlmPortState = "open" | "key" | "other" | "nothing";
+
 /** A request to a language model. */
 export type LlmRequest = {
   /** Nobody is waiting: what a person asked goes first. */
   background?: boolean;
+  /**
+   * One answer of the chat may take several requests: with the same id they keep the model of the
+   * first one, whatever is unticked in the meantime.
+   */
+  call?: string | null;
   /** Source text (paper passages), sent in its own labelled data section, never as instructions. */
   data?: string | null;
   /** Generation limits. */
   limits?: LlmLimits;
   /** The conversation: instructions and question. */
   messages: LlmMessage[];
+  /**
+   * The model of the chat that asks, written as in `Models.chat`; missing: the one chosen last.
+   * Read for the chat only (also when it reads a paper for a question), and refused when it is
+   * not ticked there.
+   */
+  model?: string | null;
+  /** The papers (ids) whose text it holds: what a service uses for it is counted for them. */
+  papers?: string[];
   /** Start of the answer; the model continues it, and the answer includes it. */
   prefill?: string | null;
   /** A short answer that is wanted at once: a model that thinks first is asked not to. */
@@ -2282,7 +2697,7 @@ export type LlmRole = "system" | "user" | "assistant";
 /** Runtime state. */
 export type LlmRunState = "stopped" | "starting" | "ready" | "failed";
 
-/** Where models run (plan 2026-12-12 C3). */
+/** Where models run (plan 2026-12-12 C3). Each mode keeps its own choices. */
 export type LlmRuns = "local" | "api" | "hybrid";
 
 /** The runtime that will run the models. */
@@ -2298,8 +2713,10 @@ export type LlmSensitivity = "local_only" | "any";
 
 /** A server that runs models. */
 export interface LlmServer {
-  /** Address (`https://api.example.org`, `http://localhost:11434`). */
+  /** Address (`https://api.example.com`, `http://localhost:11434`). */
   address: string;
+  /** It runs on another computer of the home network: not this computer, and not a service. */
+  at_home?: boolean;
   /** What the last check of each model found; none for a model not checked yet. */
   checks?: Record<string, LlmModelCheck>;
   /** A key is kept for it in the key store (the key itself is never shown). */
@@ -3088,6 +3505,8 @@ export interface NotesVersion {
 export type ObjectExplanation = {
   /** What the explanation was made from. */
   based_on: Basis[];
+  /** Equations it rests on whose reading is not proven: the reader compares them with the page. */
+  compare?: UnprovenEquation[];
   /** Places of the paper that were used. */
   evidence: Evidence[];
   /** What it is. */
@@ -3431,6 +3850,17 @@ export interface PaperFile {
   paper: PaperId;
 }
 
+/**
+ * Input of `inference.paper_go_on`: the answer to an event `inference.paper_limit`. Without an id
+ * the window only says that it is there and can ask.
+ */
+export type PaperGoOn = {
+  /** The id in the event. */
+  id?: string | null;
+  /** Go on: the papers may use as much again before the next question. */
+  yes?: boolean;
+};
+
 /** A section heading of `PaperText`. Its section runs from `start` on `page` to the next heading. */
 export interface PaperHeading {
   /** 1 for top level. */
@@ -3512,10 +3942,18 @@ export type PaperPage = {
 
 /** What a profile holds, in numbers (`connections.profile_paper` output). */
 export type PaperProfileInfo = {
+  /** Display formulas the person confirmed and the app has not proven: used too. */
+  confirmed?: number;
+  /** Display formulas the person wrote and nothing proves: used too. */
+  edited?: number;
   /** The embedding model of the vectors. */
   embedder?: string | null;
+  /** Display formulas read by a model and not proven: used too. */
+  enhanced?: number;
   /** Equations that signed. */
   equations: number;
+  /** Display formulas left out: the app's own reading that is not proven, and what cannot be drawn. */
+  left_out?: number;
   /** When it was made (Unix ms). */
   made_ms: number;
   /** Method mentions. */
@@ -3524,6 +3962,8 @@ export type PaperProfileInfo = {
   paper: PaperId;
   /** Paragraphs kept. */
   paragraphs: number;
+  /** Display formulas proven to be the printed ones. */
+  proven?: number;
   /** Paragraphs the embedding model refused even cut short: they have no vector (design §20.5). */
   unembedded?: number;
   /** Paragraph vectors (0 without an embedding model). */
@@ -3606,6 +4046,24 @@ export interface PaperTextRequest {
    * come back empty.
    */
   text_only?: boolean;
+}
+
+/** What services used for one paper. */
+export interface PaperUse {
+  /** A service did not say how many it used, so a part of them is estimated. */
+  about?: boolean;
+  /** Most tokens a service may use for it; 0: no limit. */
+  limit: number;
+  /** The paper (id). */
+  paper: string;
+  /** Tokens read and written. Models on this computer are not counted. */
+  tokens: number;
+}
+
+/** Input of `inference.paper_use`. */
+export interface PaperUseRequest {
+  /** Papers (ids). */
+  papers: string[];
 }
 
 /** Input of `document.annotations_of_papers`. */
@@ -3733,6 +4191,16 @@ export interface Permission {
   operation: Operation;
 }
 
+/** Input of `document.pick_equation`. */
+export interface PickEquation {
+  /** The file. */
+  file: BlobRef;
+  /** The first reading; else the one the model corrected. */
+  first: boolean;
+  /** The object, as returned by `document.objects`. */
+  object: ObjectRef;
+}
+
 /** A place where it may be. */
 export type Place = {
   /** Kind. */
@@ -3834,6 +4302,8 @@ export interface ProjectInfo {
   format: number;
   /** Stable id (kept when the folder moves). */
   id: ProjectId;
+  /** The event log may still hold keys an older version wrote: they could not be taken out. */
+  keys_in_log?: boolean;
   /** Library or project. */
   kind: ProjectKind;
   /** Display name. */
@@ -4343,6 +4813,8 @@ export type SectionRole = "introduction" | "background" | "method" | "data" | "r
 export interface SensitivityAnswer {
   /** Their text must stay on this computer. */
   local_only: boolean;
+  /** The papers asked about, by id, also those given by a file; none for the whole library. */
+  papers?: string[];
 }
 
 /** Input of `knowledge.sensitivity`. */
@@ -4623,7 +5095,7 @@ export type TableAnswer = {
   model: string;
   /**
    * What was done: value, list, largest, smallest, average, sum, count, difference, ratio,
-   * change or none.
+   * change, read or none.
    */
   op: string;
   /** The question. */
@@ -4632,7 +5104,10 @@ export type TableAnswer = {
   reason?: TableReason | null;
   /** Whether there is an answer. */
   status: TableStatus;
-  /** The answer, written by code; empty when there is none. */
+  /**
+   * The answer: written by code, or by the model when it read the table (`read`). When the
+   * table does not give it, what it gives instead; empty only for a question that was `exact`.
+   */
   text: string;
   /** Time taken. */
   total_ms: number;
@@ -4644,6 +5119,11 @@ export type TableAnswer = {
 
 /** Input of `understanding.table_answer`. */
 export interface TableQuestion {
+  /**
+   * Only an answer computed from the cells; otherwise the model reads the whole table when
+   * nothing can be computed.
+   */
+  exact?: boolean;
   /** The paper's file. */
   file: BlobRef;
   /** The table. */
@@ -4664,7 +5144,7 @@ export interface TableRequest {
 }
 
 /** Whether a table answered. */
-export type TableStatus = "computed" | "not_in_table";
+export type TableStatus = "computed" | "read" | "not_in_table";
 
 /** A tag and how many papers carry it. */
 export interface TagCount {
@@ -4872,6 +5352,16 @@ export interface UnitsCheck {
 
 /** Whether the units of a formula agree. */
 export type UnitsResult = "consistent" | "inconsistent" | "unknown";
+
+/** An equation whose reading is not proven to be the printed one (ADR-019). */
+export type UnprovenEquation = {
+  /** Its printed label: "(7)". */
+  label?: string | null;
+  /** 1-based page. */
+  page: number;
+  /** Its top on the page, in points. */
+  y: number;
+};
 
 /** One place a term stands. */
 export interface Use {

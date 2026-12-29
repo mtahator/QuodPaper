@@ -48,6 +48,14 @@
       "air_gapped": {
         "description": "At least one of them is kept offline.",
         "type": "boolean"
+      },
+      "papers": {
+        "default": [],
+        "description": "The papers asked about, by id, also those given by a file.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       }
     },
     "required": [

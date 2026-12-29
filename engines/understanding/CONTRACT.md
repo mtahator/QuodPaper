@@ -1,6 +1,6 @@
 # Understanding engine — contract
 
-Version: 0.12.0     Stability: experimental      Tier: T1
+Version: 0.14.0     Stability: experimental      Tier: T1
 Crates: `ep-understanding-contract` (types), `ep-understanding-core` (pure: tables, symbols, units, numbers), `ep-understanding` (facade)
 
 ## Purpose
@@ -19,7 +19,7 @@ Explain and understand a paper (Draft 2.2 §14.5). Phase 1 builds the Reader com
 | `understanding.figures_seen` | `{ paper, file }` → `FiguresSeen` (what is kept; no model) | read |
 | `understanding.math_markup` | `MathMarkup { formulas: [{ latex, display? }] }` → `MathDrawn { drawn: [{ mathml, unknown }] }` (no model; at most 500) | read |
 | `understanding.math_words` | `MathWordsRequest { file? }` → `MathWords { commands, paper }` (formula hints; no model) | read |
-| `understanding.continue_notes` | `ContinueNotes { file, before, after?, stream? }` → `Continuation { text, evidence, model, total_ms }` (streamed when `stream` is set) | read |
+| `understanding.continue_notes` | `ContinueNotes { file, before, after?, stream? }` → `Continuation { text, evidence, compare: [UnprovenEquation], model, total_ms }` (streamed when `stream` is set) | read |
 | `understanding.review_links` | `ReviewLinks { file, pages?, background, again }` → `LinksReviewed { checked, kept, changed, added, unsure, model, total_ms }`: the language model checks the author–year, narrative and PDF-link citation markers the rules doubt (the entry does not fit the name and year at the marker, or was chosen among several) (right / wrong with a better entry / unsure; a change only when asked twice with the same answer) and, in papers that cite by name and year, finds citations the rules missed outside the reference list (kept only when the sentence has the entry's surname and year), and reads entries whose authors or year the rules could not (task `refs.parse`; a field is kept only when it is in the entry, as `document.set_reference_fixes`; counted in `repaired`). Results go to `document.set_link_overrides`; nothing in the detection changes. Up to 20 links go in one question, one paper is checked at a time, and cancelling asks nothing more and keeps what was found. What this model has looked at with these prompts is remembered with the project (`document.links_checked`) and not asked about again, unless `again` is set or its words changed. Tasks `links.check`, `links.confirm`, `links.find` | create |
 
 `ExplainRequest { file: BlobRef, page, selection, before?, after?, depth?: simpler | normal | deeper, stream?: { id } }`
@@ -45,7 +45,7 @@ Error kinds: those of `inference.complete` (`no_model`, `no_runtime`, …), plus
 ### Objects on the page (P1.M5.UND.3–6, 8; 2026-11-25)
 
 `ExplainRegion { file, page, object?: id, rect?, paper?, depth?, stream? }` — `object` is an id of `document.objects`; without one, the object that `rect` covers best; without that, the text inside `rect` is a paragraph.
-`ObjectExplanation { kind: paragraph | equation | figure | table, page, object?, label?, text, status, evidence, symbols: [Symbol], units?: UnitsCheck, latex?, seen?: FigureSeen, based_on: [caption | text | mentions | words | cells | formula | picture], left_out, model, timings }`
+`ObjectExplanation { kind: paragraph | equation | figure | table, page, object?, label?, text, status, evidence, symbols: [Symbol], units?: UnitsCheck, latex?, compare: [UnprovenEquation { label?, page, y }], seen?: FigureSeen, based_on: [caption | text | mentions | words | cells | formula | picture], left_out, model, timings }`
 
 Every kind: **what is known by code first** (symbols, places), then a streamed draft, then the check of `explain_span` against the same text, then the **checks by code**: abbreviations of the object are given to the model with what the paper says they stand for; other words that spell one are replaced by the paper's, a sentence that says it stands for something else is left out; a sentence with a number that does not stand in what the model was given is left out (`left_out` counts both; then the status is `corrected`, or `unchecked` when the check did not answer). Evidence: the places used (caption, mentions, paragraphs), verbatim. Formulas a model writes as LaTeX in its sentences are shown as plain text (`λ_i`, `x_i^obs`), also while they stream (a formula appears when it is complete); this holds for every answer of the engine.
 - A caption stands for its figure or table. Mentions are found with `document.search` ("Figure 3", "Fig. 3"); the object's own caption is not one of them.
@@ -58,12 +58,14 @@ Every kind: **what is known by code first** (symbols, places), then a streamed d
 - **Equation:**
   - *Symbols:* every symbol of the LaTeX (`T_{in}`, `\dot{m}`, `\alpha`; not functions, operators or numbers). Its meaning is searched in the paper by code ("where T is …", "T: …", a list of symbols), nearest place first; what is left is asked of the model with an enforced schema, and kept **only when it stands in the text given, word for word**. `Symbol { symbol, shown, meaning?, unit?, page?, y?, quote? }`; one without a meaning is listed without one.
   - *Units:* `UnitsCheck { result: consistent | inconsistent | unknown, sides: [unit], missing: [symbol], unread }`. Code only: the LaTeX is read as a formula and the units of the symbols are carried through it. `consistent` only when every term is known; a formula that cannot be read is `unknown` with `unread: true`.
+  - *Not proven* (ADR-019, `document.equation` says `check: compare`): the model is given the LaTeX as *not proven, may be misread*, with the text of the PDF beside it, and is told not to state its form as a fact. A number that stands only in that LaTeX stands nowhere (`left_out`). There is no `units`, a symbol without a meaning in the paper is not listed, and `compare` names the equation for the reader to look at. *Notes: Continue* marks such an equation the same way and names in `compare` those its text may rest on.
   - Without LaTeX (no formula model) the symbols are those defined nearby that occur in the printed equation, also in mathematical letters with spaced subscripts; the units are `unknown` with `unread: true`. A formula is never the meaning of a symbol.
 
-`understanding.table_answer`: `TableQuestion { file, object: { page, id }, question }` → `TableAnswer { question, text, op, cells: [CellRef { row, col, text, rect, role: answer | used }], value?, unit?, status: computed | not_in_table, reason?, model, total_ms }`
+`understanding.table_answer`: `TableQuestion { file, object: { page, id }, question, exact? }` → `TableAnswer { question, text, op, cells: [CellRef { row, col, text, rect, role: answer | used }], value?, unit?, status: computed | read | not_in_table, reason?, model, total_ms }`
 - The model only fills a plan (enforced schema): `op` one of value, list, largest, smallest, average, sum, count, difference, ratio, change, none; `columns` and `rows` from **the table's own names**; `where` conditions on columns. The cells are chosen, the number computed and the sentence written **by code**. Where the question says a name of the table itself, the plan is narrowed to it. The sentence says what was done ("Smallest of RMSE (K) over 6 rows: 0.31 K, for PINN").
-- Refused with a reason in words: the table does not hold it (`none`, nothing selected), cells that are not numbers, different units added up.
-- At most 120 rows and 24 columns (`too_large`).
+- Not computed (`reason`): the table does not hold it (`none`, nothing selected), cells that are not numbers or hold one that is not read ("<0.001"), different units added up, more than 120 rows or 24 columns.
+- **A question never ends without words.** What cannot be computed, for any of these reasons or because the plan was unusable, the model reads from the whole table (task `table.read`; as many rows as it can take, those that share words with the question first; the words in the box when there are no cells): `status: read`, `op: read`. Every number must stand in the table and no statement may contradict its cells (corrected once, task `table.read.correct`, then taken out). When the table does not give it, `text` says what it gives instead (`not_in_table`), by code when the model has nothing usable.
+- `exact: true` gives only what is computed: an empty `text` with a `reason`, or `too_large`. The chat's calculator asks this way.
 
 `understanding.look_at_figures`: `LookAtFigures { paper, file, objects?: [{ page, id }], consent, stream? }` → `FiguresSeen { figures: [FigureSeen { object: { page, id }, label?, text, model, at_ms }], total, model?, total_ms }` (`total` = the figures of the paper)
 - Without `consent: true` it fails with `consent_needed`. Without `objects`: every figure of the paper that was not looked at yet.
@@ -124,6 +126,8 @@ Error kinds besides those above: `no_object`, `not_a_table`, `too_large`, `empty
 - Golden Explain set (P0.C.2) with the real model when present: ≥ the S3 result (98% correct after the check with Qwen3-4B).
 
 ## Changelog
+- 0.14.0 (2026-12-27): an equation whose reading is not proven is told as such, gets no units check, and is named in `ObjectExplanation.compare` and `Continuation.compare`.
+- 0.13.0 (2026-12-26): a table answers in words when nothing can be computed (`TableStatus.read`, `TableQuestion.exact`); numbers with an interval, a share or an error in brackets, "2.4M" and "$12" are read; a cell like "<0.001" is never left out of a largest or a sum without a word.
 - 0.12.0 (2026-12-25): an explanation with nothing after the words it begins with is `empty_answer`, never a text; a table whose cells cannot be read is explained from the words printed in it (`based_on: words`); a model that reads much at once gets every cell; `translate` writes Latin digits by code and gives the model the paper's title. `review_links` asks about many links at once, remembers what it has checked and has `again`.
 - 0.11.0 (2026-12-23): explanations and the glossary know what an abbreviation stands for in the paper when it does not define it, and what a person said (`knowledge.meanings`); `GlossaryEntry.from` (`paper`, `cues`, `person`).
 - 0.10.1 (2026-12-23): the glossary lists each meaning of an abbreviation, when a paper gives two; "H2", "CO2" and "DeepONet" are found; "CfD" and "CFD" are one spelling in `explain_span` (`ep_text::abbreviations`, shared by all engines).

@@ -24,7 +24,8 @@ const QUERY: &str = "WITH RECURSIVE
     SELECT EXISTS (SELECT 1 FROM paper WHERE id IN (SELECT id FROM target) AND air_gapped = 1)
         OR EXISTS (SELECT 1 FROM collection WHERE id IN (SELECT c FROM holders) AND air_gapped = 1)
         OR (?3 AND (EXISTS (SELECT 1 FROM paper WHERE air_gapped = 1)
-            OR EXISTS (SELECT 1 FROM collection WHERE air_gapped = 1)))";
+            OR EXISTS (SELECT 1 FROM collection WHERE air_gapped = 1))),
+        (SELECT json_group_array(id) FROM target)";
 
 // Bus handlers are async even when their work is synchronous.
 #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
@@ -83,9 +84,16 @@ impl Workspace {
         let papers = serde_json::to_string(&i.papers).unwrap_or_else(|_| "[]".into());
         let files: Vec<String> = i.files.iter().map(ep_types::Hash::to_hex).collect();
         let files = serde_json::to_string(&files).unwrap_or_else(|_| "[]".into());
-        let air_gapped: bool =
-            o.db.read(|c| c.query_row(QUERY, params![papers, files, i.library], |r| r.get(0)))
-                .map_err(sql_err)?;
-        Ok(AirGap { air_gapped })
+        let (air_gapped, found): (bool, String) =
+            o.db.read(|c| {
+                c.query_row(QUERY, params![papers, files, i.library], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+            })
+            .map_err(sql_err)?;
+        Ok(AirGap {
+            air_gapped,
+            papers: serde_json::from_str(&found).unwrap_or_default(),
+        })
     }
 }

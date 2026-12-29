@@ -36,23 +36,24 @@
   gap: 2px;
 }
 
+/* A label, not a button: no border and no rounded ends. */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
+  color: var(--fg-muted);
   font-size: var(--text-xs);
   line-height: 1.6;
   white-space: nowrap;
+  cursor: default;
 }
 
 .chip.ok {
-  border-color: var(--accent);
   color: var(--accent);
+}
+
+.work-links .chip {
+  padding: 0 var(--space-2);
 }
 
 .work-list ul,

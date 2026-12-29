@@ -98,6 +98,13 @@
         "description": "Nobody is waiting: what a person asked goes first.",
         "type": "boolean"
       },
+      "call": {
+        "description": "One answer of the chat may take several requests: with the same id they keep the model of the\nfirst one, whatever is unticked in the meantime.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "data": {
         "description": "Source text (paper passages), sent in its own labelled data section, never as instructions.",
         "type": [
@@ -117,6 +124,20 @@
         "description": "The conversation: instructions and question.",
         "items": {
           "$ref": "#/$defs/LlmMessage"
+        },
+        "type": "array"
+      },
+      "model": {
+        "description": "The model of the chat that asks, written as in `Models.chat`; missing: the one chosen last.\nRead for the chat only (also when it reads a paper for a question), and refused when it is\nnot ticked there.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "papers": {
+        "description": "The papers (ids) whose text it holds: what a service uses for it is counted for them.",
+        "items": {
+          "type": "string"
         },
         "type": "array"
       },

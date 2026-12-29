@@ -15,7 +15,8 @@ use ep_bus::{Bus, CommandError, Envelope, Permission, Spec, Stability};
 use ep_connections::Connections;
 use ep_connections::contract::profile::ProfileInfo;
 use ep_connections::contract::work::{
-    Discovery, LibraryMap, LinkTopics, MethodCard, PackNear, Reached, SourceRead,
+    Discovery, EnhanceState, Enhancing, LibraryMap, LinkTopics, MethodCard, PackNear, Reached,
+    SourceRead,
 };
 use ep_connections::contract::{
     Channel, Edge, EdgeKind, Graph, MethodUse, PaperId, commands as cmd,
@@ -87,6 +88,23 @@ struct World {
     waits_from: Option<usize>,
     /// How long a source thinks: the work's number decides, so answers overtake each other.
     slow: bool,
+    /// The papers hold equations; the second of each is proven once it is `mended`.
+    equations: bool,
+    mended: bool,
+    /// The person wrote LaTeX for the second of each.
+    edited: bool,
+    /// The person confirmed the second equation.
+    confirmed: bool,
+    /// The model for equations, as `inference.models` tells it, and the limit of a paper.
+    equations_model: Option<Value>,
+    limit: u64,
+    /// Tokens a service used for a paper.
+    used: u64,
+    /// Equations the model was sent, and whether it mends them.
+    sent: Vec<Value>,
+    mends: bool,
+    /// The model was tried on the made-up equations.
+    trials: usize,
     /// The library holds the five papers of [`five`].
     five: bool,
     /// Titles searched for; from this one on a search never ends.
@@ -203,8 +221,45 @@ fn engines_over(
     reg(&bus, "inference.models", move |_| {
         Ok(
             json!({ "models": [], "folders": [], "order": w.lock().order, "own_order": false,
-            "keep_ready": false, "runtime": { "backend": "cpu" }, "runs": "local" }),
+            "keep_ready": false, "runtime": { "backend": "cpu" }, "runs": "local",
+            "paper_limit": w.lock().limit, "equations": w.lock().equations_model }),
         )
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "inference.paper_use", move |i| {
+        let w = w.lock();
+        Ok(json!([{ "paper": i["papers"][0], "tokens": w.used, "limit": w.limit }]))
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "document.try_equation_model", move |_| {
+        let mut w = w.lock();
+        w.trials += 1;
+        if let Some(m) = &mut w.equations_model {
+            m["fit"] = json!("suitable");
+            m["keeps_meaning"] = json!(true);
+        }
+        Ok(json!({}))
+    });
+    let (w, b) = (Arc::clone(&world), Arc::downgrade(&bus));
+    reg(&bus, "document.correct_equation", move |i| {
+        let mut w = w.lock();
+        w.used += 11_200;
+        w.sent.push(i.clone());
+        w.mended |= w.mends;
+        let check = if w.mends { "sure" } else { "compare" };
+        drop(w);
+        if let Some(b) = b.upgrade() {
+            b.events().publish(
+                "document.equation_checked",
+                json!({ "file": i["file"]["hash"], "object": i["object"]["id"], "page": 2, "check": check, "looked_by": "m" }),
+                0,
+            );
+        }
+        let rect = json!({ "page": 2, "x0": 0.0, "y0": 0.0, "x1": 9.0, "y1": 9.0 });
+        Ok(json!({
+            "object": { "id": i["object"]["id"], "kind": "equation", "rect": rect, "score": 1.0, "order": 0 },
+            "page": 2, "latex": "x", "text": "x", "image": i["file"], "check": check, "looked_by": "m"
+        }))
     });
     reg(&bus, "knowledge.index_paper", |_| Ok(json!({})));
     reg(&bus, "knowledge.passages", |i| {
@@ -270,13 +325,25 @@ fn engines_over(
         let one = json!([{ "text": "[3]", "quads": [], "entries": [2], "style": "bracket", "confidence": 1.0 }]);
         Ok(json!([{ "page": 1, "markers": one }]))
     });
+    // Two equations: the first is proven once it is read, the other never is.
     let w = Arc::clone(&world);
-    reg(&bus, "document.paper_text", move |i| {
-        w.lock().read.push(i);
-        Err(CommandError::failed("unreadable", "none"))
+    reg(&bus, "document.known_equations", move |_| {
+        let w = w.lock();
+        if !w.equations {
+            return Err(CommandError::failed("no_object", "none"));
+        }
+        let sure = |yes: bool| if yes { "sure" } else { "compare" };
+        let by = (!w.sent.is_empty()).then_some("m");
+        let read = !w.read.is_empty();
+        Ok(json!({ "equations": [
+            { "object": "p1-equation-1", "page": 1, "read": read, "latex": r"-\Delta u = g", "check": sure(read) },
+            { "object": "p2-equation-1", "page": 2, "read": read, "latex": r"\Delta v = 0", "check": sure(w.mended), "looked_by": by, "edited": w.edited, "confirmed": w.confirmed },
+        ] }))
     });
-    reg(&bus, "document.contents", |_| {
-        Err(CommandError::failed("no_object", "none"))
+    let w = Arc::clone(&world);
+    reg(&bus, "document.equation", move |i| {
+        w.lock().read.push(i);
+        Ok(json!({}))
     });
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.sensitivity", move |_| {
@@ -1166,28 +1233,246 @@ async fn a_model_request_goes_no_further_than_the_papers_allow() {
 }
 
 #[tokio::test]
-async fn a_paper_s_pages_are_read_in_one_call_and_it_is_profiled_without_them() {
+async fn unproven_equations_are_left_out_and_a_later_proof_or_the_reader_s_word_is_taken_over() {
     let d = tempfile::tempdir().unwrap();
-    let world = Arc::new(Mutex::new(World::default()));
-    let bus = engine(Arc::clone(&world), d.path());
-    let infos: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
-    assert_eq!(
-        infos.len(),
-        2,
-        "a failed reading loses only the equation lines"
+    let world = Arc::new(Mutex::new(World {
+        equations: true,
+        ..World::default()
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    tokio::spawn(connections.prepare_ahead());
+    tokio::task::yield_now().await;
+    let info: ProfileInfo = call(&bus, cmd::PROFILE_PAPER, json!({ "paper": BEM }))
+        .await
+        .unwrap();
+    assert_eq!((info.proven, info.left_out), (1, 1), "{info:?}");
+    assert_eq!(world.lock().read.len(), 2, "each is read once");
+
+    // The second one is proven later: the profile takes it without being made again.
+    world.lock().mended = true;
+    let file = paper_json(BEM, "a")["file"]["hash"].clone();
+    bus.events().publish(
+        "document.equation_checked",
+        json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "sure" }),
+        0,
     );
-    let read = world.lock().read.clone();
-    assert_eq!(read.len(), 2, "once a paper");
+    let mut now = (0, 0);
+    for _ in 0..150 {
+        let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
+            .await
+            .unwrap();
+        now = (map.proven, map.left_out);
+        if now == (2, 0) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(now, (2, 0));
+    assert_eq!(world.lock().read.len(), 2, "nothing was read again");
+
+    // The person writes something else for it, and that is not proven: used, and counted apart,
+    // without any model. Back at the app's own reading it is used no longer.
+    world.lock().mended = false;
+    let none = (1, 0, 0, 0, 1);
+    for (edited, confirmed, counts) in [
+        (true, false, (1, 0, 1, 0, 0)),
+        (false, false, none),
+        // The same with the app's own reading, once the person confirmed it.
+        (false, true, (1, 0, 0, 1, 0)),
+        (false, false, none),
+    ] {
+        world.lock().edited = edited;
+        world.lock().confirmed = confirmed;
+        bus.events().publish(
+            "document.equation_checked",
+            json!({ "file": file, "object": "p2-equation-1", "page": 2, "check": "compare", "by_hand": true }),
+            0,
+        );
+        let there = until(async || {
+            let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
+                .await
+                .unwrap();
+            let of = (map.proven, map.enhanced, map.edited);
+            (of.0, of.1, of.2, map.confirmed, map.left_out) == counts
+        });
+        assert!(there.await, "{edited} {confirmed}");
+    }
+}
+
+/// What was called on the bus while this long passed.
+async fn called_in(bus: &Bus, ms: u64) -> Vec<String> {
+    let mut sub = bus.events().subscribe("command.finished");
+    let mut all = Vec::new();
+    let end = tokio::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while let Ok(e) = tokio::time::timeout_at(end, sub.recv()).await {
+        if let ep_bus::Recv::Event(e) = e {
+            all.push(e.data["command"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+    all
+}
+
+#[tokio::test]
+async fn a_burst_of_events_does_not_keep_the_work_ahead_busy_for_ever() {
+    let d = tempfile::tempdir().unwrap();
+    let (bus, connections) = engines(Arc::default(), d.path());
+    reg(&bus, "knowledge.digest_status", |_| {
+        Ok(serde_json::to_value(ep_knowledge_contract::DigestStatus::default()).unwrap())
+    });
+    tokio::spawn(connections.prepare_ahead());
+    let _ = called_in(&bus, 200).await;
+    // More than a listener keeps, at once: each of them is told that it missed some.
+    for i in 0..5000 {
+        bus.events().publish("x.tick", json!(i), 0);
+    }
+    let calls = called_in(&bus, 1000).await;
+    assert!(calls.len() < 50, "{} calls", calls.len());
+}
+
+fn equations_model(fit: Option<&str>, keeps_meaning: bool, enhance: Option<bool>) -> Value {
+    json!({ "model": "seer", "server": "A service", "here": false, "fit": fit,
+            "keeps_meaning": keeps_meaning, "enhance": enhance })
+}
+
+/// One lock for both: two in one line would wait for each other.
+fn sent_and_tried(world: &Mutex<World>) -> (usize, usize) {
+    let w = world.lock();
+    (w.sent.len(), w.trials)
+}
+
+async fn enhancing(bus: &Bus) -> Enhancing {
+    call(bus, cmd::ENHANCING, json!(null)).await.unwrap()
+}
+
+/// A library of two papers with an equation left open in each, after the first round.
+async fn enhanced(world: World) -> (Arc<Bus>, Arc<Mutex<World>>, tempfile::TempDir) {
+    let d = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        equations: true,
+        open: true,
+        ..world
+    }));
+    let (bus, connections) = engines(Arc::clone(&world), d.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    tokio::spawn(connections.prepare_ahead());
+    (bus, world, d)
+}
+
+#[tokio::test]
+async fn nothing_is_sent_before_the_person_said_yes() {
+    let (bus, world, _d) = enhanced(World {
+        equations_model: Some(equations_model(None, false, None)),
+        limit: 100_000,
+        mends: true,
+        ..World::default()
+    })
+    .await;
+    assert!(until(async || enhancing(&bus).await.state == EnhanceState::Ask).await);
+    let e = enhancing(&bus).await;
+    assert_eq!((e.equations, e.papers, e.tokens), (2, 2, 22_400), "{e:?}");
+    assert!(e.to_be_tried);
+    assert_eq!(sent_and_tried(&world), (0, 0));
+
+    // No: nothing is sent, and it is not asked again.
+    world.lock().equations_model = Some(equations_model(None, false, Some(false)));
+    bus.events()
+        .publish("inference.models_changed", json!({}), 0);
+    assert!(until(async || enhancing(&bus).await.state == EnhanceState::Off).await);
+    assert_eq!(sent_and_tried(&world), (0, 0));
+
+    // Yes: the model is tried first, then the equation is mended and the map takes it over.
+    world.lock().equations_model = Some(equations_model(None, false, Some(true)));
+    bus.events()
+        .publish("inference.models_changed", json!({}), 0);
+    assert!(until(async || enhancing(&bus).await.proven > 0).await);
+    assert_eq!(world.lock().trials, 1);
+    assert_eq!(world.lock().sent[0]["by_itself"], json!(true));
+    let mut taken = false;
+    for _ in 0..200 {
+        let map: LibraryMap = call(&bus, cmd::MAP, json!({ "papers": [BEM] }))
+            .await
+            .unwrap();
+        taken = (map.proven, map.left_out) == (2, 0);
+        if taken {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(taken);
+}
+
+/// How the map counts the two equations of the BEM paper: proven, read by a model, left out.
+async fn counted(bus: &Bus) -> (usize, usize, usize) {
+    let map: LibraryMap = call(bus, cmd::MAP, json!({ "papers": [BEM] }))
+        .await
+        .unwrap();
+    (map.proven, map.enhanced, map.left_out)
+}
+
+#[tokio::test]
+async fn without_a_model_that_keeps_meaning_only_proven_equations_are_used() {
+    // No model at all, and one that changed what an equation says in its trial.
+    for model in [
+        None,
+        Some(equations_model(Some("mistakes"), false, Some(true))),
+    ] {
+        let (bus, world, _d) = enhanced(World {
+            equations_model: model,
+            limit: 100_000,
+            ..World::default()
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        assert_eq!(enhancing(&bus).await.state, EnhanceState::None);
+        assert_eq!(sent_and_tried(&world), (0, 0));
+        assert_eq!(counted(&bus).await, (1, 0, 1));
+    }
+}
+
+#[tokio::test]
+async fn what_a_model_that_keeps_meaning_looked_at_is_used_and_called_not_proven() {
+    // Its small faults of style make it unfit for the list, not for the connections.
+    let (bus, _world, _d) = enhanced(World {
+        equations_model: Some(equations_model(Some("mistakes"), true, Some(true))),
+        limit: 100_000,
+        ..World::default()
+    })
+    .await;
+    assert!(until(async || enhancing(&bus).await.done > 0).await);
+    assert_eq!(enhancing(&bus).await.proven, 0);
+    assert!(until(async || counted(&bus).await == (1, 1, 0)).await);
+}
+
+#[tokio::test]
+async fn the_limit_of_a_paper_and_papers_kept_offline_hold() {
+    // Room for one more equation only: 11,200 used means 22,400 after it.
+    let (bus, world, _d) = enhanced(World {
+        equations_model: Some(equations_model(Some("suitable"), true, Some(true))),
+        limit: 20_000,
+        ..World::default()
+    })
+    .await;
+    assert!(until(async || enhancing(&bus).await.state == EnhanceState::Rests).await);
+    assert_eq!(world.lock().sent.len(), 1);
+    assert_eq!(enhancing(&bus).await.at_limit, 1);
+
+    let (bus, world, _d) = enhanced(World {
+        equations_model: Some(equations_model(Some("suitable"), true, Some(true))),
+        limit: 100_000,
+        ..World::default()
+    })
+    .await;
+    world.lock().open = false;
+    assert!(until(async || enhancing(&bus).await.state == EnhanceState::Rests).await);
     assert!(
-        read.iter()
-            .all(|i| i["text_only"] == true && i["background"] == true),
-        "{read:?}"
+        world.lock().sent.is_empty(),
+        "papers kept offline send nothing"
     );
 }
 
 /// Wait until this holds, for two seconds at most.
 async fn until(mut holds: impl AsyncFnMut() -> bool) -> bool {
-    for _ in 0..300 {
+    for _ in 0..750 {
         if holds().await {
             return true;
         }

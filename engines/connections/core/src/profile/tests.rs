@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use ep_connections_contract::profile::{
-    EquationFrom, PaperText, ParagraphRole, TextMarker, TextParagraph, TextReference,
+    EquationFrom, PaperText, ParagraphRole, TextFormula, TextMarker, TextParagraph, TextReference,
 };
 
 use super::*;
@@ -164,7 +164,7 @@ fn named_equations_sign_and_steady_heat_meets_laplace() {
             "Temperature obeys the heat equation in the plate.",
         ),
     ]);
-    let eq = equations(&t, &[]);
+    let eq = equations(&t);
     assert_eq!(eq.len(), 2, "{eq:?}");
     assert!(eq.iter().all(|e| e.from == EquationFrom::Named));
     let lap = eq.iter().find(|e| e.family == "laplace").unwrap();
@@ -204,17 +204,35 @@ fn every_named_form_signs_to_its_family() {
 }
 
 #[test]
-fn lines_of_text_that_read_as_equations_are_signed() {
-    let t = text(vec![]);
-    let lines = vec![
-        (3, "−∆u = g in Ω".to_owned()),
-        (3, "where g is the heat source".to_owned()),
-        (4, "x = 2".to_owned()),
-    ];
-    let eq = equations(&t, &lines);
-    assert_eq!(eq.len(), 1, "{eq:?}");
-    assert_eq!(eq[0].from, EquationFrom::Text);
-    assert_eq!(eq[0].family, "poisson");
+fn a_line_that_only_looks_like_an_equation_is_none() {
+    let mut t = two_paragraphs();
+    t.paragraphs[1].text.push_str("\n−∆u = g in Ω, (1)\n");
+    assert!(equations(&t).is_empty(), "{:?}", equations(&t));
+}
+
+#[test]
+fn formulas_kept_before_they_were_checked_are_not_used() {
+    let mut t = two_paragraphs();
+    t.formulas = vec![TextFormula {
+        page: 3,
+        latex: r"-\Delta u = g".into(),
+        enhanced: false,
+        edited: false,
+        confirmed: false,
+    }];
+    let known = KnownNames::default();
+    let mut p = profile(&t, &known, 0);
+    relearn(&mut p, &known);
+    assert_eq!(
+        (p.equations.len(), p.info().proven),
+        (1, 1),
+        "{:?}",
+        p.equations
+    );
+    p.version = 5;
+    relearn(&mut p, &known);
+    assert!(p.equations.is_empty(), "{:?}", p.equations);
+    assert_eq!((p.info().proven, p.info().left_out), (0, 1));
 }
 
 #[test]
@@ -255,7 +273,7 @@ fn references_become_source_keys() {
             "title:tutorial principal component analysis"
         ]
     );
-    let p = profile(&t, &[], &KnownNames::default(), 5);
+    let p = profile(&t, &KnownNames::default(), 5);
     assert_eq!(p.own_keys[0], "doi:10.1000/abc.1");
     assert_eq!(p.made_ms, 5);
 }
@@ -361,7 +379,7 @@ fn a_journal_in_the_reference_list_is_no_method() {
         references: vec![],
         meanings: vec![],
     };
-    let p = profile(&t, &[], &KnownNames::default(), 0);
+    let p = profile(&t, &KnownNames::default(), 0);
     assert!(
         p.mentions
             .iter()
@@ -428,7 +446,7 @@ fn a_method_is_quoted_from_the_text_not_from_the_title_and_authors() {
         ),
     ]);
     t.title = Some("Boundary elements for the Dirichlet problem on a disk".into());
-    let p = profile(&t, &[], &KnownNames::default(), 0);
+    let p = profile(&t, &KnownNames::default(), 0);
     let bem = p
         .mentions
         .iter()
@@ -446,7 +464,7 @@ fn a_name_that_goes_on_past_its_head_is_not_cut_there() {
         1,
         "The essential tools of scientific machine learning are new. A support vector machine is trained.",
     )]);
-    let p = profile(&t, &[], &KnownNames::default(), 0);
+    let p = profile(&t, &KnownNames::default(), 0);
     assert!(
         !p.mentions.iter().any(|m| m.key == "scientific machine"),
         "{:?}",
@@ -456,7 +474,7 @@ fn a_name_that_goes_on_past_its_head_is_not_cut_there() {
 
 #[test]
 fn learning_the_names_again_keeps_the_methods_the_paper_calls_its_own() {
-    let mut p = profile(&two_paragraphs(), &[], &KnownNames::default(), 0);
+    let mut p = profile(&two_paragraphs(), &KnownNames::default(), 0);
     let said = crate::own::Said {
         name: "boundary element method".into(),
         quote: "Others have used the boundary element method for this.".into(),
@@ -676,4 +694,49 @@ fn the_quick_search_finds_the_same_names() {
         found += check(&sentence);
     }
     assert!(found > 500, "{found}");
+}
+
+#[test]
+fn an_equation_that_counts_by_a_formula_that_is_not_proven_says_so() {
+    let mut t = two_paragraphs();
+    let f = |page, enhanced| TextFormula {
+        page,
+        latex: r"-\Delta u = g".into(),
+        enhanced,
+        edited: false,
+        confirmed: false,
+    };
+    let mine = |page| TextFormula {
+        edited: true,
+        confirmed: false,
+        ..f(page, false)
+    };
+    let mut kept = |formulas| {
+        t.formulas = formulas;
+        let p = profile(&t, &KnownNames::default(), 0);
+        let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+        let e = e.map(|e| (e.page, e.count, e.enhanced)).unwrap();
+        (e, p.info().proven, p.info().enhanced)
+    };
+    // Given twice with the one a model read: a link would rest on it.
+    assert_eq!(kept(vec![f(2, true), f(3, false)]), ((2, 2, true), 1, 1));
+    // Proven twice: it needs no other.
+    let three = vec![f(2, true), f(3, false), f(4, false)];
+    assert_eq!(kept(three), ((3, 3, false), 2, 1));
+    // One a model read and one the person wrote: it rests on both.
+    t.formulas = vec![mine(2), f(3, true)];
+    let p = profile(&t, &KnownNames::default(), 0);
+    let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+    assert!(e.is_some_and(|e| e.count == 2 && e.enhanced && e.edited));
+    assert_eq!((p.proven(), p.enhanced(), p.edited()), (0, 1, 1));
+    // One the person confirmed is not proven by that either.
+    let word = TextFormula {
+        confirmed: true,
+        ..f(2, false)
+    };
+    t.formulas = vec![word, f(3, false)];
+    let p = profile(&t, &KnownNames::default(), 0);
+    let e = p.equations.iter().find(|e| e.from == EquationFrom::Formula);
+    assert!(e.is_some_and(|e| e.count == 2 && e.confirmed && !e.edited));
+    assert_eq!((p.proven(), p.confirmed()), (1, 1));
 }

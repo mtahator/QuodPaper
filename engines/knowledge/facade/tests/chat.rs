@@ -606,6 +606,7 @@ async fn without_a_model_the_passages_found_are_given_as_unsupported() {
     assert_eq!(t.status, TurnStatus::Unsupported);
     assert!(!t.cites.is_empty() && t.cites.len() <= 3);
     assert!(t.model.is_none());
+    assert!(t.fault.is_some(), "what was asked says why: {t:?}");
     // A question naming a section reads it and goes straight to the answer: still no failure.
     let t = turn(
         l.ok(

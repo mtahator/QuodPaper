@@ -12,7 +12,7 @@ use ep_document_contract::{Cell, DocObject, PageText, Table};
 use ep_types::PageRect;
 use regex::Regex;
 
-use super::{median, regression, wrapped};
+use super::{grouped, median, regression, wrapped};
 
 /// A word with its box.
 #[derive(Clone, Debug)]
@@ -232,8 +232,20 @@ fn phrases(row: &[Word], h: f32) -> Vec<(usize, usize)> {
             // A number and its error in brackets after it ("0.21*** (0.03)") are one entry.
             let error = regression::bracketed(&w.text) && !regression::bracketed(&last.text);
             let both = value(&last.text).is_some() && value(&w.text).is_some() && !error;
+            // An interval that opened goes on ("(0.80," and "0.90)"), also after its number.
+            let inside = open_bracket(&row[p.0..=p.1]) && !w.text.starts_with(['(', '[']);
+            let opens = open_bracket(std::slice::from_ref(w))
+                && value(&last.text).is_some()
+                && row[i + 1..]
+                    .iter()
+                    .take(3)
+                    .any(|x| x.text.trim_end_matches([',', ';']).ends_with([')', ']']));
             // Between two numbers even a narrow gap is one between columns.
-            let near = if both { h * 0.18 } else { h * 0.72 };
+            let near = if both && !inside && !opens {
+                h * 0.18
+            } else {
+                h * 0.72
+            };
             if w.rect.x0 - last.rect.x1 < near {
                 p.1 = i;
                 continue;
@@ -242,6 +254,15 @@ fn phrases(row: &[Word], h: f32) -> Vec<(usize, usize)> {
         out.push((i, i));
     }
     out
+}
+
+/// Whether the last bracket of these words is still open.
+fn open_bracket(words: &[Word]) -> bool {
+    let last = words
+        .iter()
+        .flat_map(|w| w.text.chars())
+        .rfind(|c| matches!(c, '(' | '[' | ')' | ']'));
+    matches!(last, Some('(' | '['))
 }
 
 /// Every gap between columns, from left to right. A heading of several lines can lie over a gap
@@ -313,8 +334,11 @@ fn gaps_of(rows: &[Vec<Word>], h: f32, sure: bool) -> Vec<(f32, f32)> {
         }
         open = covered <= crossing;
     }
-    free.into_iter()
-        .filter(|(a, b)| {
+    let all = free.clone();
+    let found: Vec<(f32, f32)> = free
+        .into_iter()
+        .enumerate()
+        .filter(|(at, (a, b))| {
             let m = f32::midpoint(*a, *b);
             let (mut gaps, mut numbers) = (Vec::new(), 0);
             for (r, p) in &many {
@@ -332,7 +356,16 @@ fn gaps_of(rows: &[Vec<Word>], h: f32, sure: bool) -> Vec<(f32, f32)> {
                     usize::from(value(&r[l.1].text).is_some() && value(&r[q.0].text).is_some());
             }
             if gaps.is_empty() || (many.len() > 2 && gaps.len() < 2) {
-                return false;
+                // Names in the middle of their rows have none of these beside them.
+                let from = at.checked_sub(1).map_or(f32::MIN, |i| all[i].1);
+                let to = all.get(at + 1).map_or(f32::MAX, |f| f.0);
+                return !sure
+                    && b - a >= h
+                    && grouped::staggered(
+                        within(rows, from, *b, h).0,
+                        within(rows, *b, to, h).0,
+                        h,
+                    );
             }
             if sure {
                 let all = gaps.len() >= 3 && gaps.len() == many.len() && numbers == gaps.len();
@@ -345,7 +378,49 @@ fn gaps_of(rows: &[Vec<Word>], h: f32, sure: bool) -> Vec<(f32, f32)> {
             };
             b - a >= h * 0.18 && median(gaps) >= wide
         })
-        .collect()
+        .map(|(_, gap)| gap)
+        .collect();
+    if sure {
+        found
+    } else {
+        alone_between(rows, found, h)
+    }
+}
+
+/// The heights of the phrases between two places, and where these begin and end together.
+fn within(rows: &[Vec<Word>], from: f32, to: f32, h: f32) -> (Vec<f32>, f32, f32) {
+    let (mut ys, mut x0, mut x1) = (Vec::new(), f32::MAX, f32::MIN);
+    for r in rows {
+        for (i, j) in phrases(r, h) {
+            let (left, right) = (r[i].rect.x0, r[j].rect.x1);
+            if left >= from && right <= to {
+                ys.push(f32::midpoint(r[i].rect.y0, r[i].rect.y1));
+                (x0, x1) = (x0.min(left), x1.max(right));
+            }
+        }
+    }
+    (ys, x0, x1)
+}
+
+/// Columns whose entries never have one beside them: they stand in a gap, and those of the column
+/// before it are each in the middle between two of them ("3.90" beside "2017: 10.57" and
+/// "2018: 26.04").
+fn alone_between(rows: &[Vec<Word>], gaps: Vec<(f32, f32)>, h: f32) -> Vec<(f32, f32)> {
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    for (a, b) in gaps {
+        let from = out.last().map_or(f32::MIN, |g| g.1);
+        let (own, x0, x1) = within(rows, a, b, h);
+        let more = own.len() >= 3 && {
+            let (left, ..) = within(rows, from, a, h);
+            left.len() < own.len() && grouped::staggered(left, own, h)
+        };
+        if more {
+            out.extend([(a, x0), (x1, b)]);
+        } else {
+            out.push((a, b));
+        }
+    }
+    out
 }
 
 /// Words with their column, and how many columns there are. Neighbouring columns that are never
@@ -355,9 +430,14 @@ fn join_columns(
     cuts: &[(f32, f32)],
     h: f32,
 ) -> (Vec<Vec<(usize, Word)>>, usize) {
-    let column = |x: f32| {
+    let column = |r: &[Word], first: usize, last: usize| {
+        let x = begin(r, first, last, h);
+        // What begins in a gap and reaches the column behind it belongs there ("Make with policy"
+        // over "4/4" at its right end).
+        let (left, right) = (r[first].rect.x0, r[last].rect.x1);
+        let reaches = |a: f32, b: f32| left > a && right > b;
         cuts.iter()
-            .filter(|(a, b)| x > f32::midpoint(*a, *b))
+            .filter(|(a, b)| x > f32::midpoint(*a, *b) || reaches(*a, *b))
             .count()
     };
     let mut out: Vec<Vec<(usize, Word)>> = rows
@@ -368,20 +448,21 @@ fn join_columns(
                 let gaps: Vec<f32> = (first..last)
                     .map(|i| r[i + 1].rect.x0 - r[i].rect.x1)
                     .collect();
-                let usual = median(gaps.clone());
+                // The space between two words of this line.
+                let usual = gaps.iter().copied().fold(f32::MAX, f32::min).max(h * 0.15);
                 let mut start = first;
                 // A phrase over a gap stays whole (a heading of several columns), unless it is
                 // itself wider apart there or says the same of both.
                 for i in first..last {
                     let (a, b) = (r[i].rect.x1, r[i + 1].rect.x0);
                     let here = cuts.iter().any(|(x0, x1)| a < *x1 && b > *x0);
-                    let wider = gaps.len() > 1 && b - a > usual * 1.3;
+                    let wider = gaps.len() > 1 && b - a > usual * 1.6;
                     if here && (wider || said_twice(&r[start..=i], &r[i + 1..=last])) {
-                        at[start..=i].fill(column(begin(&r, start, i, h)));
+                        at[start..=i].fill(column(&r, start, i));
                         start = i + 1;
                     }
                 }
-                at[start..=last].fill(column(begin(&r, start, last, h)));
+                at[start..=last].fill(column(&r, start, last));
             }
             at.into_iter().zip(r).collect()
         })
@@ -393,7 +474,7 @@ fn join_columns(
         let both = out.iter().any(|r| filled(r, c) && filled(r, c + 1));
         let first = out.iter().filter(|r| filled(r, c)).count();
         let second = out.iter().filter(|r| filled(r, c + 1)).count();
-        if both && first > 0 && second > 0 {
+        if first > 0 && second > 0 && (both || grouped::between(&out, c, c + 1, h)) {
             c += 1;
             continue;
         }
@@ -423,11 +504,22 @@ fn begin(r: &[Word], first: usize, last: usize, h: f32) -> f32 {
 #[allow(clippy::too_many_lines)] // rows, columns, cells, headers, units, CSV in one pass
 pub fn table(pt: &PageText, object: &DocObject) -> Table {
     let turn = Turn::of(pt, &object.rect);
-    let ws = if turn == Turn::Upright {
+    let mut ws = if turn == Turn::Upright {
         words_in(pt, &object.rect)
     } else {
         turned_words(pt, &object.rect, turn)
     };
+    // A box that reaches over its caption: the caption is no heading.
+    if let Some(cap) = object
+        .caption_rect
+        .filter(|c| turn == Turn::Upright && c.height() < object.rect.height() * 0.5)
+    {
+        ws.retain(|w| {
+            let y = f32::midpoint(w.rect.y0, w.rect.y1);
+            let x = f32::midpoint(w.rect.x0, w.rect.x1);
+            y < cap.y0 || y > cap.y1 || x < cap.x0 || x > cap.x1
+        });
+    }
     let area = turn.upright(object.rect);
     // Rows: words whose vertical centres are close.
     let h = median(ws.iter().map(|w| w.rect.height()).collect()).max(4.0);
@@ -460,6 +552,7 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
     let cuts = separators(&rows, h);
     let (rows, n) = join_columns(rows, &cuts, h);
     let rows = wrapped::rows(&rows, n, h).unwrap_or(rows);
+    let rows = grouped::rows(grouped::close_brackets(rows), n, h);
     let cols: Vec<(f32, f32)> = (0..n)
         .map(|c| {
             let own = rows.iter().flatten().filter(|(at, _)| *at == c);
@@ -588,13 +681,17 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
             .enumerate()
             .take_while(|(i, r)| !numeric(r) && (*i == 0 || !data(r)))
             .count();
-        let rows = rows.min(3);
+        // A heading in narrow columns has more lines, none of them with a name.
+        let lines = grid.iter().take(rows).skip(1);
+        let narrow = rows <= 6 && lines.clone().all(|r| r[0].text.is_empty());
+        let rows = if narrow { rows } else { rows.min(3) };
         let named = counts_columns(&grid, rows) || years(&grid, rows);
         u32::try_from(rows + usize::from(named)).unwrap_or(0)
     } else {
         u32::from(!grid.is_empty())
     };
     merge_header_cells(&mut grid, &extents, &cols, header_rows as usize);
+    centre_header_cells(&mut grid, &extents, &cols, header_rows as usize, h);
     // An entry over several lines is found when each line is.
     let by_line: Vec<bool> = grid.iter().flatten().map(|c| c.found).collect();
     check_cells(&mut grid, &page);
@@ -633,25 +730,45 @@ pub fn table(pt: &PageText, object: &DocObject) -> Table {
     }
 }
 
-/// Whether row `at` numbers the columns ("Layer 1 2 3", "Nn 2 5 10"): a name, then whole numbers
-/// that only rise, with values of another kind below and nothing above that names the columns.
+/// Whether row `at` numbers the columns ("Layer 1 2 3", "Nn 2 5 10", "Noise 0% 1% 5%"): a name,
+/// then numbers that only rise, with values of another kind below and nothing above that names
+/// the columns.
 fn counts_columns(grid: &[Vec<Cell>], at: usize) -> bool {
-    let counts = |row: &[Cell]| {
-        let n: Vec<u32> = row[1..]
+    // The numbers of a row that begins with a name, and whether they are 1, 2, 3 …
+    let counts = |row: &[Cell]| -> Option<bool> {
+        let mut filled = row.iter().filter(|c| !c.text.trim().is_empty());
+        let name = filled.next()?;
+        let named = name.value.is_none() && name.text.chars().any(char::is_alphabetic);
+        let rest: Vec<&Cell> = filled.collect();
+        let n: Vec<f64> = rest.iter().filter_map(|c| c.value).collect();
+        // Beside the numbers there may be a heading in words, but no blank.
+        let whole = row
             .iter()
-            .filter_map(|c| c.text.trim().parse().ok())
-            .collect();
-        n.len() >= 3 && n.len() + 1 == row.len() && n.windows(2).all(|w| w[0] < w[1])
+            .rev()
+            .take_while(|c| c.text.trim().is_empty())
+            .count()
+            == 0;
+        (named
+            && whole
+            && n.len() >= 3
+            && n.len() + 2 >= rest.len()
+            && rest.iter().all(|c| !c.text.contains(['±', '(', '*']))
+            && n.windows(2).all(|w| w[0] < w[1]))
+        .then(|| n.windows(2).all(|w| (w[1] - w[0] - 1.0).abs() < 1e-9))
     };
     let titled = |row: &Vec<Cell>| row.iter().filter(|c| !c.text.is_empty()).count() <= 1;
     let (Some(row), Some(next)) = (grid.get(at), grid.get(at + 1)) else {
         return false;
     };
-    row.first()
-        .is_some_and(|c| c.text.chars().any(char::is_alphabetic))
-        && counts(row)
-        && !counts(next)
-        && grid[..at].iter().all(titled)
+    let Some(consecutive) = counts(row) else {
+        return false;
+    };
+    // Rows that rise as well are values like these.
+    let below: Vec<&Vec<Cell>> = grid[at + 1..].iter().filter(|r| !titled(r)).collect();
+    let rising = below.iter().filter(|r| counts(r).is_some()).count();
+    counts(next).is_none()
+        && rising < below.len().max(1)
+        && (consecutive || grid[..at].iter().all(titled))
 }
 
 /// Whether row `at` holds the years of the columns: nothing but years, no name of its own, a
@@ -730,6 +847,77 @@ fn merge_header_cells(
             grid[r][start].rect.x1 = x1;
             for covered in &mut grid[r][start + 1..=last] {
                 covered.span = 0;
+            }
+        }
+    }
+}
+
+/// A heading printed in the middle over several columns ("F336W" over "Exp" and "Depth") covers
+/// them although its few letters stand over one of them only, or over the gap: of all neighbours
+/// without a heading, those whose middle is the heading's.
+fn centre_header_cells(
+    grid: &mut [Vec<Cell>],
+    extents: &[Vec<Option<(f32, f32)>>],
+    cols: &[(f32, f32)],
+    header_rows: usize,
+    h: f32,
+) {
+    let n = cols.len();
+    for r in 0..header_rows.min(grid.len()).saturating_sub(1) {
+        // The columns by what stands below the heading.
+        let below: Vec<(f32, f32)> = (0..n)
+            .map(|c| {
+                let own = extents[r + 1..].iter().filter_map(|x| x[c]);
+                own.reduce(|(a, b), (x, y)| (a.min(x), b.max(y)))
+                    .unwrap_or(cols[c])
+            })
+            .collect();
+        let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
+        for c in 0..n {
+            let Some((left, right)) = extents[r][c].filter(|_| grid[r][c].span == 1) else {
+                continue;
+            };
+            if grid[r + 1][c].text.is_empty() {
+                continue;
+            }
+            let free = |k: usize| {
+                grid[r][k].text.is_empty()
+                    && grid[r][k].span == 1
+                    && !grid[r + 1][k].text.is_empty()
+            };
+            let off = |a: usize, b: usize| {
+                (f32::midpoint(below[a].0, below[b].1) - f32::midpoint(left, right)).abs()
+            };
+            let first = (1..c).rev().take_while(|&k| free(k)).last().unwrap_or(c);
+            let last = (c + 1..n).take_while(|&k| free(k)).last().unwrap_or(c);
+            let best = (first..=c)
+                .flat_map(|a| (c..=last).map(move |b| (a, b)))
+                .min_by(|x, y| off(x.0, x.1).total_cmp(&off(y.0, y.1)));
+            if let Some((a, b)) = best
+                && a < b
+                && off(a, b) < h
+                && off(a, b) + h * 0.5 < off(c, c)
+            {
+                ranges.push((a, c, b));
+            }
+        }
+        let clear =
+            |x: &(usize, usize, usize)| ranges.iter().all(|y| x == y || x.2 < y.0 || y.2 < x.0);
+        for &(a, c, b) in ranges.iter().filter(|x| clear(x)) {
+            if a != c {
+                let row = &mut grid[r];
+                let text = std::mem::take(&mut row[c].text);
+                let (y0, y1) = (row[c].rect.y0, row[c].rect.y1);
+                row[c].value = None;
+                row[a].text = text;
+                row[a].found = row[c].found;
+                row[a].rect.y0 = y0;
+                row[a].rect.y1 = y1;
+            }
+            grid[r][a].rect.x1 = cols[b].1;
+            grid[r][a].span = u32::try_from(b - a + 1).unwrap_or(1);
+            for k in &mut grid[r][a + 1..=b] {
+                k.span = 0;
             }
         }
     }
@@ -837,12 +1025,59 @@ mod tests {
             order: 0,
             parts: Vec::new(),
             panels: Vec::new(),
+            doubtful: false,
         };
         table(&p, &obj)
             .rows
             .iter()
             .map(|r| r.iter().map(|c| c.text.clone()).collect())
             .collect()
+    }
+
+    #[test]
+    fn steps_and_percent_over_the_columns_are_a_heading() {
+        let p = page(
+            1,
+            &[
+                ("Noise    0%     1%     5%     10%", 100.0, 100.0, 10.0),
+                ("theta    0.17   1.82   1.40   4.67", 100.0, 114.0, 10.0),
+                ("kappa    0.15   0.30   0.10   1.98", 100.0, 128.0, 10.0),
+            ],
+        );
+        assert_eq!(table(&p, &object(1)).header_rows, 1);
+    }
+
+    #[test]
+    fn a_heading_covers_the_columns_it_stands_in_the_middle_of() {
+        let p = page(
+            1,
+            &[
+                ("Case          Red            Blue", 100.0, 96.0, 8.0),
+                ("         Time   Depth     Time   Depth", 100.0, 108.0, 8.0),
+                ("A        2400    27.1     4788    26.0", 100.0, 120.0, 8.0),
+                ("B        3000    28.2     1200    25.5", 100.0, 132.0, 8.0),
+            ],
+        );
+        let t = table(&p, &object(1));
+        let spans: Vec<u32> = t.rows[0].iter().map(|c| c.span).collect();
+        assert_eq!(spans, [1, 2, 0, 2, 0], "{}", t.csv);
+        assert_eq!(t.rows[0][1].text, "Red");
+        assert_eq!(t.rows[0][3].text, "Blue");
+    }
+
+    #[test]
+    fn a_wide_heading_ends_over_its_narrow_column() {
+        let t = read(&[
+            ("Case       Full build  Make with rules  Content", 100.0),
+            ("Edit             4/4              3/4      4/4", 114.0),
+            ("New              4/4              2/4      4/4", 128.0),
+            ("Old              4/4              1/4      4/4", 142.0),
+            ("Missing          4/4              0/4      4/4", 156.0),
+            ("Moved            4/4              4/4      4/4", 170.0),
+            ("Renamed          4/4              4/4      4/4", 184.0),
+        ]);
+        assert_eq!(t[0], ["Case", "Full build", "Make with rules", "Content"]);
+        assert_eq!(t[1], ["Edit", "4/4", "3/4", "4/4"]);
     }
 
     #[test]
@@ -861,6 +1096,68 @@ mod tests {
             t[0].contains(&"Burgers with two values".to_string()),
             "{t:?}"
         );
+    }
+
+    #[test]
+    fn an_interval_is_one_entry() {
+        let t = read(&[
+            ("Variable    Overall  (95% CI)       P", 100.0),
+            ("Carriage    0.004    (0.002, 0.007) 0.02", 114.0),
+            ("Smoking     0.008    (0.005, 0.013) 0.01", 128.0),
+            ("Age         0.021    (0.015, 0.031) 0.40", 142.0),
+            ("Sex         0.005    (0.003, 0.007) 0.33", 156.0),
+        ]);
+        assert!(
+            t[1].iter().any(|c| c.contains("(0.002, 0.007)")),
+            "both ends of an interval stay together: {t:?}"
+        );
+        assert_eq!(t[1].last().map(String::as_str), Some("0.02"), "{t:?}");
+    }
+
+    #[test]
+    fn short_rows_set_close_together_stay_rows() {
+        let t = read(&[
+            ("Parameter            Value", 100.0),
+            ("Optimizer            Adam", 124.0),
+            ("Learning rate        0.001", 136.0),
+            ("Activation           tanh", 148.0),
+            ("Batch size           2048", 160.0),
+            ("Hidden layers        2", 184.0),
+            ("Neurons per layer    64", 208.0),
+        ]);
+        assert!(
+            t.contains(&vec!["Learning rate".into(), "0.001".into()]),
+            "{t:?}"
+        );
+        assert!(
+            t.contains(&vec!["Batch size".into(), "2048".into()]),
+            "{t:?}"
+        );
+    }
+
+    #[test]
+    fn a_caption_inside_the_box_is_no_heading() {
+        let p = page(
+            1,
+            &[
+                ("Table 1: Training time", 100.0, 100.0, 10.0),
+                ("Network      Time", 100.0, 116.0, 10.0),
+                ("PhysNet      4.1", 100.0, 130.0, 10.0),
+                ("PINN         5.2", 100.0, 144.0, 10.0),
+            ],
+        );
+        let mut o = object(1);
+        o.rect.y1 = 170.0;
+        o.caption_rect = Some(PageRect {
+            page: 1,
+            x0: 95.0,
+            y0: 98.0,
+            x1: 390.0,
+            y1: 112.0,
+        });
+        let t = table(&p, &o);
+        assert_eq!(t.rows[0][0].text, "Network");
+        assert_eq!((t.header_rows, t.rows.len()), (1, 3));
     }
 
     #[test]
@@ -895,6 +1192,7 @@ mod tests {
             order: 0,
             parts: Vec::new(),
             panels: Vec::new(),
+            doubtful: false,
         }
     }
 

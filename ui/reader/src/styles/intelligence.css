@@ -349,7 +349,224 @@
   background: var(--bg-hover);
 }
 
+/* Contents → Equations: the button for all, and a mark for each. */
+.enhance-bar,
+.enhance-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.enhance-bar {
+  padding: var(--space-1) 0 var(--space-2) 22px;
+  font-size: var(--text-sm);
+}
+
+.enhance-ask p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.enhance-count {
+  font-weight: 600;
+}
+
+.enhance-run,
+.enhance-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.equation-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding-inline-start: 22px;
+}
+
+/* Two readings of one equation, one under the other. */
+.pick-reading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pick-reading p {
+  margin: 0;
+}
+
+.reading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.reading[data-used="true"] {
+  border-color: var(--accent);
+}
+
+.reading-drawn {
+  max-width: 100%;
+  padding-block: var(--space-1);
+  overflow: auto hidden;
+}
+
+.reading-drawn math {
+  margin: var(--space-1) 0;
+}
+
+/* The page and the reading, one under the other. */
+.compared {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+}
+
+.compared .peek-image {
+  height: auto;
+  object-fit: contain;
+}
+
+.compare-line,
+.not-drawn {
+  margin: 0;
+}
+
+/* What is known, in words: nothing to press, so no border and no ground. */
+.state-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* Two ticks: the app's proof, and the reader's own word. */
+.state-mark[data-mark="sure"] {
+  color: var(--proven);
+}
+
+/* The word stays readable; only the tick is pale. */
+.state-mark[data-mark="likely"] .ep-icon {
+  color: var(--likely);
+}
+
+.state-mark[data-mark="confirmed"] {
+  color: var(--success);
+}
+
+.confirm-tick {
+  opacity: 0.7;
+}
+
+.confirm-tick:hover:not(:disabled),
+.confirm-tick:focus-visible,
+.confirm-tick[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.confirm-tick[aria-pressed="true"],
+.confirm-tick[aria-pressed="true"]:hover:not(:disabled) {
+  background: none;
+  color: var(--success);
+}
+
+.peek:focus {
+  outline: none;
+}
+
+.equation-number {
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+/* What is known of it: a sign with a colour, never a colour alone. */
+.equation-mark-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.equation-side [data-mark="sure"] {
+  color: var(--proven);
+}
+
+.equation-side [data-mark="likely"],
+.equation-side [data-mark="likely"]:hover:not(:disabled) {
+  color: var(--likely);
+}
+
+.equation-side [data-mark="confirmed"],
+.equation-side [data-mark="confirmed"]:hover:not(:disabled) {
+  color: var(--success);
+}
+
+.equation-side [data-mark="compare"],
+.equation-side [data-mark="compare"]:hover:not(:disabled) {
+  color: var(--warning);
+}
+
+.equation-side [data-mark="unread"] {
+  color: var(--fg-muted);
+}
+
+/* The LaTeX of an equation, typed by hand. */
+.edit-latex,
+.edit-latex-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.edit-latex-text textarea {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.edit-latex .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* LaTeX of an equation in its popover: selectable source, quiet. */
+.equation-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.equation-check p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.equation-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
 .latex {
   max-height: 160px;
   margin: 0;
@@ -420,6 +637,21 @@
   align-items: center;
   gap: var(--space-2);
   min-height: var(--control-h);
+}
+
+.table-says {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.table-words {
+  user-select: text;
+}
+
+.table-how {
+  font-size: var(--text-xs);
 }
 
 .table-answer {

@@ -224,6 +224,13 @@ pub trait Machine: Send + Sync {
     fn memory_free(&self) -> Option<u64> {
         None
     }
+    /// The hardware address of the next computer on the way to `ip`: that computer itself in the
+    /// same network, else the router. It tells two networks with the same addresses apart. `None`
+    /// where there is none (a tunnel) or the system does not say.
+    fn next_hop(&self, ip: std::net::IpAddr) -> Option<String> {
+        let _ = ip;
+        None
+    }
 }
 
 /// App updates.

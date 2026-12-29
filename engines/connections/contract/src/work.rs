@@ -299,6 +299,21 @@ pub struct LibraryMap {
     pub marks: Vec<MapMark>,
     /// Papers asked for that are in the library and not profiled yet.
     pub not_profiled: Vec<PaperId>,
+    /// Display formulas of the papers that are proven, and used.
+    #[serde(default)]
+    pub proven: usize,
+    /// Display formulas read by a model and not proven: used too.
+    #[serde(default)]
+    pub enhanced: usize,
+    /// Display formulas the person wrote and nothing proves: used too.
+    #[serde(default)]
+    pub edited: usize,
+    /// Display formulas the person confirmed and the app has not proven: used too.
+    #[serde(default)]
+    pub confirmed: usize,
+    /// Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.
+    #[serde(default)]
+    pub left_out: usize,
 }
 
 /// Walk outward from one paper through its references and the works citing it (design §18).
@@ -535,4 +550,54 @@ pub struct Discovery {
     pub made_ms: i64,
     /// Whether the walk stopped at its limit of works.
     pub capped: bool,
+}
+
+/// Output of `connections.enhancing`: a model corrects equations that are not proven, so that the
+/// connections can use them (ADR-020).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Enhancing {
+    /// Where it stands.
+    pub state: EnhanceState,
+    /// Equations it would send, or sends: those not proven, at most three of a paper.
+    pub equations: u32,
+    /// Papers they are from.
+    pub papers: u32,
+    /// About how many tokens that takes.
+    pub tokens: u64,
+    /// The model.
+    pub model: String,
+    /// The service it runs on.
+    pub service: String,
+    /// It runs on this computer: nothing is sent, and nothing is counted.
+    pub here: bool,
+    /// It is tried on a few made-up equations first.
+    pub to_be_tried: bool,
+    /// Most tokens a service may use for one paper; 0: no limit.
+    pub limit: u64,
+    /// Papers with open equations that are at their limit.
+    pub at_limit: u32,
+    /// Equations looked at in this round.
+    pub done: u32,
+    /// Those that are proven now.
+    pub proven: u32,
+    /// Why it stopped before the end.
+    #[serde(default)]
+    pub stopped: Option<String>,
+}
+
+/// Where correcting equations by itself stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EnhanceState {
+    /// No model was chosen for equations, or it is not suitable.
+    #[default]
+    None,
+    /// The person said no.
+    Off,
+    /// The person has not been asked, and there is something to do.
+    Ask,
+    /// It works.
+    Working,
+    /// Nothing is left to do.
+    Rests,
 }

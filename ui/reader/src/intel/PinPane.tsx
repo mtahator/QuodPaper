@@ -6,11 +6,12 @@
 // closed). Pictures are drawn again at the window's width and zoom, so they stay sharp.
 
 import type { RegionHit } from "@quodpaper/bindings";
-import { Icon, IconButton, type IconName, t, followPointer } from "@quodpaper/kit";
+import { Icon, IconButton, type IconName, paper, t, followPointer } from "@quodpaper/kit";
 import { For, type JSX, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, renderUrl } from "../host";
 import { openPlace } from "../shell/frame";
+import { pageColors } from "../viewer/Viewer";
 import { type Area, type Box, type Edge, type Pin, dragged, drawWidth, pinBox, pins, pinsHidden, placed, setPinBox, setPinsHidden, togglePin, unpin } from "./pins";
 
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
@@ -163,11 +164,12 @@ function PinList(props: { paper: string; goTo: (page: number, y: number) => void
 
 function PinPicture(props: { pin: Pin; width: number; draw: number }): JSX.Element {
   const [hit] = createResource(
-    () => props.draw,
-    (w) => {
+    () => [props.draw, paper()] as const,
+    ([w]) => {
       const r = props.pin.rect;
       if (!props.pin.file || !r) return Promise.resolve(null);
-      return bus("document.region", { file: props.pin.file, page: r.page, rect: r, width_px: w }).catch(() => null) as Promise<RegionHit | null>;
+      const colors = pageColors();
+      return bus("document.region", { file: props.pin.file, page: r.page, rect: r, width_px: w, ...(colors ? { colors } : {}) }).catch(() => null) as Promise<RegionHit | null>;
     },
   );
   // The picture drawn before stays until the sharper one is ready.

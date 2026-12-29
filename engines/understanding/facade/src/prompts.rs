@@ -19,6 +19,13 @@ struct Draft {
 }
 
 #[derive(Deserialize)]
+struct Equation {
+    draft: String,
+    /// Added when the reading of the equation is not proven.
+    unproven: String,
+}
+
+#[derive(Deserialize)]
 struct Check {
     check: String,
 }
@@ -69,7 +76,7 @@ pub(crate) struct Prompts {
     paragraph: Draft,
     table: Draft,
     figure: Draft,
-    equation: Draft,
+    equation: Equation,
     object: Check,
     symbols: Ask,
     picture: Ask,
@@ -86,6 +93,11 @@ impl Prompts {
             ExplainedKind::Figure => &self.figure.draft,
             ExplainedKind::Equation => &self.equation.draft,
         }
+    }
+
+    /// Added to the draft instructions for an equation whose reading is not proven.
+    pub(crate) fn unproven(&self) -> &str {
+        &self.equation.unproven
     }
 
     /// Check instructions for an object.
@@ -136,13 +148,14 @@ mod tests {
             include_str!("links.rs"),
             include_str!("sorting.rs"),
             include_str!("tables.rs"),
+            include_str!("table_read.rs"),
             include_str!("methods.rs"),
             include_str!("objects.rs"),
             include_str!("translate.rs"),
         ]
         .concat();
         let names: Vec<&str> = PROMPTS.all().unwrap().names().collect();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 12);
         for name in names {
             assert!(code.contains(&format!("\"{name}\"")), "{name} is not used");
             let p = PROMPTS.get(name).unwrap();

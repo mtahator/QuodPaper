@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use ep_bus::{CommandError, Cx};
 use ep_document_contract::Reference;
+use ep_inference_client::Reach;
 use ep_inference_contract::Sensitivity;
 use ep_knowledge_adapter_scholar::matching::{self, Printed};
 use ep_knowledge_adapter_scholar::{Fetch, Lookup, OnEntry, Scholar, asks_to_wait, parse};
@@ -256,16 +257,22 @@ impl Knowledge {
         papers: Option<Vec<PaperId>>,
         files: Vec<String>,
     ) -> ep_inference_client::Marked {
-        let local_only = self
+        let said = self
             .sensitivity_answer(cx, SensitivityRequest { papers, files })
             .await
-            .map_or(true, |a| a.local_only);
-        let s = if local_only {
-            Sensitivity::LocalOnly
-        } else {
-            Sensitivity::Any
+            .unwrap_or(SensitivityAnswer {
+                local_only: true,
+                papers: vec![],
+            });
+        let reach = Reach {
+            sensitivity: if said.local_only {
+                Sensitivity::LocalOnly
+            } else {
+                Sensitivity::Any
+            },
+            papers: said.papers,
         };
-        self.model.mark(cx, s)
+        self.model.mark(cx, reach)
     }
 
     /// The text of these papers must stay here: the app is air-gapped, or one of them is kept
@@ -276,7 +283,10 @@ impl Knowledge {
         i: SensitivityRequest,
     ) -> Result<SensitivityAnswer, CommandError> {
         if self.net.lock().setting.air_gapped {
-            return Ok(SensitivityAnswer { local_only: true });
+            return Ok(SensitivityAnswer {
+                local_only: true,
+                papers: vec![],
+            });
         }
         let library = i.papers.is_none();
         let gap: Result<Value, CommandError> = self
@@ -286,11 +296,11 @@ impl Knowledge {
                 json!({ "papers": i.papers.unwrap_or_default(), "files": i.files, "library": library }),
             )
             .await;
-        let local_only = gap
-            .ok()
-            .and_then(|v| v.get("air_gapped").and_then(Value::as_bool))
-            .unwrap_or(true);
-        Ok(SensitivityAnswer { local_only })
+        let gap = gap.unwrap_or_default();
+        Ok(SensitivityAnswer {
+            local_only: gap["air_gapped"].as_bool().unwrap_or(true),
+            papers: serde_json::from_value(gap["papers"].clone()).unwrap_or_default(),
+        })
     }
 
     /// This call may send text off this computer (web, scholarly sources).

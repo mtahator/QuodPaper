@@ -1,0 +1,84 @@
+{
+  "command": "document.try_equation_model",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "null",
+    "type": "null"
+  },
+  "output": {
+    "$defs": {
+      "EquationFit": {
+        "description": "Whether a picture model is fit for correcting equations.",
+        "oneOf": [
+          {
+            "const": "suitable",
+            "description": "Right often enough, and quick enough.",
+            "type": "string"
+          },
+          {
+            "const": "mistakes",
+            "description": "It leaves mistakes, or makes new ones.",
+            "type": "string"
+          },
+          {
+            "const": "slow",
+            "description": "It takes too long.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Output of `document.try_equation_model`: what the model did with a few made-up equations.",
+    "properties": {
+      "fit": {
+        "$ref": "#/$defs/EquationFit",
+        "description": "The verdict."
+      },
+      "keeps_meaning": {
+        "default": false,
+        "description": "Every one meant what is printed at the end: it may differ in style alone. Good enough for\nthe connections, however quick it is.",
+        "type": "boolean"
+      },
+      "model": {
+        "description": "The model.",
+        "type": "string"
+      },
+      "ms": {
+        "description": "Time for one equation (the median).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "of": {
+        "description": "Equations it was asked about.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "right": {
+        "description": "Equations that were right at the end.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "model",
+      "fit",
+      "right",
+      "of",
+      "ms"
+    ],
+    "title": "EquationTrial",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Try the picture model chosen for equations on a few made-up ones: is it right, and quick enough"
+}

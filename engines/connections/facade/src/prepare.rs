@@ -6,14 +6,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ep_bus::{BusEvent, CommandError, Cx, IdSource, RandomIds, Recv, SystemClock};
-use ep_connections_contract::profile::ProfileInfo;
+use ep_connections_contract::profile::{PROFILE_VERSION, ProfileInfo};
 use ep_connections_contract::work::ExplainRequest;
 use ep_connections_contract::{Edge, PaperId, events};
+use ep_document_contract::intel_events::EQUATION_CHECKED;
 use ep_knowledge_contract::{DigestStatus, events as knowledge};
-use ep_types::Actor;
+use ep_types::{Actor, Hash};
 use serde_json::json;
 use tokio::task::JoinSet;
 
+use crate::ahead::SETTLE;
+use crate::ear::Ear;
 use crate::{Connections, store_failed};
 
 /// Papers or links begun at the same time, at most.
@@ -22,6 +25,8 @@ const TOGETHER: usize = 60;
 const EXPLAINED: usize = 3;
 /// The shortest time between making the links twice while papers are coming.
 const LINKS_EVERY: Duration = Duration::from_secs(5);
+/// How long equations that may be used are gathered before the links are made again with them.
+const PROVEN_EVERY: Duration = Duration::from_secs(10);
 /// Failures in a row after which nothing more is explained ahead.
 const FAILURES: usize = 3;
 
@@ -152,21 +157,80 @@ impl Connections {
         Ok(())
     }
 
-    /// Prepare papers for the map while Knowledge reads them, until the bus is gone. The app runs
-    /// this beside everything else, on its runtime.
-    pub async fn prepare_ahead(self: Arc<Self>) {
-        let Some(mut sub) = self
+    /// Profiles made by older rules are made again, quietly, when a library is open: until then
+    /// their formulas are not used.
+    async fn renew_old(self: Arc<Self>, cx: Cx) {
+        let Some(mut opened) = self
             .model
             .link()
             .bus()
             .ok()
-            .map(|b| b.events().subscribe("knowledge.digest"))
+            .map(|b| Ear::on(b.events(), ep_workspace_contract::events::OPENED))
         else {
+            return;
+        };
+        loop {
+            tokio::time::sleep(SETTLE).await;
+            let _ = self.renew(&cx).await;
+            if matches!(opened.recv().await, Recv::Closed) {
+                return;
+            }
+        }
+    }
+
+    async fn renew(self: &Arc<Self>, cx: &Cx) -> Result<(), CommandError> {
+        let there = self.in_library(cx).await?;
+        let t = self.tables(cx).await?;
+        let old: Vec<PaperId> = t
+            .profiles()
+            .map_err(store_failed)?
+            .into_iter()
+            .filter(|p| p.version != PROFILE_VERSION && there.contains(&p.paper))
+            .map(|p| p.paper)
+            .collect();
+        if !old.is_empty() {
+            self.profile_many(cx, old, false).await?;
+        }
+        Ok(())
+    }
+
+    /// Use the equations of these files that may be used since, and make the links again when that
+    /// changed a profile.
+    async fn use_formulas(
+        &self,
+        cx: &Cx,
+        files: &BTreeSet<Hash>,
+        links: &mut Links,
+    ) -> Result<(), CommandError> {
+        for p in self.library_papers(cx).await? {
+            if files.contains(&p.file.hash) {
+                links.stale |= self.take_formulas(cx, p.id, &p.file).await.unwrap_or(false);
+            }
+        }
+        if links.stale {
+            self.links_again(cx, links).await?;
+        }
+        Ok(())
+    }
+
+    /// Prepare papers for the map while Knowledge reads them, until the bus is gone. The app runs
+    /// this beside everything else, on its runtime.
+    pub async fn prepare_ahead(self: Arc<Self>) {
+        let Some((mut sub, mut checked)) = self.model.link().bus().ok().map(|b| {
+            let hear = |kind| Ear::on(b.events(), kind);
+            (hear("knowledge.digest"), hear(EQUATION_CHECKED))
+        }) else {
             return;
         };
         let ids = Arc::new(RandomIds);
         let cx = Cx::new(Actor::System, ids.next(), Arc::new(SystemClock), ids);
         tokio::spawn(Arc::clone(&self).walk_ahead(apart(&cx)));
+        tokio::spawn(Arc::clone(&self).renew_old(apart(&cx)));
+        tokio::spawn(Arc::clone(&self).enhance_ahead(apart(&cx)));
+        // Files with an equation proven or looked at by a model since the links were made, and when
+        // they are looked at.
+        let mut formulas = BTreeSet::new();
+        let mut look = tokio::time::Instant::now();
         let mut ahead = Ahead::default();
         let mut work = JoinSet::new();
         let mut links = Links::new();
@@ -187,6 +251,31 @@ impl Connections {
                     if again && work.is_empty() {
                         tokio::spawn(Arc::clone(&self).explain_ahead(apart(&cx)));
                     }
+                }
+                e = checked.recv() => {
+                    let files: Vec<Hash> = match e {
+                        Recv::Closed => return,
+                        // What a person changed may also have taken a formula away.
+                        Recv::Event(e) if e.data["check"] == json!("sure")
+                            || !e.data["looked_by"].is_null()
+                            || e.data["by_hand"] == json!(true) => {
+                            serde_json::from_value(e.data["file"].clone()).into_iter().collect()
+                        }
+                        Recv::Event(_) => Vec::new(),
+                        // It may have been any of them.
+                        Recv::Missed(_) => {
+                            let all = self.library_papers(&cx).await.unwrap_or_default();
+                            all.into_iter().map(|p| p.file.hash).collect()
+                        }
+                    };
+                    if formulas.is_empty() {
+                        look = (Instant::now() + PROVEN_EVERY).max(links.next).into();
+                    }
+                    formulas.extend(files);
+                }
+                () = tokio::time::sleep_until(look), if !formulas.is_empty() => {
+                    let files = std::mem::take(&mut formulas);
+                    let _ = self.use_formulas(&apart(&cx), &files, &mut links).await;
                 }
                 Some(ended) = work.join_next(), if !work.is_empty() => {
                     links.stale |= matches!(ended, Ok(Ok((_, true))));

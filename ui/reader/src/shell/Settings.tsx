@@ -72,7 +72,7 @@ export function Settings(props: { onClose: () => void }): JSX.Element {
   };
 
   return (
-    <Dialog size="lg" title={t("settings.title")} onCancel={props.onClose} actions={<Button onClick={props.onClose}>{t("common.close")}</Button>}>
+    <Dialog size="xl" title={t("settings.title")} onCancel={props.onClose} actions={<Button onClick={props.onClose}>{t("common.close")}</Button>}>
       <div class="settings">
         <div class="settings-nav" role="tablist" aria-label={t("settings.title")} aria-orientation="vertical" onKeyDown={onNavKey}>
           <For each={PAGES}>

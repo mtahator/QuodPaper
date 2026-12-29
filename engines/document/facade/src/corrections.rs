@@ -1,4 +1,4 @@
-//! What a person had corrected with the language model (links, reference fields): kept in the
+//! What a person had corrected (links, reference fields, the LaTeX of equations): kept in the
 //! project's database, `document.sqlite`, and changed in one transaction.
 //!
 //! Versions before 0.9.0 kept these in the result cache, which is disposable. What is found there
@@ -26,6 +26,10 @@ pub(crate) enum Kind {
     References,
     /// What a model has looked at, corrected or not.
     Checked,
+    /// LaTeX of equations that the person wrote.
+    Equations,
+    /// LaTeX of equations that the person confirmed.
+    Confirmed,
 }
 
 impl Kind {
@@ -35,6 +39,8 @@ impl Kind {
             Self::Links => "link_overrides",
             Self::References => "reference_fixes",
             Self::Checked => "links_checked",
+            Self::Equations => "equation_edits",
+            Self::Confirmed => "equation_confirms",
         }
     }
 }

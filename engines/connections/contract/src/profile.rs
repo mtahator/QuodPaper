@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::PaperId;
 
-/// The version of the profile rules; a profile of another version is made again.
-pub const PROFILE_VERSION: u32 = 5;
+/// The version of the profile rules; a profile of another version is made again. Before 6 a
+/// profile held formulas that were never proven; since 7 it also holds those a model looked at.
+pub const PROFILE_VERSION: u32 = 9;
 
 /// `connections.profile_paper` input.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -48,6 +49,21 @@ pub struct ProfileInfo {
     pub vectors: usize,
     /// Equations that signed.
     pub equations: usize,
+    /// Display formulas proven to be the printed ones.
+    #[serde(default)]
+    pub proven: usize,
+    /// Display formulas read by a model and not proven: used too.
+    #[serde(default)]
+    pub enhanced: usize,
+    /// Display formulas the person wrote and nothing proves: used too.
+    #[serde(default)]
+    pub edited: usize,
+    /// Display formulas the person confirmed and the app has not proven: used too.
+    #[serde(default)]
+    pub confirmed: usize,
+    /// Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.
+    #[serde(default)]
+    pub left_out: usize,
     /// Method mentions.
     pub mentions: usize,
     /// The embedding model of the vectors.
@@ -115,7 +131,8 @@ pub struct TextParagraph {
     pub text: String,
 }
 
-/// A display formula with its LaTeX (from the formula model).
+/// A display formula with its LaTeX: proven to be the printed one (ADR-019), read by a model
+/// (ADR-020), or written by the person.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionsTextFormula")]
 pub struct TextFormula {
@@ -123,6 +140,15 @@ pub struct TextFormula {
     pub page: u32,
     /// LaTeX.
     pub latex: String,
+    /// A model looked at it, and it is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
+    /// The person wrote it, and it is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// The person confirmed it, whoever wrote it, and the app has not proven it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// A citation marker in the text, with the reference entries it points to.
@@ -193,9 +219,10 @@ pub struct PaperText {
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "ConnectionsEquationFrom")]
 pub enum EquationFrom {
-    /// A display formula's LaTeX.
+    /// A display formula's LaTeX: proven, or read by a model.
     Formula,
-    /// A line of the text that reads as an equation.
+    /// A line of the text that reads as an equation. Not made since profile version 6: the levels
+    /// and fractions of a formula are lost in the text, so it is not proven.
     Text,
     /// The text names it ("Laplace's equation"): the family's usual form.
     Named,
@@ -209,7 +236,7 @@ pub struct ProfileEquation {
     pub page: u32,
     /// Where it comes from.
     pub from: EquationFrom,
-    /// What was signed: the LaTeX or the line of text (for `named`, the family's usual form).
+    /// What was signed: the LaTeX (for `named`, the family's usual form).
     pub latex: String,
     /// The words of the paper it was found in, word for word (the sentence or the line).
     pub quote: String,
@@ -225,6 +252,15 @@ pub struct ProfileEquation {
     /// The role of the paragraph of its quote.
     #[serde(default)]
     pub role: ParagraphRole,
+    /// It rests on a formula a model read, which is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
+    /// It rests on a formula the person wrote, which is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// It rests on a formula the person confirmed, which the app has not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 fn one() -> u32 {
@@ -310,13 +346,12 @@ pub struct Profile {
     /// The reference entries (for the sources a mention cites, E7).
     #[serde(default)]
     pub references: Vec<TextReference>,
-    /// Lines of the text that read as equations (kept so that the equations can be made again
-    /// offline when the rules change).
-    #[serde(default)]
-    pub lines: Vec<(u32, String)>,
-    /// Display formulas with LaTeX, as given.
+    /// The display formulas that are used, as given.
     #[serde(default)]
     pub formulas: Vec<TextFormula>,
+    /// Display formulas of the paper that are not used.
+    #[serde(default)]
+    pub left_out: usize,
     /// What its abbreviations stood for when it was made.
     #[serde(default)]
     pub meanings: Vec<(String, String)>,
@@ -340,6 +375,30 @@ impl Profile {
         }
     }
 
+    /// How many of its formulas a model read, and are not proven.
+    #[must_use]
+    pub fn enhanced(&self) -> usize {
+        self.formulas.iter().filter(|f| f.enhanced).count()
+    }
+
+    /// How many of its formulas the person wrote, and are not proven.
+    #[must_use]
+    pub fn edited(&self) -> usize {
+        self.formulas.iter().filter(|f| f.edited).count()
+    }
+
+    /// How many of its formulas the person confirmed, and the app has not proven.
+    #[must_use]
+    pub fn confirmed(&self) -> usize {
+        self.formulas.iter().filter(|f| f.confirmed).count()
+    }
+
+    /// How many of its formulas are proven.
+    #[must_use]
+    pub fn proven(&self) -> usize {
+        self.formulas.len() - self.enhanced() - self.edited() - self.confirmed()
+    }
+
     /// Its numbers.
     #[must_use]
     pub fn info(&self) -> ProfileInfo {
@@ -350,6 +409,11 @@ impl Profile {
             vectors: self.vectors.iter().filter(|v| !v.is_empty()).count(),
             unembedded: self.vectors.iter().filter(|v| v.is_empty()).count(),
             equations: self.equations.len(),
+            proven: self.proven(),
+            enhanced: self.enhanced(),
+            edited: self.edited(),
+            confirmed: self.confirmed(),
+            left_out: self.left_out,
             mentions: self.mentions.len(),
             embedder: self.embedder.clone(),
             made_ms: self.made_ms,

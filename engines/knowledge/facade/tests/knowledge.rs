@@ -537,7 +537,7 @@ async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
     let s = l
         .ok(
             "inference.add_server",
-            json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org" }),
+            json!({ "kind": "openai", "name": "University", "address": "https://api.example.com" }),
         )
         .await;
     l.ok(

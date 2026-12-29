@@ -50,6 +50,11 @@
         "$ref": "#/$defs/ProjectId",
         "description": "Stable id (kept when the folder moves)."
       },
+      "keys_in_log": {
+        "default": false,
+        "description": "The event log may still hold keys an older version wrote: they could not be taken out.",
+        "type": "boolean"
+      },
       "kind": {
         "$ref": "#/$defs/ProjectKind",
         "description": "Library or project."

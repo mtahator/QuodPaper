@@ -133,6 +133,10 @@
             "default": null,
             "description": "The caption's box."
           },
+          "doubtful": {
+            "description": "Equations: the box may not hold one whole equation. Its reading is then never `sure`, and\nit is not sent to a model unasked.",
+            "type": "boolean"
+          },
           "id": {
             "description": "Stable within the file: `p<page>-<kind>-<n>`.",
             "type": "string"
@@ -203,6 +207,66 @@
           "order"
         ],
         "type": "object"
+      },
+      "EquationCheck": {
+        "description": "How far the LaTeX of an equation can be trusted.",
+        "oneOf": [
+          {
+            "const": "sure",
+            "description": "Its signs, their places and styles are those of the PDF, and its drawing matches the page.",
+            "type": "string"
+          },
+          {
+            "const": "compare",
+            "description": "Not proven: compare it with the picture. Always so for scans.",
+            "type": "string"
+          }
+        ]
+      },
+      "EquationDoubt": {
+        "description": "Why the LaTeX of an equation is not proven, as far as a person can use it.",
+        "oneOf": [
+          {
+            "const": "scan",
+            "description": "The page has no text of its own there: a scan or a picture.",
+            "type": "string"
+          },
+          {
+            "const": "undrawn",
+            "description": "The LaTeX cannot be drawn.",
+            "type": "string"
+          },
+          {
+            "const": "few",
+            "description": "Too few characters, or too many others, to tell.",
+            "type": "string"
+          },
+          {
+            "const": "signs",
+            "description": "Letters or other signs differ from those of the PDF.",
+            "type": "string"
+          },
+          {
+            "const": "places",
+            "description": "The same signs, and some stand elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "style",
+            "description": "Bold, italic, script … differ.",
+            "type": "string"
+          },
+          {
+            "const": "looks",
+            "description": "The drawn letters look different from the printed ones.",
+            "type": "string"
+          },
+          {
+            "const": "part",
+            "description": "All agrees, and the box may hold only a part of the equation.",
+            "type": "string"
+          }
+        ]
       },
       "Hash": {
         "description": "BLAKE3 content hash (hex)",
@@ -337,8 +401,30 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Output of `document.equation`.",
+    "description": "Output of `document.equation` and `document.correct_equation`.",
     "properties": {
+      "check": {
+        "$ref": "#/$defs/EquationCheck",
+        "default": "compare",
+        "description": "Whether the LaTeX was proven to be the printed formula (ADR-019)."
+      },
+      "confirmed": {
+        "description": "The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).\nThat is their word, and no proof: `check` stays as it is.",
+        "type": "boolean"
+      },
+      "corrected": {
+        "default": false,
+        "description": "A picture model changed the first reading.",
+        "type": "boolean"
+      },
+      "edited": {
+        "description": "The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.",
+        "type": "boolean"
+      },
+      "half_looked": {
+        "description": "A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`\nasks only that.",
+        "type": "boolean"
+      },
       "image": {
         "$ref": "#/$defs/BlobRef",
         "description": "The equation as a PNG."
@@ -346,6 +432,18 @@
       "latex": {
         "default": null,
         "description": "LaTeX from the formula model, when it is available and the conversion succeeded.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "likely": {
+        "description": "Not proven, but likely right: a model saw no difference, asked twice, and the characters of\nthe PDF agree (ADR-019).",
+        "type": "boolean"
+      },
+      "looked_by": {
+        "default": null,
+        "description": "The picture model that compared the LaTeX with the page, if one did.",
         "type": [
           "string",
           "null"
@@ -363,15 +461,39 @@
         "$ref": "#/$defs/DocObject",
         "description": "The equation object."
       },
+      "other": {
+        "default": null,
+        "description": "The model changed the reading and neither is proven: the reading that is not in `latex`\n(the first one when `corrected`). `document.pick_equation` changes them over.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "page": {
         "description": "1-based page.",
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
       },
+      "picked": {
+        "default": false,
+        "description": "The person picked one of the two.",
+        "type": "boolean"
+      },
       "text": {
         "description": "Text of the equation from the PDF (often partial for math).",
         "type": "string"
+      },
+      "why": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/EquationDoubt"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why it is not proven; none when it is, or when nobody noted it."
       }
     },
     "required": [

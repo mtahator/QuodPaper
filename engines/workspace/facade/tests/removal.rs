@@ -225,6 +225,45 @@ async fn nothing_is_deleted_while_another_program_has_the_library_open() {
     assert!(e.is_err());
 }
 
+/// As an older version left it: a key in the log, and nothing that says it was looked through.
+fn with_a_key(dir: &Path) -> PathBuf {
+    let events = dir.join("app/data/Library/events");
+    let log = ep_events::EventLog::open(&events).unwrap();
+    log.append(ep_events::Event {
+        at_ms: 1,
+        actor: ep_types::Actor::User,
+        kind: "command.completed".into(),
+        data: json!({ "command": "inference.add_server", "input": { "name": "U", "key": "sk-made-up" } }),
+    })
+    .unwrap();
+    std::fs::remove_file(events.join("keys-removed")).unwrap();
+    events.join("seg-000001.jsonl")
+}
+
+#[tokio::test]
+async fn a_key_of_an_older_version_leaves_the_log_when_no_other_program_is_open() {
+    let d = tempfile::tempdir().unwrap();
+    drop(Lib::open(d.path()).await);
+    let log = with_a_key(d.path());
+    let held = || std::fs::read_to_string(&log).unwrap().contains("made-up");
+    let lock = std::fs::File::open(d.path().join("app/data/Library/.open.lock")).unwrap();
+    lock.lock_shared().unwrap();
+    // Another program is open: the library opens as usual, and the person is told.
+    let l = Lib::open(d.path()).await;
+    let info: ProjectInfo = l.ok("workspace.current", json!(null)).await;
+    assert!(held() && info.keys_in_log);
+    l.add(&file(d.path(), "a.pdf", "%PDF-1.4 a")).await;
+    drop((l, lock));
+    let l = Lib::open(d.path()).await;
+    let info: ProjectInfo = l.ok("workspace.current", json!(null)).await;
+    assert!(!held() && !info.keys_in_log);
+    // Every record is still there, and the log goes on.
+    let before = l.recorded().len();
+    assert!(before > 2, "{before}");
+    l.add(&file(d.path(), "b.pdf", "%PDF-1.4 b")).await;
+    assert!(l.recorded().len() > before);
+}
+
 #[tokio::test]
 async fn an_earlier_version_of_a_paper_kept_offline_is_kept_offline() {
     let d = tempfile::tempdir().unwrap();

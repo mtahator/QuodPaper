@@ -15,7 +15,7 @@ use ep_text::tables::{CellTable, faults, without};
 use ep_types::PageRect;
 use ep_understanding_contract::{
     Basis, Evidence, ExplainRegion, ExplainStatus, ExplainTimings, ExplainedKind, FigureSeen,
-    ObjectExplanation, Symbol, UnitsCheck, errors,
+    ObjectExplanation, Symbol, UnitsCheck, UnprovenEquation, errors,
 };
 use ep_understanding_core::{numbers, written};
 use serde_json::json;
@@ -72,6 +72,9 @@ pub(crate) struct Known {
     pub(crate) symbols: Vec<Symbol>,
     pub(crate) units: Option<UnitsCheck>,
     pub(crate) latex: Option<String>,
+    /// The equation, when its reading is not proven, and the part of `data` that holds the reading.
+    pub(crate) compare: Vec<UnprovenEquation>,
+    pub(crate) misread: Option<String>,
     pub(crate) seen: Option<FigureSeen>,
     /// The cells, to check what is said of them, and the part of `data` that holds them.
     pub(crate) table: Option<(CellTable, usize)>,
@@ -448,6 +451,7 @@ impl Understanding {
             symbols: vec![],
             units: None,
             latex: None,
+            compare: vec![],
             seen: None,
             based_on: vec![],
             left_out: 0,
@@ -488,6 +492,16 @@ impl Understanding {
         };
         let (words, level) = (prompts(), prompts().level(i.depth));
         let data = known.data.join("\n\n");
+        // A number that stands only in a reading that is not proven stands nowhere.
+        let sure = match &known.misread {
+            Some(m) => data.replacen(m.as_str(), "", 1),
+            None => data.clone(),
+        };
+        let mut told = level.told(words.object_draft(t.kind));
+        if !known.compare.is_empty() {
+            told.push(' ');
+            told.push_str(words.unproven());
+        }
         let question = format!("Explain {what}.");
         let draft = self
             .draft(
@@ -495,7 +509,7 @@ impl Understanding {
                 Draft {
                     task: &format!("explain.{name}"),
                     id: id.as_deref(),
-                    system: level.told(words.object_draft(t.kind)),
+                    system: told,
                     question: question.clone(),
                     data: data.clone(),
                     prefill,
@@ -574,7 +588,7 @@ impl Understanding {
         }
         out.left_out = refuted;
         let (kept, left, changed) = abbreviations::faithful(&out.text, &stand_for);
-        let (kept, unknown) = numbers::supported(&kept, &[&data, &question]);
+        let (kept, unknown) = numbers::supported(&kept, &[&sure, &question]);
         if changed || unknown > 0 {
             out.text = kept;
             out.left_out = refuted + left + unknown;
@@ -592,8 +606,12 @@ impl Understanding {
         }
         out.evidence = known.evidence;
         out.symbols = known.symbols;
+        if known.misread.is_some() {
+            out.symbols.retain(|s| s.meaning.is_some());
+        }
         out.units = known.units;
         out.latex = known.latex;
+        out.compare = known.compare;
         out.seen = known.seen;
         out.based_on = known.based_on;
         out.timings.total_ms = ms(started);

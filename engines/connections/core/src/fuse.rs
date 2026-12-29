@@ -1,7 +1,6 @@
 //! Channels, fusion and edge types (design §10, §16.7, E8). Pure: profiles and the registry in,
 //! typed edges with evidence out.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ep_connections_contract::profile::{
@@ -20,7 +19,7 @@ use crate::signature::{self, How, Signature};
 /// Papers kept per paper by meaning (mutual top-k, design §10.2).
 pub const TOP_K: usize = 10;
 /// The version of the fusion rules (edges are made again when it changes).
-pub const FUSE_VERSION: u32 = 7;
+pub const FUSE_VERSION: u32 = 11;
 
 /// The equation channel between two papers: the best match and its two equations.
 #[derive(Clone, Debug)]
@@ -59,12 +58,12 @@ struct Signatures {
 }
 
 impl Signatures {
-    fn of(&mut self, text: Cow<'_, str>) -> Option<usize> {
-        if let Some(known) = self.by_text.get(text.as_ref()) {
+    fn of(&mut self, text: &str) -> Option<usize> {
+        if let Some(known) = self.by_text.get(text) {
             return *known;
         }
-        let made = signature::sign(&text).ok().map(|s| self.add(s));
-        self.by_text.insert(text.into_owned(), made);
+        let made = signature::sign(text).ok().map(|s| self.add(s));
+        self.by_text.insert(text.to_owned(), made);
         made
     }
 
@@ -195,14 +194,6 @@ pub(crate) fn central(p: &Profile, e: &ProfileEquation) -> f64 {
         .collect();
     let many = if families.len() >= 4 { 0.6 } else { 1.0 };
     (role * times * many).min(1.0)
-}
-
-/// What the profile equation is signed from.
-fn text_to_sign(e: &ProfileEquation) -> Cow<'_, str> {
-    match e.from {
-        EquationFrom::Text => Cow::Owned(crate::profile::equation_part(&e.latex)),
-        _ => Cow::Borrowed(&e.latex),
-    }
 }
 
 /// A paper's method nodes, each with its strongest mention ([`weight`]; design §20.2).
@@ -454,7 +445,7 @@ impl<'a> Library<'a> {
                         .filter_map(|e| {
                             Some(Signed {
                                 equation: e,
-                                signature: signatures.of(text_to_sign(e))?,
+                                signature: signatures.of(&e.latex)?,
                                 central: central(p, e),
                             })
                         })
@@ -587,12 +578,7 @@ fn equation_as_written(e: &ProfileEquation) -> String {
     {
         return crate::profile::shown_name(name);
     }
-    let text = if e.from == EquationFrom::Text {
-        crate::profile::equation_part(&e.quote)
-    } else {
-        e.latex.clone()
-    };
-    let text = ep_text::squash(&text);
+    let text = ep_text::squash(&e.latex);
     if text.chars().count() > 90 {
         format!("{}…", ep_text::head(&text, 89))
     } else {
@@ -629,6 +615,9 @@ fn shared_of(
         cites: false,
         count: 0,
         score: round(score),
+        enhanced: false,
+        edited: false,
+        confirmed: false,
     };
     let mut out = Vec::new();
     // Two forms that meet only after two special cases are told only when the papers dwell on
@@ -668,6 +657,9 @@ fn shared_of(
             b: said(e.b),
             relation,
             steps,
+            enhanced: e.a.enhanced || e.b.enhanced,
+            edited: e.a.edited || e.b.edited,
+            confirmed: e.a.confirmed || e.b.confirmed,
             ..blank(Channel::Equation, name, e.score)
         });
     }
@@ -1212,6 +1204,15 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 paper: Some(paper.paper),
                 page: Some(page),
                 quote: q.to_owned(),
+                enhanced: false,
+                edited: false,
+                confirmed: false,
+            };
+            let formula = |side, paper: &Profile, e: &ProfileEquation| Evidence {
+                enhanced: e.enhanced,
+                edited: e.edited,
+                confirmed: e.confirmed,
+                ..quote(side, paper, e.page, &e.quote)
             };
             let eq_any = equation(ra, rb, &library.signatures);
             let eq = eq_any.clone().filter(|h| h.score >= 0.4);
@@ -1234,6 +1235,9 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         paper: None,
                         page: None,
                         quote: s.quote.clone(),
+                        enhanced: false,
+                        edited: false,
+                        confirmed: false,
                     });
                 }
                 match m.relation {
@@ -1251,8 +1255,8 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                     }
                 }
             } else if let Some(e) = &eq {
-                evidence.push(quote(Side::A, a, e.a.page, &e.a.quote));
-                evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
+                evidence.push(formula(Side::A, a, e.a));
+                evidence.push(formula(Side::B, b, e.b));
                 EdgeKind::SameEquation
             } else if p.sources >= 0.4 {
                 let (_, shared, _) = sources(ra, rb);
@@ -1263,6 +1267,9 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                         paper: None,
                         page: None,
                         quote: (*k).to_owned(),
+                        enhanced: false,
+                        edited: false,
+                        confirmed: false,
                     });
                 }
                 EdgeKind::SharedSource
@@ -1293,8 +1300,8 @@ pub fn edges(profiles: &[Profile], reg: &Registry) -> Vec<Edge> {
                 && kind != EdgeKind::SameEquation
                 && kind != EdgeKind::MethodAppliedToProblem
             {
-                evidence.push(quote(Side::A, a, e.a.page, &e.a.quote));
-                evidence.push(quote(Side::B, b, e.b.page, &e.b.quote));
+                evidence.push(formula(Side::A, a, e.a));
+                evidence.push(formula(Side::B, b, e.b));
             }
             let meaning_part = if strong_meaning {
                 (zmean / 3.0).min(0.4)

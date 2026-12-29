@@ -321,12 +321,12 @@ await suite("chat", async (t) => {
       const quick = await s.until(`(() => { if (document.querySelector(".chat-panel .spinner")) return null; const a = [...document.querySelectorAll(".chat-turn .chat-answer")].at(-1); return a ? { status: a.dataset.status, label: a.querySelector(".chat-mode-label")?.textContent ?? "", text: a.textContent.slice(0, 300), chips: a.querySelectorAll(".loc-chip").length } : null; })()`, 300000).catch(() => null);
       await s.shot("chat-quick-read.png");
       await click(s, '.chat-mode-option:nth-child(1)');
-      // The model button: "Model" with a dot for where it runs; a click lists the models.
+      // The model button: its name with a dot for where it runs; a click lists the models.
       await click(s, ".chat-ask .chat-model");
-      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model")?.textContent.trim(), run: document.querySelector(".chat-model .ep-run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /settings/i.test(b.textContent)) }; })()`, 3000);
+      const menu = await s.until(`(() => { const m = document.querySelector(".chat-models"); if (!m) return null; return { label: document.querySelector(".chat-model-name")?.textContent.trim(), run: document.querySelector(".chat-model .ep-run-dot")?.dataset.run, models: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => [b.querySelector(".chat-model-text span").textContent, b.getAttribute("aria-checked")]), settings: !![...m.querySelectorAll('[role="menuitem"]')].find((b) => /Choose models/.test(b.textContent)) }; })()`, 3000);
       await s.shot("chat-models.png");
       await click(s, ".chat-ask .chat-model");
-      check("model_button_shows_where_it_runs_and_lists_models", menu?.label === "Model" && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.models[0][1] === "true" && menu.settings, { menu });
+      check("model_button_shows_where_it_runs_and_lists_models", menu?.label === menu?.models.find((m) => m[1] === "true")?.[0] && ["gpu", "part", "cpu"].includes(menu.run) && menu.models.length > 0 && menu.settings, { menu });
       check("quick_read_is_a_chat_mode", quick && /Quick read/.test(quick.label) && (quick.status === "cannot_answer" || (quick.status === "supported" && quick.chips > 0)), { quick });
       check("understanding_answers_what_was_the_goal", goal && goal.status !== "cannot_answer" && /understanding/i.test(goal.label ?? "") && goal.chips > 0, { goal });
       check("web_answer_formatted_and_cites_the_web_apart", wiki && ["supported", "partly", "outside"].includes(webbed?.status) && webbed.web.some((w) => /Wikipedia/.test(w)) && !webbed.raw && (!webbed.colours || webbed.colours[0] !== webbed.colours[1]),

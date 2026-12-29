@@ -18,8 +18,8 @@ pub use ep_inference_contract::Sensitivity;
 use ep_inference_contract::{
     AtOnce, AtOnceRequest, LlmRequest, LlmResponse, Message, Role, Stream, commands, errors, events,
 };
-pub use marks::Marked;
-use marks::Marks;
+pub use marks::{Marked, Reach, Voice};
+use marks::{Marks, Voices};
 pub use prompt::{Prompt, PromptAsset, PromptError, Prompts};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -103,8 +103,9 @@ impl Ask {
     }
 
     /// Where its text may go, in place of the mark of the call.
-    fn going(mut self, s: Sensitivity) -> Self {
-        self.0.sensitivity = s;
+    fn going(mut self, s: Reach) -> Self {
+        self.0.sensitivity = s.sensitivity;
+        self.0.papers = s.papers;
         self
     }
 }
@@ -134,6 +135,7 @@ pub struct Correction<'a> {
 pub struct Model {
     link: Link,
     marks: Marks,
+    voices: Voices,
 }
 
 impl Model {
@@ -142,7 +144,7 @@ impl Model {
     pub fn new(link: Link) -> Self {
         Self {
             link,
-            marks: Marks::default(),
+            ..Self::default()
         }
     }
 
@@ -155,8 +157,8 @@ impl Model {
     /// Everything asked during the call of `cx` may go as far as `s`, until the mark is dropped.
     /// A call without a mark stays on this computer.
     #[must_use]
-    pub fn mark(&self, cx: &Cx, s: Sensitivity) -> Marked {
-        self.marks.set(cx, s)
+    pub fn mark(&self, cx: &Cx, s: impl Into<Reach>) -> Marked {
+        self.marks.set(cx, s.into())
     }
 
     /// Mark a call with the papers (ids) and files (hashes) whose text it sends to a model: what
@@ -180,22 +182,49 @@ impl Model {
         papers: &[impl Serialize],
         files: &[String],
         ms: Option<u64>,
-    ) -> Sensitivity {
+    ) -> Reach {
         let input = json!({ "papers": papers, "files": files });
         let kept: Result<Value, _> = self
             .link
             .call_within(cx, "knowledge.sensitivity", input, ms)
             .await;
         match kept {
-            Ok(v) if v["local_only"] == json!(false) => Sensitivity::Any,
-            _ => Sensitivity::LocalOnly,
+            Ok(v) if v["local_only"] == json!(false) => Reach {
+                sensitivity: Sensitivity::Any,
+                papers: serde_json::from_value(v["papers"].clone()).unwrap_or_default(),
+            },
+            _ => Sensitivity::LocalOnly.into(),
         }
+    }
+
+    /// The model of the chat that asks in the call of `cx`: every question of the call goes to it,
+    /// until this is dropped. Without `model`, the one a new chat begins with.
+    ///
+    /// # Errors
+    /// `not_offered`: the model is not ticked for the chat.
+    #[must_use = "the model is forgotten when this is dropped"]
+    pub async fn chat_with(&self, cx: &Cx, model: Option<&str>) -> Result<Voice, CommandError> {
+        let ask = AtOnceRequest {
+            task: "chat.answer".into(),
+            sensitivity: Sensitivity::Any,
+            chat_model: model.map(str::to_owned),
+            call: Some(cx.correlation.to_string()),
+        };
+        let said: Result<AtOnce, _> = self.link.call(cx, commands::AT_ONCE, ask).await;
+        let to = match said {
+            Ok(a) => Some(a.route).filter(|r| !r.is_empty()),
+            Err(CommandError::Failed { kind, message, .. }) if kind == errors::NOT_OFFERED => {
+                return Err(CommandError::failed(errors::NOT_OFFERED, message));
+            }
+            Err(_) => model.map(str::to_owned),
+        };
+        Ok(self.voices.set(cx, to))
     }
 
     /// How far the text of this call may go.
     #[must_use]
     pub fn sensitivity(&self, cx: &Cx) -> Sensitivity {
-        self.marks.of(cx)
+        self.marks.of(cx).sensitivity
     }
 
     /// How many questions of this task are worth asking at the same time during the call of `cx`:
@@ -219,9 +248,12 @@ impl Model {
     }
 
     async fn answers_with(&self, cx: &Cx, task: &str) -> Result<AtOnce, CommandError> {
+        let chat_model = self.voices.of(cx);
         let ask = AtOnceRequest {
             task: task.into(),
             sensitivity: self.sensitivity(cx),
+            call: chat_model.is_some().then(|| cx.correlation.to_string()),
+            chat_model,
         };
         self.link.call(cx, commands::AT_ONCE, ask).await
     }
@@ -231,7 +263,9 @@ impl Model {
     /// # Errors
     /// Those of `inference.complete`.
     pub async fn text(&self, cx: &Cx, ask: Ask) -> Result<LlmResponse, CommandError> {
-        let ask = ask.going(self.sensitivity(cx));
+        let mut ask = ask.going(self.marks.of(cx));
+        ask.0.model = self.voices.of(cx);
+        ask.0.call = ask.0.model.is_some().then(|| cx.correlation.to_string());
         self.link.call(cx, commands::COMPLETE, ask.0).await
     }
 

@@ -80,6 +80,8 @@ await suite("intel", async (t) => {
 
       // Pin (plan C4): the figure's card is pinned from the mention; ten pages later it is still at
       // the side of the page, drawn; zooming the pane draws it again, wider.
+      // The way back has come to rest first: a card closes when the page moves under it.
+      await s.js(`(async () => { const el = document.querySelector(".pane.focused .scroller"); for (let same = 0, was = -1, i = 0; same < 10 && i < 200; i++) { same = el.scrollTop === was ? same + 1 : 0; was = el.scrollTop; await new Promise((r) => setTimeout(r, 50)); } return true; })()`);
       await s.js(`[...document.querySelectorAll(".pane.focused .mention:not(.citation)")][0].click()`);
       await s.until(`document.querySelector(".peek .peek-image")`, 15000);
       await s.js(`document.querySelector('.peek [aria-label="Pin"]').click()`);

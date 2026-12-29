@@ -83,7 +83,7 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     let e = call::<Server>(
         &bus,
         "inference.add_server",
-        json!({ "kind": "openai", "name": "U", "address": "http://gpu.example.org" }),
+        json!({ "kind": "openai", "name": "U", "address": "http://api.example.com" }),
     )
     .await
     .unwrap_err();
@@ -94,13 +94,13 @@ async fn the_switch_and_routes_decide_where_work_runs() {
     let s: Server = call(
         &bus,
         "inference.add_server",
-        json!({ "kind": "openai", "name": "University", "address": "https://gpu.example.org/",
+        json!({ "kind": "openai", "name": "University", "address": "https://api.example.com/",
                 "key": "secret-key-1" }),
     )
     .await
     .unwrap();
     assert!(s.has_key && !s.on_this_computer);
-    assert_eq!(s.address, "https://gpu.example.org");
+    assert_eq!(s.address, "https://api.example.com");
     assert_eq!(
         keys.get(&format!("server:{}", s.id)).unwrap().as_deref(),
         Some("secret-key-1")
@@ -156,13 +156,25 @@ async fn the_switch_and_routes_decide_where_work_runs() {
         "{e:?}"
     );
 
-    // Forgetting the server deletes its key and its routes; work comes back here.
+    // Forgetting the server deletes its key and its routes, in every mode. *API* then has no model,
+    // and says so; nothing else answers in its place.
     let _: Value = call(&bus, "inference.remove_server", json!({ "id": s.id }))
         .await
         .unwrap();
     assert_eq!(keys.get(&format!("server:{}", s.id)).unwrap(), None);
     let m = choose(json!({ "runs": "api" })).await;
     assert!(m.servers.is_empty() && !m.routes.contains_key("explain"));
+    let question = json!({ "task": "explain.draft", "sensitivity": "any",
+                    "messages": [{ "role": "user", "content": "q" }] });
+    let e = call::<LlmResponse>(&bus, "inference.complete", question)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, CommandError::Failed { kind, .. } if kind == "no_model"),
+        "{e:?}"
+    );
+    assert_eq!(ask(&bus, "explain.draft", "local_only").await, "from here");
+    choose(json!({ "runs": "local" })).await;
     assert_eq!(ask(&bus, "explain.draft", "any").await, "from here");
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
@@ -183,7 +195,7 @@ async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen(
         Arc::new(r) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["bad", "good"] });
     let before: Server = call(&bus, "inference.set_server_models", offer)
@@ -208,6 +220,99 @@ async fn a_model_is_checked_when_it_is_set_up_and_one_that_failed_is_not_chosen(
         .await
         .unwrap();
     assert_eq!(after.checks.keys().collect::<Vec<_>>(), ["good"]);
+}
+
+/// What real work says of a model is its state; nothing moves to another model by itself.
+#[tokio::test]
+async fn an_answer_or_a_failure_of_real_work_is_the_state_of_the_model() {
+    struct Says(Arc<Mutex<Option<ep_inference::BackendError>>>);
+    impl ep_inference::InferenceBackend for Says {
+        fn name(&self) -> String {
+            "remote/U".into()
+        }
+        fn is_local(&self) -> bool {
+            false
+        }
+        fn model(&self) -> Option<String> {
+            Some("m".into())
+        }
+        fn complete<'a>(
+            &'a self,
+            _: &'a ep_inference::Prepared,
+            _: ep_inference::OnToken<'a>,
+            _: ep_inference::IsCancelled<'a>,
+        ) -> futures::future::BoxFuture<
+            'a,
+            Result<ep_inference::Completion, ep_inference::BackendError>,
+        > {
+            let r = self.0.lock().unwrap().clone().map_or_else(
+                || {
+                    Ok(ep_inference::Completion {
+                        text: "yes".into(),
+                        ..Default::default()
+                    })
+                },
+                Err,
+            );
+            Box::pin(async { r })
+        }
+    }
+    use ep_inference::BackendError::{Busy, Cancelled, Failed};
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new().on("chat.answer", "from here")));
+    let now = Arc::new(Mutex::new(None));
+    let says = now.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Says(says.clone())) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["a", "b"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let _: Models = call(&bus, "inference.choose", json!({ "runs": "hybrid" }))
+        .await
+        .unwrap();
+    let mut events = bus.events().subscribe("inference.models_changed");
+    let mut ask = async |says: Option<ep_inference::BackendError>| {
+        *now.lock().unwrap() = says;
+        let q = json!({ "task": "chat.answer", "sensitivity": "any",
+                        "messages": [{ "role": "user", "content": "q" }] });
+        let r = call::<LlmResponse>(&bus, "inference.complete", q).await;
+        let told = tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await;
+        let m: Models = call(&bus, "inference.models", json!(null)).await.unwrap();
+        assert_eq!(m.now["chat"], format!("{}/a", s.id), "nothing moves");
+        (
+            r.is_ok(),
+            told.is_ok(),
+            m.servers[0].checks.get("a").cloned(),
+        )
+    };
+    let (ok, told, check) = ask(None).await;
+    assert!(ok && told && check.unwrap().ok, "it was never tested");
+    assert!(!ask(None).await.1, "no news");
+    let (ok, told, check) = ask(Some(Failed("HTTP 401: invalid key".into()))).await;
+    let check = check.unwrap();
+    assert!(!ok && told && !check.ok && check.worked);
+    assert_eq!(check.error.as_deref(), Some("HTTP 401: invalid key"));
+    assert!(!ask(Some(Failed("HTTP 401: invalid key".into()))).await.1);
+    let check = ask(Some(Busy("HTTP 429: slow (asks to wait 60 s)".into())))
+        .await
+        .2;
+    assert!(check.unwrap().again_at.is_some());
+    assert!(!ask(Some(Cancelled)).await.1, "stopped by the person");
+    assert!(!ask(Some(Failed("HTTP 400: too long".into()))).await.1);
+    assert!(ask(None).await.2.unwrap().ok, "it works again");
+    // A test of the person's is told as well: every list of models shows what it found.
+    let mut told = bus.events().subscribe("inference.models_changed");
+    let test = json!({ "id": s.id, "model": "a" });
+    let _: Server = call(&bus, "inference.check_server_model", test)
+        .await
+        .unwrap();
+    let wait = std::time::Duration::from_secs(1);
+    assert!(tokio::time::timeout(wait, told.recv()).await.is_ok());
 }
 
 /// A model on another computer that thinks: it says these texts one after the other, and an empty
@@ -265,7 +370,7 @@ async fn suggested(says: Vec<&'static str>) -> (Result<LlmResponse, CommandError
         }) as Arc<dyn ep_inference::InferenceBackend>
     }));
     engine.register(&bus).unwrap();
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)
@@ -317,7 +422,7 @@ async fn what_the_model_reads_is_known() {
     };
     let here = || (8192, "replay".to_owned());
     assert_eq!(reads("any").await, here());
-    let add = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org" });
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
     let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
     let offer = json!({ "id": s.id, "models": ["big-model"] });
     let _: Server = call(&bus, "inference.set_server_models", offer)
@@ -358,7 +463,7 @@ async fn a_key_that_will_not_last_is_said_so() {
     let add = |key: Value| {
         let bus = bus.clone();
         async move {
-            let server = json!({ "kind": "openai", "name": "U", "address": "https://gpu.example.org",
+            let server = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com",
                                  "key": key });
             call::<Server>(&bus, "inference.add_server", server)
                 .await
@@ -369,4 +474,197 @@ async fn a_key_that_will_not_last_is_said_so() {
     assert!(with.has_key && with.key_until_closed);
     let without = add(json!(null)).await;
     assert!(!without.has_key && !without.key_until_closed);
+}
+
+/// Pictures leave this computer only for the model the person chose for equations.
+#[tokio::test]
+async fn equations_go_only_where_the_person_sent_them() {
+    use ep_bus::Cx;
+    use ep_inference::contract::Sensitivity;
+    use ep_inference::{Seen, Whose};
+
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let a = asked.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Served(a.clone())) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["big-model"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let cx = Cx::test();
+    let see = async |s| {
+        let q = vec![Seen::Words("Compare".into()), Seen::Png(vec![1, 2, 3])];
+        let whose = Whose {
+            sensitivity: s,
+            ..Whose::default()
+        };
+        engine.see(&cx, "You compare", q, whose).await
+    };
+    let choose = async |v: Value| call::<Models>(&bus, "inference.choose", v).await.unwrap();
+    let to = format!("{}/big-model", s.id);
+    for runs in ["local", "hybrid", "api"] {
+        choose(json!({ "runs": runs })).await;
+        assert!(engine.equation_model().is_none(), "{runs}: nobody chose it");
+        assert!(see(Sensitivity::Any).await.is_err());
+    }
+    choose(json!({ "runs": "local", "routes": { "equations": to } })).await;
+    assert!(see(Sensitivity::Any).await.is_err(), "local only");
+    choose(json!({ "runs": "hybrid" })).await;
+    assert!(engine.equation_model().is_none(), "said in another mode");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    choose(json!({ "routes": { "equations": to } })).await;
+    assert_eq!(engine.equation_model(), Some(("big-model".into(), false)));
+    assert_eq!(see(Sensitivity::Any).await.unwrap(), "from the server");
+    let e = see(Sensitivity::LocalOnly).await.unwrap_err();
+    assert!(
+        matches!(&e, CommandError::Failed { kind, .. } if kind == "remote_not_allowed"),
+        "{e:?}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+/// Says what a service would, with or without the number of tokens.
+struct Counts(u32, Arc<AtomicUsize>);
+impl ep_inference::InferenceBackend for Counts {
+    fn name(&self) -> String {
+        "openai/University".into()
+    }
+    fn is_local(&self) -> bool {
+        false
+    }
+    fn model(&self) -> Option<String> {
+        Some("big-model".into())
+    }
+    fn complete<'a>(
+        &'a self,
+        _: &'a ep_inference::Prepared,
+        _: ep_inference::OnToken<'a>,
+        _: ep_inference::IsCancelled<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ep_inference::Completion, ep_inference::BackendError>>
+    {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Ok(ep_inference::Completion {
+                text: "four".into(),
+                prompt_tokens: self.0,
+                completion_tokens: u32::from(self.0 > 0),
+                cut: false,
+            })
+        })
+    }
+}
+
+/// A bus whose every work goes to a service that says it read `tokens` for each question.
+async fn counting(tokens: u32) -> (Arc<Bus>, Arc<AtomicUsize>, Arc<Inference>) {
+    let bus = Arc::new(Bus::default());
+    let engine = Inference::with_backend(Arc::new(Replay::new()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let a = asked.clone();
+    engine.use_server_backends(Arc::new(move |_: &Server, _: &str| {
+        Arc::new(Counts(tokens, a.clone())) as Arc<dyn ep_inference::InferenceBackend>
+    }));
+    engine.register(&bus).unwrap();
+    let add = json!({ "kind": "openai", "name": "U", "address": "https://api.example.com" });
+    let s: Server = call(&bus, "inference.add_server", add).await.unwrap();
+    let offer = json!({ "id": s.id, "models": ["big-model"] });
+    let _: Server = call(&bus, "inference.set_server_models", offer)
+        .await
+        .unwrap();
+    let all: Models = call(&bus, "inference.choose", json!({ "runs": "api" }))
+        .await
+        .unwrap();
+    assert_eq!(all.paper_limit, 100_000, "the usual limit");
+    (bus, asked, engine)
+}
+
+async fn about(bus: &Bus, papers: &[&str], background: bool) -> Result<LlmResponse, CommandError> {
+    let q = json!({ "task": "digest", "sensitivity": "any", "papers": papers, "background": background,
+                    "messages": [{ "role": "user", "content": "a question of 32 letters, no more" }] });
+    call(bus, "inference.complete", q).await
+}
+
+async fn used(bus: &Bus, paper: &str) -> (u64, bool) {
+    let q = json!({ "papers": [paper] });
+    let all: Vec<ep_inference::contract::PaperUse> =
+        call(bus, "inference.paper_use", q).await.unwrap();
+    (all[0].tokens, all[0].about)
+}
+
+fn at_the_limit(r: &Result<LlmResponse, CommandError>) -> bool {
+    matches!(r, Err(CommandError::Failed { kind, .. }) if kind == "paper_limit")
+}
+
+/// Tokens are those of the service, shared among the papers a question read; estimated, and said
+/// so, when the service gives none.
+#[tokio::test]
+async fn what_a_service_uses_is_counted_for_the_papers() {
+    let (bus, _, _) = counting(100).await;
+    about(&bus, &["a"], false).await.unwrap();
+    about(&bus, &["a", "b"], true).await.unwrap();
+    assert_eq!(used(&bus, "a").await, (101 + 51, false));
+    assert_eq!(used(&bus, "b").await, (50, false));
+    assert_eq!(used(&bus, "c").await, (0, false));
+    let (bus, _, _) = counting(0).await;
+    about(&bus, &["a"], false).await.unwrap();
+    let (tokens, estimated) = used(&bus, "a").await;
+    assert!(estimated && (9..=40).contains(&tokens), "{tokens}");
+}
+
+/// At the limit work in the background stops; the person is asked, and a yes lasts for as much
+/// again.
+#[tokio::test]
+async fn at_the_limit_own_work_stops_and_the_person_is_asked() {
+    let (bus, asked, engine) = counting(99).await;
+    let set = |most: u64| call::<Models>(&bus, "inference.choose", json!({ "paper_limit": most }));
+    set(150).await.unwrap();
+    for _ in 0..2 {
+        about(&bus, &["a"], true).await.unwrap();
+    }
+    assert!(!engine.papers_have_room(&["a".into()]));
+    assert!(engine.papers_have_room(&["b".into()]));
+    assert!(at_the_limit(&about(&bus, &["a"], true).await));
+    assert!(at_the_limit(&about(&bus, &["b", "a"], true).await));
+    about(&bus, &["b"], true).await.unwrap();
+    assert!(
+        at_the_limit(&about(&bus, &["a"], false).await),
+        "no window, so nobody can say yes"
+    );
+    let before = asked.load(Ordering::SeqCst);
+
+    // A window that says no, then one that says yes.
+    let answer = |yes: bool| {
+        let (bus, mut sub) = (bus.clone(), bus.events().subscribe("inference.paper_limit"));
+        tokio::spawn(async move {
+            if let ep_bus::Recv::Event(e) = sub.recv().await {
+                assert_eq!(e.data["papers"], json!(["a"]));
+                let go = json!({ "id": e.data["id"], "yes": yes });
+                let _: Value = call(&bus, "inference.paper_go_on", go).await.unwrap();
+            }
+        })
+    };
+    let _: Value = call(&bus, "inference.paper_go_on", json!({}))
+        .await
+        .unwrap();
+    let no = answer(false);
+    assert!(at_the_limit(&about(&bus, &["a"], false).await));
+    no.await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), before, "nothing was sent");
+    let yes = answer(true);
+    about(&bus, &["a"], false).await.unwrap();
+    yes.await.unwrap();
+    about(&bus, &["a"], false)
+        .await
+        .expect("not asked again at once");
+    assert!(
+        at_the_limit(&about(&bus, &["a"], true).await),
+        "a yes is for what was asked, not for work in the background"
+    );
+    set(0).await.unwrap();
+    about(&bus, &["a"], true).await.expect("no limit");
 }

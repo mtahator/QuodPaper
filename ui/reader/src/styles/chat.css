@@ -456,28 +456,52 @@
   min-width: 0;
 }
 
-.chat-models > button > .ep-icon {
-  flex: none;
-  color: var(--fg-muted);
-}
-
-.chat-models > button[aria-checked="true"] > .ep-icon {
-  color: inherit;
-}
-
-.chat-models > button > .ep-run-dot {
-  margin-inline-start: auto;
-}
-
 .chat-models > button:disabled {
   color: var(--fg-muted);
   cursor: default;
 }
 
-.chat-models > button > span:not(.ep-run-dot) {
+.chat-models > .chat-models-choose {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.chat-models-choose > .ep-icon {
+  flex: none;
+  width: var(--bar-h);
+  color: var(--fg-muted);
+}
+
+.chat-model-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-model-text > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-model-text > .muted {
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.chat-model-check {
+  display: grid;
+  flex: none;
+  width: 16px;
+}
+
+/* The chat goes on with another model: one quiet line above the field. */
+.chat-moved {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .chat-models-run {
@@ -531,7 +555,7 @@
   cursor: pointer;
 }
 
-.chat-model > span {
+.chat-model > .chat-model-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -593,7 +617,7 @@
     flex: none;
   }
 
-  .chat-model > span:not(.ep-run-dot) {
+  .chat-model > .chat-model-name {
     display: none;
   }
 }

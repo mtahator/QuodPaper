@@ -1,0 +1,285 @@
+{
+  "command": "inference.change_server",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `inference.change_server`: what is left out stays as it is.",
+    "properties": {
+      "address": {
+        "description": "New address.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "id": {
+        "description": "Id.",
+        "type": "string"
+      },
+      "key": {
+        "description": "New key; empty: no key any more. It is tried first: when the server does not take it,\neverything stays as it was.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "name": {
+        "description": "New name.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "overlay": {
+        "default": false,
+        "description": "The person also said yes to an address of an overlay network.",
+        "type": "boolean"
+      },
+      "trusted": {
+        "default": false,
+        "description": "The person trusts the network this computer is in now.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "title": "LlmChangeServer",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "LlmEquationsCheck": {
+        "description": "What a model did with the made-up equations of the check.",
+        "properties": {
+          "fit": {
+            "$ref": "#/$defs/LlmEquationsFit",
+            "description": "The verdict."
+          },
+          "keeps_meaning": {
+            "default": false,
+            "description": "Every one meant what is printed at the end: good enough for the connections.",
+            "type": "boolean"
+          },
+          "ms": {
+            "description": "Time for one equation (the median).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "of": {
+            "description": "Equations it was asked about.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "right": {
+            "description": "Equations that were right at the end.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version of the check ([`EQUATIONS_CHECK`]).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "fit",
+          "right",
+          "of",
+          "ms"
+        ],
+        "type": "object"
+      },
+      "LlmEquationsFit": {
+        "description": "Whether a model is fit for correcting equations.",
+        "oneOf": [
+          {
+            "const": "suitable",
+            "description": "Right often enough, and quick enough.",
+            "type": "string"
+          },
+          {
+            "const": "mistakes",
+            "description": "It leaves mistakes, or makes new ones.",
+            "type": "string"
+          },
+          {
+            "const": "slow",
+            "description": "It takes too long.",
+            "type": "string"
+          }
+        ]
+      },
+      "LlmModelCheck": {
+        "description": "What the check of a server's model found, when it was set up.",
+        "properties": {
+          "again_at": {
+            "description": "When the service said that it may be asked again (ms since 1970).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "default": 0,
+            "description": "When this was found, by a check or by real work (ms since 1970); 0: not known.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "context": {
+            "description": "How many tokens it reads, when its server says so.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "equations": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LlmEquationsCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is fit for correcting equations; none when that was not checked."
+          },
+          "error": {
+            "description": "Why it did not answer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaves_out": {
+            "default": [],
+            "description": "Settings it does not take (`temperature`, …): they are not sent to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ms": {
+            "default": 0,
+            "description": "How long the answer took.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "description": "It answered.",
+            "type": "boolean"
+          },
+          "worked": {
+            "default": false,
+            "description": "It answered once, or did real work without a check: a later fault is no reason to choose\nanother model in its place.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "LlmServerKind": {
+        "description": "What a server speaks.",
+        "oneOf": [
+          {
+            "const": "openai",
+            "description": "chat completions in the `OpenAI` way (`OpenAI`, `vLLM`, LM Studio, university servers).",
+            "type": "string"
+          },
+          {
+            "const": "anthropic",
+            "description": "Anthropic's Messages API.",
+            "type": "string"
+          },
+          {
+            "const": "ollama",
+            "description": "Ollama (its OpenAI-compatible API; models from `/api/tags`).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A server that runs models.",
+    "properties": {
+      "address": {
+        "description": "Address (`https://api.example.com`, `http://localhost:11434`).",
+        "type": "string"
+      },
+      "at_home": {
+        "default": false,
+        "description": "It runs on another computer of the home network: not this computer, and not a service.",
+        "type": "boolean"
+      },
+      "checks": {
+        "additionalProperties": {
+          "$ref": "#/$defs/LlmModelCheck"
+        },
+        "default": {},
+        "description": "What the last check of each model found; none for a model not checked yet.",
+        "type": "object"
+      },
+      "has_key": {
+        "default": false,
+        "description": "A key is kept for it in the key store (the key itself is never shown).",
+        "type": "boolean"
+      },
+      "id": {
+        "description": "Id.",
+        "type": "string"
+      },
+      "key_until_closed": {
+        "default": false,
+        "description": "The system has no key store: the key was held in memory only, until the app closed.",
+        "type": "boolean"
+      },
+      "kind": {
+        "$ref": "#/$defs/LlmServerKind",
+        "description": "What it speaks."
+      },
+      "models": {
+        "default": [],
+        "description": "Models offered beside the local ones.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "description": "Name shown.",
+        "type": "string"
+      },
+      "on_this_computer": {
+        "default": false,
+        "description": "It runs on this computer (`localhost`).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "name",
+      "address"
+    ],
+    "title": "LlmServer",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Change the address or key of a server, or trust the network it is in"
+}

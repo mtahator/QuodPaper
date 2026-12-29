@@ -94,6 +94,18 @@
       "ConnectionEvidence": {
         "description": "One quote behind an edge.",
         "properties": {
+          "confirmed": {
+            "description": "It is a formula the person confirmed, and the app has not proven it.",
+            "type": "boolean"
+          },
+          "edited": {
+            "description": "It is a formula the person wrote, and not proven to be the printed one.",
+            "type": "boolean"
+          },
+          "enhanced": {
+            "description": "It is a formula read by a model, and not proven to be the printed one.",
+            "type": "boolean"
+          },
           "page": {
             "default": null,
             "description": "The page (1-based), when it is in a paper.",
@@ -164,12 +176,24 @@
             "description": "For sources: one paper cites the other.",
             "type": "boolean"
           },
+          "confirmed": {
+            "description": "For an equation: at least one of the two was confirmed by the person, not proven by the app.",
+            "type": "boolean"
+          },
           "count": {
             "default": 0,
             "description": "For sources: how many references both list.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "edited": {
+            "description": "For an equation: at least one of the two was written by the person, and is not proven.",
+            "type": "boolean"
+          },
+          "enhanced": {
+            "description": "For an equation: at least one of the two was read by a model, and is not proven.",
+            "type": "boolean"
           },
           "name": {
             "description": "What it is: the method's name, the equation's name, the term. Empty for the closest\nsections (`a` and `b` name them) and for sources.",
@@ -655,6 +679,13 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "The map of a folder or of papers selected (design §17).",
     "properties": {
+      "confirmed": {
+        "default": 0,
+        "description": "Display formulas the person confirmed and the app has not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "edges": {
         "description": "The edges between them, strongest first.",
         "items": {
@@ -662,12 +693,33 @@
         },
         "type": "array"
       },
+      "edited": {
+        "default": 0,
+        "description": "Display formulas the person wrote and nothing proves: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "enhanced": {
+        "default": 0,
+        "description": "Display formulas read by a model and not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "fields": {
         "description": "The fields (clouds).",
         "items": {
           "$ref": "#/$defs/MapField"
         },
         "type": "array"
+      },
+      "left_out": {
+        "default": 0,
+        "description": "Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
       },
       "marks": {
         "description": "Shared methods and equations.",
@@ -689,6 +741,13 @@
           "$ref": "#/$defs/MapPaper"
         },
         "type": "array"
+      },
+      "proven": {
+        "default": 0,
+        "description": "Display formulas of the papers that are proven, and used.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
       }
     },
     "required": [

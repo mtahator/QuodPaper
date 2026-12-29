@@ -17,6 +17,7 @@ use ep_types::{BlobRef, Hash};
 use serde_json::json;
 
 use crate::catalog::{self, Catalog, Found};
+use crate::modes::Goes;
 use crate::{Inference, from_backend, select};
 
 /// Where the pictures are: the host knows.
@@ -343,7 +344,10 @@ impl Inference {
             }
             if me.choices.read().on_demand {
                 me.unload(&cx).await;
-            } else if let Err(e) = me.load(&cx, None).await {
+            } else if let Err(e) = me
+                .load(&cx, me.local_wanted().as_ref().and_then(Goes::here))
+                .await
+            {
                 tracing::info!(%e, "no model was made ready after looking at pictures");
             }
         });

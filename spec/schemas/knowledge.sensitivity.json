@@ -41,6 +41,14 @@
       "local_only": {
         "description": "Their text must stay on this computer.",
         "type": "boolean"
+      },
+      "papers": {
+        "default": [],
+        "description": "The papers asked about, by id, also those given by a file; none for the whole library.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       }
     },
     "required": [

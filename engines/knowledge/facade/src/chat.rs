@@ -675,7 +675,9 @@ impl Knowledge {
             cx.clock.clone(),
             cx.ids.clone(),
         );
-        let chat = match &i.chat {
+        // The answer ends with the model it begins with.
+        let voice = self.model.chat_with(cx, i.model.as_deref()).await?;
+        let mut chat = match &i.chat {
             Some(id) => self
                 .chat(&free, id.clone())
                 .await?
@@ -687,8 +689,12 @@ impl Knowledge {
                 turns: vec![],
                 created_ms: asked,
                 updated_ms: asked,
+                model: None,
             },
         };
+        if voice.model.is_some() {
+            chat.model.clone_from(&voice.model);
+        }
         let sid = i.stream.as_ref().map(|s| s.id.clone());
         let mode = i.mode;
         let looked = looked(&i);
@@ -1024,6 +1030,7 @@ impl Knowledge {
                 // Without a model: the passages found, unsupported.
                 Err(e) => {
                     tracing::info!(%e, "chat without a model");
+                    turn.fault = fault(&e);
                     turn.status = TurnStatus::Unsupported;
                     turn.cites = found.iter().take(3).map(|f| cite(f, true)).collect();
                     return self.finish(cx, sid, chat, turn, papers).await;
@@ -1193,6 +1200,7 @@ impl Knowledge {
             // passages found, unsupported, as when the step finds no model.
             Err(e) if model.is_none() && !found.is_empty() => {
                 tracing::info!(%e, "chat without a model");
+                turn.fault = fault(&e);
                 turn.status = TurnStatus::Unsupported;
                 turn.cites = found.iter().take(3).map(|f| cite(f, true)).collect();
                 return self.finish(cx, sid, chat, turn, papers).await;
@@ -1838,6 +1846,16 @@ impl Look {
         } else {
             look
         }
+    }
+}
+
+/// What the model that was asked said instead of an answer; none when there was none to ask.
+fn fault(e: &CommandError) -> Option<String> {
+    match e {
+        CommandError::Failed { kind, message } => {
+            (kind != ep_inference_contract::errors::NO_MODEL).then(|| message.clone())
+        }
+        e => Some(e.to_string()),
     }
 }
 

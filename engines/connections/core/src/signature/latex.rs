@@ -3,6 +3,9 @@
 //! derivatives (`\frac{\partial^2 T}{\partial x^2}`, `\partial_t u`, `\frac{dy}{dt}`, `\dot y`,
 //! `u_{xx}`), `\nabla`, `\nabla^2`, `\Delta`, `\nabla\cdot`, `(\mathbf u\cdot\nabla)\mathbf u`,
 //! norms and `\min`. Operators are applied to what stands to their right in the same product.
+//!
+//! How a formula is set says nothing: bold, upright and underlined letters, spaces, the size of
+//! brackets, needless braces, a final comma and the number of the formula are dropped first.
 
 /// What went wrong reading a formula.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -33,7 +36,6 @@ pub(crate) enum Ex {
     Sym {
         base: String,
         sub: Option<String>,
-        bold: bool,
     },
     Sum(Vec<(bool, Ex)>),
     Prod(Vec<Ex>),
@@ -112,26 +114,96 @@ const GREEK: &[&str] = &[
     "ell",
 ];
 const FUNCTIONS: &[&str] = &[
-    "sin", "cos", "tan", "exp", "log", "ln", "sinh", "cosh", "tanh", "sqrt",
+    "sin", "cos", "tan", "exp", "log", "ln", "sinh", "cosh", "tanh",
 ];
 const SPACES: &[&str] = &[
     ",",
     ";",
     ":",
     "!",
+    ">",
     " ",
     "quad",
     "qquad",
     "left",
     "right",
-    "big",
-    "Big",
-    "bigg",
-    "Bigg",
+    "middle",
     "displaystyle",
+    "textstyle",
+    "scriptstyle",
+    "scriptscriptstyle",
+    "hfill",
     "limits",
     "nonumber",
 ];
+
+/// Commands that only set their letters in another way: bold, underlined, an arrow for a vector.
+const STYLES: &[&str] = &[
+    "mathbf",
+    "boldsymbol",
+    "bm",
+    "mathbfit",
+    "pmb",
+    "vec",
+    "underline",
+];
+/// Commands that hold no part of the formula.
+const BESIDE: &[&str] = &["tag", "label", "hspace", "vspace"];
+/// Words between formulas, when they are set upright and not as text.
+const WORDS: &[&str] = &[
+    "in", "on", "for", "at", "and", "with", "where", "if", "when",
+];
+
+/// `\big`, `\Biggl` and the like: how large a bracket is.
+fn is_size(name: &str) -> bool {
+    let n = name.trim_end_matches(['l', 'r', 'm']);
+    name.len() <= n.len() + 1 && matches!(n, "big" | "Big" | "bigg" | "Bigg")
+}
+
+/// What an old switch (`{\bf x}`) is as a command (`\mathbf{x}`).
+fn switch(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "bf" => "mathbf",
+        "rm" => "mathrm",
+        "it" => "mathit",
+        "cal" => "mathcal",
+        _ => return None,
+    })
+}
+
+/// The formula without its number (`\quad (12)`), and without an environment around one line.
+fn bare(s: &str) -> &str {
+    let mut s = s.trim();
+    for name in ["aligned", "split", "gathered"] {
+        let line = s
+            .strip_prefix("\\begin{")
+            .and_then(|s| s.strip_prefix(name)?.strip_prefix('}'))
+            .and_then(|s| {
+                s.strip_suffix('}')?
+                    .strip_suffix(name)?
+                    .strip_suffix("\\end{")
+            });
+        if let Some(line) = line.filter(|l| !l.contains("\\\\")) {
+            s = line.trim();
+        }
+    }
+    let number = |n: &str| {
+        n.len() <= 6
+            && n.starts_with(|c: char| c.is_ascii_digit() || c.is_ascii_uppercase())
+            && n.contains(|c: char| c.is_ascii_digit())
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+    };
+    s.strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .filter(|(_, n)| number(n))
+        .map(|(s, _)| s.trim_end())
+        .and_then(|s| {
+            ["\\quad", "\\qquad", "\\eqno"]
+                .iter()
+                .find_map(|x| s.strip_suffix(x))
+        })
+        .unwrap_or(s)
+}
 
 fn unicode(c: char) -> Option<Tok> {
     let greek = |s: &str| Some(Tok::Letter(s.to_owned()));
@@ -165,24 +237,76 @@ fn unicode(c: char) -> Option<Tok> {
     }
 }
 
-/// The tokens of a formula; `\mathrm{d}` and the like become the letter they hold.
+/// The tokens of a formula, without what is only its setting; `\mathrm{d}` and the like become
+/// the letter they hold.
 pub(crate) fn tokens(s: &str) -> Vec<Tok> {
-    let raw = raw_tokens(s);
-    let mut out = Vec::with_capacity(raw.len());
+    let raw = raw_tokens(bare(s));
+    let mut out: Vec<Tok> = Vec::with_capacity(raw.len());
     let mut i = 0;
-    while i < raw.len() {
-        if let (Tok::Cmd(c), Some(Tok::Ch('{')), Some(Tok::Letter(l)), Some(Tok::Ch('}'))) =
-            (&raw[i], raw.get(i + 1), raw.get(i + 2), raw.get(i + 3))
-            && matches!(c.as_str(), "mathrm" | "mathit" | "rm" | "text")
-        {
-            out.push(Tok::Letter(l.clone()));
-            i += 4;
-            continue;
-        }
-        out.push(raw[i].clone());
+    while let Some(t) = raw.get(i) {
         i += 1;
+        match t {
+            Tok::Cmd(c) if STYLES.contains(&c.as_str()) => {}
+            Tok::Cmd(c) if switch(c).is_some() => {
+                let c = switch(c).unwrap_or_default();
+                if STYLES.contains(&c) {
+                } else if out.last() == Some(&Tok::Ch('{')) {
+                    out.pop();
+                    out.extend([Tok::Cmd(c.to_owned()), Tok::Ch('{')]);
+                } else {
+                    out.push(Tok::Cmd(c.to_owned()));
+                }
+            }
+            Tok::Cmd(c) if BESIDE.contains(&c.as_str()) => {
+                if raw.get(i) == Some(&Tok::Ch('*')) {
+                    i += 1;
+                }
+                let mut depth = 0;
+                while let Some(t) = raw.get(i) {
+                    i += 1;
+                    match t {
+                        Tok::Ch('{') => depth += 1,
+                        Tok::Ch('}') => depth -= 1,
+                        _ => {}
+                    }
+                    if depth <= 0 {
+                        break;
+                    }
+                }
+            }
+            // Braces around one sign are not needed.
+            Tok::Ch('}') if matches!(out.as_slice(), [.., Tok::Ch('{'), one] if *one != Tok::Ch('{')) =>
+            {
+                let one = out.pop();
+                out.pop();
+                if matches!(&one, Some(Tok::Letter(_)))
+                    && matches!(out.last(), Some(Tok::Cmd(c)) if matches!(c.as_str(), "mathrm" | "mathit" | "text"))
+                {
+                    out.pop();
+                }
+                out.extend(one);
+            }
+            t => out.push(t.clone()),
+        }
     }
-    out
+    norms(out)
+}
+
+/// `||x||` is `\|x\|`, where every bar has another one beside it.
+fn norms(toks: Vec<Tok>) -> Vec<Tok> {
+    let bar = Tok::Ch('|');
+    let runs = toks.chunk_by(|a, b| (*a == bar) == (*b == bar));
+    if !toks.contains(&bar) || runs.clone().any(|r| r[0] == bar && r.len() != 2) {
+        return toks;
+    }
+    runs.flat_map(|r| {
+        if r[0] == bar {
+            vec![Tok::Cmd("|".into())]
+        } else {
+            r.to_vec()
+        }
+    })
+    .collect()
 }
 
 fn raw_tokens(s: &str) -> Vec<Tok> {
@@ -213,7 +337,7 @@ fn raw_tokens(s: &str) -> Vec<Tok> {
                     "dfrac" | "tfrac" => out.push(Tok::Cmd("frac".into())),
                     "triangle" => out.push(Tok::Cmd("Delta".into())),
                     "imath" => out.push(Tok::Letter("i".into())),
-                    n if SPACES.contains(&n) => {}
+                    n if SPACES.contains(&n) || is_size(n) => {}
                     n if GREEK.contains(&n) => out.push(Tok::Letter(n.to_owned())),
                     _ => out.push(Tok::Cmd(name)),
                 }
@@ -236,7 +360,7 @@ fn raw_tokens(s: &str) -> Vec<Tok> {
                 }
                 out.push(Tok::Num(n));
             }
-            c if c.is_whitespace() || c == '&' => {}
+            c if c.is_whitespace() || matches!(c, '&' | '~') => {}
             c if c.is_alphabetic() => match unicode(c) {
                 Some(t) => out.push(t),
                 None => out.push(Tok::Letter(c.to_string())),
@@ -428,13 +552,8 @@ impl Reader {
                     self.at += 1;
                     let g = self.group_tokens()?;
                     a = match a {
-                        Ex::Sym {
+                        Ex::Sym { base, sub: None } => Ex::Sym {
                             base,
-                            bold,
-                            sub: None,
-                        } => Ex::Sym {
-                            base,
-                            bold,
                             sub: Some(Self::text(&g)),
                         },
                         Ex::Min { var: None, body } => Ex::Min {
@@ -496,11 +615,7 @@ impl Reader {
         };
         Ok(Some(match t {
             Tok::Num(n) => Ex::Num(n),
-            Tok::Letter(l) => Ex::Sym {
-                base: l,
-                sub: None,
-                bold: false,
-            },
+            Tok::Letter(l) => Ex::Sym { base: l, sub: None },
             Tok::Ch('(') => self.list(')')?,
             Tok::Ch('[') => self.list(']')?,
             Tok::Ch('{') => {
@@ -565,28 +680,18 @@ impl Reader {
             "Delta" => Ex::NablaSq,
             "cdot" => Ex::Cdot,
             "times" => Ex::Cross,
-            "mathbf" | "boldsymbol" | "vec" | "bm" | "mathbfit" | "pmb" => {
-                let g = self.group_tokens()?;
-                Ex::Sym {
-                    base: Self::text(&g),
-                    sub: None,
-                    bold: true,
-                }
-            }
-            "mathrm" | "mathit" | "mathcal" | "mathsf" => {
+            "mathrm" | "mathit" | "mathcal" | "mathscr" | "mathsf" => {
                 let g = self.group_tokens()?;
                 let t = Self::text(&g);
                 if t == "d" || t == "i" || t.chars().count() == 1 {
-                    Ex::Sym {
-                        base: t,
-                        sub: None,
-                        bold: false,
-                    }
+                    Ex::Sym { base: t, sub: None }
+                } else if WORDS.contains(&t.as_str()) {
+                    return Ok(None);
                 } else {
                     return self.command(&t);
                 }
             }
-            "text" | "textrm" | "mbox" | "label" | "tag" => {
+            "text" | "textrm" | "mbox" => {
                 self.group_tokens()?;
                 return Ok(None);
             }
@@ -628,6 +733,16 @@ impl Reader {
                     body: Box::new(body),
                 }
             }
+            "sqrt" => {
+                if self.peek() == Some(&Tok::Ch('[')) {
+                    return Err(ReadError::Unsupported("a root of another degree".into()));
+                }
+                let g = self.group_tokens()?;
+                Ex::Func {
+                    name: c.to_owned(),
+                    args: vec![Self::sub_reader(g).sum()?],
+                }
+            }
             f if FUNCTIONS.contains(&f) => {
                 let a = self.factor()?.ok_or(ReadError::Empty)?;
                 Ex::Func {
@@ -649,9 +764,8 @@ pub(crate) fn is_coordinate_name(n: &str) -> bool {
 }
 
 fn is_coordinate(e: &Ex) -> bool {
-    matches!(e, Ex::Sym { base, sub: None, .. } if is_coordinate_name(base))
+    matches!(e, Ex::Sym { base, sub: None } if is_coordinate_name(base))
         || matches!(e, Ex::Group(g) if is_coordinate(g))
-        || matches!(e, Ex::Sym { bold: true, .. })
 }
 
 /// `\frac{∂² T}{∂x²}`, `\frac{dy}{dt}`, `\frac{∂}{∂t}`: a derivative, or `None` when the

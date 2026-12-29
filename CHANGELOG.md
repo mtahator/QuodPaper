@@ -2,7 +2,112 @@
 
 What changed for people who use QuodPaper. The notes of each release are in `docs/releases/`.
 
-## Next
+## 0.3.1-alpha (2026-12-29)
+
+### Equations
+- An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
+  agree with the PDF; everything else says *Not proven*. An equation on a scanned page is never *Sure*.
+- In *Contents → Equations* a small sign beside each number says what is known: a blue tick for *Sure*, an amber
+  exclamation mark for one to compare, a grey ring for one that was not read. A press on the sign goes to the equation
+  on the page and opens a card with both, one under the other: *On the page*, and *As read* with the formula drawn. You
+  see whether they are the same without reading LaTeX.
+- **Confirm an equation yourself**: when the page and the reading are the same, press the tick in the bottom row of the
+  card. It turns green and the equation says *Confirmed by you*; press again to take it off. It is your word, not a proof
+  by the app, so the blue tick of *Sure* and its count stay apart. It holds for exactly that LaTeX and goes when the
+  LaTeX changes. No model changes a confirmed equation, copying it brings no warning, and connections use it.
+- A right-click on an equation, in the list or on the page: *Compare with the page*, *Edit LaTeX*, *Copy LaTeX* and
+  *Enhance*.
+- **Edit LaTeX**: correct an equation by hand and see it drawn while you type. It is checked as any other. What is not
+  proven is kept and marked *Edited by you*; no model changes it, connections use it, and you can go back to the app's
+  reading.
+- Equations are read at two picture sizes, and more of them are read right.
+- *Contents → Equations* says how many are proven. **Enhance** sends the pictures of the others to a model on a service
+  you connected, all at once or one by one, and you can stop it at any time. Before the first picture of a paper is
+  sent, the app says where it goes and about how many tokens it takes. A paper that is kept offline is never sent.
+  The result is kept, so an equation is paid for once.
+- When a model changes the LaTeX and it is still not proven, you see *Before* and *After* and choose.
+- The model is tried first on four made-up equations. One that makes mistakes or is too slow never starts by itself.
+  You can still press *Enhance all* or enhance one equation with it; a warning stands beside the button.
+- **Likely right**, a pale tick between *Not proven* and *Sure*: a model found no difference in two separate looks, and
+  the characters of the PDF agree. It is counted apart, copying says nothing more, and your own tick goes over it.
+  *Enhance* asks one or two short questions more for it; the number of tokens it names includes them.
+- *Not proven* says why in a few plain words: letters that look different from the page, a scan, a sign that differs.
+- A font the app does not know no longer keeps an equation from being *Sure*. In such a font a bold letter and a plain
+  one are not told apart.
+- The letters of the *newtx* and *txfonts* families are known, also Δ and Ω.
+- Two letters that look much alike and stand in each other's place, such as *b* and *h*, are now noticed. Such a wrong
+  reading could be called *Sure* before.
+- A service that was connected before 0.3.1 is offered for equations, and asked about before the first use. *Connect AI*
+  is only there when no service is connected.
+- *Copy LaTeX* copies at once and then says whether the LaTeX is proven, with a button for what you can do about it.
+- The explanation of an equation, and *Continue* in the notes, no longer state a formula that is not proven as a fact.
+  They link to the equation on the page.
+- Many more displayed equations are found, whole and with their printed numbers, also without the page model: numbers
+  at the left, such as `(A.1)`, `(S2)` and `(3a)`, equations without a number, and equations as wide as their column.
+  Two equations that stand close together are no longer taken for one, and program code is no longer an equation.
+- An equation whose box may hold only a part of it is never *Sure*, and is never sent to a model by itself.
+- When many equations were read at once, some were said to be unreadable though nothing was wrong with them, and stayed
+  so. They are read now.
+
+### Connections
+- Papers are joined by proven formulas, by those a model has looked at and by those you edited or confirmed; any other
+  reading of the app that is not proven is not used. A link says when it rests on a formula *read by a model, not
+  proven*, *edited by you, not proven* or *confirmed by you*, and the map counts each kind and those left out. With a model that is good enough, and after one yes, up to three equations
+  of a paper are enhanced while the map is built.
+- The check of a model for equations gives a second answer in Settings: whether it is good enough for connections. For
+  that, every equation has to keep its meaning; small faults of style do not count.
+- Bold or upright letters, a line under a letter, spaces and stops no longer make or break a link by an equation.
+
+### AI
+- **A new page for AI models.** Choose *API*, *Local* or *Hybrid*; each keeps its own choices. Your models are cards that
+  say where they run and what they can do. *Local* also has Ollama, LM Studio and a server at home, and never sends
+  anything to a service on the internet.
+- **Several models in Chat.** Tick the ones you want. The menu in the chat shows only these, and new chats begin with the
+  one you chose last. An open chat keeps its model.
+- **You see what is wrong with a model.** A small "!" at the model, its tasks and the chat says in plain words whether
+  the key was not accepted, the credit is used up, a limit is reached or it does not answer, and what to do.
+- **Edit a model.** Change its name, key or address, test it or remove it. A new key replaces the old one only when it
+  works, and a kept key is never sent to a new address.
+- The setup begins with the same choice of *API*, *Local* or *Hybrid*. *Not now* goes on without AI, and no language model is
+  downloaded before you press the button.
+- Every other task has one model of its own, or is off. *Use one model for all* sets them in *Local* with one press.
+- A model that does not answer is no longer replaced by another one: you see the error.
+- Your choices of earlier versions are carried over. If everything ran on Ollama or on a server at home, the page
+  now says *Local*.
+- *Connect a service* begins with three choices: *Custom key*, *This computer* and *Home server*. *Custom key* has a list
+  of providers: OpenRouter, OpenAI, Anthropic, Google Gemini, DeepSeek, Groq and Mistral, with their addresses filled in
+  and **Get a key** beside the field. *Other* takes the link of any other one.
+- *Connect a service* now does everything with one press, equations too, or *Custom*: each kind of work has a switch, a
+  line that says what it does and how much it uses. Services you connected earlier keep your choices.
+- Each paper has a limit of tokens, 100,000 at first. Work in the background stops there, and before you go on
+  yourself, the app asks.
+- **Home server**: use Ollama, LM Studio, llama.cpp or vLLM on another computer at home. Write its address, such as
+  `192.168.1.20`; the port is found by itself, or you write it. A key is optional. The way there is not encrypted, so
+  the app asks whether you trust the network, and sends nothing from another one. Papers kept offline stay on this
+  computer.
+- The address, port and key of a connected server can be changed without connecting it again.
+
+### Security
+- Keys of services were written in plain text to the app's own event log on your computer. They no longer are, and
+  the first start of this version takes the old ones out of the log. Copies and backups of your library may still hold
+  them: to be safe, make a new key at your service and delete the old one.
+- A server whose name begins with `127.`, such as `http://127.example.com`, was taken for this computer: it could be
+  used without encryption, and for papers kept offline. Addresses are now judged as addresses.
+
+### Fixed
+- Questions to a table read a number that has a remark beside it, such as "82,000 (broken)". Before, the app said
+  that the cells are not numbers, or left those rows out.
+- Many more tables are found, also when their caption is below them, when the label stands alone ("TABLE I"), or
+  when the page model is not installed. Lines of the caption and of the text around are no longer rows.
+- A question to a table always gets an answer in words. What cannot be calculated from the cells, the AI reads from
+  the whole table; its numbers are checked, and the window says that it was read and not calculated. When the
+  table does not give it, you are told what it gives instead.
+- Numbers such as "0.85 (0.80–0.90)", "47 (55%)", "2.4M" and "$12" are read, and a cell such as "<0.001" is no
+  longer left out of a largest or a sum without a word.
+- Rows that stand close together stay rows, and an interval such as "(0.80, 0.90)" stays in one cell.
+- A name printed in the middle of its rows goes with all of them, a heading over several columns covers these, and a
+  sentence that names a table ("... is listed in Table 4.") is no longer taken for its title.
+- An average, a sum or a largest no longer counts the table's own rows "Average", "SD" or "Total".
 
 ## 0.3.0-alpha (2026-12-26)
 

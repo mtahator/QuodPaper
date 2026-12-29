@@ -220,12 +220,12 @@ await suite("library", async (t) => {
     });
 
     // Where models run (plan C3): Settings → AI model. A server is added (its key kept out of
-    // every answer), Hybrid is chosen and kept by the engine, then back to Local only; a paper is
+    // every answer), Hybrid is chosen and kept by the engine, then back to Local; a paper is
     // kept offline from its menu and the status line says so when it is read.
     await key(",", "Comma", 188, 2);
     await s.until(`document.querySelector(".ep-dialog .settings")`, 5000);
     await s.js(`document.querySelector('.settings-tab[data-page="llm"]').click()`);
-    await s.until(`document.querySelector(".settings-page:not([hidden]) .runs-card")`, 10000);
+    await s.until(`document.querySelector(".settings-page:not([hidden]) .server-add")`, 10000);
     await s.js(`document.querySelector(".server-add summary").click()`);
     const typeInto = (label, text) =>
       s.js(`(() => { const r = [...document.querySelectorAll(".server-add label")].find((l) => l.textContent.startsWith(${JSON.stringify(label)})); const i = r.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
@@ -252,23 +252,27 @@ await suite("library", async (t) => {
     await s.until(`document.querySelectorAll(".server-model-row").length === 2 ? true : null`, 3000);
     await model(1, "anthropic/claude-opus-5.5");
     await work(1, "Explanations");
+    // It waits while the folders of models are searched.
+    await s.until(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).disabled ? null : true`, 20000).catch(() => null);
     await s.js(`[...document.querySelectorAll(".server-add button")].find((b) => b.textContent.includes("Add a server")).click()`);
     const added = await s.until(`document.querySelector(".server-row")?.textContent ?? null`, 5000).catch(() => null);
-    const routed = await s.until(`document.querySelector(".runs-routes") ? true : null`, 10000).catch(() => null);
+    const routed = await s.until(`document.querySelectorAll(".ai-card").length === 2 ? true : null`, 10000).catch(() => null);
+    // Each model is tried before it gets its work.
+    let first;
+    for (let i = 0; i < 60 && !(first = await call("inference.models", null)).routes?.explain?.includes("/anthropic/"); i++) await sleep(250);
     gpu.closeAllConnections();
     gpu.close();
-    const first = await call("inference.models", null);
     const sid = first.servers?.[0]?.id;
-    check("server_models_and_their_work", !!routed && first.runs === "hybrid" && JSON.stringify(first.servers?.[0]?.models) === JSON.stringify(["moonshotai/kimi-k2", "anthropic/claude-opus-5.5"]) && first.routes?.reading === `${sid}/moonshotai/kimi-k2` && first.routes?.chat === `${sid}/moonshotai/kimi-k2` && first.routes?.explain === `${sid}/anthropic/claude-opus-5.5` && !first.routes?.notes, {
+    check("server_models_and_their_work", !!routed && first.runs === "local" && JSON.stringify(first.servers?.[0]?.models) === JSON.stringify(["moonshotai/kimi-k2", "anthropic/claude-opus-5.5"]) && first.routes?.reading === `${sid}/moonshotai/kimi-k2` && first.chat?.[0] === `${sid}/moonshotai/kimi-k2` && first.routes?.explain === `${sid}/anthropic/claude-opus-5.5` && first.routes?.notes === "off", {
       runs: first.runs,
       models: first.servers?.[0]?.models,
       routes: first.routes,
     });
-    await s.js(`document.querySelector('.runs-option input[value="hybrid"]').click()`);
-    const hybrid = await s.until(`document.querySelector('.runs-option.chosen input[value="hybrid"]') ? true : null`, 5000).catch(() => null);
+    await s.js(`document.querySelector('.mode-card input[value="hybrid"]').click()`);
+    const hybrid = await s.until(`document.querySelector('.mode-card input[value="hybrid"]:checked') ? true : null`, 5000).catch(() => null);
     const models = await call("inference.models", null);
-    await s.js(`document.querySelector('.runs-option input[value="local"]').click()`);
-    const local = await s.until(`document.querySelector('.runs-option.chosen input[value="local"]') ? true : null`, 5000).catch(() => null);
+    await s.js(`document.querySelector('.mode-card input[value="local"]').click()`);
+    const local = await s.until(`document.querySelector('.mode-card input[value="local"]:checked') ? true : null`, 5000).catch(() => null);
     const after = await call("inference.models", null);
     await key("Escape", "Escape", 27);
     check("where_models_run", !!added && added.includes("key kept") && !!hybrid && models.runs === "hybrid" && models.servers?.[0]?.name === "University" && !JSON.stringify(models).includes("e2e-secret-key") && !!local && after.runs === "local", {

@@ -11,6 +11,7 @@ import { ToolRail, toolHint } from "./annotations/ToolRail";
 import { annotationsOf, marksHidden, onAnnotationError, picked, redo, remove, saveIntoPdf, savedAt, setMarksHidden, setPicked, setTool, tool, typing, undo } from "./annotations/state";
 import { bus, onBusEvent, onDropFiles, onOpenFiles, onPrintFailed, openPaperExternally, pickPdfs, takePendingFiles } from "./host";
 import { shutBrowserMenu } from "./shell/browser-menu";
+import { serverIcon } from "./shell/ModelState";
 import { undoInFields } from "./shell/field-undo";
 import { exportNotes, saveCopyWithAnnotations } from "./shell/paper-files";
 import { DownloadsDialog } from "./downloads/Downloads";
@@ -59,7 +60,7 @@ import { SheetView } from "./intel/SheetView";
 import { togglePins } from "./intel/PinPane";
 import { pins, pinsHidden } from "./intel/pins";
 import { PrintSheet } from "./shell/Print";
-import { canExplain, explainCard, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
+import { canExplain, explainCard, languageModels, lookingAtAll, refreshLanguageModels, servedBy, stopLookingAtAll } from "./assistant/explain";
 import { Settings } from "./shell/Settings";
 import { guideOpen, openSettings, setGuideOpen, setSetupAt, setupAt } from "./shell/settings-page";
 import { modelChoices } from "./shell/model-choice";
@@ -67,6 +68,9 @@ import { Setup, setupDone } from "./shell/Setup";
 import { UpdateNotice } from "./updates/UpdateNotice";
 import { noticed, startUpdates, whatIsNew } from "./updates/state";
 import { SetupGuide } from "./shell/SetupGuide";
+import { PaperLimitAsk } from "./shell/PaperLimitAsk";
+import { startEnhancing } from "./connections/Enhancing";
+import { askPaperUse, paperUse, startPaperUse, usedLine } from "./shell/paper-use";
 import { SidePanel } from "./shell/SidePanel";
 import type { Marks, ViewerApi, ViewerStatus } from "./viewer/Viewer";
 import { bindFind, hideFindMarks } from "./viewer/find";
@@ -547,6 +551,12 @@ export function App(): JSX.Element {
   const downloading = (): Download | undefined => downloads().find((d) => d.state === "running");
 
   // Ctrl+P is the Reader's print (the paper), never the browser's print of the interface.
+  // What services used for the paper on screen, and its limit, which Settings can change.
+  createEffect(() => {
+    const id = current().paper?.id;
+    void languageModels()?.paper_limit;
+    if (id) void askPaperUse(id);
+  });
   onMount(() => {
     const stopBrowserPrint = (e: KeyboardEvent): void => {
       if (!(primary(e) && !e.shiftKey && e.key.toLowerCase() === "p")) return;
@@ -582,7 +592,7 @@ export function App(): JSX.Element {
         { separator: true },
         { heading: t("brain.model") },
         ...modelChoices("digest").map((m) => ({ label: m.name, icon: m.icon, checked: m.chosen, choice: true, disabled: m.disabled, tip: m.tip, light: m.light, run: m.pick })),
-        { label: t("chat.model_settings"), icon: "settings", run: () => openSettings("llm") },
+        { label: t("chat.model_choose"), icon: "settings", run: () => openSettings("llm") },
       ],
       at,
     );
@@ -597,6 +607,8 @@ export function App(): JSX.Element {
     startUnderstanding();
     onCleanup(startUpdates(() => !setupAt()));
     void refreshLanguageModels();
+    void startPaperUse().catch(() => undefined);
+    void startEnhancing().catch(() => undefined);
     void refreshModels();
     // Before the waiting files are taken: from then on they come as events.
     const opened = await onOpenFiles((paths) => void importAndOpen(paths));
@@ -922,6 +934,7 @@ export function App(): JSX.Element {
                       current={st()?.page ?? 1}
                       openPapers={openPapers()}
                       onGoTo={(page, y) => current().api?.goTo(page, y)}
+                      onShow={(o, edit) => current().api?.show(o, edit)}
                       onHits={showHits}
                       findFocus={findFocus()}
                       confirm={ask}
@@ -1063,8 +1076,15 @@ export function App(): JSX.Element {
             </Show>
             <Show when={servedBy()}>
               {(s) => (
-                <StatusItem icon="cloud" tone="accent">
+                <StatusItem icon={serverIcon(s())} tone="accent">
                   {t("status.served", { server: s() })}
+                </StatusItem>
+              )}
+            </Show>
+            <Show when={reading() && current().paper && paperUse(current().paper?.id ?? "")?.tokens ? paperUse(current().paper?.id ?? "") : undefined}>
+              {(u) => (
+                <StatusItem icon="cloud" label={t("limit.used_tip")} onClick={() => openSettings("llm")}>
+                  {usedLine(u())}
                 </StatusItem>
               )}
             </Show>
@@ -1185,6 +1205,7 @@ export function App(): JSX.Element {
       <Show when={guideOpen()}>
         <SetupGuide />
       </Show>
+      <PaperLimitAsk />
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>

@@ -11,7 +11,7 @@ A library or project must survive app updates, moves between folders and machine
 1. **One folder per library or project**, identified by a manifest `electropaper-project.toml` (`format`, `id`, `kind`, `name`, `created_ms`). The id is stable when the folder moves.
 2. **Managed copies:** every added PDF is copied into `blobs/` under its BLAKE3 hash (`blobs/ab/cd/<hash>`). The original is only read. The same content is stored once.
 3. **Database:** `workspace.sqlite` (WAL), owned by the Workspace engine; other engines get their own database files in the same folder when they need one. Migrations are numbered; a database newer than the app is refused, never downgraded.
-4. **Event log:** `events/seg-NNNNNN.jsonl`, append-only and hash-chained (provenance of every non-read command, and domain events).
+4. **Event log:** `events/seg-NNNNNN.jsonl`, append-only and hash-chained (provenance of every non-read command, and domain events). Keys that versions before 0.3.1 wrote into it are taken out once: the log is written again beside the old one with a new chain, checked, and put in its place (`foundation/events/src/clean.rs`).
 5. **Paths inside the folder are relative and `/`-separated**; absolute paths appear only as "where it came from" information, never as a way to find data.
 6. **Versioning:** the app opens formats `1..=current`; a newer `format` is refused with "update the app"; upgrades are explicit migrations with a backup.
 7. **Disposable data** (render caches, search indexes that can be rebuilt) lives outside the folder, in the app cache, keyed by blob hash.

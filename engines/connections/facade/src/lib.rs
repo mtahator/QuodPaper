@@ -4,6 +4,8 @@
 
 mod ahead;
 mod discover;
+mod ear;
+mod enhance;
 mod gate;
 mod gather;
 mod kept;
@@ -78,6 +80,8 @@ pub struct Connections {
     pub(crate) turns: Turns,
     /// Who walks from which paper (Discover).
     pub(crate) walks: ahead::Walks,
+    /// How far correcting equations by itself is.
+    pub(crate) enhancing: Mutex<ep_connections_contract::work::Enhancing>,
 }
 
 /// Turns of the work done on this computer (design §21).
@@ -160,6 +164,7 @@ impl Connections {
             profiling: Mutex::default(),
             turns: Turns::default(),
             walks: ahead::Walks::default(),
+            enhancing: Mutex::default(),
         })
     }
 
@@ -401,6 +406,12 @@ impl Connections {
             "The 3D map of a folder or of papers selected: places, fields, shared methods and equations",
             Permission::read(),
             |me, cx, i: MapQuery| me.library_map(cx, &i).await
+        );
+        reg!(
+            cmd::ENHANCING,
+            "How far correcting equations by itself is, or what the person is to be asked first",
+            Permission::read(),
+            |me, _cx, _i: ()| Ok::<_, CommandError>(me.enhancing())
         );
         reg!(
             cmd::DISCOVER,

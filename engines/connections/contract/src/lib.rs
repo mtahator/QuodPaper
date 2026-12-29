@@ -13,7 +13,7 @@ pub mod profile;
 pub mod work;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.11.0";
+pub const VERSION: &str = "0.13.0";
 
 /// Command names.
 pub mod commands {
@@ -57,6 +57,8 @@ pub mod commands {
     pub const DISCOVER_MORE: &str = "connections.discover_more";
     /// What the links of a kept walk are about (design §18.8).
     pub const DISCOVER_LINKS: &str = "connections.discover_links";
+    /// How far correcting equations by itself is, or what the person is to be asked first.
+    pub const ENHANCING: &str = "connections.enhancing";
 }
 
 /// Events.
@@ -65,6 +67,8 @@ pub mod events {
     pub const CHANGED: &str = "connections.changed";
     /// Progress of `profile_library`: `{ done, total, paper }`.
     pub const PROFILING: &str = "connections.profiling";
+    /// Correcting equations by itself moved, or a question is open: [`crate::work::Enhancing`].
+    pub const ENHANCING: &str = "connections.enhancing";
     /// How far a walk of references and citations is: `{ paper, level, read, works }`.
     pub const DISCOVERING: &str = "connections.discovering";
 }
@@ -203,6 +207,15 @@ pub struct Evidence {
     pub page: Option<u32>,
     /// The words, as they are in the text.
     pub quote: String,
+    /// It is a formula read by a model, and not proven to be the printed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
+    /// It is a formula the person wrote, and not proven to be the printed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// It is a formula the person confirmed, and the app has not proven it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// The score one channel gave an edge.
@@ -218,6 +231,7 @@ pub struct ChannelScore {
 /// their texts, their closest sections, or their sources.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "ConnectionShared")]
+#[allow(clippy::struct_excessive_bools)] // facts that do not depend on each other
 pub struct Shared {
     /// The channel that found it.
     pub channel: Channel,
@@ -246,6 +260,15 @@ pub struct Shared {
     pub count: u32,
     /// How much it counts, 0–1.
     pub score: f64,
+    /// For an equation: at least one of the two was read by a model, and is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
+    /// For an equation: at least one of the two was written by the person, and is not proven.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// For an equation: at least one of the two was confirmed by the person, not proven by the app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
 }
 
 /// A typed connection between two papers.

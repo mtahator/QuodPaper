@@ -27,17 +27,25 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::json;
 
 mod annotations;
+mod confirms;
 mod corrections;
+mod drawing;
+mod edits;
+mod equations;
 mod intel;
 mod kept;
 mod models;
 mod paper;
 mod renders;
+mod seer;
+mod trial;
 pub use annotations::DATABASE as ANNOTATION_DATABASE;
 use kept::Kept;
 pub use models::{ModelSpec, bundled_models_dir, find_onnxruntime, group_of};
 pub use renders::Tidied;
+pub use seer::{PictureModel, Shown};
 
+pub use ep_document_contract as contract;
 pub use ep_document_core::pdf::PdfBackend as Backend;
 
 /// Port: the open library's stored files and folder (the host implements it with Workspace).
@@ -110,6 +118,12 @@ pub struct Document {
     preparing: Mutex<HashSet<Hash>>,
     /// Page models.
     models: RwLock<intel::Models>,
+    /// The window, which draws formulas for the check of a reading.
+    board: drawing::Board,
+    /// The model that sees pictures, when the host has one.
+    pictures: RwLock<Option<Arc<dyn PictureModel>>>,
+    /// Equations being read now: who asks for the same one waits for it.
+    equation_turns: Mutex<std::collections::HashMap<Hash, Arc<Mutex<()>>>>,
     /// OCR engine for scanned pages.
     ocr: RwLock<Option<Arc<models::Lazy<dyn ep_document_core::intel::ocr::OcrEngine>>>>,
 }
@@ -228,6 +242,9 @@ impl Document {
             analyses: Mutex::new(Kept::new(kept::ANALYSIS_LIMIT)),
             preparing: Mutex::new(HashSet::new()),
             models: RwLock::new(intel::Models::default()),
+            board: drawing::Board::default(),
+            pictures: RwLock::new(None),
+            equation_turns: Mutex::default(),
             ocr: RwLock::new(None),
         });
         if let Some(dir) = render_cache {
@@ -544,6 +561,46 @@ impl Document {
             commands::EQUATION,
             "An equation as an image, with LaTeX when the formula model is installed",
             equation
+        );
+        reg!(
+            commands::KNOWN_EQUATIONS,
+            "What is known of the equations of a paper: read or not, proven or not; reads nothing",
+            known_equations
+        );
+        reg!(
+            commands::CORRECT_EQUATION,
+            "Have the picture model chosen for equations compare one with the page and correct its LaTeX; only with consent",
+            correct_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::PICK_EQUATION,
+            "Use the first reading of an equation, or the one a model corrected, when neither is proven",
+            pick_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::EDIT_EQUATION,
+            "Keep the LaTeX a person wrote for an equation, or go back to the app's own reading",
+            edit_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::CONFIRM_EQUATION,
+            "Keep the reader's word that the LaTeX of an equation is the printed formula, or take it back",
+            confirm_equation,
+            Permission::create()
+        );
+        reg!(
+            commands::TRY_EQUATION_MODEL,
+            "Try the picture model chosen for equations on a few made-up ones: is it right, and quick enough",
+            try_equation_model,
+            Permission::create()
+        );
+        reg!(
+            commands::FORMULA_DRAWN,
+            "The window's drawing of a formula that is being checked against the page",
+            formula_drawn
         );
         reg!(commands::TABLE, "A table as rows of cells, with CSV", table);
         reg!(

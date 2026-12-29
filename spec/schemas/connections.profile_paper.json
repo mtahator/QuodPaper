@@ -38,6 +38,20 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "What a profile holds, in numbers (`connections.profile_paper` output).",
     "properties": {
+      "confirmed": {
+        "default": 0,
+        "description": "Display formulas the person confirmed and the app has not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "edited": {
+        "default": 0,
+        "description": "Display formulas the person wrote and nothing proves: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "embedder": {
         "default": null,
         "description": "The embedding model of the vectors.",
@@ -46,8 +60,22 @@
           "null"
         ]
       },
+      "enhanced": {
+        "default": 0,
+        "description": "Display formulas read by a model and not proven: used too.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "equations": {
         "description": "Equations that signed.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "left_out": {
+        "default": 0,
+        "description": "Display formulas left out: the app's own reading that is not proven, and what cannot be drawn.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"
@@ -69,6 +97,13 @@
       },
       "paragraphs": {
         "description": "Paragraphs kept.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "proven": {
+        "default": 0,
+        "description": "Display formulas proven to be the printed ones.",
         "format": "uint",
         "minimum": 0,
         "type": "integer"

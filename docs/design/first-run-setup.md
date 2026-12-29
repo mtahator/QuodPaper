@@ -38,7 +38,7 @@ command palette ("Run setup again"). A large dialog in the current theme: a step
    answers, Explain, Discover).
 2. **Look.** Light, Sepia, Dark, Night as four preview cards; a click applies the theme at once.
 3. **AI model.** Three cards:
-   - *Connect a service*: OpenAI, Anthropic, Ollama or another service (see *Connecting a service*).
+   - *Connect a service*: a key of a provider, a program on this computer, or a server at home (see *Connecting a service*).
    - *Download a model to this computer*: the card names the computer's memory and graphics card
      and lists seven models, smallest first (Qwen3 1.7B, Phi-4 mini, Qwen3 4B Instruct, Qwen3 8B,
      Qwen3 14B, gpt-oss 20B, Qwen3 30B-A3B Instruct; GGUF, Apache-2.0 or MIT, each pinned to a
@@ -51,7 +51,10 @@ command palette ("Run setup again"). A large dialog in the current theme: a step
      speed and memory, never about the quality of the answers. *A model of your own* takes an
      https link to one `.gguf` file; it has no known checksum, so it is kept only when it begins
      as a GGUF file does. Models go into the app's models folder, which is then searched.
-   - *Later*: the app works without AI; chat and Explain say how to add one.
+   Since 2026-12-29 the step begins with how AI runs, *API*, *Local* or *Hybrid*, as on the page *AI model*: *API* goes
+   to the key, *Local* offers a download, a program on this computer or a server at home, *Hybrid* asks for both, one
+   after the other. Nothing is downloaded before its button is pressed.
+   - *Not now*: the app works without AI; chat and Explain say how to add one.
 4. **Page understanding.** Checkboxes with sizes: the layout model (figures, tables, equations,
    78 MB, on by default) and equations as LaTeX (optional). OCR for scanned pages (English) is
    already included.
@@ -72,8 +75,12 @@ The setup and Settings → AI model use the same part (`ui/reader/src/shell/Conn
 person who never saw an API (founder request, 2026-12-26). The guide is in the app and in
 `docs/guides/set-up-ai.md`.
 
-1. **Service.** Four tiles; the address of a known service is filled in and stays out of the way.
-2. **Key.** One field, *Show* and *Help*. *Help* lists every service alike, none chosen beforehand; the one
+1. **Service.** Three rows (founder, 2026-12-29: with a tile for each service, nobody found OpenRouter): *Custom key*,
+   *This computer* (Ollama or LM Studio) and *Home server* (`home-server.md`).
+2. **Key.** *Custom key* has a list of providers, *Other* first; none is chosen beforehand, and *Continue* without one
+   says so. The address of a known provider is filled in and not shown; *Other* asks for its link. *Get a key* opens the
+   provider's own key page. A typed key goes away when another provider is chosen, so it is never sent to the wrong one.
+   Then one field, *Show* and *Help*. *Help* lists every service alike, none chosen beforehand; the one
    the person picks shows its link and its short steps. Nothing of this stands in the page itself.
    *Continue* tries the key by asking the service for its models.
 3. **Model.** Chosen from that list (typed, when the service has none). *Connect* asks one test
@@ -81,9 +88,11 @@ person who never saw an API (founder request, 2026-12-26). The guide is in the a
 
 - A refusal is said in plain words with what to do, the service's own words small below it.
 - Going back or leaving before the end removes the unfinished server, so nothing is left over.
-- The setup gives the service every kind of work. In Settings the person sees and chooses it:
+- The setup gives the service every kind of work, equations too, and says that pictures of equations are sent. In Settings
+  the person sees and chooses it:
   *Everything* is chosen beforehand only where no other model is set up; else nothing is, so no work moves unasked.
-- *Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
+- A model that does not belong to the current mode changes the mode (`plan-0.3.1.md`, *The main AI page*).
+- *Add a model → This computer → Download a model* in Settings opens the setup at its AI step alone; nothing else is asked or downloaded.
 
 ## Downloads
 

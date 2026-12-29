@@ -8,6 +8,8 @@ import { createSignal } from "solid-js";
 import { bus, cancelCall, onBusEvent } from "../host";
 import { createCall, failureOf } from "../shell/engine-call";
 import { why } from "../shell/NoModel";
+import { chatMenu, chatWith, modelsOf, type Offered } from "../shell/where-models";
+import { languageModels } from "./explain";
 import { addStep, type ChatStep } from "./steps";
 
 /** The answer being made. */
@@ -61,6 +63,32 @@ export function setWeb(on: boolean): void {
     // A convenience.
   }
 }
+
+/** The model each chat was answered by last, kept between windows: `local/<id>` or `<server id>/<model>`. */
+const KEPT_MODELS = kept<Record<string, string>>("ep.chat-models", {}, (v) => typeof v === "object" && v !== null && !Array.isArray(v));
+const [ownModels, setOwnModels] = createSignal(KEPT_MODELS.read());
+/** Chats whose model is remembered; the oldest go first. */
+const MOST_CHATS = 300;
+function keepModel(id: string, to: string | null): void {
+  const { [id]: _, ...rest } = ownModels();
+  const all = Object.fromEntries(Object.entries({ ...rest, ...(to ? { [id]: to } : {}) }).slice(-MOST_CHATS));
+  setOwnModels(all);
+  KEPT_MODELS.write(all);
+}
+/** The model of the chat in view: its own while that is ticked, else the one chosen last (a new chat begins with it). `from`: the one it had, when that is gone. */
+export function chatModel(): { model: Offered | null; from: string | null } {
+  const c = chat();
+  const own = c ? (ownModels()[c.id] ?? null) : null;
+  const { model, moved } = chatWith(languageModels(), own);
+  return { model, from: moved ? own : null };
+}
+/** The person picked a model in the menu: the chat in view keeps it. */
+export function pickModel(to: string): void {
+  const c = chat();
+  if (c) keepModel(c.id, to);
+}
+/** There are models, and none is ticked for the chat: nothing is sent. */
+export const noneTicked = (): boolean => modelsOf(languageModels()).length > 0 && chatMenu(languageModels()).length === 0;
 
 let listening = false;
 /** Called with the chat's id when the turn of a question is kept. */
@@ -131,18 +159,23 @@ export async function openChat(id: string): Promise<boolean> {
  * it and the person asks outside sources (P1.M6.KNO.6). The web is asked too while Web is on. */
 export async function ask(question: string, outside = false): Promise<ChatTurn | null> {
   const q = question.trim();
-  if (!q || asking()) return null;
+  if (!q || asking() || noneTicked()) return null;
   listen();
   setFailure(null);
   const c = chat();
   const here = view;
+  const model = chatModel().model?.to ?? null;
   const outcome = await call.run(async (id) => {
     call.stream(id, () => ({ id, question: q, step: "planning", steps: [plain("planning")], text: "" }));
-    const kept = new Promise<string | null>((done) => keptIn.set(id, done));
+    if (c && model) keepModel(c.id, model);
+    const kept = new Promise<string | null>((done) => keptIn.set(id, (at) => {
+      if (model) keepModel(at, model);
+      done(at);
+    }));
     try {
       const turn = await bus(
         "orchestration.chat",
-        { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), stream: { id } },
+        { chat: c?.id ?? null, scope: c ? null : scope(), question: q, outside, web: web(), mode: mode(), model, stream: { id } },
         { id },
       );
       // The turn is kept by the engine; read the chat back (a new one is named by the events).
@@ -180,6 +213,7 @@ export async function renameChat(id: string, title: string): Promise<void> {
 /** Remove a chat. */
 export async function removeChat(id: string): Promise<void> {
   await bus("knowledge.remove_chat", { id });
+  keepModel(id, null);
   if (chat()?.id === id) setChat(null);
   setChats((l) => l.filter((x) => x.id !== id));
 }

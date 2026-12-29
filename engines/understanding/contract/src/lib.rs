@@ -10,7 +10,7 @@ pub use ep_document_contract::ObjectRef;
 pub use ep_types::{BlobRef, PageRect};
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.12.0";
+pub const VERSION: &str = "0.14.0";
 
 /// Command names.
 pub mod commands {
@@ -363,6 +363,18 @@ pub struct FigureSeen {
     pub at_ms: u64,
 }
 
+/// An equation whose reading is not proven to be the printed one (ADR-019).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UnprovenEquation {
+    /// Its printed label: "(7)".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// 1-based page.
+    pub page: u32,
+    /// Its top on the page, in points.
+    pub y: f32,
+}
+
 /// Output of `understanding.explain_region`, `explain_equation` and `explain_figure`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ObjectExplanation {
@@ -391,6 +403,9 @@ pub struct ObjectExplanation {
     /// Equations: the LaTeX, when the formula model read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latex: Option<String>,
+    /// Equations it rests on whose reading is not proven: the reader compares them with the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compare: Vec<UnprovenEquation>,
     /// Figures: what was seen in the picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<FigureSeen>,
@@ -413,6 +428,10 @@ pub struct TableQuestion {
     pub object: ObjectRef,
     /// The question.
     pub question: String,
+    /// Only an answer computed from the cells; otherwise the model reads the whole table when
+    /// nothing can be computed.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 /// Whether a cell is the answer or was used for it.
@@ -446,6 +465,9 @@ pub struct CellRef {
 pub enum TableStatus {
     /// Taken or computed from the cells.
     Computed,
+    /// Read by the model from the whole table; its numbers stand in the table, nothing was
+    /// computed.
+    Read,
     /// The table does not give it (`reason` says why).
     NotInTable,
 }
@@ -469,10 +491,11 @@ pub enum TableReason {
 pub struct TableAnswer {
     /// The question.
     pub question: String,
-    /// The answer, written by code; empty when there is none.
+    /// The answer: written by code, or by the model when it read the table (`read`). When the
+    /// table does not give it, what it gives instead; empty only for a question that was `exact`.
     pub text: String,
     /// What was done: value, list, largest, smallest, average, sum, count, difference, ratio,
-    /// change or none.
+    /// change, read or none.
     pub op: String,
     /// The cells.
     pub cells: Vec<CellRef>,
@@ -741,6 +764,9 @@ pub struct Continuation {
     pub text: String,
     /// Passages of the paper it was given; the first is the one a location chip points at.
     pub evidence: Vec<Evidence>,
+    /// Equations it may rest on whose reading is not proven.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compare: Vec<UnprovenEquation>,
     /// Model that wrote it.
     pub model: String,
     /// Time taken.

@@ -151,6 +151,10 @@ pub struct DocObject {
     /// Lettered panels ("a", "B") with their boxes, when they could be found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<Panel>,
+    /// Equations: the box may not hold one whole equation. Its reading is then never `sure`, and
+    /// it is not sent to a model unasked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubtful: bool,
 }
 
 /// One lettered panel of a figure.
@@ -457,8 +461,92 @@ pub struct EquationRequest {
     pub number: Option<String>,
 }
 
-/// Output of `document.equation`.
+/// Input of `document.correct_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CorrectEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The person agreed that the picture and the LaTeX go to the model chosen for equations.
+    #[serde(default)]
+    pub consent: bool,
+    /// The app does this by itself, behind the connections: only a model that passed the check and
+    /// that the person allowed it for, and only up to the limit of the paper.
+    #[serde(default)]
+    pub by_itself: bool,
+}
+
+/// Input of `document.pick_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The first reading; else the one the model corrected.
+    pub first: bool,
+}
+
+/// Input of `document.edit_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EditEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// What the person wrote; none: back to the app's own reading.
+    #[serde(default)]
+    pub latex: Option<String>,
+}
+
+/// Input of `document.confirm_equation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfirmEquation {
+    /// The file.
+    pub file: BlobRef,
+    /// The object, as returned by `document.objects`.
+    pub object: ObjectRef,
+    /// The LaTeX that the person saw and confirms; when another one is in use by now, nothing is
+    /// kept. None: the confirmation is taken back.
+    #[serde(default)]
+    pub latex: Option<String>,
+}
+
+/// Output of `document.try_equation_model`: what the model did with a few made-up equations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EquationTrial {
+    /// The model.
+    pub model: String,
+    /// The verdict.
+    pub fit: EquationFit,
+    /// Equations that were right at the end.
+    pub right: u32,
+    /// Equations it was asked about.
+    pub of: u32,
+    /// Time for one equation (the median).
+    pub ms: u32,
+    /// Every one meant what is printed at the end: it may differ in style alone. Good enough for
+    /// the connections, however quick it is.
+    #[serde(default)]
+    pub keeps_meaning: bool,
+}
+
+/// Whether a picture model is fit for correcting equations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationFit {
+    /// Right often enough, and quick enough.
+    Suitable,
+    /// It leaves mistakes, or makes new ones.
+    Mistakes,
+    /// It takes too long.
+    Slow,
+}
+
+/// Output of `document.equation` and `document.correct_equation`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[allow(clippy::struct_excessive_bools)] // facts that do not depend on each other
 pub struct Equation {
     /// The equation object.
     pub object: DocObject,
@@ -474,6 +562,157 @@ pub struct Equation {
     pub image: BlobRef,
     /// Text of the equation from the PDF (often partial for math).
     pub text: String,
+    /// Whether the LaTeX was proven to be the printed formula (ADR-019).
+    #[serde(default)]
+    pub check: EquationCheck,
+    /// Why it is not proven; none when it is, or when nobody noted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<EquationDoubt>,
+    /// A picture model changed the first reading.
+    #[serde(default)]
+    pub corrected: bool,
+    /// The picture model that compared the LaTeX with the page, if one did.
+    #[serde(default)]
+    pub looked_by: Option<String>,
+    /// The model changed the reading and neither is proven: the reading that is not in `latex`
+    /// (the first one when `corrected`). `document.pick_equation` changes them over.
+    #[serde(default)]
+    pub other: Option<String>,
+    /// The person picked one of the two.
+    #[serde(default)]
+    pub picked: bool,
+    /// Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+    /// the PDF agree (ADR-019).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub likely: bool,
+    /// A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+    /// asks only that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_looked: bool,
+    /// The person wrote the LaTeX (`document.edit_equation`). It is checked as any reading is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// The person confirmed that this LaTeX is the printed formula (`document.confirm_equation`).
+    /// That is their word, and no proof: `check` stays as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
+}
+
+/// Output of `document.known_equations`: the equations `document.contents` lists, in its order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KnownEquations {
+    /// One for each.
+    pub equations: Vec<KnownEquation>,
+}
+
+/// What is known of one equation. Nothing is read or drawn to tell it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[allow(clippy::struct_excessive_bools)] // each says one thing the list shows
+pub struct KnownEquation {
+    /// The object, as `document.objects` names it.
+    pub object: String,
+    /// 1-based page.
+    pub page: u32,
+    /// It was read and checked. If not, the rest says nothing yet.
+    pub read: bool,
+    /// Its LaTeX, if the reading came to its end.
+    #[serde(default)]
+    pub latex: Option<String>,
+    /// Whether the LaTeX was proven to be the printed formula.
+    #[serde(default)]
+    pub check: EquationCheck,
+    /// The picture model that looked at it: it is not asked again.
+    #[serde(default)]
+    pub looked_by: Option<String>,
+    /// A model changed the reading, neither is proven, and the person has not picked one.
+    #[serde(default)]
+    pub to_pick: bool,
+    /// Not proven, but likely right: a model saw no difference, asked twice, and the characters of
+    /// the PDF agree (ADR-019).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub likely: bool,
+    /// A model looked at it, and was not yet asked what `likely` needs: `document.correct_equation`
+    /// asks only that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_looked: bool,
+    /// Its box may not hold one whole equation (`DocObject::doubtful`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubtful: bool,
+    /// The person wrote its LaTeX: no model is asked about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// The person confirmed this LaTeX: no model is asked about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
+    /// A model looked at it, or the person wrote or confirmed it, and it cannot be drawn. What a person wrote is
+    /// also said to be so until a window has tried to draw it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undrawn: bool,
+    /// How often the text of the paper refers to it.
+    #[serde(default)]
+    pub mentions: u32,
+}
+
+/// Why the LaTeX of an equation is not proven, as far as a person can use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationDoubt {
+    /// The page has no text of its own there: a scan or a picture.
+    Scan,
+    /// The LaTeX cannot be drawn.
+    Undrawn,
+    /// Too few characters, or too many others, to tell.
+    Few,
+    /// Letters or other signs differ from those of the PDF.
+    Signs,
+    /// The same signs, and some stand elsewhere.
+    Places,
+    /// Bold, italic, script … differ.
+    Style,
+    /// The drawn letters look different from the printed ones.
+    Looks,
+    /// All agrees, and the box may hold only a part of the equation.
+    Part,
+}
+
+/// How far the LaTeX of an equation can be trusted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EquationCheck {
+    /// Its signs, their places and styles are those of the PDF, and its drawing matches the page.
+    Sure,
+    /// Not proven: compare it with the picture. Always so for scans.
+    #[default]
+    Compare,
+}
+
+/// Input of `document.formula_drawn`: the window's answer to a
+/// [`intel_events::DRAW_FORMULA`] event.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FormulaDrawn {
+    /// The `id` of the event; without one the window only says that it can draw.
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// The formula as `MathML`; none when the LaTeX cannot be drawn.
+    #[serde(default)]
+    pub mathml: Option<String>,
+    /// Its picture, when one was asked for.
+    #[serde(default)]
+    pub picture: Option<DrawnPicture>,
+    /// The window could not draw at all: this says nothing about the LaTeX.
+    #[serde(default)]
+    pub failed: bool,
+}
+
+/// A grey picture, dark on white.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DrawnPicture {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// One byte per pixel, rows top to bottom, in Base64.
+    pub data: String,
 }
 
 /// Input of `document.table`.
@@ -632,6 +871,12 @@ pub mod intel_errors {
     pub const MODEL_MISSING: &str = "model_missing";
     /// No such object, equation number or table.
     pub const NO_OBJECT: &str = "no_object";
+    /// A picture is only sent to a model with consent.
+    pub const CONSENT_NEEDED: &str = "consent_needed";
+    /// No window drew the formula, so it could not be compared.
+    pub const NOT_DRAWN: &str = "not_drawn";
+    /// The picture model said nothing of use.
+    pub const NO_ANSWER: &str = "no_answer";
 }
 
 /// Hub events.
@@ -640,6 +885,12 @@ pub mod intel_events {
     pub const PREPARING: &str = "document.preparing";
     /// Every stage finished: `Preparation`.
     pub const PREPARED: &str = "document.prepared";
+    /// An equation was read and checked, or a picture model looked at it:
+    /// `{ file: Hash, object, page, check: EquationCheck, looked_by? }`.
+    pub const EQUATION_CHECKED: &str = "document.equation_checked";
+    /// The window is asked to draw a formula, to compare it with the page:
+    /// `{ id, latex, picture: bool }`. It answers with `document.formula_drawn`.
+    pub const DRAW_FORMULA: &str = "document.draw_formula";
 }
 
 // ------------------------------------------------------------------------ page furniture ----

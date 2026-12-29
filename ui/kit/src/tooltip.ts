@@ -13,11 +13,14 @@ export function installTooltips(): void {
   document.body.append(tip);
   let timer: number | undefined;
   let current: HTMLElement | null = null;
+  /** The tip belongs to what the keys reached; a mouse that rests does not take it away. */
+  let byKeys = false;
 
   const hide = (): void => {
     window.clearTimeout(timer);
     tip.hidden = true;
     current = null;
+    byKeys = false;
   };
   const show = (el: HTMLElement): void => {
     const text = el.dataset.tip;
@@ -34,17 +37,29 @@ export function installTooltips(): void {
     tip.style.top = `${p.top}px`;
   };
   const arm = (e: Event): void => {
+    // A page that scrolls under a resting mouse sends this too.
+    if (byKeys && e.type === "pointerover") return;
     const el = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
     if (el === current) return;
     hide();
     if (!el) return;
     current = el;
+    byKeys = e.type === "focusin" && el.matches(":focus-visible");
     timer = window.setTimeout(() => show(el), DELAY_MS);
   };
   document.addEventListener("pointerover", arm);
   document.addEventListener("focusin", arm);
+  document.addEventListener("pointermove", (e) => {
+    if (!byKeys || (e.movementX === 0 && e.movementY === 0)) return;
+    byKeys = false;
+    arm(e);
+  });
   document.addEventListener("pointerdown", hide, true);
   document.addEventListener("keydown", hide, true);
-  document.addEventListener("scroll", hide, true);
+  // What the keys reach may be scrolled into view first: its tip still comes.
+  const scrolled = (): void => {
+    if (!tip.hidden || current !== document.activeElement) hide();
+  };
+  document.addEventListener("scroll", scrolled, true);
   document.addEventListener("focusout", hide);
 }

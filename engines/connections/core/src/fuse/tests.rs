@@ -2,9 +2,9 @@
 
 use ep_connections_contract::pack::PackPage;
 use ep_connections_contract::profile::{
-    Mention, PaperText, ParagraphRole, Profile, TextParagraph, TextReference,
+    Mention, PaperText, ParagraphRole, Profile, TextFormula, TextParagraph, TextReference,
 };
-use ep_connections_contract::{EdgeKind, Relation};
+use ep_connections_contract::{Channel, EdgeKind, Relation, Side};
 
 use super::*;
 use crate::profile::{self, KnownNames, paper};
@@ -40,7 +40,7 @@ fn prof(n: u128, paras: &[(ParagraphRole, &str)], refs: &[&str], reg: &Registry)
             .collect(),
         meanings: vec![],
     };
-    profile::profile(&t, &[], &reg.known(), 0)
+    profile::profile(&t, &reg.known(), 0)
 }
 
 fn page(title: &str, id: u64) -> PackPage {
@@ -660,4 +660,56 @@ fn the_quick_product_is_near_the_exact_one() {
         let off = (dot(&a, &b) - f64::from(quick_dot(&a, &b))).abs();
         assert!(off < QUICK_IS_OFF / 10.0, "{off}");
     }
+}
+
+#[test]
+fn a_link_on_a_formula_that_is_not_proven_says_so() {
+    let mut reg = Registry::new();
+    let link = |reg: &mut Registry, enhanced: bool, edited: bool, confirmed: bool| {
+        let mut ps = library(reg);
+        for (i, on) in [(4, false), (5, true)] {
+            // Bold in one paper and upright in the other; given twice, so it is the paper's own.
+            let latex = [
+                r"\partial_t u = \kappa \nabla^2 u",
+                r"\partial_t \mathbf{u} = \kappa \nabla^2 \mathbf{u}",
+            ][i - 4];
+            ps[i].formulas = [2, 3]
+                .map(|page| TextFormula {
+                    page,
+                    latex: latex.into(),
+                    enhanced: on && enhanced,
+                    edited: on && edited,
+                    confirmed: on && confirmed,
+                })
+                .into();
+            profile::relearn(&mut ps[i], &reg.known());
+        }
+        let e = edges(&ps, reg)
+            .into_iter()
+            .find(|e| e.id == edge_id(paper(5), paper(6)))
+            .unwrap();
+        let shared = e
+            .shared
+            .iter()
+            .find(|s| s.channel == Channel::Equation)
+            .map(|s| (s.enhanced, s.edited, s.confirmed));
+        let sides: Vec<Side> = e
+            .evidence
+            .iter()
+            .filter(|q| (q.enhanced, q.edited, q.confirmed) == (enhanced, edited, confirmed))
+            .map(|q| q.side)
+            .collect();
+        (shared, sides)
+    };
+    let b = vec![Side::B];
+    for says in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let got = link(&mut reg, says.0, says.1, says.2);
+        assert_eq!(got, (Some(says), b.clone()));
+    }
+    let none = (false, false, false);
+    assert_eq!(link(&mut reg, false, false, false).0, Some(none));
 }

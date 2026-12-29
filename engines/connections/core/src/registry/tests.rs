@@ -118,7 +118,7 @@ fn profile_of(n: u128, text: &str, known: &KnownNames) -> Profile {
         references: vec![],
         meanings: vec![],
     };
-    crate::profile::profile(&t, &[], known, 0)
+    crate::profile::profile(&t, known, 0)
 }
 
 #[test]

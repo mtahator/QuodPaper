@@ -54,6 +54,8 @@ pub struct Opened {
     /// Keeps others from deleting removed papers while this is open.
     #[allow(dead_code)] // held only to be let go of when this is dropped
     held: Option<holders::Held>,
+    /// Old keys may still be in the event log.
+    keys_in_log: bool,
 }
 
 impl Opened {
@@ -271,6 +273,7 @@ impl Opened {
             format: self.manifest.format,
             created_ms: self.manifest.created_ms,
             papers: u64::try_from(papers).unwrap_or(0),
+            keys_in_log: self.keys_in_log,
         })
     }
 
@@ -341,6 +344,14 @@ fn open_folder(root: &Path, read_only: bool) -> Result<Opened, CommandError> {
             .as_millis(),
     )
     .unwrap_or(i64::MAX);
+    // Before the log is used: keys that older versions wrote into it are taken out.
+    let held = if read_only {
+        None
+    } else {
+        clean_log(root, now)
+    };
+    let keys_in_log =
+        !read_only && ep_events::may_hold_secrets(&root.join(EVENTS_DIR)).unwrap_or(true);
     // Opening a log repairs its end, so a reader leaves it alone: another program may be writing.
     let events = if read_only {
         None
@@ -358,7 +369,32 @@ fn open_folder(root: &Path, read_only: bool) -> Result<Opened, CommandError> {
         blobs,
         db,
         events,
-        held: None,
+        held,
+        keys_in_log,
+    })
+}
+
+/// Commands whose input held a key, and its field. Until 0.3.0 it went into the log as it was.
+const KEYS: &[(&str, &str)] = &[
+    ("inference.add_server", "key"),
+    ("inference.change_server", "key"),
+];
+
+/// Take old keys out of the log, once and only when no program has the library open. When it cannot
+/// be done the library opens as usual, and the next start tries again.
+fn clean_log(root: &Path, now: i64) -> Option<holders::Held> {
+    if holders::held_here(root) {
+        return None;
+    }
+    holders::hold(root, |sure| {
+        if !sure {
+            return;
+        }
+        match ep_events::clean(&root.join(EVENTS_DIR), KEYS, now) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(keys = n, "old keys were taken out of the event log"),
+            Err(e) => tracing::error!(%e, "old keys could not be taken out of the event log"),
+        }
     })
 }
 
@@ -464,7 +500,7 @@ impl Workspace {
         // copies (design language 17.10: undo lasts until the library is next opened). Not while
         // another program has the library open: it may still be offering the undo.
         if !self.read_only.load(Ordering::Relaxed) {
-            opened.held = holders::hold(&opened.root, || {
+            opened.held = holders::hold(&opened.root, |_| {
                 if let Err(e) = opened.purge_removed() {
                     tracing::warn!(error = %e, "removed papers could not be deleted");
                 }

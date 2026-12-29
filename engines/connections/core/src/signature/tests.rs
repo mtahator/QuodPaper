@@ -326,3 +326,75 @@ fn what_is_no_equation_is_refused() {
     ));
     assert!(matches!(sign(""), Err(SignError::Read(ReadError::Empty))));
 }
+
+/// Pairs that are printed the same but for their setting.
+#[test]
+fn how_a_formula_is_set_neither_makes_nor_breaks_a_match() {
+    let same = [
+        (r"\nabla^{2} u = 0", r"\boldsymbol{\nabla}^{2}\mathbf{u}=0,"),
+        (
+            r"\nabla^{2} u = 0",
+            r"{\nabla}^{2}\underline{u}~=~0 \tag{12}",
+        ),
+        (r"\nabla^{2} u = 0", r"\nabla^{2}{\bf u}=0\,,\qquad(3)"),
+        (r"\nabla^{2} u = 0", r"\nabla^{2} u = 0 \quad (2.1a)"),
+        (
+            r"\nabla^{2} u = 0",
+            r"\begin{aligned} \nabla^{2} u = 0 \end{aligned}",
+        ),
+        (
+            r"\nabla^2 u = f \text{ in } \Omega",
+            r"\nabla^2 u = f\quad\mathrm{in}\ \Omega",
+        ),
+        (
+            r"\nabla\cdot(k\nabla T)=0",
+            r"\nabla\cdot\biggl(k\,\nabla{\rm T}\biggr)\hspace{1cm}=0",
+        ),
+        (
+            r"u_t = \alpha u_{xx}",
+            r"{\mathbf{u}}_{t}=\alpha{\bf u}_{x x}",
+        ),
+        (r"\mathbf{K}\mathbf{u} = \mathbf{f}", r"K u = f"),
+        (
+            r"\mathbf{K}\mathbf{u} = \mathbf{f}",
+            r"\mathbf{Ku} = \mathbf{f}",
+        ),
+        (r"\Phi w = y", r"\boldsymbol{\Phi}\mathbf{w} = \mathbf{y}"),
+        (
+            r"\frac{\partial c}{\partial t} + \mathbf{v}\cdot\nabla c = D \nabla^2 c",
+            r"\frac{\partial c}{\partial t} + v\cdot\nabla c = D \nabla^2 c.",
+        ),
+        (
+            r"\min_{x} \|Ax - b\|^2",
+            r"\min_{\mathbf x} ||\mathbf{A}\mathbf{x} - b||^2",
+        ),
+        (
+            r"\nabla^2 u(\mathbf{x}) + k(\mathbf{p}) u = 0",
+            r"\nabla^2 u(x) + k(p) u = 0",
+        ),
+    ];
+    for (a, b) in same {
+        assert_eq!(s(a).normal, s(b).normal, "{a} / {b}");
+    }
+}
+
+/// Another sign, operator, index or exponent is another equation, however it is set.
+#[test]
+fn another_meaning_is_another_form() {
+    let other = [
+        (r"\nabla^2 u + k^2 u = 0", r"\nabla^2 u - k^2 u = 0"),
+        (r"u_t = \alpha u_{xx}", r"u_t = -\alpha u_{xx}"),
+        (r"u_t = \alpha u_{xx}", r"u_t = \alpha u_{x}"),
+        (r"\nabla^2 u = 0", r"\nabla u = 0"),
+        (r"\nabla^2 p = 0", r"\nabla\cdot p = 0"),
+        (r"\ddot{u} = c^2 \Delta u", r"\dot{u} = c^2 \Delta u"),
+        (r"u_t = u_{xx} + u^2", r"u_t = u_{xx} + u"),
+        (r"u_t + \sqrt{u}^2 = 0", r"u_t + \sqrt{u^2} = 0"),
+    ];
+    for (a, b) in other {
+        assert_ne!(s(a).normal, s(b).normal, "{a} / {b}");
+    }
+    // Words set upright are no product of letters, and a cube root is no square root.
+    assert!(sign(r"{\rm div}(k\nabla u)=0").is_err());
+    assert!(sign(r"u_t = \sqrt[3]{u}").is_err());
+}
