@@ -29,6 +29,7 @@ import { marginView } from "../shell/frame";
 import { History, type Place } from "./history";
 import { pageTakes } from "./keys";
 import { waitToDraw, zoomStep } from "./zoom";
+import { type LetterPlace, letterAt, selectLetters } from "./caret";
 import { keepOneWord } from "./words";
 import { type Layout, type Slot, type ViewMode, type Zoom, clamp, layout, pageAt, placeAt, scaleFor, toPage, toScreen, visible } from "./layout";
 import { Page, selectedText } from "./Page";
@@ -596,12 +597,30 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (e.button !== 0 || e.detail > 1 || e.shiftKey || !(e.target as HTMLElement).closest(".text-layer")) return;
     const s = window.getSelection();
     if (s && !s.isCollapsed) s.removeAllRanges();
+    const from = letterAt(scroller, (p) => texts[p], lay().scale, e.clientX, e.clientY);
+    drag = from && { from, x: e.clientX, y: e.clientY, moved: false };
+  };
+  // The browser selects (and scrolls at the edges) as ever, but over an empty place it takes a word from
+  // anywhere on the page: the ends are set to the letters nearest to where the pointer was pressed and is.
+  let drag: { from: LetterPlace; x: number; y: number; moved: boolean } | null = null;
+  const onDrag = (e: MouseEvent): void => {
+    if (!drag) return;
+    if (e.buttons === 0) return void (drag = null);
+    drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3;
+    if (drag.moved) [drag.x, drag.y] = [e.clientX, e.clientY];
+  };
+  const fitDrag = (): void => {
+    if (!drag?.moved) return;
+    const to = letterAt(scroller, (p) => texts[p], lay().scale, drag.x, drag.y);
+    if (to) selectLetters(scroller, (p) => texts[p], drag.from, to);
   };
   const onMouseUp = (e: MouseEvent): void => {
     // Only the main button marks text; the other one opens the menu.
     if (e.button !== 0) return;
     // Let the browser finish the selection first.
     window.setTimeout(() => {
+      fitDrag();
+      drag = null;
       const box = selectionBox();
       if (!box || selectionRanges((p) => texts[p]).length === 0) return setSelBar(null);
       const k = tool();
@@ -617,12 +636,17 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const s = window.getSelection();
       if (!s || s.isCollapsed) setSelBar(null);
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setSelected(props.active ? selectionRanges((p) => texts[p]) : []));
+      frame = requestAnimationFrame(() => {
+        fitDrag();
+        setSelected(props.active ? selectionRanges((p) => texts[p]) : []);
+      });
     };
     document.addEventListener("selectionchange", onSel);
+    document.addEventListener("mousemove", onDrag);
     onCleanup(() => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", onSel);
+      document.removeEventListener("mousemove", onDrag);
     });
   });
 

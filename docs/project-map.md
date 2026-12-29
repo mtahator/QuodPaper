@@ -299,6 +299,7 @@ practice: fact test
 - best: what is blue is what is copied, letter for letter — `test:blue_is_what_is_copied`
 - best: words are fitted to print at every zoom — `test:words_fit_the_print` `test:words_fit_after_zoom`
 - best: the pointer finds the printed letter — `test:pointer_finds_the_letter`
+- best: a drag that begins or ends over an empty place takes the letter printed nearest (`ui/reader/src/viewer/caret.ts`), not a word the browser finds elsewhere on the page — `test:a_drag_over_an_equation_stays_in_it`
 - best: a drag across Persian words copies them in reading order — `test:a_persian_selection_copies_in_reading_order`
 - best: pages are kept by their number; scrolling, zooming and a new window size never make them anew — `test:a_selection_survives_scrolling`
 check: `node e2e/selection.mjs <reader.exe> <scratch> <out>`

@@ -214,6 +214,54 @@ await suite("selection", async (t) => {
     }
   }
 
+  // Dragging over an equation, from one empty place in it to another, selects the equation and nothing
+  // from elsewhere on the page (0.2.1 took words from the top of it).
+  {
+    const s = await t.launch({ args: [papers.paper], data: t.dir("selection-equation"), webview: t.dir("selection-equation-webview") });
+    const mouse = (type, x, y) => s.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    try {
+      await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 15 ? true : null`, 20000);
+      const file = (await s.call("workspace.list_papers", { limit: 5, offset: 0, sort: "added" }))[0].file;
+      const info = await s.call("document.info", { file });
+      const { equations } = await s.call("document.contents", { file });
+      const seen = [];
+      for (const { rect } of equations.filter((e) => e.rect.page > 1).slice(0, 5)) {
+        const text = await s.call("document.text", { file, page: rect.page });
+        const inside = text.boxes.flatMap((b, i) => (b && (b[0] + b[2]) / 2 > rect.x0 - 1 && (b[0] + b[2]) / 2 < rect.x1 + 1 && (b[1] + b[3]) / 2 > rect.y0 - 1 && (b[1] + b[3]) / 2 < rect.y1 + 1 ? [i] : []));
+        if (inside.length < 6) continue;
+        // To its page, then so that the equation is in the middle of the view.
+        await s.js(`(() => { const e = document.querySelector(".pane.focused .scroller"); e.scrollTop = (e.scrollHeight * ${rect.page - 1}) / ${info.pages}; })()`);
+        const page = `document.querySelector('.pane.focused .page[data-page="${rect.page}"]')`;
+        await s.until(`${page}?.querySelectorAll(".text-layer span").length >= ${text.words.length} ? true : null`, 15000);
+        await s.js(`(() => { const e = document.querySelector(".pane.focused .scroller"); const v = e.getBoundingClientRect(); const p = ${page}.getBoundingClientRect(); e.scrollTop += p.top + ${(rect.y0 + rect.y1) / 2} * p.width / ${findWidth(info)} - v.top - v.height / 2; })()`);
+        await settled(s, `document.querySelector(".pane.focused .scroller").scrollTop`);
+        // Two places in it with no word under them: the leftmost and the rightmost.
+        const [from, to] = await s.js(`(() => {
+          const p = ${page}.getBoundingClientRect(); const k = p.width / ${findWidth(info)}; const all = [];
+          for (let a = 0; a <= 40; a++) for (let c = 1; c <= 5; c++) {
+            const x = p.left + (${rect.x0} + (${rect.x1 - rect.x0} * a) / 40) * k; const y = p.top + (${rect.y0} + (${rect.y1 - rect.y0} * c) / 6) * k;
+            const on = document.elementFromPoint(x, y);
+            if (on?.classList.contains("text-layer")) all.push({ x, y });
+          }
+          return [all[0] ?? null, all.at(-1) ?? null];
+        })()`);
+        if (!from || !to || to.x - from.x < 40) continue;
+        await mouse("mousePressed", from.x, from.y);
+        for (let i = 1; i <= 8; i++) await mouse("mouseMoved", from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8);
+        await mouse("mouseReleased", to.x, to.y);
+        await sleep(250);
+        const copied = await s.js(`(() => { const dt = new DataTransfer(); document.querySelector(".pane.focused .scroller").dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); })()`);
+        const whole = Array.from(text.text).slice(inside[0], inside.at(-1) + 1).join("").replace(/\s+/g, "");
+        if (seen.length === 0) await s.shot("selection-equation.png");
+        seen.push({ copied, whole, good: copied.length > 0 && whole.includes(copied.replace(/\s+/g, "")) });
+      }
+      check("a_drag_over_an_equation_stays_in_it", seen.length >= 2 && seen.every((e) => e.good), { equations: seen });
+    } finally {
+      await s.close();
+      await sleep(500);
+    }
+  }
+
   /** The first page width anywhere in `document.info`. */
   function findWidth(v) {
     if (v && typeof v === "object") {
