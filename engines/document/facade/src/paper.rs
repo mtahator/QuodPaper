@@ -18,7 +18,7 @@ use crate::intel::INTEL_IMPL;
 use crate::{Document, blocking};
 
 /// Version of what `document.paper_text` keeps (with `INTEL_IMPL`, the version of the rules).
-const PAPER_IMPL: &str = "paper-1";
+const PAPER_IMPL: &str = "paper-2";
 
 /// The headings, with the one the reference list was found after when the heading rules did not
 /// take it: a reference list is always a section of its own.

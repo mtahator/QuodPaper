@@ -283,7 +283,10 @@ pub fn made_up_pdf(pages: &[Vec<String>]) -> Vec<u8> {
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         String::new(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        // The codes 2, 3 and 4 are shapes whose names say nothing, as many journals print ffi and fi.
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding \
+         /BaseEncoding /WinAnsiEncoding /Differences [2 /g17 /g18 /g19] >> >>"
+            .to_owned(),
     ];
     let mut kids = String::new();
     for paragraphs in pages {

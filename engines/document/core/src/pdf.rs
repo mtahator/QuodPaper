@@ -293,7 +293,8 @@ pub trait PdfBackend: Send + Sync {
 }
 
 /// Pair UTF-16 surrogates (spike S2: math alphanumerics such as 𝐻 arrive as two chars), keep
-/// the first unit's box, and map `PDFium`'s `\x02` soft-hyphen marker to U+00AD.
+/// the first unit's box. `PDFium`'s `\x02` stays: a hyphen at a line's end, or a lost shape
+/// (`crate::ligatures`).
 #[must_use]
 pub fn decode_chars(raw: &[RawChar]) -> Vec<(char, Option<[f32; 4]>)> {
     let mut out = Vec::with_capacity(raw.len());
@@ -309,7 +310,6 @@ pub fn decode_chars(raw: &[RawChar]) -> Vec<(char, Option<[f32; 4]>)> {
                 char::from_u32(0x10000 + ((h - 0xD800) << 10) + (v - 0xDC00))
                     .map(|c| (c, b.or(rc.bounds)))
             }
-            (_, 2) => Some(('\u{AD}', rc.bounds)),
             _ => char::from_u32(v).map(|c| (c, rc.bounds)),
         };
         if let Some(d) = decoded {
@@ -357,14 +357,10 @@ fn span(page: u32, start: usize, end: usize, r: [f32; 4]) -> TextSpan {
 pub fn page_text(page: u32, geom: &PageGeom, raw: &[RawChar]) -> PageText {
     let chars = decode_chars(raw);
     let mut items = Vec::with_capacity(chars.len());
-    let mut unknown = 0u32;
     for (c, b) in &chars {
         // PDFium writes line ends as "\r\n"; keep one '\n'.
         if *c == '\r' {
             continue;
-        }
-        if is_unknown(*c) {
-            unknown += 1;
         }
         let b = b.map(|r| {
             let pr = geom.rect(page, r);
@@ -372,8 +368,10 @@ pub fn page_text(page: u32, geom: &PageGeom, raw: &[RawChar]) -> PageText {
         });
         items.push((*c, b));
     }
+    let items = crate::ligatures::mended(items);
     // PDFium's order is wrong for right-to-left lines: read those from the page (ADR-003).
     let items = crate::rtl::reading_order(items);
+    let unknown = items.iter().filter(|i| is_unknown(i.0)).count();
     let text: String = items.iter().map(|&(c, _)| c).collect();
     let boxes: Vec<Option<[f32; 4]>> = items.into_iter().map(|(_, b)| b).collect();
     let chars: Vec<char> = text.chars().collect();
@@ -418,7 +416,7 @@ pub fn page_text(page: u32, geom: &PageGeom, raw: &[RawChar]) -> PageText {
         boxes,
         words,
         lines,
-        unknown,
+        unknown: u32::try_from(unknown).unwrap_or(u32::MAX),
     }
 }
 

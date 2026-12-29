@@ -16,6 +16,7 @@ use ep_knowledge_contract::{
 };
 use ep_knowledge_core::blocks::{self, Area, AreaKind};
 use ep_knowledge_core::fuse::{self, SHORT_LIST};
+use ep_knowledge_core::hyphens::Words;
 use ep_knowledge_core::index::{Embedder, ExactVectors, TextDoc, TextIndex, VectorIndex};
 use ep_knowledge_core::locate::{self, PageChars};
 use ep_knowledge_core::passage::{self, Section};
@@ -920,6 +921,11 @@ pub(crate) fn located(texts: &[PageText], quote: &str, near: Option<u32>) -> Opt
         .map(|&(pi, a, e)| locate::printed(&pages[pi], a, e))
         .collect::<Vec<_>>()
         .join(" ");
+    let matched = if Words::broken(&matched) {
+        Words::of(texts.iter().map(|t| t.text.as_str())).mend(&matched)
+    } else {
+        matched
+    };
     Some(Located {
         page: quads.first().map_or(pages[f.spans[0].0].page, |q| q.page),
         quads,

@@ -24,10 +24,10 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 15 | A critique was missing | Only the most cited works citing the paper were asked for, and then only the most alike kept | Comments, replies, corrections and retractions are asked for and always kept | `knowledge/adapters/scholar` `notices`; `connections/facade` `a_critique_is_always_kept` | confirmed, fixed |
 | 16 | Open papers were not downloaded | not known | to come | to come | to do |
 | 17 | Two long papers slow in the table | The app itself needs 0.1–0.6 s for a cell; the rest is the model reading | Nothing to repair in the app; a cell now reads further only while there is no proven answer | measured, see *Answers of the table* | measured; a fast service was not tried |
-| 18 | Numbers with a remark skipped | Said to be fixed in 0.3.1 | Confirm only | to come | to do |
+| 18 | Numbers with a remark skipped | A cell such as "355,000 (broken)" was no number | Fixed in 0.3.1 | `understanding/core` `a_remark_beside_a_number_does_not_hide_it` | shown as already fixed |
 | 19 | "100" found "1000" | not known | to come | to come | to do |
 | 20 | Dragging over an equation | not known | to come | to come | to do |
-| 21 | Damaged text in quotes | not known | to come | to come | to do |
+| 21 | Damaged text in quotes | A shape such as "ffi" that the font does not name was taken for a soft hyphen and dropped; hyphens of line ends and captions stayed within sentences | See *Damaged text* | `document/core` `ligatures`, `knowledge/core` `hyphens` and `blocks`, `ep-knowledge` `letters_printed_as_one_shape_are_read_and_found` | confirmed, fixed; a font that gives a wrong letter for the shape is not |
 | 22 | One topic for a large library | Papers were joined one after the other, so words and references all of them share made a chain | See *Groups of the map* | `connections/core` `groups` tests | confirmed, fixed |
 | 23 | 8 minutes to prepare | For each equation a picture of its page was drawn that nobody looks at | The equations of a paper are read in one question, without pictures | `ep-document` `equations_are_read_together_and_no_picture_is_made` | confirmed, fixed in part; see *Time to prepare* |
 | 24 | The AI service was used unasked | not known | to come | to come | to do |
@@ -110,3 +110,22 @@ computer or the service.
 ## Not in this version
 
 Grouping by other angles (method, material, time).
+
+## Damaged text
+
+Letters printed as one shape (ff, fi, fl, ffi, ffl) that the font does not name are written out only
+when exactly one of the five makes a known word, and the same shape does so in more than half of its
+places on the page. Everything else stays marked as unknown. A word broken at the end of a line is
+joined, or keeps its hyphen, as the paper writes it elsewhere. A caption within a sentence becomes a
+passage part of its own, and the sentence goes on. All this is done where the text of a page and its
+passages are made, so quotes, search and answers see the same words, and a quote is still found at
+its place on the page.
+
+Measured on the 27 public papers (2,938 passages): soft hyphens 2,483 before, 0 after; broken words
+16 before, 0 after; captions within running text 48 before, 32 after. Nearly all of those 32 are
+words of the drawing itself before its caption, not sentences; such words now go
+with the caption, when a sentence ends before them. Of about 2,100 words joined, about one
+in a hundred loses a hyphen it should have, where the paper writes the word nowhere else.
+
+Not repaired: a font that names the shape with a wrong letter ("effcient" for "efficient"); nothing in
+the file tells that a letter is missing.

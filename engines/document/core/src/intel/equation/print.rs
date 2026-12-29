@@ -39,6 +39,7 @@ pub fn printed(geom: &PageGeom, set: &Setting, rect: &PageRect) -> Vec<Printed> 
         let Some((sign, Some(b))) = decode_chars(&pair).first().copied() else {
             continue;
         };
+        let sign = if sign == '\u{2}' { '\u{ad}' } else { sign };
         let b = on_page(&b);
         let (x, y) = (f32::midpoint(b.x0, b.x1), f32::midpoint(b.y0, b.y1));
         let inside = x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;

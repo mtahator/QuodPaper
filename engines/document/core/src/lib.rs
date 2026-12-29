@@ -3,6 +3,7 @@
 
 pub mod annotations;
 pub mod intel;
+mod ligatures;
 pub mod metadata;
 pub mod pdf;
 pub mod rtl;

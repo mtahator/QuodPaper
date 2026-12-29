@@ -53,6 +53,8 @@ enum Of {
     Caption(usize),
     Header(usize),
     Row(usize),
+    /// The caption of a figure, or of a table that was not found.
+    Figure,
 }
 
 /// A line of a page.
@@ -73,6 +75,8 @@ pub enum UnitKind {
     /// A sentence.
     #[default]
     Sentence,
+    /// A sentence of a caption that stands in the text.
+    Figure,
     /// The caption of a table, its header and a row of it.
     Caption,
     Header,
@@ -139,6 +143,45 @@ fn apart(before: &[Line], l: &Line) -> bool {
         return false;
     };
     b > a && y - b > 1.5 * (b - a)
+}
+
+/// [`apart`] for a caption: when its last row is in pieces ("x", a small "2", "in the"), by rows.
+fn off(before: &[Line], l: &Line) -> bool {
+    let pieces = match before {
+        [.., a, b] => matches!((a.at, b.at), (Some(a), Some(b)) if b[1] < a[3] && a[1] < b[3]),
+        _ => false,
+    };
+    if !pieces {
+        // A line that a word broken at its end was joined with is two rows high.
+        let gap = before.last().and_then(|b| b.at).zip(l.at);
+        let high = before
+            .iter()
+            .filter_map(|l| l.at.map(|r| r[3] - r[1]))
+            .fold(f32::INFINITY, f32::min);
+        return apart(before, l) && gap.is_none_or(|(b, l)| l[1] - b[3] > 0.4 * high);
+    }
+    let mut rows: Vec<[f32; 2]> = vec![];
+    for r in before.iter().filter_map(|l| l.at) {
+        let middle = f32::midpoint(r[1], r[3]);
+        match rows.last_mut() {
+            Some(row) if (row[0]..row[1]).contains(&middle) => {
+                *row = [row[0].min(r[1]), row[1].max(r[3])];
+            }
+            _ => rows.push([r[1], r[3]]),
+        }
+    }
+    let Some(y) = l.at.map(|r| r[1]) else {
+        return false;
+    };
+    match rows[..] {
+        // By their lower edges: a line with a word joined from the next one is two rows high.
+        [.., a, b] => {
+            let high = (b[1] - b[0]).min(a[1] - a[0]);
+            b[1] > a[1] && y - b[1] > 1.5 * (b[1] - a[1]) - high
+        }
+        [b] => y - b[0] > 2.3 * (b[1] - b[0]),
+        [] => false,
+    }
 }
 
 /// Words of prose in a line.
@@ -223,7 +266,105 @@ pub fn lines(page: &PageChars<'_>, areas: &[Area]) -> Vec<Line> {
     let known: Vec<&Area> = areas.iter().filter(|a| a.page == page.page).collect();
     let told = objects(&mut out, &known);
     tables(&mut out, told);
+    captions(&mut out);
     out
+}
+
+/// Words a line of prose ends with when a reference to a figure goes on in the next line.
+const LEADING: [&str; 26] = [
+    "in", "of", "see", "from", "and", "or", "by", "to", "with", "at", "on", "the", "for", "that",
+    "as", "also", "than", "cf", "e.g", "i.e", "both", "while", "our", "using", "but", "is",
+];
+
+/// Whether line `i` begins a caption that stands by itself, and is no reference in a sentence.
+fn stands(ls: &[Line], i: usize) -> bool {
+    if !matches!(ls[i].of, Of::Text | Of::Equation) || !caption(&ls[i].text) {
+        return false;
+    }
+    let Some(before) = i.checked_sub(1).map(|k| &ls[k]) else {
+        return true;
+    };
+    let last = before.text.split_whitespace().next_back().unwrap_or("");
+    let word = last
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    // "… in | Figure 3. It can be seen …" and a list of them, unless it stands further off.
+    apart(&ls[..i], &ls[i])
+        || !LEADING.contains(&word.as_str())
+            && !last.ends_with([',', '(', ';'])
+            && !caption_name(&word)
+}
+
+fn caption_name(w: &str) -> bool {
+    ["figure", "figures", "figs", "fig", "table", "tables"].contains(&w)
+}
+
+/// Where the words of a drawing begin that stand right before its caption: they go with it, not
+/// with the text before them.
+fn labels(before: &[Line]) -> usize {
+    let is = |l: &Line| {
+        matches!(l.of, Of::Text | Of::Equation)
+            && prose(&l.text) <= 1
+            && !stops(&l.text)
+            && !l.text.ends_with(')')
+    };
+    let first = before.len() - before.iter().rev().take(NEAR).take_while(|l| is(l)).count();
+    let whole = first.checked_sub(1).is_none_or(|k| {
+        let l = &before[k];
+        l.of == Of::Figure || stops(&l.text) && !l.text.ends_with(':')
+    });
+    if whole { first } else { before.len() }
+}
+
+/// Mark the captions that stand in the text. One ends with a sentence, where the text stands
+/// apart, begins anew, or goes on with what stood before it.
+fn captions(ls: &mut [Line]) {
+    let mut i = 0;
+    while i < ls.len() {
+        if !stands(ls, i) {
+            i += 1;
+            continue;
+        }
+        let open = i > 0 && !stops(&ls[i - 1].text) && prose(&ls[i - 1].text) > LABELS / 2;
+        let most = (i + NEAR).min(ls.len());
+        let of_it =
+            |k: usize| k > i && (stands(ls, k) || !matches!(ls[k].of, Of::Text | Of::Equation));
+        let end = (i..most)
+            .find(|&k| {
+                let Some(next) = ls.get(k + 1) else {
+                    return true;
+                };
+                let back = matches!((ls[k].at, next.at), (Some(a), Some(b)) if b[1] < a[1] - (a[3] - a[1]));
+                of_it(k + 1)
+                    || back
+                    || off(&ls[i..=k], next)
+                    || stops(&ls[k].text)
+                        && (next.begins || open && next.text.starts_with(char::is_lowercase))
+            })
+            // Its first sentence, when nothing tells where it ends.
+            .or_else(|| (i..most).find(|&k| stops(&ls[k].text)))
+            .unwrap_or(i);
+        for l in &mut ls[i..=end] {
+            l.of = Of::Figure;
+            l.begins = false;
+        }
+        // What stands above the caption of a table is no drawing.
+        let first = if ls[i].text.to_lowercase().starts_with("fig") {
+            labels(&ls[..i])
+        } else {
+            i
+        };
+        for l in &mut ls[first..i] {
+            (l.of, l.begins) = (Of::Figure, false);
+        }
+        ls[first].begins = true;
+        if let Some(l) = ls.get_mut(end + 1)
+            && l.of == Of::Text
+        {
+            l.begins = true;
+        }
+        i = end + 1;
+    }
 }
 
 fn beside(a: &Line, b: &Line) -> bool {
@@ -438,6 +579,7 @@ pub fn units(parts: &[(u32, String)], lines: &[Vec<Line>], read: &mut [usize]) -
         let mut marks: Vec<(usize, bool)> = vec![];
         let mut rows: Vec<(usize, Unit, usize)> = vec![];
         let mut formulas: Vec<(usize, usize)> = vec![];
+        let mut figures: Vec<(usize, usize)> = vec![];
         let mut at = 0;
         let add = |words: &mut String, from: &mut Vec<usize>, a: usize, b: usize| {
             words.push_str(&text[a..b]);
@@ -446,7 +588,7 @@ pub fn units(parts: &[(u32, String)], lines: &[Vec<Line>], read: &mut [usize]) -
         for &(a, b, l) in &found {
             let l = &ls[l];
             let kind = match l.of {
-                Of::Text | Of::Equation => None,
+                Of::Text | Of::Equation | Of::Figure => None,
                 Of::Caption(t) => Some((t, UnitKind::Caption)),
                 Of::Header(t) => Some((t, UnitKind::Header)),
                 Of::Row(t) => Some((t, UnitKind::Row)),
@@ -459,8 +601,10 @@ pub fn units(parts: &[(u32, String)], lines: &[Vec<Line>], read: &mut [usize]) -
                 }
                 let start = words.len();
                 add(&mut words, &mut from, a, b);
-                if l.of == Of::Equation {
-                    formulas.push((start, words.len()));
+                match l.of {
+                    Of::Equation => formulas.push((start, words.len())),
+                    Of::Figure => figures.push((start, words.len())),
+                    _ => {}
                 }
                 continue;
             };
@@ -520,7 +664,11 @@ pub fn units(parts: &[(u32, String)], lines: &[Vec<Line>], read: &mut [usize]) -
                 out.push(Unit {
                     page: *page,
                     text: said,
-                    kind: UnitKind::Sentence,
+                    kind: if figures.iter().any(|f| f.0 <= a + 1 && f.1 > a) {
+                        UnitKind::Figure
+                    } else {
+                        UnitKind::Sentence
+                    },
                     begins: !bound && marks.iter().any(|m| m.0 <= a && m.0 + 1 >= a),
                     bound,
                 });
@@ -762,5 +910,117 @@ mod tests {
         assert_eq!(u[1].kind, UnitKind::Header);
         assert_eq!(u[2].kind, UnitKind::Row);
         assert_eq!(u[3].kind, UnitKind::Sentence);
+    }
+
+    #[test]
+    fn the_caption_of_a_figure_stands_out_of_the_sentence() {
+        let l = |y: usize| 10.0 + 14.0 * f32::from(u16::try_from(y).unwrap());
+        // Heat, language, crops: a caption between the two halves, and after labels.
+        for (before, cap, after, whole) in [
+            (
+                "The sensors in the room are placed so that they",
+                "Figure 2: The room seen from above.",
+                "measure the air near the floor. Then comes more.",
+                "The sensors in the room are placed so that they measure the air near the floor.",
+            ),
+            (
+                "Children who had heard the story twice were able to",
+                "Table 4: Ages of the children",
+                "tell it again without help. Then comes more.",
+                "",
+            ),
+        ] {
+            let u = of(
+                &[
+                    (0.0, l(0), "Something was said first."),
+                    (0.0, l(1), before),
+                    (0.0, l(4), cap),
+                    (0.0, l(7), after),
+                    (0.0, l(8), "And the text ends here."),
+                ],
+                &[],
+            );
+            let cap = u
+                .iter()
+                .find(|u| u.text.starts_with(cap))
+                .unwrap_or_else(|| panic!("{u:?}"));
+            assert_eq!(
+                (cap.text.as_str(), cap.kind),
+                (cap.text.as_str(), UnitKind::Figure)
+            );
+            assert!(
+                !cap.text.contains("floor") && !cap.text.contains("help"),
+                "{u:?}"
+            );
+            if !whole.is_empty() {
+                assert!(u.iter().any(|u| u.text == whole), "{u:?}");
+            }
+            assert!(u.iter().any(|u| u.text == "Then comes more."), "{u:?}");
+        }
+    }
+
+    #[test]
+    fn a_caption_with_a_raised_letter_is_kept_whole_with_the_labels_before_it() {
+        let u = of(
+            &[
+                (0.0, 10.0, "The wind turns at noon."),
+                (0.0, 60.0, "n=1 n=2 n=3"),
+                (0.0, 90.0, "Figure 3. Strength of the wind, given as |v|"),
+                (250.0, 88.0, "2"),
+                (256.0, 90.0, "in the"),
+                (0.0, 112.0, "town, for three days."),
+                (0.0, 160.0, "It is weak at night."),
+            ],
+            &[],
+        );
+        let at = |t: &str| u.iter().position(|u| u.text.contains(t)).unwrap();
+        assert_eq!(u[0].text, "The wind turns at noon.", "{u:?}");
+        assert!(u[at("n=1")].begins, "{u:?}");
+        assert!(
+            u[at("Strength of the wind")]
+                .text
+                .ends_with("in the town, for three days."),
+            "{u:?}"
+        );
+        assert_eq!(u[at("weak")].kind, UnitKind::Sentence);
+    }
+
+    #[test]
+    fn a_line_two_rows_high_does_not_end_a_caption() {
+        let line = |text: &str, y0: f32, y1: f32| Line {
+            text: text.to_owned(),
+            of: Of::Text,
+            begins: false,
+            beside: false,
+            at: Some([0.0, y0, 400.0, y1]),
+        };
+        // "x-" at the end of the second line and "direction" at the head of the third were joined,
+        // with the rest of the third line or without it.
+        let mut before = vec![
+            line("Fig 3. The wind", 10.0, 18.0),
+            line("in the x-direction", 20.0, 38.0),
+        ];
+        for rest in [None, Some(line("at (a) noon, and (b)", 30.0, 38.0))] {
+            before.extend(rest);
+            assert!(!off(&before, &line("night.", 40.0, 48.0)), "{before:?}");
+            assert!(off(&before, &line("The town sleeps.", 70.0, 78.0)));
+        }
+    }
+
+    #[test]
+    fn a_reference_to_a_figure_at_the_head_of_a_line_is_no_caption() {
+        let u = of(
+            &[
+                (0.0, 10.0, "The yield of the wheat fields is shown in"),
+                (0.0, 24.0, "Table 5. Fields with clover gave more of it."),
+                (0.0, 38.0, "The rest is known."),
+            ],
+            &[],
+        );
+        assert!(u.iter().all(|u| u.kind == UnitKind::Sentence), "{u:?}");
+        assert_eq!(
+            u[0].text,
+            "The yield of the wheat fields is shown in Table 5."
+        );
     }
 }

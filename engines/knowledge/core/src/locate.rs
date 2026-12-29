@@ -325,16 +325,11 @@ fn same_line(l: &[f32; 4], b: &[f32; 4]) -> bool {
     overlap > h * 0.5 && (b[0] >= l[0] - 2.0 || l[0] - b[2] <= h)
 }
 
-/// The text as printed of characters `[start, end)`, white space made one.
+/// The text of characters `[start, end)` as it stands on the page, white space made one; its
+/// broken words are for [`crate::hyphens::Words::mend`].
 #[must_use]
 pub fn printed(page: &PageChars<'_>, start: usize, end: usize) -> String {
-    let s: String = page
-        .text
-        .chars()
-        .skip(start)
-        .take(end - start)
-        .filter(|&c| c != '\u{ad}')
-        .collect();
+    let s: String = page.text.chars().skip(start).take(end - start).collect();
     crate::squash(&s)
 }
 
@@ -373,7 +368,7 @@ mod tests {
         let f = locate(&p, quote, None)?;
         let (_, a, e) = f.spans[0];
         let q = quads(&p[0], a, e);
-        let m = printed(&p[0], a, e);
+        let m = crate::hyphens::Words::default().mend(&printed(&p[0], a, e));
         Some((f, q, m))
     }
 

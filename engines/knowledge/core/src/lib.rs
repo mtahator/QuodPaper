@@ -5,6 +5,7 @@ pub mod blocks;
 pub mod chat;
 pub mod check;
 pub mod fuse;
+pub mod hyphens;
 pub mod index;
 pub mod locate;
 pub mod named;

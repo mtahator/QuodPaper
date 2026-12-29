@@ -189,6 +189,42 @@ async fn a_quote_changed_by_a_line_break_or_a_word_is_still_found() {
     assert!(none.is_null());
 }
 
+/// Letters printed as one shape that the font does not name are written out in the passages, and a
+/// quote with them is found where it stands (plan 0.3.2, point 21).
+#[tokio::test]
+async fn letters_printed_as_one_shape_are_read_and_found() {
+    let Some(mut l) = lib(&[], no_model()).await else {
+        return;
+    };
+    // \\002 is ffi, \\003 is fi, \\004 is fl.
+    let printed = [
+        "The e\\002cacy of the pumps was measured in a \\003eld of wheat over two dry summers.",
+        "An e\\002cient valve kept the \\004ow steady, and the \\003rst pump used less power.",
+        "The di\\002culty was to de\\003ne what a signi\\003cant loss of water is for a farm.",
+    ];
+    let body = printed.map(str::to_owned).to_vec();
+    l.add_made_up("pumps.pdf", &[body]).await;
+    let of = json!({ "paper": l.ids[0] });
+    l.ok("knowledge.index_paper", of.clone()).await;
+    let ps: Vec<Passage> = serde_json::from_value(l.ok("knowledge.passages", of).await).unwrap();
+    let text: Vec<&str> = ps.iter().map(|p| p.text.as_str()).collect();
+    let text = text.join(" ");
+    for said in [
+        "The efficacy of the pumps was measured in a field of wheat over two dry summers.",
+        "An efficient valve kept the flow steady, and the first pump used less power.",
+        "The difficulty was to define what a significant loss of water is for a farm.",
+    ] {
+        assert!(text.contains(said), "{said}: {text}");
+        let ask = json!({ "paper": l.ids[0], "quote": said });
+        let at: Located = serde_json::from_value(l.ok("knowledge.locate", ask).await).unwrap();
+        assert!(at.exact && !at.quads.is_empty(), "{at:?}");
+    }
+    let found = l
+        .ok("knowledge.search", json!({ "query": "efficacy" }))
+        .await;
+    assert!(found.to_string().contains("efficacy"), "{found}");
+}
+
 #[tokio::test]
 async fn words_find_passages_in_the_scope_asked() {
     let Some(l) = lib(&[MANUAL, REPORT], no_model()).await else {
@@ -434,6 +470,17 @@ fn ends_whole(text: &str) -> bool {
             .ends_with(['.', '?', '!', ':', ';', '。'])
 }
 
+/// Whether a text ends with the cells of a table right after its caption, and the next begins anew:
+/// the table was not found as one, but no sentence is cut.
+fn ends_with_cells(text: &str, next: &str) -> bool {
+    let caption = text.rfind("Table ").map_or("", |i| &text[i + 6..]);
+    let number = caption.split(' ').next().unwrap_or("");
+    number.ends_with(':')
+        && number.contains(|c: char| c.is_ascii_digit())
+        && !caption.contains(". ")
+        && next.starts_with(char::is_uppercase)
+}
+
 /// Passages keep their meaning whole, counted over sample papers so that it cannot grow worse unseen
 /// (`docs/design/smart-passages-2026-12-23.md`): few stop in the middle of a sentence, each part of a
 /// table knows its caption or header, and none is longer than the search model reads.
@@ -498,7 +545,12 @@ async fn passages_keep_their_meaning_whole() {
         );
         let bad: Vec<String> = ps
             .windows(2)
-            .filter(|w| w[0].section == w[1].section && !w[0].table && !ends_whole(&w[0].text))
+            .filter(|w| {
+                w[0].section == w[1].section
+                    && !w[0].table
+                    && !ends_whole(&w[0].text)
+                    && !ends_with_cells(&w[0].text, &w[1].text)
+            })
             .map(|w| {
                 let end: Vec<char> = w[0].text.chars().rev().take(90).collect();
                 let end: String = end.into_iter().rev().collect();

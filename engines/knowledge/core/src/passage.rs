@@ -86,6 +86,8 @@ fn all_tokens(units: &[Unit]) -> usize {
 #[must_use]
 pub fn passages(paper: &PaperId, sections: &[Section], pages: &[PageChars<'_>]) -> Vec<Passage> {
     let mut out = vec![];
+    // Placed as printed, kept with its broken words whole.
+    let words = crate::hyphens::Words::of(pages.iter().map(|p| p.text));
     for s in sections {
         if matches!(s.role, Role::References) {
             continue;
@@ -128,11 +130,11 @@ pub fn passages(paper: &PaperId, sections: &[Section], pages: &[PageChars<'_>]) 
                 paper: *paper,
                 n,
                 section: s.id.clone(),
-                section_title: s.title.clone(),
+                section_title: words.mend(&s.title),
                 role: s.role,
                 kind: kind_of(s.role, &sentences),
                 pages: [first, last],
-                text,
+                text: words.mend(&text),
                 quads: q,
                 lead: group.lead,
                 table: group.table,
@@ -150,7 +152,7 @@ fn gather(units: &[Unit]) -> Vec<Group> {
     let mut tables: Vec<Vec<Unit>> = vec![];
     for u in units {
         match u.kind {
-            UnitKind::Sentence => {
+            UnitKind::Sentence | UnitKind::Figure => {
                 // A table waits for the end of the paragraph around it.
                 if u.begins && !tables.is_empty() {
                     flush(&mut text, &mut tables, &mut out);
