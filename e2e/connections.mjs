@@ -151,7 +151,7 @@ await suite("connections", async (t) => {
     // Three levels of topics (made up: three papers form none), the first named by a model: a level
     // is chosen with the keyboard, a topic is opened, and it says who named it.
     const real = await s.call("connections.map", {});
-    const all = real.papers.map((p) => p.paper);
+    const all = real.papers.map((_, i) => i);
     const group = (name, papers, more) => ({ name, hue: 210, papers, named_by: "title", ...more });
     const answer = {
       ...real,
@@ -176,7 +176,7 @@ await suite("connections", async (t) => {
     const broad = await s.until(`/Heat in thin plates/.test(${pane}) && !/Part 1/.test(${pane}) ? true : null`, 5000);
     check("a_level_is_chosen_with_the_keyboard", !!fine && !!broad, { fine, broad });
     await click(".map-view .map-pane button", "Heat in thin plates");
-    const topic = await s.until(`/Named by a model/.test(${pane}) && /The papers solve for heat/.test(${pane}) ? ${pane} : null`, 5000);
+    const topic = await s.until(`/Named by a model/.test(${pane}) && /The papers solve for heat/.test(${pane}) && /Boundary Element/.test(${pane}) ? ${pane} : null`, 5000);
     await s.shot("connections-library-map-topic.png");
     check("a_topic_says_what_it_is_about_and_who_named_it", !!topic, { topic: topic?.slice(0, 160) });
     await s.js(`window.__map.answer = null`);
