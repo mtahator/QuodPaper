@@ -9,6 +9,7 @@ use ep_bus::{BusEvent, CommandError, Cx, IdSource, RandomIds, Recv, SystemClock}
 use ep_connections_contract::profile::{PROFILE_VERSION, ProfileInfo};
 use ep_connections_contract::work::ExplainRequest;
 use ep_connections_contract::{Edge, PaperId, events};
+use ep_connections_core::explain;
 use ep_document_contract::intel_events::EQUATION_CHECKED;
 use ep_knowledge_contract::{DigestStatus, events as knowledge};
 use ep_types::{Actor, Hash};
@@ -31,6 +32,9 @@ const PROVEN_EVERY: Duration = Duration::from_secs(10);
 const ROUNDS: usize = 4;
 /// Failures in a row after which nothing more is explained ahead.
 const FAILURES: usize = 3;
+/// Tokens of an explanation besides its question: what the model is told, its answer, and now and
+/// then the second question.
+const EXPLAIN: usize = 400;
 
 /// The questions' task, as the models are chosen for it.
 const TASK: &str = "connections";
@@ -356,6 +360,23 @@ impl Connections {
         }
     }
 
+    /// May these links be explained by a service although nobody waits for them? Knowledge asks the
+    /// person when that takes many tokens.
+    async fn may_ask(&self, cx: &Cx, edges: &[Edge]) -> bool {
+        let papers: BTreeSet<PaperId> = edges.iter().flat_map(|e| [e.a, e.b]).collect();
+        let tokens: usize = edges
+            .iter()
+            .map(|e| {
+                let (user, data) = explain::prompt(e);
+                (user.chars().count() + data.chars().count()) / 4 + EXPLAIN
+            })
+            .sum();
+        let i = json!({ "papers": papers, "tokens": tokens });
+        self.call(cx, "knowledge.may_read", i)
+            .await
+            .unwrap_or(false)
+    }
+
     /// One round of [`Self::explain_ahead`]: whether a reason was refused.
     async fn explain_round(self: &Arc<Self>, cx: &Cx) -> bool {
         let mut refused = false;
@@ -366,7 +387,17 @@ impl Connections {
         else {
             return false;
         };
-        let mut waiting = to_explain(edges).into_iter();
+        // Only what a service answers is made ahead, and only as much as the person agreed to.
+        let mut far = Vec::new();
+        for e in to_explain(edges) {
+            if self.at_once(cx, &[e.a, e.b]).await > 1 {
+                far.push(e);
+            }
+        }
+        if far.is_empty() || !self.may_ask(cx, &far).await {
+            return false;
+        }
+        let mut waiting = far.into_iter();
         let mut work = JoinSet::new();
         let mut failed = 0;
         loop {
@@ -374,9 +405,6 @@ impl Connections {
                 && failed < FAILURES
                 && let Some(e) = waiting.next()
             {
-                if self.at_once(cx, &[e.a, e.b]).await < 2 {
-                    continue;
-                }
                 let (me, own) = (Arc::clone(self), apart(cx));
                 work.spawn(async move {
                     let i = ExplainRequest {

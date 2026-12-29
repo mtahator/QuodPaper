@@ -193,6 +193,8 @@ export interface Commands {
   "knowledge.chats": { input: T.ScopeRequest; output: T.ChatInfo[] };
   /** Papers citing a work */
   "knowledge.citing": { input: T.WorkRequest; output: T.Work[] };
+  /** Read the papers that wait for a yes because a service would read many, or later */
+  "knowledge.digest_answer": { input: T.DigestAnswer; output: T.DigestStatus };
   /** Make digests of the library in the background */
   "knowledge.digest_library": { input: T.DigestLibrary; output: T.DigestStatus };
   /** Make the digest of a paper: summaries, tags and terms of every section */
@@ -235,6 +237,8 @@ export interface Commands {
   "knowledge.matrix_cell": { input: T.MatrixCellRequest; output: T.MatrixCell };
   /** The cells of a matrix that are there already; none is made */
   "knowledge.matrix_kept": { input: T.MatrixKeptRequest; output: T.MatrixKept };
+  /** Whether questions about these papers that nobody waits for may go to a service */
+  "knowledge.may_read": { input: T.MayRead; output: boolean };
   /** What the abbreviations of a paper stand for in it */
   "knowledge.meanings": { input: T.MeaningsRequest; output: T.AbbreviationMeaning[] };
   /** What was asked of scholarly sources */

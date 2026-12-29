@@ -905,11 +905,19 @@ export type Digest = {
   summary?: string;
   /** Title. */
   title: string;
+  /** About how many tokens reading the whole paper takes; 0: not known (an older digest). */
+  tokens?: number;
   /** Subjects, cleaned. */
   topics?: string[];
   /** Format. */
   version: number;
 };
+
+/** Input of `knowledge.digest_answer`. */
+export interface DigestAnswer {
+  /** Read them; otherwise later. */
+  start: boolean;
+}
 
 /** A paper whose digest is being made. */
 export interface DigestAtWork {
@@ -1010,6 +1018,8 @@ export interface DigestRequest {
 export type DigestStatus = {
   /** Every paper at work: one with a model on this computer, many at the same time with a server. */
   at_work?: DigestAtWork[];
+  /** Papers that wait for the person's yes, because a service would read many of them. */
+  cost?: unknown & (ReadingCost | null);
   /** Title of the paper at work. */
   current?: string | null;
   /** Papers done. */
@@ -3175,6 +3185,14 @@ export interface MatrixKeptRequest {
 /** What a column asks. */
 export type MatrixKind = "datasets" | "metrics" | "baselines" | "hyperparameters" | "population" | "intervention" | "comparison" | "outcome" | "custom";
 
+/** Input of `knowledge.may_read`. */
+export interface MayRead {
+  /** The papers the questions are about. */
+  papers: PaperId[];
+  /** About how many tokens a service would read and write. */
+  tokens: number;
+}
+
 /** Where a meaning is from. */
 export type MeaningFrom = "person" | "paper" | "cues";
 
@@ -4471,6 +4489,18 @@ export interface ReadEquations {
   file: BlobRef;
   /** Only the first so many equations are read. */
   most: number;
+}
+
+/** What reading papers by itself will take at a service. */
+export interface ReadingCost {
+  /** The person said "later". */
+  later: boolean;
+  /** The links between papers are part of it. */
+  links: boolean;
+  /** Papers. */
+  papers: number;
+  /** About how many tokens, read and written. */
+  tokens: number;
 }
 
 /** Where the reader was in a paper, and how it was shown. */

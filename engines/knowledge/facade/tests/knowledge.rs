@@ -508,10 +508,8 @@ impl ep_inference::InferenceBackend for Far {
     }
 }
 
-/// "API only" means the server, also for what is read by itself in the background; every section of
-/// every paper goes there together. A paper kept offline is read on this computer.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
+/// Two papers, a model here and a chosen server elsewhere that fails its first `fails` questions.
+async fn with_server(fails: usize) -> Option<(Lib, Replay, Arc<Elsewhere>)> {
     let reads = || {
         Replay::new()
             .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
@@ -522,7 +520,7 @@ async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
         replay: reads(),
         now: AtomicUsize::new(0),
         peak: AtomicUsize::new(0),
-        fails: AtomicUsize::new(2),
+        fails: AtomicUsize::new(fails),
     });
     let inference = Inference::with_backend(Arc::new(here.clone()));
     let f = far.clone();
@@ -531,9 +529,7 @@ async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
             Arc::new(Far(f.clone())) as Arc<dyn ep_inference::InferenceBackend>
         },
     ));
-    let Some(l) = lib(&[MANUAL, REPORT], inference).await else {
-        return;
-    };
+    let l = lib(&[MANUAL, REPORT], inference).await?;
     let s = l
         .ok(
             "inference.add_server",
@@ -546,7 +542,89 @@ async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
     )
     .await;
     l.ok("inference.choose", json!({ "runs": "api" })).await;
+    Some((l, here, far))
+}
 
+/// Reading that takes more than a little at a service waits for a yes; one paper that is opened
+/// goes on, and a yes counts for the papers it was given for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_reads_many_papers_only_after_a_yes() {
+    let Some((l, here, far)) = with_server(0).await else {
+        return;
+    };
+    let kept = l.dir.path().join("reading.json");
+    l.knowledge.keep_answers(kept.clone());
+    // The quick digests say about how much each takes.
+    l.ok("knowledge.digest_library", json!({ "full": false }))
+        .await;
+    ended(&l).await;
+    let mut each = vec![];
+    for id in &l.ids {
+        let d = l.ok("knowledge.get_digest", json!({ "paper": id })).await;
+        each.push(d["tokens"].as_u64().unwrap());
+    }
+    let both = each[0] + each[1];
+    assert!(each.iter().all(|n| *n > 500), "{each:?}");
+    // Both together are more than one paper may use, each alone is not.
+    l.ok("inference.choose", json!({ "paper_limit": both }))
+        .await;
+    let auto = json!({ "full": true, "auto": true });
+    l.ok("knowledge.digest_library", auto.clone()).await;
+    let s = ended(&l).await;
+    let cost = s.cost.unwrap();
+    assert_eq!((cost.papers, cost.later, cost.links), (2, false, false));
+    assert!(cost.tokens > both && cost.tokens < 2 * both + 4_000);
+    assert_eq!(far.replay.seen().len(), 0, "nothing was sent");
+    let ask = |papers: &[String], tokens: u64| {
+        l.ok(
+            "knowledge.may_read",
+            json!({ "papers": papers, "tokens": tokens }),
+        )
+    };
+    assert_eq!(ask(&l.ids, 10).await, false, "they wait");
+
+    // Later: it stays quiet, and the paper that is opened is read.
+    let s: DigestStatus = serde_json::from_value(
+        l.ok("knowledge.digest_answer", json!({ "start": false }))
+            .await,
+    )
+    .unwrap();
+    assert!(s.cost.unwrap().later);
+    let small = usize::from(each[1] < each[0]);
+    l.ok(
+        "knowledge.digest_library",
+        json!({ "full": true, "papers": [l.ids[small]], "auto": true }),
+    )
+    .await;
+    let s = ended(&l).await;
+    assert_eq!((s.done, s.error), (1, None));
+    assert_ne!(far.replay.seen().len(), 0);
+
+    // Another engine's questions are asked about too.
+    let read = [l.ids[small].clone()];
+    assert_eq!(ask(&read, both / 2).await, true);
+    assert_eq!(ask(&read, both * 9).await, false);
+    let s: DigestStatus =
+        serde_json::from_value(l.ok("knowledge.digest_status", Value::Null).await).unwrap();
+    assert!(s.cost.unwrap().links);
+
+    l.ok("knowledge.digest_answer", json!({ "start": true }))
+        .await;
+    let s = ended(&l).await;
+    assert_eq!((s.done, s.cost, s.error), (2, None, None));
+    assert_eq!(ask(&read, both * 9).await, true, "a yes stays");
+    let yes: Vec<String> = serde_json::from_slice(&std::fs::read(kept).unwrap()).unwrap();
+    assert!(l.ids.iter().all(|id| yes.contains(id)));
+    assert_eq!(here.seen().len(), 0);
+}
+
+/// "API only" means the server, also for what is read by itself in the background; every section of
+/// every paper goes there together. A paper kept offline is read on this computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_reads_all_papers_at_once_and_an_offline_paper_stays_here() {
+    let Some((l, here, far)) = with_server(2).await else {
+        return;
+    };
     let auto = json!({ "full": true, "auto": true });
     l.ok("knowledge.digest_library", auto.clone()).await;
     let mut together = 0;
@@ -1096,4 +1174,45 @@ async fn understanding_answers_from_the_paper_as_a_whole() {
     );
     assert!(shown.contains("(summary of "), "{shown}");
     assert!(shown.contains("draw conclusions"), "{shown}");
+}
+
+/// Measured: what reading the public papers was said to take, and what was sent. Answers are not
+/// counted: a recorded model writes shorter ones.
+#[tokio::test]
+#[ignore = "reads every fixture paper (slow)"]
+async fn the_estimate_is_near_what_is_sent() {
+    let replay = Replay::new()
+        .on_with("digest.section", None, |p| card(&sentences(p)[0], p))
+        .on("digest.paper", paper_card());
+    let dir = root().join(".fixtures/papers");
+    let files: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.flatten()
+                .map(|f| format!(".fixtures/papers/{}", f.file_name().to_string_lossy()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    let Some(l) = lib(&names, Inference::with_backend(Arc::new(replay.clone()))).await else {
+        return;
+    };
+    let mut before = 0;
+    for id in &l.ids {
+        let d = l.ok("knowledge.digest_paper", json!({ "paper": id })).await;
+        let seen = replay.seen();
+        let asked = &seen[before..];
+        let sent: usize = asked
+            .iter()
+            .flat_map(|p| &p.messages)
+            .map(|m| m.content.chars().count())
+            .sum();
+        println!(
+            "TOK said {} questions {} sent {} pages {}",
+            d["tokens"],
+            asked.len(),
+            sent / 4,
+            d["pages"]
+        );
+        before = seen.len();
+    }
 }

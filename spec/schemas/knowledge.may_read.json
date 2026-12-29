@@ -1,0 +1,48 @@
+{
+  "command": "knowledge.may_read",
+  "input": {
+    "$defs": {
+      "PaperId": {
+        "description": "A paper (a PDF in the library or a project).\n\nSerialised as the UUID's canonical hyphenated string.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.may_read`.",
+    "properties": {
+      "papers": {
+        "description": "The papers the questions are about.",
+        "items": {
+          "$ref": "#/$defs/PaperId"
+        },
+        "type": "array"
+      },
+      "tokens": {
+        "description": "About how many tokens a service would read and write.",
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "papers",
+      "tokens"
+    ],
+    "title": "MayRead",
+    "type": "object"
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "boolean",
+    "type": "boolean"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "read"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Whether questions about these papers that nobody waits for may go to a service"
+}

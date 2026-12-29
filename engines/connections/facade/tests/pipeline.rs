@@ -53,6 +53,9 @@ fn passage(paper: &str, n: u32, role: &str, title: &str, text: &str) -> Value {
 #[allow(clippy::struct_excessive_bools)] // one switch per thing a test turns
 #[derive(Default)]
 struct World {
+    /// Tokens the links explained ahead were said to take, and whether the person wants that.
+    tokens: Option<u64>,
+    refused: bool,
     network: bool,
     model: Option<String>,
     asked: Vec<String>,
@@ -365,6 +368,12 @@ fn engines_over(
             w.lock().read.push(i);
         }
         known()
+    });
+    let w = Arc::clone(&world);
+    reg(&bus, "knowledge.may_read", move |i| {
+        let mut w = w.lock();
+        w.tokens = i["tokens"].as_u64();
+        Ok(json!(!w.refused))
     });
     let w = Arc::clone(&world);
     reg(&bus, "knowledge.sensitivity", move |_| {
@@ -1693,6 +1702,26 @@ async fn links_are_explained_ahead_by_a_server_only_and_once() {
         .await
         .unwrap();
     assert_eq!(world.lock().asked.len(), asked, "choosing it asks nothing");
+
+    // Knowledge was told how much it takes. Without a yes nothing is sent, and a person who asks
+    // for one gets it.
+    assert!(world.lock().tokens.is_some_and(|n| n > 400));
+    let other = tempfile::tempdir().unwrap();
+    let world = Arc::new(Mutex::new(World {
+        far: true,
+        open: true,
+        refused: true,
+        ..World::default()
+    }));
+    let bus = engine(Arc::clone(&world), other.path());
+    let _: Vec<ProfileInfo> = call(&bus, cmd::PROFILE_LIBRARY, json!({})).await.unwrap();
+    assert!(until(async || world.lock().tokens.is_some()).await);
+    let g: Graph = call(&bus, cmd::GRAPH, json!({})).await.unwrap();
+    assert_eq!(g.edges[0].explanation, None);
+    let e: Edge = call(&bus, cmd::EXPLAIN, json!({ "id": g.edges[0].id }))
+        .await
+        .unwrap();
+    assert!(e.explanation.is_some());
 
     // On this computer nothing is explained before it is asked for.
     let world = Arc::new(Mutex::new(World::default()));

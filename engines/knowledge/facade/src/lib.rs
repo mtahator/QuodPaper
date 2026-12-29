@@ -3,6 +3,7 @@
 //! bus only.
 
 mod chat;
+mod cost;
 mod digest;
 mod find;
 mod judges;
@@ -24,12 +25,12 @@ use ep_bus::{Bus, CommandError, Cx, Permission, RegisterError, Spec, Stability};
 use ep_inference_client::{Ask, Model, PromptAsset};
 pub use ep_knowledge_contract as contract;
 use ep_knowledge_contract::{
-    AiOutline, AtWork, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestInfo, DigestLibrary,
-    DigestRequest, DigestStatus, FetchFulltext, FindRequest, FindWork, IndexRequest, JudgeRequest,
-    KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MatrixKeptRequest,
-    MeaningsRequest, NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId, PaperRequest,
-    Papers, PassageSearch, QuickReadRequest, RenameChat, ResolveReference, ScholarSearch,
-    ScopeRequest, SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest,
+    AiOutline, AtWork, ChatRef, ChatRequest, DIGEST_VERSION, Digest, DigestAnswer, DigestInfo,
+    DigestLibrary, DigestRequest, DigestStatus, FetchFulltext, FindRequest, FindWork, IndexRequest,
+    JudgeRequest, KeptOutlineRequest, Level, LocateRequest, MatrixCellRequest, MatrixKeptRequest,
+    MayRead, MeaningsRequest, NetworkLogRequest, NetworkSetting, OutlineRequest, PaperId,
+    PaperRequest, Papers, PassageSearch, QuickReadRequest, RenameChat, ResolveReference,
+    ScholarSearch, ScopeRequest, SensitivityRequest, SetMeaning, TermRequest, Waiting, WorkRequest,
     commands as cmd, events,
 };
 use ep_workspace_contract::{Paper, PaperDigest};
@@ -39,6 +40,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use cost::{Left, left_of};
 use digest::{GAVE_WAY, Item};
 
 /// How often the battery is looked at again.
@@ -52,6 +54,8 @@ pub struct Knowledge {
     /// The bus, and the language models on it.
     model: Model,
     status: Mutex<DigestStatus>,
+    /// What waits for a yes before a service reads it.
+    cost: Mutex<cost::Cost>,
     stop: Mutex<Option<CancellationToken>>,
     /// Papers whose digest is made anew when their turn comes.
     anew: Mutex<HashSet<String>>,
@@ -253,6 +257,9 @@ impl Knowledge {
             if i.auto && status.stopped {
                 return status.clone();
             }
+            if i.full && !i.auto {
+                self.ask_again();
+            }
             if !named.is_empty() {
                 self.named.fetch_add(1, Ordering::SeqCst);
             }
@@ -285,6 +292,7 @@ impl Knowledge {
                 running: true,
                 full: i.full,
                 next: std::mem::take(&mut status.next),
+                cost: status.cost.take(),
                 ..DigestStatus::default()
             };
         }
@@ -504,10 +512,31 @@ impl Knowledge {
         let rest = items
             .iter()
             .filter(|p| all && !named.contains(&p.id) && !ready(p) && possible(p));
+        let rest: Vec<&Item> = rest.collect();
+        let of = |id: &str| stored.iter().find(|d| d.paper == id);
+        let at_work: HashSet<String> = {
+            let s = self.status.lock();
+            s.at_work.iter().map(|w| w.paper.clone()).collect()
+        };
+        let left = |id: &str, named: bool| Left {
+            id: id.to_owned(),
+            tokens: left_of(of(id)),
+            named,
+        };
+        let left = named
+            .iter()
+            .map(|id| left(id, true))
+            .chain(rest.iter().map(|p| left(&p.id, false)))
+            .filter(|l| !at_work.contains(&l.id))
+            .collect();
+        let held = self.held_back(cx, left, all).await?;
+        // They are read with all the others, after a yes.
+        self.status.lock().next.retain(|id| !held.contains(id));
         let row = named
             .iter()
             .map(|id| (true, id.as_str()))
-            .chain(rest.map(|p| (false, p.id.as_str())));
+            .chain(rest.iter().map(|p| (false, p.id.as_str())))
+            .filter(|(_, id)| !held.contains(*id));
         for (was_named, id) in row {
             if self.status.lock().at_work.iter().any(|w| w.paper == id) {
                 continue; // made anew when it is done
@@ -744,6 +773,18 @@ impl Knowledge {
             "State of making digests",
             Permission::read(),
             |me, _cx, _i: ()| Ok(me.status.lock().clone())
+        );
+        reg!(
+            cmd::DIGEST_ANSWER,
+            "Read the papers that wait for a yes because a service would read many, or later",
+            Permission::create(),
+            |me, cx, i: DigestAnswer| me.answer_cost(&cx, i)
+        );
+        reg!(
+            cmd::MAY_READ,
+            "Whether questions about these papers that nobody waits for may go to a service",
+            Permission::read(),
+            |me, cx, i: MayRead| Ok(me.may_read_now(&cx, &i).await)
         );
         reg!(
             cmd::FIND,

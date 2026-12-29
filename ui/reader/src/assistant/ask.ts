@@ -99,6 +99,11 @@ export async function makeDigests(i: { full: boolean; papers?: string[]; force?:
   setStatus(await bus("knowledge.digest_library", { full: i.full, papers: i.papers ?? null, force: i.force ?? false, auto: i.auto ?? false }));
 }
 
+/** The answer to how much reading many papers takes: start, or not before the app starts again. */
+export async function answerCost(start: boolean): Promise<void> {
+  setStatus(await bus("knowledge.digest_answer", { start }));
+}
+
 export async function stopDigests(): Promise<void> {
   await bus("knowledge.digest_stop", null);
 }

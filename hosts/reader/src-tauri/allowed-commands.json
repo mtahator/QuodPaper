@@ -79,6 +79,7 @@
     "knowledge.work_references",
     "knowledge.digest_library",
     "knowledge.digest_paper",
+    "knowledge.digest_answer",
     "knowledge.digest_status",
     "knowledge.digest_stop",
     "knowledge.digests",

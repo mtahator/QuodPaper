@@ -24,7 +24,7 @@ pub use scholar::*;
 pub use terms::*;
 
 /// Contract version; experimental until a second host uses it (Draft 2.2 §8.3).
-pub const VERSION: &str = "0.27.0";
+pub const VERSION: &str = "0.28.0";
 
 /// Version of the digest format; older digests are made again.
 pub const DIGEST_VERSION: u32 = 1;
@@ -43,6 +43,10 @@ pub mod commands {
     pub const DIGEST_STOP: &str = "knowledge.digest_stop";
     /// State of making digests.
     pub const DIGEST_STATUS: &str = "knowledge.digest_status";
+    /// The answer to how much reading many papers takes.
+    pub const DIGEST_ANSWER: &str = "knowledge.digest_answer";
+    /// Whether another engine may send questions about papers that nobody waits for.
+    pub const MAY_READ: &str = "knowledge.may_read";
     /// Ask the library.
     pub const FIND: &str = "knowledge.find";
     /// One cell of the cross-paper matrix, from its paper, with a located quote (plan C9).
@@ -342,6 +346,9 @@ pub struct Digest {
     /// Model that wrote it.
     #[serde(default)]
     pub model: Option<String>,
+    /// About how many tokens reading the whole paper takes; 0: not known (an older digest).
+    #[serde(default)]
+    pub tokens: u32,
     /// When, ms since the Unix epoch.
     pub made_ms: i64,
 }
@@ -441,6 +448,9 @@ pub struct DigestStatus {
     /// Why it waits.
     #[serde(default)]
     pub waiting: Option<Waiting>,
+    /// Papers that wait for the person's yes, because a service would read many of them.
+    #[serde(default)]
+    pub cost: Option<ReadingCost>,
     /// The person stopped it.
     #[serde(default)]
     pub stopped: bool,
@@ -461,6 +471,35 @@ pub struct AtWork {
     pub section: u32,
     /// Its sections.
     pub sections: u32,
+}
+
+/// What reading papers by itself will take at a service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReadingCost {
+    /// Papers.
+    pub papers: u32,
+    /// About how many tokens, read and written.
+    pub tokens: u64,
+    /// The links between papers are part of it.
+    pub links: bool,
+    /// The person said "later".
+    pub later: bool,
+}
+
+/// Input of `knowledge.digest_answer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DigestAnswer {
+    /// Read them; otherwise later.
+    pub start: bool,
+}
+
+/// Input of `knowledge.may_read`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MayRead {
+    /// The papers the questions are about.
+    pub papers: Vec<PaperId>,
+    /// About how many tokens a service would read and write.
+    pub tokens: u64,
 }
 
 /// Why making digests waits.

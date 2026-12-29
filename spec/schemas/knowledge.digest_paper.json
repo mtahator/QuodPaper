@@ -351,6 +351,13 @@
         "description": "Title.",
         "type": "string"
       },
+      "tokens": {
+        "default": 0,
+        "description": "About how many tokens reading the whole paper takes; 0: not known (an older digest).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
       "topics": {
         "default": [],
         "description": "Subjects, cleaned.",

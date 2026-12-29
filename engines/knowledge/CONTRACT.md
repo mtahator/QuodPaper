@@ -1,6 +1,6 @@
 # Knowledge engine — contract
 
-Version: 0.27.0      Stability: experimental      Tier: T1
+Version: 0.28.0      Stability: experimental      Tier: T1
 Crates: `ep-knowledge-contract` (types), `ep-knowledge-core` (splitting, passages, locating, checks, ranking, exact vectors, fusion — pure), `ep-knowledge-adapter-tantivy` (the `TextIndex` adapter), `ep-knowledge-adapter-scholar` (the `ScholarSource` adapters and the one HTTP client), `ep-knowledge` (facade)
 
 ## Purpose
@@ -15,7 +15,9 @@ Know what is in the library and find it again (Draft 2.2 §14.3). First slice (f
 | `knowledge.get_digest` | `{ paper }` → `Digest` or `null` | read |
 | `knowledge.digest_library` | `{ full, papers?, force }` → `DigestStatus` (starts in the background: first the basic digest of every paper, then the written ones of `papers` in the order asked — also while it works — and, with `full`, of all others, one paper after the other on this computer, all at the same time on a server elsewhere; `force` makes those of `papers` anew; `auto`: nobody asked) | create |
 | `knowledge.digest_stop` | `null` → `DigestStatus` (what is made stays; starting again goes on) | read |
-| `knowledge.digest_status` | `null` → `DigestStatus { running, full, done, total, paper?, at_work: [{ paper, title, section, sections }], next, current?, step?, waiting?: battery, stopped, error? }` | read |
+| `knowledge.digest_status` | `null` → `DigestStatus { running, full, done, total, paper?, at_work: [{ paper, title, section, sections }], next, current?, step?, waiting?: battery, cost?: ReadingCost { papers, tokens, links, later }, stopped, error? }` | read |
+| `knowledge.digest_answer` | `{ start }` → `DigestStatus` (the answer to `cost`: read them, or later) | create |
+| `knowledge.may_read` | `{ papers, tokens }` → `bool` (another engine asks before it sends questions about papers to a service that nobody waits for) | read |
 | `knowledge.find` | `FindRequest { question, papers?, stream?: { id } }` → `FindResult` (streamed when `stream` is set) | read |
 | `knowledge.index_paper` | `{ paper, force }` → `IndexInfo { paper, passages, vectors, chunker, embedder?, made_ms }` (passages made and indexed when missing or of an older chunker; quick, no model needed) | create |
 | `knowledge.index_status` | `{ papers? }` → `[IndexInfo]` | read |
@@ -146,6 +148,12 @@ So a summary is never better than its source: it is either checked (`written`), 
 - **Out of the way:** text is read in the background lane of the PDF engine, answers are `background` (they give way to people at once); a paper nobody asked for gives way to one that is opened; below half a battery only what a person asks is made.
 - A paper without text, or one that cannot be read, has its `problem` and does not hold up the others; it is tried again when it is opened or the app starts. Without a model only the quick digests are made, without a message. After `digest_stop` nothing starts by itself until the person says so or the app starts again.
 
+### Before many papers are read (founder request, 2026-12-29)
+- Every digest, also one made without a model, says about how many **tokens** reading its paper takes: the sentences shown to the model at four characters a token, what the model is told, and its answers.
+- When a service would read papers by itself that take more together than **one paper may use** (`paper_limit`; without a limit, the default of 100 000), none of them is begun and `cost` says how many papers and about how many tokens, with the links the Connections engine explains ahead. Less than that goes on without a question, and so does a model on this computer.
+- **Start** counts for the papers it was given for, also after a restart (`reading.json` beside the settings); papers added since are counted anew. **Later** holds until the app starts again or the person asks for all papers. A paper that is opened or asked for is read at once.
+- The numbers of the papers' own use and the limit of each stay with the Inference engine; nothing is counted twice.
+
 ## Asking the library (`knowledge.find`)
 1. **Understand** (model, schema): what is looked for (figure, table, equation, definition, text) and the 1–4 **things** it is about, each with its other names (abbreviation, written-out form, technical wording), in the language of documents. Abbreviations are also written out by code, as the papers do (`NPV` → `net present value`). The question's own words are searched as well (those of another script only where the papers use it). Without a model: every word of the question is a thing.
 2. **Related papers:** all digests are ranked by their words (summary, topics, questions, tags, terms, captions, headings); the model chooses among the first 12 and says why in a few words. Without a model: the first 6.
@@ -190,6 +198,7 @@ Each step is sent as it is there (`knowledge.finding`); the first one holds the 
 - A paper or a folder can be kept offline on its own (Workspace `set_air_gap`). Every request this engine sends to a model is marked `local_only` when `sensitivity` says so for the papers it reads; Understanding asks `knowledge.sensitivity` for the file it explains. Scholarly lookups about a paper kept offline are refused too.
 
 ## Changelog
+- 0.28.0 (2026-12-29): `cost`, `digest_answer`, `may_read`: a question before a service reads many papers; `Digest.tokens`.
 - 0.27.0 (2026-12-29): `ChatRequest.model` and `Chat.model`: the model of a chat, one of those ticked for the chat in Inference. `ChatTurn.fault`: why the model that was asked gave no answer; missing when there was none to ask.
 - 0.26.0 (2026-12-27): `sensitivity` also says which papers were asked about, by id: requests to models carry them (Inference, *A limit for each paper*).
 - 0.25.0 (2026-12-25): `look_up_paper`: authors, year and journal of a paper by its DOI or arXiv id, once, never for a paper kept offline. In a chat, passages come before summaries and have the room the model has; before "The paper does not say." the passages are read alone; each part of a question gets an answer or "Not in the paper: …" (`partly`); no search is made twice.

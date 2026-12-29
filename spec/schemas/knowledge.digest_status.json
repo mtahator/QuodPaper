@@ -48,6 +48,38 @@
             "type": "string"
           }
         ]
+      },
+      "ReadingCost": {
+        "description": "What reading papers by itself will take at a service.",
+        "properties": {
+          "later": {
+            "description": "The person said \"later\".",
+            "type": "boolean"
+          },
+          "links": {
+            "description": "The links between papers are part of it.",
+            "type": "boolean"
+          },
+          "papers": {
+            "description": "Papers.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tokens": {
+            "description": "About how many tokens, read and written.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "tokens",
+          "links",
+          "later"
+        ],
+        "type": "object"
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -60,6 +92,18 @@
           "$ref": "#/$defs/DigestAtWork"
         },
         "type": "array"
+      },
+      "cost": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReadingCost"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Papers that wait for the person's yes, because a service would read many of them."
       },
       "current": {
         "default": null,

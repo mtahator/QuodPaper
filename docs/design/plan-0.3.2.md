@@ -30,7 +30,7 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 21 | Damaged text in quotes | A shape such as "ffi" that the font does not name was taken for a soft hyphen and dropped; hyphens of line ends and captions stayed within sentences | See *Damaged text* | `document/core` `ligatures`, `knowledge/core` `hyphens` and `blocks`, `ep-knowledge` `letters_printed_as_one_shape_are_read_and_found` | confirmed, fixed; a font that gives a wrong letter for the shape is not |
 | 22 | One topic for a large library | Papers were joined one after the other, so words and references all of them share made a chain | See *Groups of the map* | `connections/core` `groups` tests | confirmed, fixed |
 | 23 | 8 minutes to prepare | For each equation a picture of its page was drawn that nobody looks at | The equations of a paper are read in one question, without pictures | `ep-document` `equations_are_read_together_and_no_picture_is_made` | confirmed, fixed in part; see *Time to prepare* |
-| 24 | The AI service was used unasked | not known | to come | to come | to do |
+| 24 | The AI service was used unasked | Papers were read by a service as soon as one was connected; the limit is per paper, so nothing looked at the sum | A question with the total before more than one paper's limit is used by itself: start, later or never; see *Before many papers are read* | `ep-knowledge` `a_service_reads_many_papers_only_after_a_yes`, `ep-connections` `links_are_explained_ahead_by_a_server_only_and_once` | done |
 
 ## Refused reasons
 
@@ -107,10 +107,6 @@ made-up papers takes under a second.
 Not measured: the time the models take. With them a paper takes longer, and how much depends on the
 computer or the service.
 
-## Not in this version
-
-Grouping by other angles (method, material, time).
-
 ## Damaged text
 
 Letters printed as one shape (ff, fi, fl, ffi, ffl) that the font does not name are written out only
@@ -130,19 +126,6 @@ in a hundred loses a hyphen it should have, where the paper writes the word nowh
 Not repaired: a font that names the shape with a wrong letter ("effcient" for "efficient"); nothing in
 the file tells that a letter is missing.
 
-## Free copies
-
-Asked on 2026-12-29 for 16 open papers of 15 publishers: 7 publishers' sites refused programs or
-were out of order. Neither the kind of file asked for nor kept cookies made a difference. The websites
-of PubMed Central and Europe PMC refuse programs too, but PubMed Central keeps an open data store for
-them, which had 9 of 11 papers looked for there. The app does not get round a refusal: it asks the
-next free place, and says for each site what came of it.
-
-The order is: the copy the sources name first, PubMed Central, then other archives. A paper whose
-number at PubMed Central is known can be added even when no source gives an address of a PDF. When a
-publisher's address is refused and holds a DOI, free copies of that DOI are looked for, if the sources
-may be asked. The reasons are: refused, nothing there, no answer, a page without a PDF.
-
 ## Meanings of symbols
 
 A meaning is looked for on the page of the equation, its neighbours and the lists of symbols. Beside
@@ -158,3 +141,33 @@ symbols had a meaning before, 76 have one now. Almost all of the others were for
 or were said of something else; a few right ones are lost because they stand too far after the
 equation. Still wrong at times: papers read from a bad scan, and one letter used for two things
 within a page.
+
+## Free copies
+
+Asked on 2026-12-29 for 16 open papers of 15 publishers: 7 publishers' sites refused programs or
+were out of order. Neither the kind of file asked for nor kept cookies made a difference. The websites
+of PubMed Central and Europe PMC refuse programs too, but PubMed Central keeps an open data store for
+them, which had 9 of 11 papers looked for there. The app does not get round a refusal: it asks the
+next free place, and says for each site what came of it.
+
+The order is: the copy the sources name first, PubMed Central, then other archives. A paper whose
+number at PubMed Central is known can be added even when no source gives an address of a PDF. When a
+publisher's address is refused and holds a DOI, free copies of that DOI are looked for, if the sources
+may be asked. The reasons are: refused, nothing there, no answer, a page without a PDF.
+
+## Not in this version
+
+Grouping by other angles (method, material, time).
+
+## Before many papers are read
+
+Every quick digest, made without a model, says about how many tokens reading its paper takes. When a
+service would read papers by itself that take more together than one paper may use, none is begun and
+the person is asked: start, later, or never by itself. Links explained ahead for the map ask the same
+way. A paper that is opened is read at once, and a model on this computer needs no question.
+
+Measured with a recorded model on the 27 public papers: a paper takes 10,000 to 41,000 tokens, half
+of them more than 22,000; two theses of over 200 pages take 130,000 and 160,000. So 200 papers take
+about 5 million tokens. What is sent was between 62 and 76 percent of the number shown; the rest is
+the form of the answer and the answer itself, which a recorded model does not write at full length.
+Not checked against the bill of a real service.

@@ -17,7 +17,7 @@ use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
 use serde_json::{Value, json};
 
-use super::{Knowledge, ask};
+use super::{Knowledge, PROMPTS, ask};
 
 /// Kinds of document a model may choose.
 const KINDS: [&str; 12] = [
@@ -57,6 +57,48 @@ pub(crate) type Step<'a> = &'a (dyn Fn(usize, usize, Option<usize>) -> bool + Se
 /// Sentences and characters of a section shown to the model.
 const SENTENCES: usize = 60;
 const SENTENCE: usize = 420;
+
+/// Characters of a question besides the sentences: the heading and the form of the answer.
+const FORM: usize = 700;
+/// Tokens of an answer.
+const ANSWER: usize = 170;
+/// Tokens of the card of the whole paper, and those of each section's card it is made from.
+const WHOLE: usize = 700;
+const CARD: usize = 90;
+
+/// The sentences of a section that are shown to the model.
+fn shown(piece: &split::Piece) -> Vec<(u32, String)> {
+    piece
+        .sentences()
+        .into_iter()
+        .filter(|(_, t)| t.chars().count() > 12)
+        .take(SENTENCES)
+        .collect()
+}
+
+/// Is a section of this role read by a model?
+pub(crate) fn is_read(r: Role) -> bool {
+    !matches!(r, Role::References | Role::Administrative)
+}
+
+/// About how many tokens reading these sections takes, at four characters a token.
+fn tokens<'a>(read: impl Iterator<Item = &'a split::Piece>) -> u32 {
+    let told = PROMPTS
+        .get("digest.section")
+        .map_or(0, |p| p.system.chars().count());
+    let each = read
+        .map(shown)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let text: usize = s
+                .iter()
+                .map(|(_, t)| t.chars().count().min(SENTENCE) + 4)
+                .sum();
+            (text + told + FORM) / 4 + ANSWER + CARD
+        })
+        .sum::<usize>();
+    u32::try_from(each + WHOLE).unwrap_or(u32::MAX)
+}
 
 fn role(s: &str) -> Role {
     serde_json::from_value(Value::String(s.into())).unwrap_or_default()
@@ -221,13 +263,13 @@ impl Knowledge {
         let (pages, pieces) = self.pieces(cx, &item.file).await?;
         let objects = self.objects(cx, &item.file).await;
         let roles = split::roles(&pieces);
-        let sections = pieces
+        let sections: Vec<SectionDigest> = pieces
             .iter()
             .zip(roles)
             .enumerate()
             .map(|(i, (p, role))| {
                 let role = role.unwrap_or_default();
-                let quiet = matches!(role, Role::References | Role::Administrative);
+                let quiet = !is_read(role);
                 SectionDigest {
                     id: format!("s{}", i + 1),
                     title: head(&p.title, 160).to_string(),
@@ -258,6 +300,13 @@ impl Knowledge {
             complete: true,
             title: item.title.clone(),
             topics: check::telling(&all, 8),
+            tokens: tokens(
+                pieces
+                    .iter()
+                    .zip(&sections)
+                    .filter(|(_, s)| is_read(s.role))
+                    .map(|(p, _)| p),
+            ),
             sections,
             objects,
             made_ms: cx.clock.now_ms(),
@@ -274,12 +323,7 @@ impl Knowledge {
         piece: &split::Piece,
         s: &mut SectionDigest,
     ) -> Result<String, CommandError> {
-        let sentences: Vec<(u32, String)> = piece
-            .sentences()
-            .into_iter()
-            .filter(|(_, t)| t.chars().count() > 12)
-            .take(SENTENCES)
-            .collect();
+        let sentences = shown(piece);
         if sentences.is_empty() {
             return Ok(String::new());
         }
@@ -511,10 +555,7 @@ impl Knowledge {
             .sections
             .iter()
             .enumerate()
-            .filter(|(_, s)| {
-                s.source == Source::None
-                    && !matches!(s.role, Role::References | Role::Administrative)
-            })
+            .filter(|(_, s)| s.source == Source::None && is_read(s.role))
             .map(|(i, _)| i)
             .collect();
         let mut asked = FuturesUnordered::new();

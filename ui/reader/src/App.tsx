@@ -47,7 +47,7 @@ import {
   toggleMarginView,
   toggleRightPanel,
 } from "./shell/frame";
-import { digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./assistant/ask";
+import { answerCost, digestStatus, digests, makeDigests, setAskOpen, stopDigests } from "./assistant/ask";
 import { setUnderstandOn, startUnderstanding, understand, understandOn } from "./assistant/understand";
 import { LibraryView } from "./shell/LibraryView";
 import { exportLibrary, focusLibrarySearch, setZoteroOpen } from "./shell/library-actions";
@@ -69,6 +69,8 @@ import { UpdateNotice } from "./updates/UpdateNotice";
 import { noticed, startUpdates, whatIsNew } from "./updates/state";
 import { SetupGuide } from "./shell/SetupGuide";
 import { PaperLimitAsk } from "./shell/PaperLimitAsk";
+import { ReadingCostAsk } from "./shell/ReadingCostAsk";
+import { tokens } from "./shell/where-models";
 import { startEnhancing } from "./connections/Enhancing";
 import { askPaperUse, paperUse, startPaperUse, usedLine } from "./shell/paper-use";
 import { SidePanel } from "./shell/SidePanel";
@@ -586,6 +588,7 @@ export function App(): JSX.Element {
       t("brain.menu"),
       [
         ...(s?.waiting === "battery" ? [{ label: t("brain.anyway"), icon: "sparkles" as const, run: () => void makeDigests({ full: true, papers: [...digests().values()].filter((d) => !d.ready && !d.problem).map((d) => d.paper) }).catch(report) }] : []),
+        ...(s?.cost ? [{ label: t("cost.start_now", { tokens: tokens(s.cost.tokens) }), icon: "sparkles" as const, run: () => void answerCost(true).catch(report) }] : []),
         { label: s?.running ? t("brain.pause") : t("summary.go_on"), icon: "brain", run: () => void (s?.running ? stopDigests() : setUnderstandOn(true)) },
         { label: t("ask.title"), icon: "sparkles", run: () => (setAskOpen(true), setShowLibrary(true)) },
         // Which model reads the papers, as in the chat: what is being read goes on with it at once.
@@ -1111,11 +1114,11 @@ export function App(): JSX.Element {
                 </StatusItem>
               )}
             </Show>
-            <Show when={understandOn() && canExplain("digest") && digestStatus()?.running && digestStatus()?.paper ? digestStatus() : null}>
+            <Show when={understandOn() && canExplain("digest") && ((digestStatus()?.running && digestStatus()?.paper) || digestStatus()?.cost?.later) ? digestStatus() : null}>
               {(s) => (
                 <button type="button" class="ep-status-item understanding" data-tone="muted" aria-label={t("brain.menu")} onClick={(e) => understandMenu(e.currentTarget.getBoundingClientRect())}>
                   <Icon name="brain" size={14} />
-                  <span>{s().waiting === "battery" ? t("brain.battery") : `${t("brain.status", { n: s().done, total: s().total })}${s().step ? ` · ${t("brain.sections", { step: s().step ?? "" })}` : ""}`}</span>
+                  <span>{!s().paper ? t("cost.waits", { n: s().cost?.papers ?? 0 }) : s().waiting === "battery" ? t("brain.battery") : `${t("brain.status", { n: s().done, total: s().total })}${s().step ? ` · ${t("brain.sections", { step: s().step ?? "" })}` : ""}`}</span>
                 </button>
               )}
             </Show>
@@ -1206,6 +1209,7 @@ export function App(): JSX.Element {
         <SetupGuide />
       </Show>
       <PaperLimitAsk />
+      <ReadingCostAsk />
       <Show when={keymap()}>
         <KeymapSettings onClose={() => setKeymap(false)} />
       </Show>

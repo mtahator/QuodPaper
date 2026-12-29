@@ -245,6 +245,7 @@ impl Builder {
             self.scholar.unwrap_or_else(|| Arc::new(Offline)),
             Some(dirs.config().join("knowledge.json")),
         );
+        knowledge.keep_answers(dirs.config().join("reading.json"));
         knowledge.register(&bus)?;
 
         let mut connections = None;

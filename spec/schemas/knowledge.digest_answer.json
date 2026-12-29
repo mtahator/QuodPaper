@@ -1,0 +1,213 @@
+{
+  "command": "knowledge.digest_answer",
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Input of `knowledge.digest_answer`.",
+    "properties": {
+      "start": {
+        "description": "Read them; otherwise later.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "start"
+    ],
+    "title": "DigestAnswer",
+    "type": "object"
+  },
+  "output": {
+    "$defs": {
+      "DigestAtWork": {
+        "description": "A paper whose digest is being made.",
+        "properties": {
+          "paper": {
+            "description": "Its id.",
+            "type": "string"
+          },
+          "section": {
+            "description": "The section it is at, from 1; 0 before it is known.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sections": {
+            "description": "Its sections.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper",
+          "title",
+          "section",
+          "sections"
+        ],
+        "type": "object"
+      },
+      "DigestWaiting": {
+        "description": "Why making digests waits.",
+        "oneOf": [
+          {
+            "const": "battery",
+            "description": "The computer runs on its battery, and less than half of it is left.",
+            "type": "string"
+          }
+        ]
+      },
+      "ReadingCost": {
+        "description": "What reading papers by itself will take at a service.",
+        "properties": {
+          "later": {
+            "description": "The person said \"later\".",
+            "type": "boolean"
+          },
+          "links": {
+            "description": "The links between papers are part of it.",
+            "type": "boolean"
+          },
+          "papers": {
+            "description": "Papers.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tokens": {
+            "description": "About how many tokens, read and written.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "tokens",
+          "links",
+          "later"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "State of making digests.",
+    "properties": {
+      "at_work": {
+        "default": [],
+        "description": "Every paper at work: one with a model on this computer, many at the same time with a server.",
+        "items": {
+          "$ref": "#/$defs/DigestAtWork"
+        },
+        "type": "array"
+      },
+      "cost": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReadingCost"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Papers that wait for the person's yes, because a service would read many of them."
+      },
+      "current": {
+        "default": null,
+        "description": "Title of the paper at work.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "done": {
+        "description": "Papers done.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "error": {
+        "default": null,
+        "description": "Why it ended early (an error kind, or a text).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "full": {
+        "description": "Written summaries are being made.",
+        "type": "boolean"
+      },
+      "next": {
+        "default": [],
+        "description": "Papers waiting because they were asked for.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "paper": {
+        "default": null,
+        "description": "Id of the paper at work (the first one of `at_work`).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "running": {
+        "description": "Working.",
+        "type": "boolean"
+      },
+      "step": {
+        "default": null,
+        "description": "Section at work (`12 / 30`); with several papers, of all their sections.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "stopped": {
+        "default": false,
+        "description": "The person stopped it.",
+        "type": "boolean"
+      },
+      "total": {
+        "description": "Papers.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "waiting": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/DigestWaiting"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Why it waits."
+      }
+    },
+    "required": [
+      "running",
+      "full",
+      "done",
+      "total"
+    ],
+    "title": "DigestStatus",
+    "type": "object"
+  },
+  "permission": {
+    "data": [],
+    "destination": "device",
+    "operation": "create"
+  },
+  "stability": "experimental",
+  "streaming": false,
+  "summary": "Read the papers that wait for a yes because a service would read many, or later"
+}
