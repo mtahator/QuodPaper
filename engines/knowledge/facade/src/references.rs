@@ -17,7 +17,7 @@ use ep_knowledge_contract::{
     PaperId, ReferenceEntry, ResolveReference, ScholarName, ScholarSearch, SensitivityAnswer,
     SensitivityRequest, Work, WorkIds, WorkLinks, WorkRequest, errors, events,
 };
-use ep_text::{ids, webpage};
+use ep_text::{ids, pmc, webpage};
 use ep_workspace_contract::{Added, Paper, PaperDigest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -801,45 +801,29 @@ impl Knowledge {
     /// No free copy; the network is not allowed; none could be had or is a PDF.
     pub async fn fetch_fulltext(&self, cx: &Cx, i: FetchFulltext) -> Result<Fetched, CommandError> {
         let w = &i.work;
-        let known: Vec<&String> = w
-            .links
-            .pdf
-            .iter()
-            .chain(&w.links.copies)
-            .filter(|_| w.open_access)
-            .collect();
-        if known.is_empty() {
+        let places = places_of(w);
+        if places.is_empty() {
             return Err(CommandError::failed(
                 errors::NOT_OPEN_ACCESS,
                 "no open-access copy is known",
             ));
         }
-        let web: Vec<&String> = known
-            .into_iter()
-            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
-            .collect();
-        if web.is_empty() {
-            return Err(CommandError::failed(
-                errors::NOT_OPEN_ACCESS,
-                "the copy's address is not on the web",
-            ));
-        }
         let s = self.scholar(cx).await?;
-        let mut why: Option<String> = None;
-        for url in web {
-            match download_pdf(&s, w, url).await {
-                Ok(bytes) => {
-                    let paper = self.add_copy(cx, w, url, &bytes).await?;
+        let mut missed = vec![];
+        for place in places {
+            let had = match &place {
+                Place::Web(url) => download_pdf(&s, w, url).await.map(|b| (url.clone(), b)),
+                Place::Pmc(id) => from_pmc(&s, id).await,
+            };
+            match had {
+                Ok((url, bytes)) => {
+                    let paper = self.add_copy(cx, w, &url, &bytes).await?;
                     return Ok(Fetched { paper });
                 }
-                // A place that refused may give it another time: said rather than "no PDF".
-                Err(e) => why = why.or(e),
+                Err(miss) => missed.push((place.site(), miss)),
             }
         }
-        Err(match why {
-            Some(e) => network_failed(&e),
-            None => CommandError::failed(errors::NOT_OPEN_ACCESS, "the copy is not a PDF"),
-        })
+        Err(no_copy(&missed))
     }
 
     /// Put a downloaded copy into the library with the details of its work.
@@ -936,31 +920,200 @@ fn holds_title(text: &str, title: &str) -> bool {
     !words.is_empty() && held * 4 >= words.len() * 3
 }
 
-/// The PDF at `url`, or the one a paper's page there names. `Err(None)`: there is no PDF.
-async fn download_pdf(s: &Scholar, w: &Work, url: &str) -> Result<Vec<u8>, Option<String>> {
+/// Where a free copy of a work can be asked for.
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    /// An address on the web.
+    Web(String),
+    /// The open data store of PubMed Central, by the paper's number there.
+    Pmc(String),
+}
+
+impl Place {
+    /// Its name for people.
+    fn site(&self) -> String {
+        match self {
+            Self::Web(url) => url.split('/').nth(2).unwrap_or(url).to_string(),
+            Self::Pmc(_) => "PubMed Central".into(),
+        }
+    }
+}
+
+/// Where the free copies of a work are, in the order they are tried: the one the sources name
+/// first, PubMed Central (the published version), then the others. The websites of PubMed Central
+/// and Europe PMC give papers to browsers alone, so its store for programs is asked in their place.
+fn places_of(w: &Work) -> Vec<Place> {
+    if !w.open_access {
+        return vec![];
+    }
+    let links = || w.links.pdf.iter().chain(&w.links.copies);
+    let stored = w.ids.pmcid.as_deref().and_then(pmc::id);
+    let stored = stored.or_else(|| links().find_map(|u| pmc::id_of(u)));
+    let mut out: Vec<Place> = vec![];
+    for url in links() {
+        let web = url.starts_with("https://") || url.starts_with("http://");
+        let place = Place::Web(url.clone());
+        if web && pmc::id_of(url).is_none() && !out.contains(&place) {
+            out.push(place);
+        }
+    }
+    if let Some(id) = stored {
+        let first = out.first() == w.links.pdf.clone().map(Place::Web).as_ref();
+        out.insert(usize::from(first && !out.is_empty()), Place::Pmc(id));
+    }
+    out
+}
+
+/// Why a place gave no PDF; the one that helps the person most comes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Miss {
+    /// It did not let the app have it.
+    Refused,
+    /// It did not answer, or is out of order.
+    NoAnswer,
+    /// There is a page, without a PDF.
+    NoPdf,
+    /// There is nothing any more.
+    Missing,
+}
+
+impl Miss {
+    /// From what the client says of a download.
+    fn of(why: &str) -> Self {
+        match why.strip_prefix("HTTP ").and_then(|s| s.parse().ok()) {
+            Some(404 | 410) => Self::Missing,
+            Some(400..=499) => Self::Refused,
+            _ => Self::NoAnswer,
+        }
+    }
+
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::Refused => errors::COPY_REFUSED,
+            Self::NoAnswer => errors::COPY_NO_ANSWER,
+            Self::NoPdf => errors::COPY_NO_PDF,
+            Self::Missing => errors::COPY_MISSING,
+        }
+    }
+
+    const fn words(self) -> &'static str {
+        match self {
+            Self::Refused => "did not let the app download it",
+            Self::NoAnswer => "did not answer",
+            Self::NoPdf => "has a page without a PDF",
+            Self::Missing => "has nothing there any more",
+        }
+    }
+}
+
+/// What every place said, under the kind that helps most.
+fn no_copy(missed: &[(String, Miss)]) -> CommandError {
+    let kind = missed.iter().map(|(_, m)| *m).min();
+    let said: Vec<String> = missed
+        .iter()
+        .map(|(site, m)| format!("{site} {}", m.words()))
+        .collect();
+    CommandError::failed(
+        kind.map_or(errors::NOT_OPEN_ACCESS, Miss::kind),
+        said.join("; "),
+    )
+}
+
+/// The PDF of a paper in the store of PubMed Central, with its address there. A paper it does not
+/// hold is one its publisher lets it show in the browser alone.
+async fn from_pmc(s: &Scholar, id: &str) -> Result<(String, Vec<u8>), Miss> {
+    let ask = |url: String| async move {
+        let had = s.download(ScholarName::EuropePmc, &url).await;
+        had.map_err(|e| Miss::of(&e)).map(|b| (url, b))
+    };
+    let (_, list) = ask(pmc::list(id)).await?;
+    let url = pmc::pdf(&String::from_utf8_lossy(&list), id).ok_or(Miss::Refused)?;
+    let (url, bytes) = ask(url).await?;
+    if webpage::is_pdf(&bytes) {
+        Ok((url, bytes))
+    } else {
+        Err(Miss::NoPdf)
+    }
+}
+
+/// The PDF at `url`, or the one a paper's page there names.
+async fn download_pdf(s: &Scholar, w: &Work, url: &str) -> Result<Vec<u8>, Miss> {
     let source = if url.contains("arxiv.org") {
         ScholarName::Arxiv
-    } else if url.contains("europepmc.org") {
-        ScholarName::EuropePmc
     } else {
         *w.sources.first().unwrap_or(&ScholarName::OpenAlex)
     };
-    let bytes = s.download(source, url).await.map_err(Some)?;
+    let bytes = s.download(source, url).await.map_err(|e| Miss::of(&e))?;
     if webpage::is_pdf(&bytes) {
         return Ok(bytes);
     }
-    let named = webpage::pdf_of(&String::from_utf8_lossy(&bytes), url).ok_or(None)?;
-    let bytes = s.download(source, &named).await.map_err(Some)?;
+    let named = webpage::pdf_of(&String::from_utf8_lossy(&bytes), url).ok_or(Miss::NoPdf)?;
+    let bytes = s.download(source, &named).await.map_err(|e| Miss::of(&e))?;
     if webpage::is_pdf(&bytes) {
         Ok(bytes)
     } else {
-        Err(None)
+        Err(Miss::NoPdf)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tidy_title;
+    use ep_knowledge_contract::Work;
+    use serde_json::json;
+
+    use super::{Miss, Place, no_copy, places_of, tidy_title};
+
+    #[test]
+    fn a_work_is_asked_of_every_free_place_that_serves_programs() {
+        let work = |v: serde_json::Value| -> Work { serde_json::from_value(v).unwrap() };
+        let web = |u: &str| Place::Web(u.into());
+        let pmc = || Place::Pmc("PMC1234567".into());
+        let w = work(
+            json!({ "title": "A", "open_access": true, "ids": { "pmcid": "1234567" },
+            "links": { "pdf": "https://a.example/1.pdf", "copies": [
+                "https://pmc.ncbi.nlm.nih.gov/articles/PMC1234567/pdf/", "https://b.example/1.pdf" ] } }),
+        );
+        assert_eq!(
+            places_of(&w),
+            [
+                web("https://a.example/1.pdf"),
+                pmc(),
+                web("https://b.example/1.pdf")
+            ]
+        );
+        // Its number alone is enough, and an address of the website names it too.
+        for v in [
+            json!({ "ids": { "pmcid": "PMC1234567" } }),
+            json!({ "links": { "pdf": "https://europepmc.org/articles/PMC1234567?pdf=render" } }),
+        ] {
+            let mut v = v;
+            v["title"] = "A".into();
+            v["open_access"] = true.into();
+            assert_eq!(places_of(&work(v)), [pmc()]);
+        }
+        let closed =
+            json!({ "title": "A", "open_access": false, "ids": { "pmcid": "PMC1234567" } });
+        assert_eq!(places_of(&work(closed)).len(), 0);
+    }
+
+    #[test]
+    fn why_no_copy_came_is_said_for_every_place() {
+        let missed = [
+            ("old.example".to_string(), Miss::of("HTTP 404")),
+            ("a.example".to_string(), Miss::of("HTTP 403")),
+            ("b.example".to_string(), Miss::of("timed out")),
+        ];
+        let e = format!("{:?}", no_copy(&missed));
+        assert!(e.contains("copy_refused"), "{e}");
+        assert!(
+            e.contains("a.example did not let the app download it"),
+            "{e}"
+        );
+        assert!(e.contains("b.example did not answer"), "{e}");
+        assert_eq!(no_copy(&missed[..1]), no_copy(&[missed[0].clone()]));
+        assert!(format!("{:?}", no_copy(&missed[..1])).contains("copy_missing"));
+        assert_eq!(Miss::of("HTTP 503"), Miss::NoAnswer);
+    }
 
     #[test]
     fn a_title_is_tidied_of_what_the_text_layer_breaks() {

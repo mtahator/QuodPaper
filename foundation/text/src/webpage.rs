@@ -42,13 +42,14 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
         };
         let value = value.trim_start();
         let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-        return value[1..].split(quote).next().map(str::trim);
+        return value[1..].split_once(quote).map(|(v, _)| v.trim());
     }
     None
 }
 
 /// A link of a page as a whole address of the web.
-fn absolute(link: &str, page: &str) -> Option<String> {
+#[must_use]
+pub fn absolute(link: &str, page: &str) -> Option<String> {
     let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
     if link.is_empty() || link.contains(char::is_whitespace) {
         return None;
@@ -62,8 +63,14 @@ fn absolute(link: &str, page: &str) -> Option<String> {
         format!("{scheme}:{link}")
     } else if link.starts_with('/') {
         format!("{scheme}://{host}{link}")
-    } else {
+    } else if link.split(['/', '?', '#']).next()?.contains(':') {
+        // Another scheme than the web's.
         return None;
+    } else {
+        // Beside the page.
+        let path = rest.split(['?', '#']).next()?;
+        let folder = path.rsplit_once('/').map_or(path, |(f, _)| f);
+        format!("{scheme}://{folder}/{link}")
     };
     web(&whole).then_some(whole)
 }
@@ -96,6 +103,10 @@ mod tests {
             (
                 r#"<meta name="citation_pdf_url" content="//cdn.journal.org/1.pdf">"#,
                 "https://cdn.journal.org/1.pdf",
+            ),
+            (
+                r#"<meta name="citation_pdf_url" content="1.pdf">"#,
+                "https://journal.org/article/1.pdf",
             ),
         ] {
             assert_eq!(names(meta).as_deref(), Some(pdf), "{meta}");

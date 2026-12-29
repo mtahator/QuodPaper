@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ep_bus::{Bus, Envelope};
 use ep_inference::RequestPurpose;
-use ep_text::{ids, webpage};
+use ep_text::{ids, pmc, webpage};
 use ep_types::Hash;
 use serde::Serialize;
 use serde_json::Value;
@@ -191,7 +191,11 @@ fn pdf_from(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDow
             "only http and https addresses can be opened",
         ));
     }
-    let first = ids::arxiv_pdf(url).unwrap_or_else(|| url.to_string());
+    let first = match pmc::id_of(url) {
+        // Its website gives papers to browsers alone; programs have a store of their own.
+        Some(id) => stored(bus, &id, protocols)?,
+        None => ids::arxiv_pdf(url).unwrap_or_else(|| url.to_string()),
+    };
     let file = download(bus, &first, protocols)?;
     if webpage::is_pdf(&beginning(&file, 1024)) {
         return Ok(file);
@@ -206,6 +210,19 @@ fn pdf_from(bus: &Arc<Bus>, url: &str, protocols: &str) -> Result<PathBuf, NoDow
     }
     let _ = std::fs::remove_file(&file);
     Err(not_pdf())
+}
+
+/// The address of a paper's PDF in the store of PubMed Central.
+fn stored(bus: &Arc<Bus>, id: &str, protocols: &str) -> Result<String, NoDownload> {
+    let file = download(bus, &pmc::list(id), protocols)?;
+    let list = beginning(&file, PAGE);
+    let _ = std::fs::remove_file(&file);
+    pmc::pdf(&String::from_utf8_lossy(&list), id).ok_or_else(|| {
+        NoDownload::new(
+            "refused",
+            "PubMed Central gives this paper to browsers alone",
+        )
+    })
 }
 
 /// The first `most` bytes of a file.

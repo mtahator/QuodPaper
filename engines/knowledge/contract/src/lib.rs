@@ -156,6 +156,14 @@ pub mod errors {
     pub const NETWORK_OFF: &str = "network_off";
     /// The work has no open-access file.
     pub const NOT_OPEN_ACCESS: &str = "not_open_access";
+    /// Free copies are known, but their websites did not let the app have them.
+    pub const COPY_REFUSED: &str = "copy_refused";
+    /// Free copies are known, but nothing is at their addresses any more.
+    pub const COPY_MISSING: &str = "copy_missing";
+    /// Free copies are known, but their websites did not answer or are out of order.
+    pub const COPY_NO_ANSWER: &str = "copy_no_answer";
+    /// Free copies are known, but their addresses lead to pages without a PDF.
+    pub const COPY_NO_PDF: &str = "copy_no_pdf";
     /// No source knows a work of this DOI, or it is no DOI.
     pub const UNKNOWN_WORK: &str = "unknown_work";
     /// A scholarly source failed after retries.

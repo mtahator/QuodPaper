@@ -8,8 +8,8 @@ import { type JSX, Match, Show, Switch, createSignal, onCleanup } from "solid-js
 
 import { bus, downloadPdf, openExternal } from "../host";
 import { importPdf } from "../library";
-import { byline, fetchCopy, network, setNetwork, whole } from "../references/state";
-import { type Why, given, whyOf } from "./from-web";
+import { byline, fetchCopy, network, noCopy, setNetwork, whole } from "../references/state";
+import { doiIn, given, whyOf } from "./from-web";
 
 type Step = "finding" | "downloading";
 interface Failed {
@@ -28,22 +28,14 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
   /** A DOI was given and the sources may not be asked yet. */
   const [asking, setAsking] = createSignal(false);
 
-  const words = (e: unknown, otherwise?: Why): string => {
-    const kind = whyOf(e);
-    const why = kind === "source_failed" && otherwise ? otherwise : kind;
-    return why ? t(`web.why.${why}`) : String((e as Error | null)?.message ?? e);
-  };
-
   const byDoi = async (doi: string, pdf?: string): Promise<Paper | null> => {
     let page = `https://doi.org/${doi}`;
-    let known = false;
     try {
       setStep("finding");
       const found = await bus("knowledge.find_work", { doi });
       if (left) return null;
       if (found.in_library) return await bus("workspace.get_paper", { id: found.in_library });
       const work = whole(found.work);
-      known = true;
       page = work.links.doi ?? work.links.page ?? page;
       setPaper({ title: work.title, by: byline(work) });
       setStep("downloading");
@@ -51,7 +43,7 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
     } catch (e) {
       // Its free PDF is known: a source that does not answer is no reason to come back with nothing.
       if (pdf && !left) return byAddress(pdf);
-      setFailed({ why: words(e, known ? "copy_failed" : undefined), page: whyOf(e) === "unknown_work" ? null : page });
+      setFailed({ why: noCopy(e), page: whyOf(e) === "unknown_work" ? null : page });
       return null;
     }
   };
@@ -63,8 +55,11 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
       return left ? null : await importPdf(file, url);
     } catch (e) {
       const why = whyOf(e);
+      // The site gives it to a browser only: the DOI in its address may lead to another free copy.
+      const doi = why === "refused" || why === "not_pdf" || why === "missing" ? doiIn(url) : null;
+      if (doi && network().allowed && !left) return byDoi(doi);
       const nowhere = why === "bad_address" || why === "air_gapped";
-      setFailed({ why: words(e), page: nowhere ? null : url });
+      setFailed({ why: noCopy(e), page: nowhere ? null : url });
       return null;
     }
   };
@@ -93,7 +88,7 @@ export function FromWeb(props: { onClose: () => void; onPaper: (p: Paper) => voi
     try {
       await setNetwork({ allowed: true });
     } catch (e) {
-      setFailed({ why: words(e), page: null });
+      setFailed({ why: noCopy(e), page: null });
       return;
     } finally {
       setStep(null);

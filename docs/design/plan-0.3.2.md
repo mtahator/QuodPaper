@@ -22,7 +22,7 @@ nothing a person made is lost; the AI service is not asked again for what is sti
 | 11 | Symbols shown as raw text | not known | to come | to come | to do |
 | 14 | "0 already in your library" | Works were marked when the walk was made, and the walk is kept | Marked each time it is shown, also by the DOI printed in the file; an open walk follows the library | `connections/facade` `a_kept_walk_knows_the_library_of_now` | confirmed, fixed |
 | 15 | A critique was missing | Only the most cited works citing the paper were asked for, and then only the most alike kept | Comments, replies, corrections and retractions are asked for and always kept | `knowledge/adapters/scholar` `notices`; `connections/facade` `a_critique_is_always_kept` | confirmed, fixed |
-| 16 | Open papers were not downloaded | not known | to come | to come | to do |
+| 16 | Open papers were not downloaded | Many publishers refuse programs, no copy of PubMed Central was asked for, and one vague reason was given for everything | The open data store of PubMed Central, the DOI in a refused address, a reason for every site; see *Free copies* | `ep-text` `pmc`, `ep-knowledge` `references`, `from-web.test.mjs` | confirmed, fixed; some papers stay closed to programs |
 | 17 | Two long papers slow in the table | The app itself needs 0.1–0.6 s for a cell; the rest is the model reading | Nothing to repair in the app; a cell now reads further only while there is no proven answer | measured, see *Answers of the table* | measured; a fast service was not tried |
 | 18 | Numbers with a remark skipped | A cell such as "355,000 (broken)" was no number | Fixed in 0.3.1 | `understanding/core` `a_remark_beside_a_number_does_not_hide_it` | shown as already fixed |
 | 19 | "100" found "1000" | not known | to come | to come | to do |
@@ -129,3 +129,16 @@ in a hundred loses a hyphen it should have, where the paper writes the word nowh
 
 Not repaired: a font that names the shape with a wrong letter ("effcient" for "efficient"); nothing in
 the file tells that a letter is missing.
+
+## Free copies
+
+Asked on 2026-12-29 for 16 open papers of 15 publishers: 7 publishers' sites refused programs or
+were out of order. Neither the kind of file asked for nor kept cookies made a difference. The websites
+of PubMed Central and Europe PMC refuse programs too, but PubMed Central keeps an open data store for
+them, which had 9 of 11 papers looked for there. The app does not get round a refusal: it asks the
+next free place, and says for each site what came of it.
+
+The order is: the copy the sources name first, PubMed Central, then other archives. A paper whose
+number at PubMed Central is known can be added even when no source gives an address of a PDF. When a
+publisher's address is refused and holds a DOI, free copies of that DOI are looked for, if the sources
+may be asked. The reasons are: refused, nothing there, no answer, a page without a PDF.

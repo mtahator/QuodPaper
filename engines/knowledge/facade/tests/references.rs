@@ -10,6 +10,7 @@ use ep_knowledge_adapter_scholar::{Fetch, Recorded, Reply, url};
 use ep_knowledge_contract::{
     FoundWork, NetworkEntry, NetworkPurpose, ReferenceEntry, ScholarName, Work,
 };
+use ep_text::pmc;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -175,6 +176,7 @@ impl Fetch for Web {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one library, each way to a copy
 async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
     let Some(l) = lib(&[], no_model()).await else {
         return;
@@ -184,6 +186,8 @@ async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
     let closed = "10.1000/closed.1";
     let arxiv = "10.48550/arxiv.1706.03762";
     let pdf = std::fs::read(root().join(common::REPORT)).unwrap();
+    let stored = "10.1000/stored.1";
+    let another = std::fs::read(root().join(PAPER)).unwrap();
     let page = r#"<html><meta name="citation_pdf_url" content="/paper.pdf"></html>"#;
     l.knowledge.use_scholar(
         Arc::new(Web(vec![
@@ -211,6 +215,24 @@ async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
                 json!({ "id": "https://openalex.org/W3", "title": "Attention Is All You Need", "doi": arxiv,
                     "locations": [{ "is_oa": true, "landing_page_url": "https://arxiv.org/abs/1706.03762" }] }),
             ),
+            json(
+                url::openalex_doi(stored),
+                json!({ "id": "https://openalex.org/W4", "title": "A paper in the store", "doi": stored,
+                    "ids": { "pmcid": "https://www.ncbi.nlm.nih.gov/pmc/articles/1234567" },
+                    "open_access": { "is_oa": true },
+                    "best_oa_location": { "pdf_url": "https://closed.example/a.pdf" } }),
+            ),
+            (
+                pmc::list("PMC1234567"),
+                200,
+                "<R><Key>PMC1234567.1/PMC1234567.1.pdf</Key></R>".into(),
+            ),
+            (
+                format!("{}PMC1234567.1/PMC1234567.1.pdf", pmc::STORE),
+                200,
+                another,
+            ),
+            (pmc::list("PMC7654321"), 200, "<R></R>".into()),
             (url::crossref_doi("10.1000/down"), 500, vec![]),
             // The publisher refuses programs; the archive's address is a page that names the PDF.
             ("https://closed.example/a.pdf".into(), 403, vec![]),
@@ -259,6 +281,24 @@ async fn a_doi_is_found_and_its_open_copy_added_with_its_details() {
         .call("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
         .await;
     assert!(format!("{e:?}").contains("not_open_access"), "{e:?}");
+
+    // The publisher refuses programs and names no other copy: PubMed Central's store has it.
+    let found = find(stored).await.unwrap();
+    let added = l
+        .ok("knowledge.fetch_fulltext", json!({ "work": found["work"] }))
+        .await;
+    assert!(added["paper"].is_string(), "{added}");
+    // Neither has the store: why is said, with who was asked.
+    let e = l
+        .call("knowledge.fetch_fulltext", json!({ "work": { "title": "Shown only", "open_access": true,
+            "links": { "pdf": "https://closed.example/a.pdf" }, "ids": { "pmcid": "PMC7654321" } } }))
+        .await;
+    let e = format!("{e:?}");
+    assert!(
+        e.contains("copy_refused") && e.contains("closed.example"),
+        "{e}"
+    );
+    assert!(e.contains("PubMed Central"), "{e}");
 
     // A preprint: arXiv's own copy.
     let found = find(arxiv).await.unwrap();

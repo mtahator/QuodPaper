@@ -37,6 +37,13 @@ export function given(text: string): Given {
   return { url: /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t) && !/^[\d.]+$/.test(t) ? `https://${t}` : t };
 }
 
+/** The DOI a publisher's address holds (`…/doi/pdf/10.1000/abc.1?download=true`): when the site does
+ * not give the PDF, a free copy elsewhere can be looked for. */
+export function doiIn(url: string): string | null {
+  const doi = /(?:^|[/=])(10\.\d{4,9}\/[^\s?#&]+)/.exec(decoded(url))?.[1];
+  return doi?.replace(/(?:\/(?:full|pdf|epdf|abstract|html|fulltext))+$/i, "").replace(/(?:\.full)?(?:\.pdf)?\/?$/i, "") || null;
+}
+
 function decoded(link: string): string {
   try {
     return decodeURIComponent(link);
@@ -46,7 +53,7 @@ function decoded(link: string): string {
 }
 
 /** Kinds of failure the window has words for: `web.why.<kind>`. */
-const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "sources_wait", "network_off", "copy_failed", "air_gapped"] as const;
+const KINDS = ["bad_address", "not_pdf", "refused", "missing", "no_answer", "too_large", "unknown_work", "not_open_access", "source_failed", "sources_wait", "network_off", "copy_refused", "copy_missing", "copy_no_answer", "copy_no_pdf", "air_gapped"] as const;
 export type Why = (typeof KINDS)[number];
 
 /** The kind of a failure of the host (`{ kind, message }`) or of an engine; null for any other. */

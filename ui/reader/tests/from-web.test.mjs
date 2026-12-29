@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { given, whyOf } from "../src/shell/from-web.ts";
+import { doiIn, given, whyOf } from "../src/shell/from-web.ts";
 
 test("every_way_to_write_an_arxiv_number", () => {
   const paper = (id, version, address) => ({ doi: `10.48550/arXiv.${id}`, arxiv: { pdf: `https://arxiv.org/pdf/${id}${version}`, address } });
@@ -31,6 +31,12 @@ test("a_doi_is_told_from_a_web_address", () => {
   assert.deepEqual(given("https://link.springer.com/article/10.1007/s1"), { url: "https://link.springer.com/article/10.1007/s1" });
   assert.deepEqual(given("https://doi.org/%E0%A4%A"), { url: "https://doi.org/%E0%A4%A" });
   assert.deepEqual(given("a paper"), { url: "a paper" });
+});
+
+test("the_doi_in_a_publisher_s_address_is_found", () => {
+  for (const url of ["https://a.example/doi/pdf/10.1000/abc.1", "https://a.example/doi/10.1000/abc.1/full?x=1#y", "https://a.example/file?id=10.1000/abc.1&type=printable", "https://a.example/doi/10.1000%2Fabc.1", "https://a.example/content/10.1000/abc.1.full.pdf"])
+    assert.equal(doiIn(url), "10.1000/abc.1", url);
+  for (const url of ["https://a.example/articles/s1-020.pdf", "https://a.example/v10.1/file.pdf"]) assert.equal(doiIn(url), null, url);
 });
 
 test("every_failed_download_has_its_words", () => {

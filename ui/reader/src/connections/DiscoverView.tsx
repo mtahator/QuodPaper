@@ -10,14 +10,13 @@
 // phrase both works share. 3D is one click away.
 
 import type { DiscoveredWork, Discovery, LinkTopic, LinkTopics, WorkKind } from "@quodpaper/bindings";
-import { BusError } from "@quodpaper/bindings";
 import type { MessageKey } from "@quodpaper/kit";
 import { Button, Icon, IconButton, Segmented, dialogKeys, showToast, t, theme, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
 import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { bus, cancelCall, onBusEvent, openExternal } from "../host";
 import { createCall, type Failure } from "../shell/engine-call";
-import { byline, fetchCopy, openPaper } from "../references/state";
+import { byline, fetchCopy, hasCopy, noCopy, openPaper } from "../references/state";
 import { KIND_COLOUR, NO_FILTER, type Standing, type WorkFilter, byWeight, capital, filtersSet, kindsPresent, localStanding, passes, phraseChoices, phraseKey, withMarks, workLabel, workRadius } from "./discoverLook";
 import { FIELD_HUES } from "./levels";
 import { type Mode, createGraphView, halo, isDark, legendRect } from "./graph-view";
@@ -1021,7 +1020,7 @@ function WorkPane(props: {
       const id = await fetchCopy(w() as Parameters<typeof fetchCopy>[0]);
       showToast(t("discover.added"), { label: t("connections.open"), run: () => openPaper(id) });
     } catch (e) {
-      showToast(e instanceof BusError ? e.message : String(e));
+      showToast(noCopy(e));
     } finally {
       setAdding(false);
     }
@@ -1067,7 +1066,7 @@ function WorkPane(props: {
             {t("discover.open_in_library")}
           </Button>
         </Show>
-        <Show when={!props.work.in_library && w().open_access && w().links?.pdf}>
+        <Show when={!props.work.in_library && hasCopy(w())}>
           <Button icon="file-down" disabled={adding()} onClick={() => void add()}>
             {t("discover.add_copy")}
           </Button>

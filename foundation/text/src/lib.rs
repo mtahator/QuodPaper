@@ -21,6 +21,7 @@ mod language;
 pub mod markdown;
 pub mod meanings;
 pub mod numbers;
+pub mod pmc;
 pub mod quote;
 pub mod senses;
 mod sentences;

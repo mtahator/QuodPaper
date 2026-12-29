@@ -17,6 +17,9 @@ pub const CLIENT_NAME: &str = "QuodPaper/0.1";
 /// Most bytes read of one answer (a large PDF).
 const MOST: usize = 200 << 20;
 
+/// How often one answer may send on to another address: open archives do so four times and more.
+const HOPS: u8 = 10;
+
 /// HTTPS to the scholarly sources.
 pub struct Http {
     client: Client<hyper_rustls::HttpsConnector<HttpConnector>, Empty<Bytes>>,
@@ -53,19 +56,15 @@ impl Http {
             .map_err(|e| e.to_string())?;
         let res = self.client.request(req).await.map_err(|e| e.to_string())?;
         let status = res.status().as_u16();
-        if (300..400).contains(&status) && hops < 4 {
+        if (300..400).contains(&status) && hops < HOPS {
             let to = res
                 .headers()
                 .get("location")
                 .and_then(|l| l.to_str().ok())
                 .map(str::to_string);
             if let Some(to) = to {
-                let next = if to.starts_with("http") {
-                    to
-                } else {
-                    let origin: String = url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-                    format!("{origin}{to}")
-                };
+                let next = ep_text::webpage::absolute(&to, url)
+                    .ok_or_else(|| format!("sent on to {to}, which is no web address"))?;
                 return Box::pin(self.fetch(&next, hops + 1)).await;
             }
         }

@@ -2,9 +2,11 @@
 // what is known of each entry, the person's network choice, and the log of what was asked.
 
 import type { NetworkEntry, NetworkSetting, ReferenceEntry, ScholarName, Work as WorkData, WorkIds, WorkLinks } from "@quodpaper/bindings";
+import { t } from "@quodpaper/kit";
 import { createSignal } from "solid-js";
 
 import { bus, onBusEvent } from "../host";
+import { whyOf } from "../shell/from-web";
 import { type GaveUp, type Progress, createFinding } from "./find";
 
 /** A work with every list and group present (the engine leaves empty ones out). */
@@ -141,6 +143,16 @@ export async function search(query: string, limit = 5): Promise<Work[]> {
 
 /** The search for a title in Google Scholar, opened in the browser (it answers no program). */
 export const googleScholar = (title: string): string => `https://scholar.google.com/scholar?q=${encodeURIComponent(title)}`;
+
+/** Whether a free copy can be asked for: an address is known, or its number at PubMed Central. */
+export const hasCopy = (w: Pick<WorkData, "open_access" | "links" | "ids"> | null | undefined): boolean =>
+  !!w?.open_access && !!(w.links?.pdf ?? w.links?.copies?.[0] ?? w.ids?.pmcid);
+
+/** Why a free copy was not added, in words. */
+export function noCopy(e: unknown): string {
+  const why = whyOf(e);
+  return why ? t(`web.why.${why}`) : String((e as Error | null)?.message ?? e);
+}
 
 /** Add a work's open-access copy to the library; the new paper's id. */
 export async function fetchCopy(work: Work): Promise<string> {

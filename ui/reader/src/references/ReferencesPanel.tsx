@@ -7,7 +7,7 @@ import { Button, Icon, IconButton, t } from "@quodpaper/kit";
 import { For, Index, type JSX, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Entry, type Work, byline, citing, fetchCopy, findReferences, finding, gaveUp, googleScholar, known, matched, network, openPaper, referencesOf, related, search, setNetwork, stopFinding, whole } from "./state";
+import { type Entry, type Work, byline, citing, fetchCopy, findReferences, finding, gaveUp, googleScholar, hasCopy, known, matched, network, noCopy, openPaper, referencesOf, related, search, setNetwork, stopFinding, whole } from "./state";
 import { WorkView } from "./WorkView";
 
 /** The open paper as sources know it: found by DOI or by its exact title. */
@@ -47,14 +47,14 @@ export function ReferencesPanel(props: { paper: Paper; onGoTo: (page: number, y:
   const openOne = async (r: Entry): Promise<void> => {
     if (r.in_library) return openPaper(r.in_library);
     const w = r.work;
-    if (w?.open_access && w.links.pdf && network().allowed) {
+    if (w && hasCopy(w) && network().allowed) {
       setBusy(r.index);
       setFailure(null);
       try {
         openPaper(await fetchCopy(w));
         setVersion(version() + 1);
       } catch (e) {
-        setFailure((e as Error).message ?? String(e));
+        setFailure(noCopy(e));
       } finally {
         setBusy(null);
       }
