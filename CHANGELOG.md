@@ -40,7 +40,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   PubMed Central. When a site refuses, the app says which one and why. It does not get round a refusal.
 - Preparing papers is faster: equations are read together, and no pictures are made that nobody looks at.
 
-## 0.3.1-alpha (not released yet)
+## 0.3.1-alpha (2026-12-29)
 
 ### Equations
 - An equation's LaTeX is now checked against the page. *Sure* means that every sign, its place and its letter style
@@ -106,7 +106,7 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   the key was not accepted, the credit is used up, a limit is reached or it does not answer, and what to do.
 - **Edit a model.** Change its name, key or address, test it or remove it. A new key replaces the old one only when it
   works, and a kept key is never sent to a new address.
-- The setup begins with the same choice of *API*, *Local* or *Hybrid*. *Not now* goes on without AI, and nothing is
+- The setup begins with the same choice of *API*, *Local* or *Hybrid*. *Not now* goes on without AI, and no language model is
   downloaded before you press the button.
 - Every other task has one model of its own, or is off. *Use one model for all* sets them in *Local* with one press.
 - A model that does not answer is no longer replaced by another one: you see the error.
