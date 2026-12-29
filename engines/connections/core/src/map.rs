@@ -167,7 +167,7 @@ const OPENING_CHARS: usize = 2500;
 
 /// The words of a text as `(key, as written)`: the key lower case and singular; stop words,
 /// short words and numbers out, and `None` in their place, so no phrase is made across them.
-fn keyed_words(text: &str) -> Vec<Option<(String, String)>> {
+pub(crate) fn keyed_words(text: &str) -> Vec<Option<(String, String)>> {
     let mut out = Vec::new();
     for raw in
         text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '\u{ad}'))
@@ -1023,6 +1023,7 @@ fn name_levels(
                 MapField {
                     name,
                     named_by,
+                    about: None,
                     papers: g.clone(),
                     within: above.map(|(at, _)| at),
                     centre,

@@ -363,6 +363,19 @@ impl PackShelf for Shelf {
     }
 }
 
+/// What a service was asked about groups, and how it stands.
+#[derive(Default)]
+struct Service {
+    far: bool,
+    refused: bool,
+    reading: bool,
+    /// A paper kept offline.
+    offline: Option<PaperId>,
+    /// The questions, with how far each might go.
+    asked: Vec<(String, Value)>,
+    tokens: Vec<u64>,
+}
+
 /// What the fake engines around it answer, and what they were asked.
 #[derive(Default)]
 struct World {
@@ -379,6 +392,8 @@ struct World {
     meaning: Option<String>,
     /// That is only a guess from the words around it.
     guessed: bool,
+    /// The service for language models.
+    service: Service,
     /// Happens at this many more lists of the library.
     meanwhile: Option<(usize, Meanwhile)>,
 }
@@ -474,9 +489,6 @@ fn on_a_bus(world: &Arc<Mutex<World>>, engine: Arc<Connections>) -> (Arc<Bus>, A
         let vectors: Vec<Value> = w.there.1.iter().map(of).collect();
         Ok(json!({ "model": w.there.0, "vectors": vectors }))
     });
-    reg(&bus, "knowledge.sensitivity", |_| {
-        Ok(json!({ "local_only": true }))
-    });
     let w = Arc::clone(world);
     reg(&bus, "knowledge.meanings", move |_| {
         let (long, from) = {
@@ -509,17 +521,63 @@ fn on_a_bus(world: &Arc<Mutex<World>>, engine: Arc<Connections>) -> (Arc<Bus>, A
             "keep_ready": false, "runtime": { "backend": "cpu" }, "runs": "local" }),
         )
     });
-    reg(&bus, "inference.at_once", |_| Ok(json!({ "most": 1 })));
-    reg(&bus, "inference.complete", |_| {
-        let content = json!({ "explanation": "Both papers use the same method for the same problem.",
-            "quotes": [1, 2], "shown": true });
+    language_models(&bus, world);
+    engine.register(&bus).unwrap();
+    (bus, engine)
+}
+
+/// The language models, and what Knowledge says about asking them.
+fn language_models(bus: &Bus, world: &Arc<Mutex<World>>) {
+    let w = Arc::clone(world);
+    reg(bus, "knowledge.sensitivity", move |i| {
+        let s = &w.lock().service;
+        let here = s.offline.is_some_and(|p| {
+            let papers = i["papers"].as_array().unwrap();
+            papers.contains(&json!(p))
+        });
+        Ok(json!({ "local_only": !s.far || here }))
+    });
+    let w = Arc::clone(world);
+    reg(bus, "inference.at_once", move |i| {
+        let far = w.lock().service.far && i["sensitivity"] == json!("any");
+        Ok(json!({ "most": if far { 60 } else { 1 } }))
+    });
+    let w = Arc::clone(world);
+    reg(bus, "knowledge.digest_status", move |_| {
+        let status = ep_knowledge_contract::DigestStatus {
+            running: w.lock().service.reading,
+            ..Default::default()
+        };
+        Ok(serde_json::to_value(status).unwrap())
+    });
+    let w = Arc::clone(world);
+    reg(bus, "knowledge.may_read", move |i| {
+        let s = &mut w.lock().service;
+        s.tokens.push(i["tokens"].as_u64().unwrap());
+        Ok(json!(!s.refused))
+    });
+    let w = Arc::clone(world);
+    reg(bus, "inference.complete", move |i| {
+        let data = i["data"].as_str().unwrap().to_owned();
+        let content = if data.starts_with("[paper 1]") {
+            let question = format!("{}\n{data}", i["messages"]);
+            let s = &mut w.lock().service;
+            s.asked.push((question, i["sensitivity"].clone()));
+            let title = data
+                .lines()
+                .next()
+                .unwrap()
+                .trim_start_matches("[paper 1] ");
+            json!({ "name": title.split(" for ").next(), "about": format!("{title}.") })
+        } else {
+            json!({ "explanation": "Both papers use the same method for the same problem.",
+                "quotes": [1, 2], "shown": true })
+        };
         Ok(
             json!({ "content": content.to_string(), "model": "replay", "route_reason": "replay",
             "usage": { "prompt_tokens": 1, "completion_tokens": 1, "first_token_ms": 1, "total_ms": 1 } }),
         )
     });
-    engine.register(&bus).unwrap();
-    (bus, engine)
 }
 
 async fn call<T: serde::de::DeserializeOwned>(bus: &Bus, name: &str, input: Value) -> T {
@@ -926,9 +984,116 @@ async fn a_large_library_in_numbers() {
         })
     };
     println!(
-        "{n} papers: links {links:?} ({}, {:016x}), map {map:?} ({:016x}), again {again:?}, {bytes} bytes",
+        "{n} papers: links {links:?} ({}, {:016x}), map {map:?} ({:016x}), again {again:?}, {bytes} bytes, {} groups",
         g.edges.len(),
         hash(serde_json::to_string(&g.edges).unwrap()),
-        hash(serde_json::to_string(&m).unwrap())
+        hash(serde_json::to_string(&m).unwrap()),
+        ep_connections_core::topic::topics(&m).len()
     );
+}
+
+fn by_a_model(m: &LibraryMap) -> usize {
+    let all = m
+        .fields
+        .iter()
+        .chain(m.finer.iter().flat_map(|l| &l.fields));
+    all.filter(|f| f.named_by == "model").count()
+}
+
+/// The map again and again until this holds, for three seconds at most.
+async fn map_until(bus: &Bus, holds: impl Fn(&LibraryMap) -> bool) -> LibraryMap {
+    for _ in 0..150 {
+        let m = map_of(bus, None).await;
+        if holds(&m) {
+            return m;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("it did not come");
+}
+
+#[tokio::test]
+async fn a_service_names_the_groups_of_an_open_map_once() {
+    let (world, tables) = library(24, 8);
+    let (bus, engine) = engine(&world, tables.clone(), Shelf::of(30));
+    world.lock().service.far = true;
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(150));
+
+    // While papers are read, on this computer, or without a yes: the simple names stay.
+    world.lock().service.reading = true;
+    let simple = map_of(&bus, None).await;
+    pause().await;
+    (world.lock().service.reading, world.lock().service.far) = (false, false);
+    map_of(&bus, None).await;
+    pause().await;
+    assert_eq!(world.lock().service.tokens, [0; 0]);
+    (world.lock().service.far, world.lock().service.refused) = (true, true);
+    map_of(&bus, None).await;
+    for _ in 0..150 {
+        if !world.lock().service.tokens.is_empty() {
+            break;
+        }
+        pause().await;
+    }
+    let first = world.lock().service.tokens.clone();
+    assert_eq!(first.len(), 1, "the person is asked first");
+    assert_eq!(map_of(&bus, None).await, simple);
+    assert_eq!(world.lock().service.asked, []);
+    pause().await;
+
+    // With a yes each group is asked about once; which papers are in it stays as it was.
+    let mut named = bus.events().subscribe("connections.named");
+    world.lock().service.refused = false;
+    let m = map_until(&bus, |m| by_a_model(m) > 0).await;
+    assert!(matches!(named.recv().await, ep_bus::Recv::Event(_)));
+    pause().await;
+    let asked = world.lock().service.asked.len();
+    let groups = |m: &LibraryMap| {
+        m.fields
+            .iter()
+            .map(|f| f.papers.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(groups(&m), groups(&simple));
+    let of_model = m.fields.iter().find(|f| f.named_by == "model").unwrap();
+    assert!(of_model.about.is_some());
+    map_of(&bus, None).await;
+    pause().await;
+    assert_eq!(world.lock().service.asked.len(), asked, "kept");
+    assert_eq!(engine.maps_made(), 1, "a name makes no new map");
+
+    // One paper more: only the groups that changed are asked about.
+    tables.put_profile_data(&profile_of(25, 8)).unwrap();
+    world.lock().papers.push(paper(25));
+    let more = map_until(&bus, |m| m.papers.len() == 25).await;
+    pause().await;
+    let all = 1 + more.fields.len() + more.finer.iter().map(|l| l.fields.len()).sum::<usize>();
+    assert!(world.lock().service.asked.len() < asked + all);
+}
+
+#[tokio::test]
+async fn nothing_of_a_paper_kept_offline_goes_into_the_name_of_a_group() {
+    let (world, tables) = library(24, 8);
+    let (bus, _engine) = engine(&world, tables, Shelf::of(30));
+    world.lock().service.far = true;
+    world.lock().service.reading = true;
+    let simple = map_of(&bus, None).await;
+    // The broad group of the first paper, whose name comes from its papers too.
+    let of_first = simple
+        .fields
+        .iter()
+        .find(|f| f.papers.contains(&0))
+        .unwrap();
+    (world.lock().service.reading, world.lock().service.offline) =
+        (false, Some(simple.papers[0].paper));
+    map_until(&bus, |m| by_a_model(m) > 0).await;
+    let w = world.lock();
+    let s = &w.service;
+    let title = made_up(1, 8).title.unwrap();
+    for (question, reach) in &s.asked {
+        assert_eq!(reach, "any");
+        assert!(!question.contains(&title), "{question}");
+        let beside = question.split("[paper 1]").next().unwrap();
+        assert!(!beside.contains(&of_first.name), "{beside}");
+    }
 }

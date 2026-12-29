@@ -47,11 +47,12 @@ async fn links_between_the_public_papers() {
         .expect("profiled");
     let _ = call("connections.graph", json!({})).await;
     let graph = call("connections.graph", json!({})).await.expect("graph");
+    let map = call("connections.map", json!({})).await.expect("map");
     let mut methods = serde_json::Map::new();
     for id in names.keys() {
         let m = call("connections.methods", json!({ "paper": id })).await;
         methods.insert(id.clone(), m.unwrap_or_default());
     }
-    let out = json!({ "names": names, "graph": graph, "profiled": profiled, "methods": methods });
+    let out = json!({ "names": names, "graph": graph, "profiled": profiled, "methods": methods, "map": map });
     std::fs::write(to, serde_json::to_string(&out).expect("json")).expect("written");
 }

@@ -626,6 +626,11 @@ async fn a_service_reads_many_papers_only_after_a_yes() {
     let s: DigestStatus =
         serde_json::from_value(l.ok("knowledge.digest_status", Value::Null).await).unwrap();
     assert!(s.cost.unwrap().links);
+    // A smaller question about the same papers neither goes by nor takes the first one away.
+    assert_eq!(ask(&read, 10).await, false);
+    let s: DigestStatus =
+        serde_json::from_value(l.ok("knowledge.digest_status", Value::Null).await).unwrap();
+    assert!(s.cost.unwrap().tokens >= both * 9);
 
     l.ok("knowledge.digest_answer", json!({ "start": true }))
         .await;

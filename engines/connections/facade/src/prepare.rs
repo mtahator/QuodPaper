@@ -365,9 +365,17 @@ impl Connections {
         }
     }
 
-    /// May these links be explained by a service although nobody waits for them? Knowledge asks the
+    /// May a service be asked about these papers although nobody waits for it? Knowledge asks the
     /// person when that takes many tokens.
-    async fn may_ask(&self, cx: &Cx, edges: &[Edge]) -> bool {
+    pub(crate) async fn may_ask(&self, cx: &Cx, papers: &BTreeSet<PaperId>, tokens: usize) -> bool {
+        let i = json!({ "papers": papers, "tokens": tokens });
+        self.call(cx, "knowledge.may_read", i)
+            .await
+            .unwrap_or(false)
+    }
+
+    /// The same for explaining these links.
+    async fn may_explain(&self, cx: &Cx, edges: &[Edge]) -> bool {
         let papers: BTreeSet<PaperId> = edges.iter().flat_map(|e| [e.a, e.b]).collect();
         let tokens: usize = edges
             .iter()
@@ -376,10 +384,7 @@ impl Connections {
                 (user.chars().count() + data.chars().count()) / 4 + EXPLAIN
             })
             .sum();
-        let i = json!({ "papers": papers, "tokens": tokens });
-        self.call(cx, "knowledge.may_read", i)
-            .await
-            .unwrap_or(false)
+        self.may_ask(cx, &papers, tokens).await
     }
 
     /// One round of [`Self::explain_ahead`]: whether a reason was refused.
@@ -399,7 +404,7 @@ impl Connections {
                 far.push(e);
             }
         }
-        if far.is_empty() || !self.may_ask(cx, &far).await {
+        if far.is_empty() || !self.may_explain(cx, &far).await {
             return false;
         }
         let mut waiting = far.into_iter();

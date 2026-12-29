@@ -14,6 +14,7 @@ mod model;
 mod near;
 mod prepare;
 mod sources;
+mod topic;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -74,6 +75,8 @@ pub struct Connections {
     work: tokio::sync::Mutex<()>,
     /// Links are explained ahead by one task at a time.
     explaining: tokio::sync::Mutex<()>,
+    /// Groups of a map are named by one task at a time.
+    naming: tokio::sync::Mutex<()>,
     /// Each paper is profiled by one task at a time.
     profiling: Mutex<BTreeMap<PaperId, Arc<tokio::sync::Mutex<()>>>>,
     /// What this computer does itself while many papers are profiled.
@@ -161,6 +164,7 @@ impl Connections {
             counting: Mutex::new(()),
             work: tokio::sync::Mutex::new(()),
             explaining: tokio::sync::Mutex::new(()),
+            naming: tokio::sync::Mutex::new(()),
             profiling: Mutex::default(),
             turns: Turns::default(),
             walks: ahead::Walks::default(),
@@ -405,7 +409,7 @@ impl Connections {
             cmd::MAP,
             "The 3D map of a folder or of papers selected: places, fields, shared methods and equations",
             Permission::read(),
-            |me, cx, i: MapQuery| me.library_map(cx, &i).await
+            |me, cx, i: MapQuery| me.named_map(cx, &i).await
         );
         reg!(
             cmd::ENHANCING,

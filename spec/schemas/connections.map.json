@@ -494,6 +494,13 @@
       "MapField": {
         "description": "A field of the map: a cloud of papers about the same thing, named by what they share.",
         "properties": {
+          "about": {
+            "description": "One line on what its papers are about, by a model.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "centre": {
             "description": "Its centre.",
             "items": {
@@ -509,7 +516,7 @@
             "type": "string"
           },
           "named_by": {
-            "description": "What gives the name: `method`, `equation`, `title` (words their titles share) or\n`terms` (phrases their openings share).",
+            "description": "What gives the name: `method`, `equation`, `title` (words their titles share) or\n`terms` (phrases their openings share), or `model`: written by a model from their words.",
             "type": "string"
           },
           "papers": {

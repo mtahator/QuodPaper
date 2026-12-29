@@ -236,8 +236,11 @@ pub struct MapField {
     /// Its name.
     pub name: String,
     /// What gives the name: `method`, `equation`, `title` (words their titles share) or
-    /// `terms` (phrases their openings share).
+    /// `terms` (phrases their openings share), or `model`: written by a model from their words.
     pub named_by: String,
+    /// One line on what its papers are about, by a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// Its papers (indexes into `papers`).
     pub papers: Vec<usize>,
     /// The field of the level before it lies in (an index there); none on the broad level.

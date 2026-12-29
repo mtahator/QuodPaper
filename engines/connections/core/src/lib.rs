@@ -16,6 +16,7 @@
 //! - [`ladder`]: which sources a mention has, and whether one read is kept (E7).
 //! - [`fuse`]: channels, fusion and edge types (E8).
 //! - [`explain`]: checking and explaining an edge (E9).
+//! - [`topic`]: a name and a line for a group of the map, by a model.
 #![deny(missing_docs)]
 
 pub mod card;
@@ -36,4 +37,5 @@ pub mod profile;
 pub mod registry;
 pub mod seed;
 pub mod signature;
+pub mod topic;
 mod usage;

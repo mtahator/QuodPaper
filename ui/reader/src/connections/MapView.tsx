@@ -119,7 +119,7 @@ export function MapView(props: { ids: string[]; all?: boolean; scope: string; on
   });
   onMount(async () => {
     const off = await onBusEvent("connections.", (e) => {
-      if (e.kind === "connections.changed") setVersion((v) => v + 1);
+      if (e.kind === "connections.changed" || e.kind === "connections.named") setVersion((v) => v + 1);
       else if (e.kind === "connections.profiling" && reading()) setProgress(e.data as { done: number; total: number });
     });
     onCleanup(off);
@@ -702,6 +702,7 @@ function namedBy(by: string): string {
   if (by === "method") return t("map.named_method");
   if (by === "equation") return t("map.named_equation");
   if (by === "title") return t("map.named_title");
+  if (by === "model") return t("map.named_model");
   return t("map.named_terms");
 }
 
@@ -1019,6 +1020,9 @@ function FieldPane(props: { field: Topic; map: ShownMap; short: (id: string, max
         {t("map.topic")}
       </p>
       <h3 class="map-pane-title">{props.field.name}</h3>
+      <Show when={props.field.about}>
+        <p>{props.field.about}</p>
+      </Show>
       <p class="muted small">{namedBy(props.field.named_by)}</p>
       <Show when={parts().length}>
         <h4 class="map-pane-sub">

@@ -53,11 +53,16 @@ fn own_section(p: &Profile, mut sections: Vec<(String, String)>) -> Vec<(String,
 }
 
 /// What the models are told, with its versions and the room each answer is given.
-static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
+pub(crate) static PROMPTS: PromptAsset = PromptAsset::new(include_str!("../assets/prompts.toml"));
 
 /// A question of the engine with the prompt called `name`, for JSON of this schema. Nobody is
 /// waiting: what a person asks of a model goes first.
-fn ask(name: &str, question: String, data: String, schema: &str) -> Result<Ask, CommandError> {
+pub(crate) fn ask(
+    name: &str,
+    question: String,
+    data: String,
+    schema: &str,
+) -> Result<Ask, CommandError> {
     let mut ask = Ask::prompt("connections", PROMPTS.get(name)?, question)
         .data(data)
         .background(true);
@@ -68,7 +73,7 @@ fn ask(name: &str, question: String, data: String, schema: &str) -> Result<Ask, 
 }
 
 /// FNV-1a of a text, for memo keys.
-fn hash(s: &str) -> String {
+pub(crate) fn hash(s: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.bytes() {
         h ^= u64::from(b);
@@ -598,9 +603,9 @@ mod tests {
     fn every_prompt_asked_for_is_there_with_the_room_of_its_answer() {
         assert_eq!(
             PROMPTS.all().unwrap().names().collect::<Vec<_>>(),
-            ["card", "explain", "explain_check"]
+            ["card", "explain", "explain_check", "topic"]
         );
-        for name in ["card", "explain", "explain_check"] {
+        for name in ["card", "explain", "explain_check", "topic"] {
             assert!(PROMPTS.get(name).unwrap().tokens.is_some(), "{name}");
         }
     }

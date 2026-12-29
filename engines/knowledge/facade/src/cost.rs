@@ -19,8 +19,9 @@ use super::digest::is_read;
 /// Tokens of a paper whose digest does not say how many it takes: about the middle of the papers
 /// measured.
 const UNKNOWN: u64 = 25_000;
-/// Tokens for the links of one paper on the map, explained when the papers are read.
-const LINKS: u64 = 2_000;
+/// Tokens for the links of one paper on the map, explained when the papers are read, and its share
+/// of the names of the groups.
+const LINKS: u64 = 2_300;
 
 /// What waits for a yes, and what has one.
 #[derive(Default)]
@@ -163,13 +164,16 @@ impl Knowledge {
                 .collect();
             // Papers that wait are not read by another way.
             let waits = open.iter().any(|p| c.held.0.contains(p));
-            let yes = open.is_empty() || (!waits && i.tokens <= small);
-            // What waits here counts the links of its papers already.
-            c.others = if yes || waits {
-                Default::default()
-            } else {
-                (open, i.tokens)
-            };
+            // Nor is part of a question answered by asking for less.
+            let asked = open.iter().any(|p| c.others.0.contains(p));
+            let yes = open.is_empty() || (!waits && !asked && i.tokens <= small);
+            if waits {
+                // What waits here counts the links of its papers already.
+                c.others = Default::default();
+            } else if !yes {
+                c.others.0.extend(open);
+                c.others.1 = c.others.1.max(i.tokens);
+            }
             (yes, c.shown())
         };
         if self.status.lock().cost != tell {

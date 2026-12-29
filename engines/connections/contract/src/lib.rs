@@ -65,6 +65,8 @@ pub mod commands {
 pub mod events {
     /// The edges were made again: `{ edges, papers }`.
     pub const CHANGED: &str = "connections.changed";
+    /// A model gave groups of a map their names: `{}`. The map asked for again has them.
+    pub const NAMED: &str = "connections.named";
     /// Progress of `profile_library`: `{ done, total, paper }`.
     pub const PROFILING: &str = "connections.profiling";
     /// Correcting equations by itself moved, or a question is open: [`crate::work::Enhancing`].

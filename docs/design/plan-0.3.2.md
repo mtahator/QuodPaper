@@ -89,6 +89,19 @@ Broad, Medium and Detailed are three cuts of the one tree, so each group lies in
 above. The number of groups comes from the papers. A level that shows nothing new is left out, and a
 small library has no control. Papers keep their places; only clouds and names change.
 
+## Names by a model
+
+A group has a simple name without a model. When a service is connected and the map is opened, it is
+asked for a better name and one line about the group: from the start of the three papers nearest the
+centre and the names of the groups beside it. The model never decides which papers belong together.
+A name is kept only when its words stand in the papers of the group. It is kept while the group has
+the same papers, so a new paper costs only the groups it changes. As with links, a model on this
+computer is not asked by itself. Papers kept offline are not sent, nor names that come from them.
+
+About 1,000 tokens a group: 7 groups for the 27 public papers, 32 for a made-up library of 200, so
+200 to 300 tokens for each paper. This is part of the number shown before a large library is read.
+How good the names are was not measured: that needs a real model.
+
 ## Comments and corrections
 
 Discover asks for the works citing the paper whose titles say they are a comment, a reply, a

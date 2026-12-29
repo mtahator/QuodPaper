@@ -2960,13 +2960,15 @@ export interface LookedUp {
 
 /** A field of the map: a cloud of papers about the same thing, named by what they share. */
 export type MapField = {
+  /** One line on what its papers are about, by a model. */
+  about?: string | null;
   /** Its centre. */
   centre: number[];
   /** Its name. */
   name: string;
   /**
    * What gives the name: `method`, `equation`, `title` (words their titles share) or
-   * `terms` (phrases their openings share).
+   * `terms` (phrases their openings share), or `model`: written by a model from their words.
    */
   named_by: string;
   /** Its papers (indexes into `papers`). */
