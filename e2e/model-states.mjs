@@ -69,6 +69,8 @@ await suite("model-states", async (t) => {
     // Its explanation by keyboard (the window may not be in front), and the panel at the right place.
     await s.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await s.js(`document.querySelector('.ai-dot').scrollIntoView({ block: "center" }); document.querySelector('${card("limited")} .ai-fault').focus({ focusVisible: true })`);
+    // The page moved under a mouse that rests: that is no reason to take the explanation away.
+    await s.js(`document.querySelector(".settings").dispatchEvent(new PointerEvent("pointerover", { bubbles: true }))`);
     const tip = await s.until(`document.querySelector(".ep-tooltip:not([hidden])")?.textContent || null`, 3000).catch(() => null);
     await s.shot("states-2-explained.png");
     await s.press("Enter", "Enter", 13);
