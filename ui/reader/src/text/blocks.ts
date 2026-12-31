@@ -2,7 +2,8 @@
 // formatted text are drawn from. Pure — no page, no markup — so it is tested on its own and the
 // text can never become HTML.
 
-import { markdownParser } from "./syntax.ts";
+import { markdownParser, wordsParser } from "./syntax.ts";
+import { cellsOf } from "./table.ts";
 
 type Node = ReturnType<typeof markdownParser.parse>["topNode"];
 
@@ -12,7 +13,10 @@ export type Inline =
   | { t: "code"; text: string }
   | { t: "math"; latex: string; display: boolean }
   | { t: "link"; href: string; children: Inline[] }
-  | { t: "cite"; ns: number[] }
+  /** A place in the paper: `[p. 4](loc:4/120)`, as notes keep it. */
+  | { t: "place"; href: string; children: Inline[] }
+  /** `text`: the cite as it was written. */
+  | { t: "cite"; ns: number[]; text: string }
   | { t: "break" };
 
 export type Align = "left" | "right" | "center" | "";
@@ -52,7 +56,7 @@ function textWithCites(text: string, out: Inline[]): void {
   let last = 0;
   for (const m of text.matchAll(CITE)) {
     if ((m.index ?? 0) > last) out.push({ t: "text", text: text.slice(last, m.index) });
-    out.push({ t: "cite", ns: citeNumbers(m[1] ?? "") });
+    out.push({ t: "cite", ns: citeNumbers(m[1] ?? ""), text: m[0] });
     last = (m.index ?? 0) + m[0].length;
   }
   if (last < text.length) out.push({ t: "text", text: text.slice(last) });
@@ -64,8 +68,9 @@ function safeHref(href: string): string | null {
   return /^(https?:\/\/|mailto:)/i.test(h) ? h : null;
 }
 
-export function toBlocks(src: string): Block[] {
-  const tree = markdownParser.parse(src);
+/** `words`: nothing in it begins a list, a heading or a table (a cell). */
+export function toBlocks(src: string, words = false): Block[] {
+  const tree = (words ? wordsParser : markdownParser).parse(src);
   const slice = (from: number, to: number): string => src.slice(from, to);
 
   /** The inline content of `node` between `from` and `to`. */
@@ -110,8 +115,10 @@ export function toBlocks(src: string): Block[] {
           const marks = c.getChildren("LinkMark");
           const url = c.getChild("URL");
           const words = (): Inline[] => inlines(c, marks[0]?.to ?? c.from, marks[1]?.from ?? c.to);
-          const href = url ? safeHref(slice(url.from, url.to)) : null;
+          const to = url ? slice(url.from, url.to) : "";
+          const href = safeHref(to);
           if (href) out.push({ t: "link", href, children: words() });
+          else if (to.startsWith("loc:")) out.push({ t: "place", href: to, children: words() });
           else if (!url) textWithCites(slice(c.from, c.to), out);
           else out.push(...words());
           break;
@@ -193,7 +200,20 @@ export function toBlocks(src: string): Block[] {
       case "HorizontalRule":
         return { t: "hr" };
       case "Table": {
-        const cells = (row: Node): Inline[][] => row.getChildren("TableCell").map((cell) => trim(inlines(cell)));
+        const cells = (row: Node): Inline[][] => {
+          const nodes = row.getChildren("TableCell");
+          return cellsOf(slice(row.from, row.to)).map((c) => {
+            const from = row.from + c.from;
+            const to = row.from + c.to;
+            const inside = nodes.filter((x) => x.from < to && x.to > from);
+            const only = inside[0];
+            if (!only) return [];
+            if (inside.length === 1) return trim(inlines(only));
+            // The parser cut the cell at a stroke of a formula: it is read by itself.
+            const read = toBlocks(slice(from, to))[0];
+            return read?.t === "p" ? read.children : read?.t === "math" ? [{ t: "math", latex: read.latex, display: true }] : [{ t: "text", text: slice(from, to) }];
+          });
+        };
         const header = n.getChild("TableHeader");
         const delim = n.getChildren("TableDelimiter").find((d) => /-/.test(slice(d.from, d.to)));
         const align: Align[] = delim
@@ -205,7 +225,12 @@ export function toBlocks(src: string): Block[] {
                 return x.startsWith(":") && x.endsWith(":") ? "center" : x.endsWith(":") ? "right" : x.startsWith(":") ? "left" : "";
               })
           : [];
-        return { t: "table", align, head: header ? cells(header) : [], rows: n.getChildren("TableRow").map(cells) };
+        const head = header ? cells(header) : [];
+        const rows = n.getChildren("TableRow").map(cells);
+        // Every row as wide as the widest: nothing stands beside the table, nothing is lost.
+        const wide = Math.max(head.length, ...rows.map((r) => r.length));
+        const fill = (r: Inline[][]): Inline[][] => Array.from({ length: wide }, (_, i) => r[i] ?? []);
+        return { t: "table", align, head: fill(head), rows: rows.map(fill) };
       }
       case "LinkReference":
         return null;

@@ -4,7 +4,7 @@
 
 import type { Paper, PaperSort } from "@quodpaper/bindings";
 import { Button, EmptyState, Icon, IconButton, Segmented, dialogOpen, openMenu, showToast, t, tip, primary, AS_TEXT, kept, oneOf } from "@quodpaper/kit";
-import { For, type JSX, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 
 import { bus, renderUrl } from "../host";
 
@@ -22,7 +22,7 @@ import { SortSheet } from "./SortSheet";
 import { CiteSheet } from "../references/CiteSheet";
 import { SummarySheet } from "./SummarySheet";
 import { ZoteroSheet } from "./ZoteroSheet";
-import { MatrixSheet } from "./MatrixSheet";
+import { MatrixPage, matrixOf, setMatrixOf } from "./MatrixPage";
 import { HighlightsView } from "./HighlightsView";
 import { MapView } from "../connections/MapView";
 import { ProjectSheet } from "./ProjectSheet";
@@ -158,7 +158,8 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
   };
   const [summaryOf, setSummaryOf] = createSignal<Paper | null>(null);
   const [citeOf, setCiteOf] = createSignal<Paper | null>(null);
-  const [matrixOf, setMatrixOf] = createSignal<Paper[] | null>(null);
+  // Another view of the Library asked for from elsewhere takes the place of the matrix.
+  createEffect(on([askOpen, mapOf], ([asks, map]) => (asks || map) && setMatrixOf(null), { defer: true }));
   const [projectOf, setProjectOf] = createSignal<string[] | null>(null);
   onCleanup(() => setZoteroOpen(false));
   /** Summaries of the selected papers, in the background. */
@@ -217,7 +218,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       // A key can come from the window itself, which has no `closest`.
       if (e.target instanceof Element && e.target.closest("input:not(.paper-check), textarea, select, .ep-dialog, .ep-menu")) return;
-      const does = libraryKey({ key: e.key, primary: primary(e) }, { covered: askOpen() || !!mapOf() || dialogOpen(), dragging: !!drag(), chosen: selected().size });
+      const does = libraryKey({ key: e.key, primary: primary(e) }, { covered: askOpen() || !!mapOf() || !!matrixOf() || dialogOpen(), dragging: !!drag(), chosen: selected().size });
       if (does === "stop_drag") {
         press = null;
         setDrag(null);
@@ -551,7 +552,7 @@ export function LibraryView(props: LibraryViewProps): JSX.Element {
         {(ids) => <ProjectSheet papers={ids} onClose={() => setProjectOf(null)} onError={props.onError} />}
       </Show>
       <Show when={matrixOf()} keyed>
-        {(ps) => <MatrixSheet papers={ps} onClose={() => setMatrixOf(null)} onOpenAt={props.onOpenAt} onError={props.onError} />}
+        {(ps) => <MatrixPage papers={ps} onClose={() => setMatrixOf(null)} onOpenAt={props.onOpenAt} onError={props.onError} />}
       </Show>
       <Show when={citeOf()} keyed>
         {(p) => <CiteSheet title={titleOf(p)} sources={[{ paper: p.id }]} onClose={() => setCiteOf(null)} />}

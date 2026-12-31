@@ -10,7 +10,8 @@ import { t } from "@quodpaper/kit";
 
 import { bus } from "../host";
 import { drawing } from "../text/math";
-import { type Hint, hintsFor, insideMath, snippetOf } from "./writing";
+import { openFormula } from "./target";
+import { type Hint, formulasIn, hintsFor, insideMath, snippetOf } from "./writing";
 
 // --- Drawn formulas ---------------------------------------------------------------------------
 
@@ -42,8 +43,16 @@ export class MathWidget extends WidgetType {
   override eq(o: MathWidget): boolean {
     return o.latex === this.latex && o.display === this.display && o.d === this.d;
   }
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const s = document.createElement("span");
+    s.dataset.tip = t("notes.edit_formula");
+    s.addEventListener("mousedown", (e) => e.preventDefault());
+    s.addEventListener("click", () => {
+      const from = view.posAtDOM(s);
+      const line = view.state.doc.lineAt(from);
+      const f = formulasIn(line.text).find((x) => line.from + x.from === from);
+      if (f) openFormula(view, from, line.from + f.to, s.getBoundingClientRect());
+    });
     s.className = this.display ? "cm-math-drawn cm-math-display" : "cm-math-drawn";
     // The engine's MathML: its text is escaped there, and it holds no links or scripts.
     s.innerHTML = this.d.mathml;
@@ -53,9 +62,9 @@ export class MathWidget extends WidgetType {
     }
     return s;
   }
-  // A click puts the cursor there, so the line shows the formula as typed.
+  // A click opens its card.
   override ignoreEvent(): boolean {
-    return false;
+    return true;
   }
 }
 
@@ -76,6 +85,10 @@ function wordsFor(file: BlobRef | undefined): Promise<{ commands: Hint[]; paper:
   }
   return w;
 }
+
+/** The symbols the paper itself defines. */
+export const paperSymbols = (file: BlobRef | undefined): Promise<Hint[]> =>
+  file ? wordsFor(file).then((w) => w.paper, () => []) : Promise.resolve([]);
 
 const previews = new WeakMap<Completion, string>();
 

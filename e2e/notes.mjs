@@ -3,12 +3,12 @@
 //   node e2e/notes.mjs <reader.exe> <scratch-dir> <out-dir>
 //
 // Typed with real key events: a heading, bold words, a link, a list and formulas are formatted
-// once the cursor leaves their line (formulas drawn as MathML); a formula hint shows after a
+// as they are written, their signs hidden (formulas drawn as MathML); a formula hint shows after a
 // backslash inside `$…$` and fills in its places. Numbered items show badges, tasks show boxes a
 // click ticks, inline code is a pill and a fenced block is coloured under a header with Copy
 // (§6). F1 opens the writing help, which finds and draws commands (§8). Earlier versions are listed by day, opened formatted and restored (§7). Continue (Ctrl+J): without a model it says what
 // is missing and writes nothing; with a model (EP_LLM_DIR) the suggestion streams in grey, Esc
-// drops it, Tab keeps it with a chip to the paper.
+// drops it, Tab keeps it with a chip to the paper. A table is drawn as one, and edited by a click on a cell.
 
 import { join } from "node:path";
 
@@ -63,14 +63,15 @@ await suite("notes", async (t) => {
         };
       })()`);
       const l = shown.lines ?? [];
-      check("formatted_when_the_line_is_left", !!drawn && l[0] === "Reading notes" && l[1]?.startsWith("The reward is") && !l[1].includes("$") && shown.frac && shown.display && shown.bullet && shown.link === "the code" && l[3] === "• see the code" && /Not drawn: \\foo/.test(shown.unknown ?? ""),
+      check("formatted_when_the_line_is_left", !!drawn && l[0] === "Reading notes" && l[1]?.startsWith("The reward is") && !l[1].includes("$") && shown.frac && shown.display && shown.bullet && shown.link === "the code" && l[3] === "• see the code" && l[4] === "Last line" && /Not drawn: \\foo/.test(shown.unknown ?? ""),
         shown,
       );
-      // Back on the formula's line: it is shown as typed.
+      // Back on the formula's line: the signs stay hidden (§10).
       await press(s, "Home", true);
       await press(s, "ArrowDown");
-      const typed = await s.until(`[...${editor}.querySelectorAll(".cm-line")][1].textContent.includes("\\\\frac") ? true : null`, 3000);
-      check("the_line_being_edited_shows_what_was_typed", !!typed);
+      await sleep(300);
+      const same = await s.js(`[...${editor}.querySelectorAll(".cm-line")][1].textContent`);
+      check("signs_stay_hidden_where_one_writes", !same.includes("$") && !same.includes("**"), { same });
       await s.shot("notes-formatted.png");
 
       // A hint after a backslash inside a formula; Enter fills it in, its places come after.
@@ -121,7 +122,77 @@ await suite("notes", async (t) => {
       await s.js(`${editor}.querySelector(".cm-task")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
       await sleep(1200);
       const ticked = await doc(s);
-      check("lists_tasks_and_code_formatted_and_a_task_ticks", lists.badges.join() === "1,2" && lists.tasks === 2 && lists.pill === "pip install" && /python/.test(lists.head ?? "") && /Copy/.test(lists.head ?? "") && lists.coloured.some((c) => /tok-number|tok-comment/.test(c)) && lists.codeLines === 3 && /- \[x\] Read the paper/.test(ticked ?? ""), { lists, ticked: ticked?.slice(-140) });
+      check("lists_tasks_and_code_formatted_and_a_task_ticks", lists.badges.join() === "1,2" && lists.tasks === 2 && lists.pill === "pip install" && /Python/.test(lists.head ?? "") && /Copy/.test(lists.head ?? "") && lists.coloured.some((c) => /tok-number|tok-comment/.test(c)) && lists.codeLines === 3 && /- \[x\] Read the paper/.test(ticked ?? ""), { lists, ticked: ticked?.slice(-140) });
+
+      // Copy sits in the corner of the code: as far from the top as from the side.
+      const corner = await s.js(`(() => { const e = ${editor}, b = e.querySelector(".cm-code-copy").getBoundingClientRect(), l = e.querySelector(".cm-code-first").getBoundingClientRect(); return { top: b.top - l.top, side: l.right - b.right, below: l.bottom - b.bottom }; })()`);
+      check("copy_sits_in_the_corner_of_the_code", Math.abs(corner.top - corner.side) <= 0.5 && corner.top >= 3 && corner.below >= 3, corner);
+
+      // Tables (§6): drawn, an empty cell in its place; the text right below is no row; a click on
+      // a cell writes in it (§10), and Esc leaves the table.
+      await press(s, "End", true);
+      for (const step of ["Enter", "Enter", "| Model | Size | Error |", "Enter", "|---|---:|---:|", "Enter", "| PINN | | 0.12 |", "Enter", "Below the table"]) {
+        if (step === "Enter") await press(s, "Enter");
+        else await type(s, step);
+      }
+      const cells = `[...${editor}.querySelectorAll(".cm-table-drawn tr")].map((r) => [...r.children].map((c) => c.textContent.replaceAll("\u200b", "")))`;
+      const table = await s.until(`${cells}.length ? ${cells} : null`, 5000);
+      await s.js(`${editor}.querySelectorAll(".cm-table-drawn td")[2]?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      const writes = await s.until(`${editor}.querySelector("td .note-cell .cm-content") ? true : null`, 3000);
+      await press(s, "End");
+      await type(s, "5");
+      await press(s, "Escape");
+      const again = await s.until(`${cells}[1]?.[2] === "0.125" && !${editor}.querySelector(".note-cell") ? true : null`, 3000);
+      await press(s, "End", true);
+      check("a_table_is_drawn_and_a_click_on_a_cell_edits_it", JSON.stringify(table) === JSON.stringify([["Model", "Size", "Error"], ["PINN", "", "0.12"]]) && writes === true && again === true, { table, writes, again });
+
+      // Written with the buttons alone, a table in its cells, a formula in its card (§10).
+      const button = (label) => s.js(`(() => { const b = document.querySelector('.notes-bar [aria-label="${label}"]'); b?.click(); return !!b; })()`);
+      // What is kept is read, and that is written a moment after the typing.
+      await sleep(1200);
+      const at0 = (await doc(s)).length;
+      await press(s, "Enter");
+      await button("Bullets");
+      await button("Bold");
+      await type(s, "strong");
+      await button("Bold");
+      await type(s, " point");
+      await press(s, "Enter");
+      await press(s, "Enter");
+      await sleep(1200);
+      const byButtons = (await doc(s)).slice(at0);
+      check("written_with_buttons_alone", /^\n- \*\*strong\*\* point\n/.test(byButtons), { byButtons });
+      await button("Table");
+      await s.until(`document.querySelector(".notes-squares") ? true : null`, 3000);
+      await s.js(`document.querySelectorAll(".notes-squares span")[7].dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); document.querySelectorAll(".notes-squares span")[7].dispatchEvent(new PointerEvent("pointerenter")); document.querySelector(".notes-squares").click()`);
+      await s.until(`${editor}.querySelector(".note-cell .cm-content") ? true : null`, 3000);
+      for (const step of ["Model", "Tab", "Error", "Tab", "a|b", "Tab", "0.12", "Tab", "last"]) {
+        if (step === "Tab") await press(s, "Tab");
+        else await type(s, step);
+        await sleep(80);
+      }
+      await sleep(200);
+      const tools = await s.js(`(() => { const r = ${editor}.querySelector(".note-table-tools").getBoundingClientRect(), b = document.querySelector(".side.right .notes-bar").getBoundingClientRect(); return r.bottom <= b.top + 1; })()`);
+      await s.shot("notes-table.png");
+      await press(s, "Escape");
+      await sleep(1200);
+      const inCells = (await doc(s)).slice(at0);
+      check("the_tools_of_a_table_are_in_sight", tools === true, { tools });
+      check("a_table_is_written_in_its_cells", /\| Model \| Error \|\n\|[-| :]+\|\n\| a\\\|b \| 0\.12 \|\n\| last \|/.test(inCells), { inCells });
+      await s.js(`${editor}.querySelector(".cm-math-drawn").click()`);
+      const card = await s.until(`document.querySelector(".notes-card .notes-formula-text")?.value ?? null`, 3000);
+      await s.shot("notes-formula-card.png");
+      await type(s, "+z");
+      await press(s, "Enter");
+      await sleep(1200);
+      check("a_formula_is_changed_in_its_card", /\\alpha\^2$/.test(card ?? "") && (await doc(s)).includes("\\alpha^2+z$"), { card });
+      // Back to how it was, for what follows.
+      for (let i = 0; i < 40 && (await doc(s)).length !== at0; i++) {
+        await s.press("z", "KeyZ", 90, 2);
+        await sleep(1100);
+      }
+      await s.js(`${editor}.querySelector(".cm-content").focus()`);
+      await press(s, "End", true);
 
       // Writing help (§8): F1 in the notes opens it; a search finds the table, drawn as a table.
       await press(s, "F1");
@@ -162,7 +233,7 @@ await suite("notes", async (t) => {
       await s.shot("notes-formulas.png");
       check("tall_formulas_get_room_and_never_touch", room && room.a[1] <= room.b[0] && room.a[0] >= room.lineA[0] - 0.5 && room.a[1] <= room.lineA[1] + 0.5 && room.b[1] <= room.lineB[1] + 0.5 && room.plain < room.lineB[1] - room.lineB[0] && Math.abs(room.plain - room.text) < 6, { room });
       check("earlier_versions_listed_by_day_opened_and_restored",
-        rows?.day === "Today" && /^\d+ versions$/.test(rows?.count ?? "") && r0[0]?.current && !r0[1]?.current && /^\d\d:\d\d$/.test(r0[0]?.time ?? "") && r0[0]?.text === "After code and more" && r0.at(-1)?.text === "Reading notes" && /characters/.test(r0[0]?.meta ?? "") && /\+\d/.test(r0[0]?.meta ?? "") && r0.every((x) => x.height < 70) &&
+        rows?.day === "Today" && /^\d+ versions$/.test(rows?.count ?? "") && r0[0]?.current && !r0[1]?.current && /^\d\d:\d\d$/.test(r0[0]?.time ?? "") && r0[0]?.text === "Below the table and more" && r0.at(-1)?.text === "Reading notes" && /characters/.test(r0[0]?.meta ?? "") && /\+\d/.test(r0[0]?.meta ?? "") && r0.every((x) => x.height < 70) &&
           opened?.heading === "Reading notes" && opened.restore.some((b) => /Restore this version/.test(b)) && back === true && older.endsWith(" and more") && !restored.endsWith(" and more"),
         { rows, opened, restored: restored?.slice(-60) },
       );

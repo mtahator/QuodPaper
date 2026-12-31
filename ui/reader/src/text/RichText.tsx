@@ -6,7 +6,7 @@ import { Icon, IconButton, t } from "@quodpaper/kit";
 import { For, type JSX, Match, Show, Switch, createMemo, createResource } from "solid-js";
 
 import { openExternal } from "../host";
-import { type Block, type Inline, toBlocks, uncited } from "./blocks";
+import { type Block, type Inline, plainText, toBlocks, uncited } from "./blocks";
 import { highlight, languageOf } from "./code";
 import { arrived, drawing } from "./math";
 import { copyText } from "./copy";
@@ -14,11 +14,15 @@ import { copyText } from "./copy";
 export interface RichTextProps {
   text: string;
   /** Draws the cites `[n]` (missing: they are left out). */
-  cite?: (ns: number[]) => JSX.Element;
+  cite?: (ns: number[], written: string) => JSX.Element;
+  /** Draws a place in the paper (missing: its words are shown). */
+  place?: (label: string, href: string) => JSX.Element;
   /** Marks paragraphs and list items that cite nothing (answers). */
   markUncited?: boolean;
   /** Drawn only, nothing to press (examples, as in the writing help): no Copy buttons. */
   still?: boolean;
+  /** Words only, as a table's cell holds them. */
+  words?: boolean;
   class?: string;
 }
 
@@ -70,7 +74,7 @@ function CodeBlock(p: { lang: string; text: string; still?: boolean }): JSX.Elem
 }
 
 export function RichText(props: RichTextProps): JSX.Element {
-  const blocks = createMemo(() => toBlocks(props.text));
+  const blocks = createMemo(() => toBlocks(props.text, props.words));
 
   const Inlines = (p: { xs: Inline[] }): JSX.Element => (
     <For each={p.xs}>
@@ -115,7 +119,8 @@ export function RichText(props: RichTextProps): JSX.Element {
               </a>
             )}
           </Match>
-          <Match when={x.t === "cite" && x}>{(v) => props.cite?.(v().ns) ?? null}</Match>
+          <Match when={x.t === "cite" && x}>{(v) => props.cite?.(v().ns, v().text) ?? null}</Match>
+          <Match when={x.t === "place" && x}>{(v) => props.place?.(plainText(v().children), v().href) ?? <Inlines xs={v().children} />}</Match>
           <Match when={x.t === "break"}>
             <br />
           </Match>

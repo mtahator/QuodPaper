@@ -98,3 +98,42 @@ test("the writing help is found by name, explanation and what is typed", () => {
   assert.equal(findHelp("").length, HELP.length);
   assert.equal(findHelp("zzzz nothing").length, 0);
 });
+
+const cellsIn = (src) => {
+  const b = toBlocks(src)[0];
+  assert.equal(b.t, "table");
+  return [b.head, ...b.rows].map((r) => r.map((c) => plainText(c)));
+};
+
+test("an empty cell keeps its place, and every row is as wide as the widest", () => {
+  assert.deepEqual(cellsIn("| A | B | C |\n|---|---|---|\n| 1 | | 3 |\n|| 2 ||\n| x |\n| 1 | 2 | 3 | 4 |"), [
+    ["A", "B", "C", ""],
+    ["1", "", "3", ""],
+    ["", "2", "", ""],
+    ["x", "", "", ""],
+    ["1", "2", "3", "4"],
+  ]);
+  assert.deepEqual(cellsIn("a | b\n--|--\n1 |"), [["a", "b"], ["1", ""]]);
+});
+
+test("a stroke in a formula, in code or escaped ends no cell", () => {
+  const b = toBlocks("| A | B |\n|---|---|\n| norm $|x|$ | `a|b` |\n| c \\| d | $5 |")[0];
+  assert.deepEqual(b.rows[0][0], [{ t: "text", text: "norm " }, { t: "math", latex: "|x|", display: false }]);
+  assert.deepEqual(b.rows[0][1], [{ t: "code", text: "a|b" }]);
+  assert.deepEqual(b.rows[1].map(plainText), ["c | d", "$5"]);
+});
+
+test("a table ends at the line below it that has no stroke, and begins right below a line of text", () => {
+  const b = toBlocks("Results:\n| A | B |\n|---|---|\n| 1 | 2 |\nThis is text.");
+  assert.deepEqual(b.map((x) => x.t), ["p", "table", "p"]);
+  assert.equal(b[1].rows.length, 1);
+  assert.equal(plainText(b[2].children), "This is text.");
+  // In a quote too.
+  assert.deepEqual(toBlocks("> | A | B |\n> |---|---|\n> | 1 | 2 |\n> Text")[0].blocks.map((x) => x.t), ["table", "p"]);
+});
+
+test("a cite and a place in a cell are kept as they were written", () => {
+  const [cite, place] = toBlocks("| A | B |\n|---|---|\n| [2–4] | [p. 4](loc:4/120) |")[0].rows[0];
+  assert.deepEqual(cite, [{ t: "cite", ns: [2, 3, 4], text: "[2–4]" }]);
+  assert.deepEqual(place, [{ t: "place", href: "loc:4/120", children: [{ t: "text", text: "p. 4" }] }]);
+});

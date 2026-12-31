@@ -26,11 +26,26 @@ export function unproven(c: Cell): "matrix.not_stated" | "matrix.unproven" | "ma
   return c.names ? "matrix.named" : "matrix.no_proof";
 }
 
-/** Preset column sets. */
-export const PRESETS: { id: string; kinds: MatrixKind[] }[] = [
+/** The questions that are there to press, by the kind of work they are for. */
+export const KIND_GROUPS = [
   { id: "ml", kinds: ["datasets", "metrics", "baselines", "hyperparameters"] },
   { id: "pico", kinds: ["population", "intervention", "comparison", "outcome"] },
-];
+] as const satisfies readonly { id: string; kinds: readonly MatrixKind[] }[];
+
+/** Whether what was kept is a list of columns. */
+export const isColumns = (v: unknown): v is Column[] =>
+  Array.isArray(v) && v.every((c: Partial<Column> | null) => !!c && (c.kind === "custom" ? typeof c.question === "string" && c.question.trim() !== "" : KIND_GROUPS.some((g) => (g.kinds as readonly unknown[]).includes(c.kind))));
+
+/** Typed questions as columns: each line is one. */
+export const asked = (text: string): Column[] =>
+  [...new Set(text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()))].filter(Boolean).map((question) => ({ kind: "custom", question }));
+
+/** The list with one of its things in another place. */
+export function moved<T>(list: readonly T[], from: number, to: number): T[] {
+  const all = [...list];
+  all.splice(to, 0, ...all.splice(from, 1));
+  return all;
+}
 
 /** A column by what it asks: columns may come, go and move, their cells stay theirs. */
 export const columnKey = (c: Column): string => (c.kind === "custom" ? `custom:${(c.question ?? "").trim()}` : c.kind);

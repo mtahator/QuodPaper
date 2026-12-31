@@ -5,6 +5,8 @@ Builds on: design language §10.2 (paper notes) and §11 (AI in the interface); 
 
 ## 1. What changes for the person writing
 
+> Since 0.3.2 the marks are hidden on the line being written too, and what is drawn is edited where it stands (§10). *Show Markdown signs* in the More menu of the writing buttons brings back what this table says.
+
 | While writing | Now | After this |
 |---|---|---|
 | Headings, bold, italic, code, strike, quotes | marks hidden on every line but the cursor's | the same, and **when the notebook loses focus the cursor's line is formatted too** |
@@ -59,13 +61,14 @@ Inside `$…$` (and `$$…$$`), typing `\` and a letter opens a short list; `Ctr
 
 ## 6. Lists, tasks and code (added 2026-12-08)
 
-Notes and the Assistant's answers share one Markdown (design-language §17.18); in the notebook it is shown formatted while typing, the line being edited showing what was typed:
+Notes and the Assistant's answers share one Markdown (design-language §17.18); in the notebook it is shown formatted while typing, the line being edited showing what was typed (until 0.3.2; see §10):
 
 - `- ` / `* ` lines are bullets; `1. ` lines show their number in a small tinted badge (priorities); `- [ ] ` and `- [x] ` show a check box, and a click on it ticks or unticks the line (one change, undone with Ctrl+Z).
 - `` `code` `` is monospace on a tinted pill.
 - A fenced block (```` ```python ```` … ```` ``` ````) is a tinted block in the code font, coloured by its language like VS Code (Light Modern / Dark Modern, tokens `--code-*`); its first line shows the language and a **Copy** button that copies the code without the fences.
 - Formulas inside code are not formulas, and Markdown inside formulas is not formatting (the parser knows `$…$` and `$$…$$`, `ui/reader/src/text/syntax.ts`).
-- Tables (GitHub style) keep their pipes while edited and are aligned in a monospace grid.
+- Tables (GitHub style) are drawn as tables, by the engine that draws answers, and written in their own cells (since 0.3.2, §10; before, they always showed their text). Wide tables scroll sideways. A table inside a quote is drawn too; one that begins on the line of a list's mark stays text.
+- In every table, of answers too: an empty cell keeps its place, a row that is too long widens the table, a stroke inside a formula or code in a row ends no cell, and a line without a stroke right below a table is text and not a row. In the *head* of a table a stroke in a formula still has to be written `\|` or `\vert`.
 
 ## 7. Earlier versions (added 2026-12-11)
 
@@ -100,3 +103,20 @@ A **?** button (`circle-help`, *Writing help*, also `F1` while writing) in the N
 ## 9. Room for tall formulas (added 2026-12-11)
 
 A line holding a tall formula — a fraction, root, sum or limit with bounds, matrix — gets a little room above and below (0.3 em), in the notebook and in answers, so formulas on neighbouring lines never touch (founder report: `$\frac 3 3$` above `$\dfrac 3 3$` ran into each other). Lines with plain text or small formulas ($x_i$) keep their height. Checked in `e2e/notes.mjs` (`tall_formulas_get_room_and_never_touch`).
+
+## 10. Writing without Markdown (added 2026-12-31, for 0.3.2)
+
+Founder request: a person who has never met Markdown is comfortable in the notes; tables, formulas and the rest are written by looking at them. What is kept stays Markdown, so files, search, earlier versions and exports do not change.
+
+- **No signs.** `#`, `**`, `` ` ``, `>` and the address of a link are hidden on every line, also the one being written. The cursor goes over what is hidden. Backspace at the beginning of a heading, a point or a quote makes it plain text; Enter in a list starts the next point, and on an empty point ends the list; Tab and Shift+Tab change its level. Who types Markdown by hand still can: a sign turns into its look as soon as it is complete.
+- **Writing buttons** (`NotesBar.tsx`) at the foot of the notes, always in sight; their menus and cards open upwards: style (Text, Title, Heading, Small heading), bold, italic, struck out, code, bullets, numbers, to-do, quote, table, formula, link, block of code, line across, undo and redo. They show what the words at the cursor are. In a narrow panel the last ones go into *More*. A press keeps the cursor and the selection.
+- **Tables in their cells** (`tables.tsx`). A click on a cell writes in it; the buttons work there too, for words. Tab and Shift+Tab go to the next cell and back, Enter to the cell below, and at the end both add a row; the arrows go on over the edge of a cell and out of the table; Esc leaves it. Below the table being written: add a row or a column, set the column left, middle or right, and a menu (also on right-click) to move or delete rows and columns and to delete the table. Cells copied from a spreadsheet fill the cells from there, or make a new table outside one. A new table begins with its size, chosen on squares.
+- **Formula card** (`NotesCards.tsx`). A click on a formula, or the formula button, opens it: the formula drawn large, pieces to press (shapes, signs, letters, the symbols of this paper), its text, and whether it stands in the line or on its own. Empty places are boxes; Tab goes to the next. What was written is kept however the card is closed; only *Delete* takes it away.
+- **Link card**: address and words. **Block of code**: written where it stands, with its language to choose from a menu; *Copy* sits in its corner, as far from the top as from the side.
+- Every change is a change of the one text, so Ctrl+Z takes back all of them in order, also from inside a cell.
+
+| Part | Tests (new) | Best practice |
+|---|---|---|
+| Commands without the window (`notes/format.ts`) | `ui/reader/tests/notes-format.test.mjs` | the cursor never stands inside a hidden sign |
+| Table text (`text/table.ts`) | `ui/reader/tests/text.test.mjs` | a cell keeps its words, also with a stroke in them |
+| Buttons, cells, formula card | `e2e/notes.mjs` (`written_with_buttons_alone`, `a_table_is_written_in_its_cells`, `a_formula_is_changed_in_its_card`) | one text, one undo |

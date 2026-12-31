@@ -205,13 +205,15 @@ await suite("find", async (t) => {
       await sleep(300);
       await s.js(`[...document.querySelectorAll(".paper-item .paper-check")].slice(0, 3).forEach((c) => c.click())`);
       await click(withText(".library-selection button", "Compare in a matrix"));
-      await s.until(`document.querySelector(".matrix-sheet") ? true : null`, 4000);
+      await s.until(`document.querySelector(".matrix-page") ? true : null`, 4000);
       // Two columns keep the run short: datasets and the person's own question.
       await s.js(`[...document.querySelectorAll(".matrix-columns label")].filter((l) => !/^Datasets/.test(l.textContent.trim()) && l.querySelector("input").checked).forEach((l) => l.querySelector("input").click())`);
-      await s.js(`(() => { const i = document.querySelector('.matrix-columns [aria-label="Your own question"]'); i.value = "How is it cleaned?"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
-      await click(withText(".matrix-columns button", "Add column"));
-      await click(withText(".ep-dialog-actions button", "Fill the matrix"));
-      const filled = await s.until(`/6 of 6 cells/.test(document.querySelector(".matrix-sheet [role=status]")?.textContent ?? "") ? true : null`, 400000).catch(() => null);
+      await s.js(`(() => { const i = document.querySelector('.matrix-ask [aria-label="Your own question"]'); i.value = "How is it cleaned?"; i.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+      await click(withText(".matrix-ask button", "Ask 3 papers"));
+      // The question is being asked already; the other column joins it or follows.
+      await s.until(`document.querySelector(".matrix-fill")?.textContent.includes("Go on") ? true : null`, 400000).catch(() => null);
+      await s.js(`document.querySelector(".matrix-fill")?.click()`);
+      const filled = await s.until(`/6 of 6 cells/.test(document.querySelector(".matrix-page [role=status]")?.textContent ?? "") ? true : null`, 400000).catch(() => null);
       await s.shot("matrix.png");
       const cells = await s.js(`(async () => {
         const bus = (command, input) => window.__TAURI_INTERNALS__.invoke("bus_call", { command, input, deadlineMs: null, approved: [] });

@@ -162,7 +162,7 @@ node e2e/controls.mjs    target/release/quodpaper-reader.exe <scratch> <scratch>
 node e2e/screens.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # design review: every screen in all five themes, control names
 node e2e/intel.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # document intelligence (M4): preparation, contents (pictures), mentions, citations, region, tables, scanned pages
 node e2e/selection.mjs   target/release/quodpaper-reader.exe <scratch> <scratch>/out   # selecting and copying text
-node e2e/layout.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # every part of the interface at small windows and large text
+node e2e/layout.mjs      target/release/quodpaper-reader.exe <scratch> <scratch>/out   # every part of the interface at small windows and large text; add 1400, 1024, 800 or keys for one part
 node e2e/pages.mjs       target/release/quodpaper-reader.exe <scratch> <scratch>/out   # pages of different sizes and directions
 node e2e/new-version.mjs target/release/quodpaper-reader.exe <scratch> <scratch>/out   # a new version: the notice, Later, About, a package that is refused; with a setup as fourth argument it really updates (never on your own computer)
 node e2e/folders.mjs     target/release/quodpaper-reader.exe <scratch> <scratch>/out   # library folders, several papers at once; EP_LLM_DIR for suggested sorting

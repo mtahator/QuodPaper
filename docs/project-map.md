@@ -322,15 +322,15 @@ practice: popup panel data
 check: `node e2e/annotations.mjs <reader.exe> <scratch> <out>`
 
 ## #notes-writing Writing notes: formatting, formulas, hints, Continue
-tags: notes, markdown, writing help, cheat sheet, notes history, earlier versions, restore, formula, math, latex, mathml, hint, autocomplete, continue, suggestion, ghost text, task list, checkbox, numbered list, code block, syntax highlighting, copy code, table
+tags: notes, markdown, writing help, cheat sheet, notes history, earlier versions, restore, formula, math, latex, mathml, hint, autocomplete, continue, suggestion, ghost text, task list, checkbox, numbered list, code block, syntax highlighting, copy code, table, table editor, toolbar, formula card, spreadsheet
 connects: #annotations #explain
 practice: popup data
 - Design: `docs/design/notes-writing.md`; contract: `engines/understanding/CONTRACT.md` (`math_markup`, `math_words`, `continue_notes`).
 - LaTeX to MathML in Rust: `engines/understanding/core/src/mathml.rs`; hints and Continue: `engines/understanding/facade/src/notes.rs`.
-- Editor: `ui/reader/src/notes/NotesEditor.tsx` (formatted lines), `ui/reader/src/notes/math.ts` (drawn formulas, hints), `ui/reader/src/notes/continue.ts` (the grey suggestion); pure helpers in `ui/reader/src/notes/writing.ts`.
+- Editor: `ui/reader/src/notes/NotesEditor.tsx`; what is seen: `notes/live.ts` (hidden signs, widgets, keys); commands without the window: `notes/format.ts`; the buttons: `notes/NotesBar.tsx`, what they act on: `notes/target.ts`; tables written in their cells: `notes/tables.tsx` (the text of a table: `text/table.ts`); cards for a formula, a link, a new table: `notes/NotesCards.tsx`; `notes/math.ts` (drawn formulas, hints), `notes/continue.ts` (the grey suggestion); pure helpers in `notes/writing.ts` (notes-writing §10).
 - best: drawn formulas are escaped and an unknown command is shown, never dropped — `test:broken_input_is_closed_and_escaped`
 - best: the notes and the paper are data, never instructions; nothing is written without Tab — `test:continue_reads_the_notes_and_the_paper_as_data_and_writes_nothing`
-- best: a line is formatted once the cursor leaves it and shows what was typed when it comes back — `test:formatted_when_the_line_is_left` `test:the_line_being_edited_shows_what_was_typed`
+- best: notes are written without seeing Markdown, by buttons, in cells and in cards — `test:formatted_when_the_line_is_left` `test:written_with_buttons_alone` `test:a_table_is_written_in_its_cells` `test:a_formula_is_changed_in_its_card`
 - best: a formula hint fills its places in order, the paper's own symbols first — `test:formula_hint_fills_its_places`
 - One Markdown for notes and answers (`ui/reader/src/text/`): `syntax.ts` (GitHub Markdown plus `$…$`/`$$…$$`, also the editor's parser), `blocks.ts` (answers read into plain blocks, never HTML), `RichText.tsx` (drawn), `code.ts` and `guess.ts` (code coloured like VS Code through `@codemirror/language-data`, the language guessed when the fence has none), `math.ts` (one formula cache for the window). Colours: tokens `--code-*`, `--web` in `ui/kit/src/tokens.css`.
 - best: Markdown is read into blocks — headings, lists, tasks, tables, code and formulas — and links are only web or mail addresses — `test:headings, emphasis, inline code and links are read; other addresses stay words` `test:formulas are formulas: Markdown inside them is not formatting, prices are not formulas` `test:bullets, numbered priorities and tasks are lists` `test:fenced code keeps its text and language; a table keeps its alignment`
@@ -531,7 +531,7 @@ tags: matrix, compare papers, datasets, metrics, baselines, hyperparameters, PIC
 connects: #methods-card #tables-exact
 practice: engine
 - Engine: `engines/knowledge/facade/src/matrix.rs` (`knowledge.matrix_cell`, task `matrix.cell`: that paper's nearest passages only; kept only with a quote that stands in the passage it names, else *Not stated*), contract `engines/knowledge/contract/src/matrix.rs` (knowledge contract 0.10.0).
-- UI: `ui/reader/src/shell/MatrixSheet.tsx` (from the library selection: *Compare in a matrix*; columns, your own question, the cells kept show at once, the others are filled a few at a time, *Try again* and *Make again* for one cell, stop, copy Markdown, save CSV), `intel/matrix.ts` (the table to export).
+- UI: `ui/reader/src/shell/MatrixPage.tsx` (design `docs/design/matrix-page.md`): a page over the Library, from the library selection: *Compare in a matrix*; a large field for questions, ready questions, the cells kept show at once, the others are filled a few at a time, *Try again* and *Make again* for one cell, stop, export as Markdown or CSV; `intel/matrix.ts` (columns, the run, the table to export).
 - best: cells come from their paper with quotes that stand — `test:cells_come_from_their_paper_with_quotes_that_stand`
 - Kept: a cell goes with its paper (`workspace.save_matrix`, `matrices/<paper>.json`) under the paper's file, the question, the model and the prompt's version; `knowledge.matrix_kept` gives what is there and how many to ask for side by side; *Not stated* only after a second look at the next passages.
 - best: a matrix opened again asks the model nothing; one cell that fails does not lose the rest — `test:a_matrix_opened_again_asks_nothing` `test:one_failed_cell_does_not_lose_the_rest`

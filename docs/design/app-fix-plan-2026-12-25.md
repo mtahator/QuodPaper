@@ -201,7 +201,7 @@ These are the lines to add to `docs/best-practices.md`, each together with its f
 
 | Test | Level and place | Given, when, then |
 |---|---|---|
-| `esc_closes_after_the_focused_button_went_away` | e2e, `e2e/layout.mjs` | *Fill the matrix*, then Esc → closed |
+| `esc_closes_after_the_focused_button_went_away` | e2e, `e2e/layout.mjs` | The focused button goes away, then Esc → closed |
 | `tab_stays_in_the_dialog` | e2e, same file | The same, then Tab 20 times → the focus is always inside |
 | `esc_closes_only_the_top_dialog` | e2e, same file | A question over a dialog, Esc → only the question closes |
 

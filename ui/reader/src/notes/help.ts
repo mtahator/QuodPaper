@@ -18,6 +18,7 @@ export interface HelpRow {
 
 export const HELP: HelpRow[] = [
   // Text
+  { group: "text", name: "Writing buttons", about: "Everything here is also a button below your notes: you never have to type a sign. On chosen words they change those words.", type: "Press  B", kind: "how" },
   { group: "text", name: "Heading", about: "A title for a part of your notes. More # make a smaller heading (up to ######).", type: "## Method", kind: "md", block: "h" },
   { group: "text", name: "Bold", about: "Words that stand out.", type: "The **loss** is small.", kind: "md", block: "p" },
   { group: "text", name: "Italic", about: "A softer emphasis, or a name.", type: "As *Raissi et al.* show.", kind: "md", block: "p" },
@@ -33,11 +34,13 @@ export const HELP: HelpRow[] = [
   { group: "code", name: "Inline code", about: "A name, command or value in code type; click it in an answer to copy it.", type: "Run `pip install torch` first.", kind: "md", block: "p" },
   { group: "code", name: "Code block", about: "Several lines of code, coloured by their language (python, js, rust, sql, latex…), with Copy.", type: "```python\nloss = data + 0.1 * physics\n```", kind: "md", block: "code" },
   // Formulas
-  { group: "formulas", name: "Formula in a line", about: "LaTeX between single dollars, drawn once you leave the line.", type: "The reward is $r_t = \\frac{1}{2} \\alpha^2$.", kind: "md", block: "p" },
+  { group: "formulas", name: "Formula in a line", about: "LaTeX between single dollars, drawn as you close it. Click a formula to change it with pieces to press.", type: "The reward is $r_t = \\frac{1}{2} \\alpha^2$.", kind: "md", block: "p" },
   { group: "formulas", name: "Formula on its own line", about: "LaTeX between double dollars, drawn large and centred.", type: "$$\\sum_{i=1}^{n} x_i^2$$", kind: "md", block: "math" },
   { group: "formulas", name: "Formula hints", about: "Inside a formula, type \\ and a few letters: a list of commands shows, drawn. Enter fills one in; Tab moves to its next place.", type: "$\\fr  →  \\frac{a}{b}", kind: "how" },
   { group: "formulas", name: "The paper's symbols", about: "In the hints, the symbols this paper defines come first, with their meaning and page.", type: "$\\rho  →  ρ (density, p. 3)", kind: "how" },
   // Tables
+  { group: "tables", name: "Write in a table", about: "Click a cell and type. Tab goes to the next cell, Enter to the one below; at the end they add a row. Esc leaves the table. Right-click for rows and columns.", type: "Click a cell", kind: "how" },
+  { group: "tables", name: "Cells of a spreadsheet", about: "Copy cells in a spreadsheet and paste them: they come in as a table.", type: "Ctrl+V", kind: "keys" },
   { group: "tables", name: "Table", about: "Columns between |; the second line sets them apart (: on a side aligns the column).", type: "| Model | Error |\n|---|---:|\n| PINN | 0.12 |\n| LSTM | 0.30 |", kind: "md", block: "table" },
   // Places in the paper
   { group: "places", name: "Add to notes", about: "Select text in the paper and choose Add to notes: the quote comes in with a chip that goes back to its place.", type: "Select text  →  Add to notes", kind: "how" },

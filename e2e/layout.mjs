@@ -3,7 +3,10 @@
 // no control is cut off, nothing leaves the window, controls do not touch.
 // Then the keys of a dialog (Esc and Tab, wherever the focus went) and what the first-run setup writes.
 //
-//   node e2e/layout.mjs <reader.exe> <scratch-dir> <out-dir>
+//   node e2e/layout.mjs <reader.exe> <scratch-dir> <out-dir> [1400|1024|800|keys]
+//
+// The last argument runs one part of it: a width of the window, or the keys and the setup. Each part
+// starts its own app, so the four can run at the same time, each with a scratch folder of its own.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +16,8 @@ import { sleep, suite } from "./lib.mjs";
 
 await suite("layout", async (t) => {
   const { check } = t;
+  const [only] = t.args;
+  if (only && !["1400", "1024", "800", "keys"].includes(only)) throw new Error(`no such part: ${only}`);
   delete process.env.EP_LLM_DIR;
   // The question for the layout model is one of the parts: there is none.
   delete process.env.EP_MODELS_DIR;
@@ -23,7 +28,7 @@ await suite("layout", async (t) => {
   mkdirSync(llm, { recursive: true });
   writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.part"), Buffer.alloc(3_000_000));
   writeFileSync(join(llm, "A-Model-With-A-Rather-Long-Name-Q4_K_M.link"), "https://example.org/A-Model-With-A-Rather-Long-Name-Q4_K_M.gguf\n9000000");
-  const s = await t.launch({ args: papers });
+  const s = only === "keys" ? null : await t.launch({ args: papers });
   const key = async (k, code, vk, modifiers = 0) => {
     for (const type of ["rawKeyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers });
   };
@@ -41,6 +46,17 @@ await suite("layout", async (t) => {
     return false;
   };
   const bar = (label) => tool(".topbar", label);
+  /** A writing button of the notes, by its name. */
+  const press = (label) => click(`.side.right .notes-bar [aria-label="${label}"]`);
+  /** The cursor at the end of the notes, which hold a table with long words. */
+  const writing = async () => {
+    await has(".side.right .notes-editor .cm-content");
+    await s.js(`document.querySelector(".side.right .notes-editor .cm-content").focus()`);
+    await key("End", "End", 35, 2);
+    if (await s.js(`!!document.querySelector(".side.right .note-table")`)) return;
+    await s.send("Input.insertText", { text: "Notes\n\n| A heading of a column with many words | Error | Remark |\n|---|---:|---|\n| WordWithoutAnyPlaceToBreakItAtAll | 0.12 | $x_i$ |\n\n" });
+    await has(".side.right .note-table");
+  };
   /** Opens group `i` of the folded ones; true too when so many are not folded. */
   const fold = async (where, i) => !(await s.js(`(() => { const e = document.querySelectorAll('${where} [data-fold]')[${i}]; e?.click(); return !!e; })()`)) || has(".ep-menu");
   const has = (sel, ms = 4000) => s.until(`document.querySelector(${JSON.stringify(sel)}) ? true : null`, ms);
@@ -58,9 +74,9 @@ await suite("layout", async (t) => {
 
   // covers: shell/PaperLimitAsk.tsx, shell/ReadingCostAsk.tsx (their events are played), shell/Work.tsx (e2e/service.mjs), connections/Enhancing.tsx (e2e/enhance.mjs), intel/EquationList.tsx, intel/PickReading.tsx (e2e/enhance-paper.mjs)
   // covers: App.tsx (menus, model question, address, confirm), shell/Settings.tsx, shell/LanguageModels.tsx, shell/Models.tsx (its edit panel for a server: e2e/model-states.mjs), shell/ConnectService.tsx, shell/SetupGuide.tsx, downloads/Downloads.tsx, shell/Print.tsx, shell/Overlays.tsx (palette, shortcuts), shell/FromWeb.tsx
-  // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixSheet.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
+  // covers: shell/BrainMark.tsx, shell/LibraryView.tsx, shell/LibraryFolders.tsx, shell/SortSheet.tsx, shell/AskView.tsx, shell/SummarySheet.tsx, references/CiteSheet.tsx, shell/ZoteroSheet.tsx, shell/MatrixPage.tsx, shell/HighlightsView.tsx, connections/MapView.tsx, shell/ProjectSheet.tsx, intel/AiOutline.tsx, intel/TranslateCard.tsx, shell/SidePanel.tsx, assistant/ExplainCard.tsx, annotations/SelectionBar.tsx, annotations/ToolRail.tsx, annotations/Editor.tsx, annotations/AnnotationLayer.tsx
   // covers: connections/ConnectedPanel.tsx, connections/DiscoverView.tsx, connections/KnowledgePacks.tsx
-  // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
+  // covers: annotations/AnnotationsPanel.tsx, history/HistoryPanel.tsx, intel/Peek.tsx, intel/PinPane.tsx, intel/TableView.tsx, intel/PageLinks.tsx, notes/NotesPanel.tsx, notes/NotesVersions.tsx, notes/NotesHelp.tsx, notes/NotesBar.tsx, notes/NotesCards.tsx, notes/tables.tsx, assistant/ChatPanel.tsx, intel/TermPeek.tsx, intel/MentionPeek.tsx (peek_range), viewer/Viewer.tsx, annotations/MarginNotes.tsx
   /** Parts of the interface: open it (true when it is there), close it. */
   const PARTS = {
     reading: { open: () => has(".pane.focused img.page-canvas") },
@@ -72,6 +88,10 @@ await suite("layout", async (t) => {
     ),
     notes: { open: async () => (await bar("Notes"), has(".side.right, aside[aria-label*='otes']")), close: () => bar("Notes") },
     notes_versions: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Earlier versions"]'), has(".side.right .nv")), close: () => bar("Notes") },
+    notes_more: { open: async () => (await bar("Notes"), await writing(), await press("More"), has(".ep-menu")), close: async () => (await escape(), await bar("Notes")) },
+    notes_new_table: { open: async () => (await bar("Notes"), await writing(), await press("Table"), has(".notes-squares")), close: async () => (await escape(), await bar("Notes")) },
+    notes_formula: { open: async () => (await bar("Notes"), await writing(), await press("Formula"), has(".notes-formula-text")), close: async () => (await escape(), await bar("Notes")) },
+    notes_cell: { open: async () => (await bar("Notes"), await writing(), await s.js(`document.querySelectorAll(".side.right .note-table td")[1]?.click()`), has(".side.right .note-cell")), close: async () => (await escape(), await bar("Notes")) },
     notes_help: { open: async () => (await bar("Notes"), await click('.side.right .notes-actions [aria-label="Writing help"]'), has(".ep-dialog .nh")), close: async () => (await escape(), await bar("Notes")) },
     assistant: { open: async () => (await bar("Chat"), has(".chat-panel .chat-ask textarea")), keep: true },
     chat_about: { open: async () => (await click(".chat-head .chat-scope"), has(".chat-panel .chat-about")), close: () => click(".chat-head .chat-scope") },
@@ -232,11 +252,11 @@ await suite("layout", async (t) => {
       open: async () => (await click(".library-nav .nav-highlights"), has(".highlights-view [role=status]", 8000)),
       close: () => click(".library-nav .nav-item", "All papers"),
     },
-    matrix_sheet: {
+    matrix_page: {
       open: async () => {
         await s.js(`[...document.querySelectorAll(".paper-item .paper-check")].slice(0, 2).forEach((c) => c.click())`);
         await click(".library-selection button", "Compare in a matrix");
-        return has(".ep-dialog .matrix-sheet .matrix-table", 8000);
+        return has(".matrix-page .matrix-table", 8000);
       },
       close: async () => (await escape(), s.js(`[...document.querySelectorAll(".paper-item .paper-check:checked")].forEach((c) => c.click())`)),
     },
@@ -256,7 +276,7 @@ await suite("layout", async (t) => {
       let box = null, scrolls = false, hidden = null;
       if (style.position !== "fixed") for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
         const c = getComputedStyle(a);
-        if (/(auto|scroll)/.test(c.overflowX) && a.scrollWidth > a.clientWidth + 1 && a.matches(".tab-strip, .scroll-x, table, .table-view *")) { scrolls = true; break; }
+        if (/(auto|scroll)/.test(c.overflowX) && a.scrollWidth > a.clientWidth + 1 && a.matches(".tab-strip, .scroll-x, table, .table-view *, .matrix-scroll")) { scrolls = true; break; }
         const ar = a.getBoundingClientRect();
         if (!hidden && c.overflowX !== "visible" && (r.right > ar.right + 1.5 || r.left < ar.left - 1.5)) hidden = a;
         if (!box && boxed(a)) box = a;
@@ -301,7 +321,7 @@ await suite("layout", async (t) => {
     return { hidden, spill: u(spill), cut: u(cut), off: u(off), touching: u(touching), panes, moves, strange };
   })()`;
 
-  try {
+  if (s) try {
     await s.until(`document.querySelectorAll(".pane.focused .text-layer span[data-page]").length > 15 ? true : null`, 25000);
     await sleep(1500);
     // The longest texts: models with long names, in a folder with a long path; one in the app's own folder, which can be deleted.
@@ -317,7 +337,7 @@ await suite("layout", async (t) => {
     await s.call("inference.add_folder", { path: models });
     const top = await s.call("workspace.create_collection", { name: "A folder with a rather long name that has to be shortened" });
     await s.call("workspace.create_collection", { name: "Another-long-name-without-any-place-to-break-it-at-all", parent: top?.id });
-    for (const [w, h] of [[1400, 950], [1024, 640], [800, 500]]) {
+    for (const [w, h] of [[1400, 950], [1024, 640], [800, 500]].filter(([w]) => !only || only === String(w))) {
       await s.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
       for (const size of ["100", "90", "150"]) {
         await key(",", "Comma", 188, 2);
@@ -350,6 +370,8 @@ await suite("layout", async (t) => {
     await s.close();
   }
 
+  if (only && only !== "keys") return;
+
   // The keys of a dialog are its own as long as it is open.
   await t.phase("the keys of a dialog", async () => {
     process.env.EP_KEYSTORE = "memory";
@@ -366,36 +388,44 @@ await suite("layout", async (t) => {
       await d.js(`document.querySelector('.library-tools [aria-label="List"]').click()`);
       await d.until(`document.querySelectorAll(".paper-item .paper-check").length >= 2 || null`, 8000);
       await d.js(`document.querySelectorAll(".paper-item .paper-check").forEach((c) => c.click())`);
-      const start = `document.querySelector(".ep-dialog-actions button[data-variant=primary]")`;
-      const stop = `[...document.querySelectorAll(".ep-dialog-actions button")].find((b) => b.textContent.trim() === "Stop")`;
-      const matrix = async () => {
-        await d.js(`[...document.querySelectorAll(".library-selection button")].find((b) => b.textContent.includes("Compare in a matrix")).click()`);
-        return d.until(`document.querySelector(".ep-dialog .matrix-table") ? true : null`, 8000);
+      /** The summary of the n-th paper. */
+      const summary = async (n) => {
+        await d.js(`document.querySelectorAll(".library-main .paper-item .row-action")[${n}].click()`);
+        await d.until(`document.querySelector(".ep-menu") ? true : null`, 3000);
+        await d.js(`[...document.querySelectorAll(".ep-menu [role=menuitem]")].find((b) => b.textContent.trim().startsWith("Summary")).click()`);
+        return d.until(`document.querySelector(".ep-dialog .summary-sheet") ? true : null`, 8000);
       };
       const focus = `(document.activeElement === document.body ? "nothing" : document.querySelector(".ep-dialog")?.contains(document.activeElement) ? "dialog" : "outside")`;
-      /** The button pressed goes away with the press: Stop comes in its place. */
-      const fill = async () => {
-        await d.until(`${start}?.disabled === false ? true : null`, 8000);
-        await d.click(start);
-        return { stop: await d.until(`${stop} ? true : null`, 3000), focus: await d.js(focus) };
+      /** The button that has the focus goes away, as one does that Stop takes the place of. Summaries are
+       * also made in the background, which changes the buttons at any time: so it is taken away here. */
+      const lose = async () => {
+        const had = await d.js(`(() => { const b = document.querySelector(".ep-dialog-actions button"); b.focus(); const had = document.activeElement === b; b.style.display = "none"; return had; })()`);
+        return { had, focus: await d.until(`${focus} === "nothing" ? "nothing" : null`, 3000) };
       };
-      await matrix();
-      const first = await fill();
+      await summary(0);
+      const first = await lose();
       const places = [];
       for (let i = 0; i < 20; i++) {
         await d.press("Tab", "Tab", 9);
         places.push(await d.js(focus));
       }
-      check("tab_stays_in_the_dialog", !!first.stop && first.focus === "nothing" && places.every((p) => p === "dialog"), { first, places: [...new Set(places)] });
+      check("tab_stays_in_the_dialog", first.had && first.focus === "nothing" && places.every((p) => p === "dialog"), { first, places: [...new Set(places)] });
       await d.press("Escape", "Escape", 27);
       await d.until(`document.querySelector(".ep-dialog") ? null : true`, 3000);
-      await matrix();
-      // Another column, so that there is something left to fill.
-      await d.js(`[...document.querySelectorAll(".matrix-columns input[type=checkbox]")].filter((c) => !c.checked).slice(0, 2).forEach((c) => c.click())`);
-      const second = await fill();
+      await summary(1);
+      const second = await lose();
       await d.press("Escape", "Escape", 27);
       const closed = await d.until(`document.querySelector(".ep-dialog") ? null : true`, 3000);
-      check("esc_closes_after_the_focused_button_went_away", !!second.stop && second.focus === "nothing" && !!closed, { second, closed });
+      check("esc_closes_after_the_focused_button_went_away", second.had && second.focus === "nothing" && !!closed, { second, closed });
+
+      // The matrix is a page: Esc goes back to the papers, also after its button has turned into Stop.
+      await d.js(`[...document.querySelectorAll(".library-selection button")].find((b) => b.textContent.includes("Compare in a matrix")).click()`);
+      await d.until(`document.querySelector(".matrix-page .matrix-table") ? true : null`, 8000);
+      await d.click(`document.querySelector(".matrix-fill")`);
+      const stops = await d.until(`document.querySelector(".matrix-fill")?.textContent.trim() === "Stop" ? true : null`, 3000);
+      await d.press("Escape", "Escape", 27);
+      const back = await d.until(`document.querySelector(".matrix-page") ? null : !!document.querySelector(".library-view")`, 3000);
+      check("esc_leaves_the_matrix_page", !!stops && back === true, { stops, back });
 
       // Two dialogs, one over the other; the second time with the focus nowhere.
       const count = `document.querySelectorAll(".ep-dialog").length`;

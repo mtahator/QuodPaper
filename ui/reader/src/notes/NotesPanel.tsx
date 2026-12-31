@@ -7,7 +7,9 @@ import { type JSX, Show, createEffect, createMemo, createSignal, on } from "soli
 import { Portal } from "solid-js/web";
 
 import { marginView, toggleMarginView } from "../shell/frame";
-import { NotesEditor, continueNotesOf } from "./NotesEditor";
+import { NotesBar } from "./NotesBar";
+import { NotesCards } from "./NotesCards";
+import { NotesEditor, continueNotesOf, editorOf } from "./NotesEditor";
 import { NotesHelp } from "./NotesHelp";
 import { NotesVersions } from "./NotesVersions";
 import { loadNotes, notesOf } from "./state";
@@ -51,7 +53,11 @@ export function NotesPanel(props: { paper: Paper }): JSX.Element {
       <Show when={notesOf(props.paper.id)?.loaded ? props.paper.id : null} keyed>
         {(id) => <NotesEditor paper={id} file={props.paper.file} />}
       </Show>
+      <NotesBar main={() => editorOf(props.paper.id)} />
     </div>
+    <Portal>
+      <NotesCards file={props.paper.file} />
+    </Portal>
     <Show when={help()}>
       <Portal>
         <NotesHelp onClose={() => setHelp(false)} />

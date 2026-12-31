@@ -161,7 +161,7 @@ export function NotesVersions(props: { paper: string; onClose: () => void }): JS
                                 <Show when={!text.loading} fallback={<Skeleton lines={3} />}>
                                   <div class="nv-preview" tabindex="0">
                                     <Show when={(text() ?? "").trim()} fallback={<p class="muted nv-empty">{text() === null ? t("notes.version_unreadable") : t("notes.empty_notes")}</p>}>
-                                      <RichText text={text() ?? ""} />
+                                      <RichText text={text() ?? ""} cite={(_, written) => written} />
                                     </Show>
                                   </div>
                                 </Show>

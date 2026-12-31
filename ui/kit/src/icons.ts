@@ -46,6 +46,13 @@ import LayoutGrid from "lucide-solid/icons/layout-grid";
 import Library from "lucide-solid/icons/library";
 import Link from "lucide-solid/icons/link";
 import List from "lucide-solid/icons/list";
+import ListOrdered from "lucide-solid/icons/list-ordered";
+import Code from "lucide-solid/icons/code";
+import SquareCode from "lucide-solid/icons/square-code";
+import SeparatorHorizontal from "lucide-solid/icons/separator-horizontal";
+import AlignStart from "lucide-solid/icons/text-align-start";
+import AlignCenter from "lucide-solid/icons/text-align-center";
+import AlignEnd from "lucide-solid/icons/text-align-end";
 import ListChecks from "lucide-solid/icons/list-checks";
 import ListTree from "lucide-solid/icons/list-tree";
 import Maximize2 from "lucide-solid/icons/maximize-2";
@@ -80,6 +87,7 @@ import Server from "lucide-solid/icons/server";
 import KeyRound from "lucide-solid/icons/key-round";
 import Laptop from "lucide-solid/icons/laptop";
 import Globe from "lucide-solid/icons/globe";
+import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Network from "lucide-solid/icons/network";
 import ArrowUpRight from "lucide-solid/icons/arrow-up-right";
@@ -104,6 +112,13 @@ import ZoomIn from "lucide-solid/icons/zoom-in";
 import ZoomOut from "lucide-solid/icons/zoom-out";
 
 export const ICONS = {
+  "list-ordered": ListOrdered,
+  code: Code,
+  "square-code": SquareCode,
+  "separator-horizontal": SeparatorHorizontal,
+  "align-start": AlignStart,
+  "align-center": AlignCenter,
+  "align-end": AlignEnd,
   "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
   bookmark: Bookmark,
@@ -183,6 +198,7 @@ export const ICONS = {
   "file-text": FileText,
   globe: Globe,
   "circle-help": CircleHelp,
+  "arrow-down": ArrowDown,
   "arrow-up": ArrowUp,
   network: Network,
   "arrow-up-right": ArrowUpRight,

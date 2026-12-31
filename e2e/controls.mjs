@@ -98,18 +98,20 @@ await suite("controls", async (t) => {
       await s.js(`[...document.querySelectorAll(".paper-item .paper-check")].slice(0, 2).forEach((c) => c.click())`);
       await s.until(`${pick(".library-selection button", "Compare in a matrix")} ? true : null`, 5000);
       await s.js(`${pick(".library-selection button", "Compare in a matrix")}.click()`);
-      await s.until(`document.querySelector(".matrix-sheet") ? true : null`, 5000);
+      await s.until(`document.querySelector(".matrix-page") ? true : null`, 5000);
       await s.js(`[...document.querySelectorAll(".matrix-columns label")].filter((l) => !/^Datasets/.test(l.textContent.trim()) && l.querySelector("input").checked).forEach((l) => l.querySelector("input").click())`);
-      await s.js(`${pick(".ep-dialog-actions button", "Fill the matrix")}.click()`);
-      await s.until(`/2 of 2 cells/.test(document.querySelector(".matrix-sheet [role=status]")?.textContent ?? "") ? true : null`, 60_000);
+      await s.js(`${pick(".matrix-head button", "Fill the matrix")}.click()`);
+      await s.until(`/2 of 2 cells/.test(document.querySelector(".matrix-page [role=status]")?.textContent ?? "") ? true : null`, 60_000);
       await s.shot("controls-matrix.png");
       await s.js(`(() => { window.__copied = null; const c = navigator.clipboard; const real = c.writeText.bind(c); c.writeText = (x) => ((window.__copied = x), real(x).catch(() => {})); })()`);
-      await s.js(`${pick(".ep-dialog-actions button", "Markdown")}.click()`);
+      await s.js(`${pick(".matrix-head button", "Export")}.click()`);
+      await s.until(`${pick(".ep-menu [role^=menuitem]", "Copy as Markdown")} ? true : null`, 3000);
+      await s.js(`${pick(".ep-menu [role^=menuitem]", "Copy as Markdown")}.click()`);
       const toast = await s.until(`/copied/i.test(document.body.innerText) ? true : null`, 3000);
       const copied = await s.js(`window.__copied`);
       check("the_matrix_is_copied_as_markdown", toast === true && (copied === null || /^\|.*\|/.test(copied)), { toast, start: copied?.slice(0, 80) });
-      const chips = await s.js(`document.querySelectorAll(".matrix-table td.matrix-cell button:not(.matrix-again)").length`);
-      const opened = chips ? await timed(s, `document.querySelector(".matrix-table td.matrix-cell button:not(.matrix-again)").click()`, `!document.querySelector(".matrix-sheet") && document.querySelector(".pane.focused img.page-canvas, .pane.focused img.page-preview")`, 15_000) : null;
+      const chips = await s.js(`document.querySelectorAll(".matrix-table td.matrix-cell button.loc-chip").length`);
+      const opened = chips ? await timed(s, `document.querySelector(".matrix-table td.matrix-cell button.loc-chip").click()`, `!document.querySelector(".matrix-page") && document.querySelector(".pane.focused img.page-canvas, .pane.focused img.page-preview")`, 15_000) : null;
       check("a_page_chip_of_the_matrix_opens_the_page", chips > 0 && opened !== null, { chips, ms: opened });
 
       // The server is taken away, with its models.

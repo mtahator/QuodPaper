@@ -5,6 +5,7 @@
 import { type BlockContext, GFM, type InlineContext, type Line, type MarkdownConfig, parser } from "@lezer/markdown";
 
 import { formulaEnd } from "./formula.ts";
+import { goesOn, isRule } from "./table.ts";
 
 const DOLLAR = 36;
 
@@ -44,5 +45,44 @@ export const MathSyntax: MarkdownConfig = {
   parseBlock: [{ name: "DisplayMath", parse: displayMath, before: "FencedCode" }],
 };
 
+/** A table ends where its rows end: a line without a stroke right below it is text, not a row with
+ *  one cell. For any parser with GitHub tables. */
+export const TableEnd: MarkdownConfig = {
+  parseBlock: [
+    {
+      name: "TableEnd",
+      endLeaf: (_, line, leaf) => !goesOn(line.text.slice(line.basePos)) && goesOn(leaf.content.split("\n", 1)[0] ?? "") && isRule(leaf.content.split("\n", 2)[1] ?? ""),
+    },
+  ],
+};
+
+/** Text over `===` is a heading. Over `-` it is not: a list being begun right below a line would turn
+ *  that line into a heading, and `---` there is the line across that it looks like. */
+export const Underlined: MarkdownConfig = {
+  parseBlock: [
+    {
+      name: "SetextHeading",
+      leaf: () => ({
+        nextLine: (cx, line, leaf) => {
+          // Outside the quote or list that the text is in, it is no underline of it.
+          if ((line as unknown as { depth: number }).depth < cx.depth || !/^={2,}\s*$/.test(line.text.slice(line.pos))) return false;
+          const mark = cx.elt("HeaderMark", cx.lineStart + line.pos, cx.lineStart + line.text.trimEnd().length);
+          cx.nextLine();
+          cx.addLeafElement(leaf, cx.elt("SetextHeading1", leaf.start, cx.prevLineEnd(), [...cx.parser.parseInline(leaf.content, leaf.start), mark]));
+          return true;
+        },
+        finish: () => false,
+      }),
+    },
+  ],
+};
+
+/** Words only, as in the cell of a table: nothing in them begins a list, a heading or a table. */
+export const WordsOnly: MarkdownConfig = {
+  remove: ["LinkReference", "IndentedCode", "FencedCode", "Blockquote", "HorizontalRule", "BulletList", "OrderedList", "ATXHeading", "HTMLBlock", "SetextHeading", "Table", "TaskList", "DisplayMath"],
+};
+
 /** The parser of answers and notes. */
-export const markdownParser = parser.configure([GFM, MathSyntax]);
+export const markdownParser = parser.configure([GFM, MathSyntax, TableEnd, Underlined]);
+/** The one of a table's cell. */
+export const wordsParser = markdownParser.configure(WordsOnly);

@@ -143,28 +143,433 @@
   font-size: 0.9em;
 }
 
-/* The cross-paper matrix (plan C9). */
+/* The cross-paper matrix (plan C9, docs/design/matrix-page.md): over the whole Library. */
+.library-view:has(> .matrix-page) {
+  position: relative;
+}
+
+.library-view:has(> .matrix-page) > :not(.matrix-page, .ep-scrim) {
+  visibility: hidden;
+}
+
+.matrix-page {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg-panel);
+  animation: ep-fade var(--dur) var(--ease);
+}
+
+.matrix-page:focus {
+  outline: none;
+}
+
+.matrix-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+}
+
+.matrix-head h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matrix-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.matrix-head .ep-button {
+  white-space: nowrap;
+}
+
+/* How much is there: a line under the head. */
+.matrix-progress {
+  flex: none;
+  height: 2px;
+  background: var(--border);
+}
+
+.matrix-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur) var(--ease);
+}
+
+.matrix-progress.going span {
+  animation: ep-pulse 1.4s ease-in-out infinite;
+}
+
+.matrix-page > .no-model {
+  margin: var(--space-3) var(--space-4) 0;
+}
+
+.matrix-ask {
+  flex: none;
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-4) 0;
+  box-sizing: border-box;
+}
+
+.matrix-card {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-lg) + 4px);
+  background: var(--bg);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.matrix-card:focus-within {
+  border-color: var(--accent);
+}
+
+/* The field is as high as its words, up to a third of the window. */
+.matrix-field {
+  display: grid;
+  max-height: 32vh;
+  overflow: auto;
+}
+
+.matrix-field::after {
+  visibility: hidden;
+  content: attr(data-words) " ";
+  white-space: pre-wrap;
+}
+
+.matrix-field::after,
+.matrix-field textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 3em;
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-1);
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.matrix-field textarea {
+  overflow: hidden;
+  outline: none;
+  resize: none;
+}
+
+.matrix-field textarea::placeholder {
+  color: var(--fg-muted);
+  opacity: 0.8;
+}
+
+.matrix-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-4);
+}
+
 .matrix-columns {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  margin: 0 0 var(--space-2);
-  padding: var(--space-2);
+  gap: var(--space-2) var(--space-6);
+  padding-top: var(--space-3);
+}
+
+.matrix-columns fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.matrix-columns legend {
+  float: inline-start;
+  margin-inline-end: 2px;
+  padding: 0;
+}
+
+.matrix-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--control-h) - 6px);
+  padding: 0 10px 0 8px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
-.matrix-table td.matrix-cell {
-  min-width: 160px;
-  vertical-align: top;
+
+.matrix-chip:hover {
+  background: var(--bg-hover);
 }
-.matrix-table .matrix-again {
-  float: inline-end;
+
+.matrix-chip[data-on] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
-.matrix-table th[scope="row"] {
-  /* A paper title is read across, not one word a line. */
-  min-width: 160px;
-  max-width: 220px;
+
+.matrix-chip:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.matrix-chip input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.matrix-scroll {
+  flex: 1;
+  min-height: 160px;
+  margin-top: var(--space-4);
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.matrix-table :is(th, td) {
+  box-sizing: border-box;
+  min-width: 250px;
+  max-width: 420px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   text-align: start;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.matrix-table :is(th, td):last-child {
+  border-inline-end: none;
+}
+
+/* The questions stay at the top and the papers at the side. */
+.matrix-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: var(--space-2);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.matrix-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: 240px;
+  min-width: 240px;
+  max-width: 240px;
+  background: var(--bg-panel);
+}
+
+.matrix-table thead .matrix-corner {
+  z-index: 3;
+  vertical-align: middle;
+}
+
+.matrix-question {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.matrix-question > span {
+  flex: 1;
+  min-width: 0;
+  max-height: 6em;
+  padding-top: 3px;
+  overflow: auto;
+}
+
+.matrix-question .ep-icon-button {
+  flex: none;
+  margin-inline-end: -8px;
+}
+
+.matrix-table th[scope="row"] {
+  font-weight: 400;
+}
+
+.matrix-table th[scope="row"] > .small {
+  display: block;
+  margin-top: 2px;
+}
+
+.matrix-paper {
+  display: -webkit-box;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.matrix-paper:hover {
+  color: var(--accent);
+}
+
+.matrix-cell {
+  position: relative;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.matrix-cell:hover {
+  background: var(--bg-panel);
+}
+
+.matrix-value {
+  display: block;
+  padding-inline-end: 20px;
+}
+
+/* What is not proven does not look like an answer. */
+.matrix-says {
+  color: var(--fg-muted);
+}
+
+.matrix-cell[data-status="unproven"] .matrix-says {
+  color: var(--warning);
+  font-size: var(--text-sm);
+}
+
+.matrix-rests {
+  margin-top: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.matrix-rests q {
+  display: -webkit-box;
+  margin-top: 4px;
+  padding-inline-start: var(--space-2);
+  overflow: hidden;
+  border-inline-start: 2px solid var(--border);
+  font-family: var(--font-read);
+  quotes: none;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.matrix-rests q.whole {
+  display: block;
+}
+
+.no-quotes .matrix-rests q {
+  display: none;
+}
+
+.matrix-page .matrix-again {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 4px;
+  opacity: 0;
+}
+
+.matrix-cell:hover .matrix-again,
+.matrix-page .matrix-again:focus-visible {
+  opacity: 1;
+}
+
+.matrix-wait {
+  display: block;
+  width: 70%;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  animation: ep-pulse 1.2s ease-in-out infinite;
+}
+
+.matrix-wait::after {
+  display: block;
+  width: 60%;
+  height: 10px;
+  border-radius: 5px;
+  background: inherit;
+  content: "";
+  transform: translateY(18px);
+}
+
+.matrix-cell[data-status="making"] {
+  height: 62px;
+}
+
+/* A small window: the answers get the room. */
+@media (max-width: 900px) {
+  .matrix-table tr > :first-child {
+    width: 170px;
+    min-width: 170px;
+    max-width: 170px;
+  }
+
+  .matrix-table :is(th, td) {
+    min-width: 220px;
+    padding-inline: var(--space-3);
+  }
+}
+
+.matrix-none {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+}
+
+.matrix-facts {
+  position: sticky;
+  inset-inline-start: 0;
+  width: fit-content;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
 }
 
 /* Glossary of a paper (P1.M7.UND.2). */

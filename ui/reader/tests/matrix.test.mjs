@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cellKey, cellText, fillAll, matrixTable, missing, unproven } from "../src/intel/matrix.ts";
+import { asked, cellKey, cellText, fillAll, isColumns, matrixTable, missing, moved, unproven } from "../src/intel/matrix.ts";
 import { exportTable } from "../src/intel/table-export.ts";
 
 test("the matrix exports as CSV and Markdown, with Not stated and pages", () => {
@@ -79,4 +79,30 @@ test("a cell without a proven answer says what is known", () => {
   assert.equal(text(cells.named), "named (p. 7)");
   assert.equal(text(cells.value), "unproven only mentioned (p. 9)");
   assert.equal(text({ status: "stated", value: "used", page: 3 }), "used (p. 3)");
+});
+
+test("each_line_typed_is_a_question_of_its_own", () => {
+  assert.deepEqual(asked("  How  large?\n\nWhat cost?\nHow large? "), [
+    { kind: "custom", question: "How large?" },
+    { kind: "custom", question: "What cost?" },
+  ]);
+  assert.deepEqual(asked(" \n "), []);
+});
+
+test("columns_move_and_only_good_ones_are_taken_back", () => {
+  assert.deepEqual(moved(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+  assert.deepEqual(moved(["a", "b", "c"], 0, 1), ["b", "a", "c"]);
+  assert.ok(isColumns([{ kind: "metrics" }, { kind: "custom", question: "Cost?" }]));
+  for (const bad of [null, {}, [null], [{ kind: "custom" }], [{ kind: "custom", question: " " }], [{ kind: "other" }]]) assert.equal(isColumns(bad), false);
+});
+
+test("what_is_asked_during_a_run_is_filled_in_it", async () => {
+  const queue = eight.slice(0, 2);
+  const done = [];
+  await fillAll(queue, 1, async (t) => {
+    if (done.length === 0) queue.push(eight[5]);
+    done.push(t.paper);
+    return "done";
+  });
+  assert.deepEqual(done, ["p0", "p1", "p5"]);
 });

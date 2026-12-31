@@ -28,7 +28,23 @@ What changed for people who use QuodPaper. The notes of each release are in `doc
   joined, and most captions no longer stand in the middle of a sentence.
 - A search for "100" no longer finds "1000".
 
+### Notes
+- **You no longer need to know Markdown.** Buttons below the notes make titles, bold words, lists, to-dos, quotes,
+  links, code, tables and formulas, and the signs behind them stay hidden. Typing Markdown by hand still works, and
+  *Show Markdown signs* in the *More* menu shows them.
+- **Tables are drawn as tables and written in their cells.** Click a cell and type; Tab and Enter go on, and add a row
+  at the end. Add, move and delete rows and columns, set a column left, middle or right, or paste cells from a
+  spreadsheet.
+- **Formulas from pieces to press**, drawn while you write them, with the symbols of the paper. Click a formula to
+  change it.
+- An empty cell keeps its place, in notes and in the answers of the chat. Before, what stood after it moved under the
+  wrong column. Text right below a table is no longer taken for a row of it.
+- Cites such as [12] are no longer missing when you look at an earlier version of your notes.
+
 ### Table of papers
+- **Comparing papers has a page of its own**, made new: a large field for your questions, a clean table whose questions
+  and papers stay in sight, and the answer first with its page and quote below. Enter asks all papers at once. Your
+  questions stay for the next time.
 - *Not stated* is said only when the paper was looked through and does not name it. Before, a paper could hold the
   answer in a passage that nobody looked at. A value without a proof says *not proven*.
 - A quote has to name what was asked. When it does not, a second one beside it has to.
